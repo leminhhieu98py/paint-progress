@@ -175,6 +175,25 @@ describe('ConsequenceModal — typed confirmation', () => {
     expect(ok).toBeDisabled()
   })
 
+  it('arms for a stored name that carries stray spaces (Linh, 2026-12-01)', async () => {
+    // A project saved as "Sư Tử Trắng " could never be deleted: the typed text
+    // was trimmed, the stored name was not.
+    const user = userEvent.setup()
+    render(<ConsequenceModal {...typed} confirmText="Sư Tử  Trắng " />)
+    const ok = screen.getByRole('button', { name: /Xóa sàn/ })
+    await user.type(screen.getByLabelText('Gõ đúng tên để xác nhận'), 'Sư Tử Trắng')
+    expect(ok).toBeEnabled()
+  })
+
+  it('matches Vietnamese text whichever Unicode form the keyboard produced', async () => {
+    // Some Windows keyboards type decomposed marks (NFD); the name was saved composed (NFC).
+    const user = userEvent.setup()
+    render(<ConsequenceModal {...typed} confirmText={'Sư Tử Trắng'.normalize('NFC')} />)
+    const ok = screen.getByRole('button', { name: /Xóa sàn/ })
+    await user.type(screen.getByLabelText('Gõ đúng tên để xác nhận'), 'Sư Tử Trắng'.normalize('NFD'))
+    expect(ok).toBeEnabled()
+  })
+
   it('starts empty again after it has been cancelled', async () => {
     // The app-wide rule: a dialog closed by any path comes back clean. A name
     // left typed from last time would make the next delete one click.

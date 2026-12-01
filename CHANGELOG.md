@@ -10,6 +10,21 @@ own branch, verified against the development Supabase project, and deployed to
 production by the owner. **Database migrations are listed per release and must
 reach production before the app that needs them.**
 
+## [2.2.1] - 2026-12-01
+
+A fix from Linh on 2.2.0. No database migration, no Edge Function.
+
+### Fixed
+
+- **Deleting a project or deck by its name.** A name saved with a space at the
+  end (or two spaces inside) could never be typed to arm "Xóa dự án" /
+  "Xóa sàn": the box ignored the typed spaces but the saved name kept them. The
+  confirmation now ignores surrounding spaces and runs of spaces on both sides,
+  and accepts Vietnamese typed in either Unicode form (some Windows keyboards
+  type the marks separately). Capitals still have to match.
+- New and renamed projects and decks (and a duplicated deck) are saved without
+  surrounding spaces. Names already saved keep theirs; they delete normally.
+
 ## [2.2.0] - 2026-10-30
 
 Linh's Rv9 feedback: Insulation takes any data field before Pip Plan. **One
