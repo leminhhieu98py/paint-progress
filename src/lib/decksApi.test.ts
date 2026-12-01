@@ -3,7 +3,7 @@ import type { Stage } from '../domain/types'
 import {
   createDeck, deleteDeck, duplicateDeck, getDrawingUrl, listCells, listDecks, listWorkStages,
   reprorateDeckCells, saveWorkStages, roundStageWeight, STAGE_WEIGHT_EPSILON, stagesRemovedBy,
-  saveDeckOrder, setDeckKpiColors, syncCells, updateDeckArea, uploadDrawing, zoneImpactOf,
+  saveDeckOrder, setDeckKpiColors, syncCells, updateDeckArea, updateDeckIdentity, uploadDrawing, zoneImpactOf,
 } from './decksApi'
 
 const from = vi.hoisted(() => vi.fn())
@@ -113,6 +113,17 @@ describe('createDeck', () => {
     await createDeck({ projectId: 'p1', seq: 3, name: 'Roof', code: 'RF' })
 
     expect(from).not.toHaveBeenCalledWith('deck_stages')
+  })
+
+  it('saves the name without surrounding spaces', async () => {
+    const stub = builder({ data: { id: 'd9' } })
+    from.mockImplementationOnce(() => stub)
+
+    await createDeck({ projectId: 'p1', seq: 3, name: ' Roof ', code: 'RF' })
+
+    expect(stub.insert).toHaveBeenCalledWith({
+      project_id: 'p1', seq: 3, name: 'Roof', code: 'RF',
+    })
   })
 
   it('throws when the insert fails', async () => {
@@ -1251,6 +1262,19 @@ describe('listWorkStages / saveWorkStages', () => {
   })
 })
 
+describe('updateDeckIdentity', () => {
+  it('renames the deck without surrounding spaces', async () => {
+    const b = builder({})
+    from.mockImplementationOnce(() => b)
+
+    await updateDeckIdentity('d1', 'Roof ', 'RF')
+
+    expect(from).toHaveBeenCalledWith('decks')
+    expect(b.update).toHaveBeenCalledWith({ name: 'Roof', code: 'RF' })
+    expect(b.eq).toHaveBeenCalledWith('id', 'd1')
+  })
+})
+
 describe('duplicateDeck (0029)', () => {
   const SRC = { id: 'd1', projectId: 'p1', imagePath: 'p1/d1.png' }
 
@@ -1271,6 +1295,14 @@ describe('duplicateDeck (0029)', () => {
     expect(update.update).toHaveBeenCalledWith({ image_path: 'p1/d9.png' })
     expect(update.eq).toHaveBeenCalledWith('id', 'd9')
     expect(result).toEqual({ deckId: 'd9', drawingCopied: true })
+  })
+
+  it('names the copy without surrounding spaces', async () => {
+    rpc.mockResolvedValue({ data: 'd9', error: null })
+    await duplicateDeck({ ...SRC, imagePath: null }, { name: ' Cellar Deck (bản sao) ', code: 'CD-2' })
+    expect(rpc).toHaveBeenCalledWith('duplicate_deck', {
+      src: 'd1', new_name: 'Cellar Deck (bản sao)', new_code: 'CD-2',
+    })
   })
 
   it('skips the file when the source has no drawing', async () => {

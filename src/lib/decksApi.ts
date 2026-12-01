@@ -93,7 +93,7 @@ export async function getDeck(deckId: string): Promise<DeckRow | null> {
 export async function updateDeckIdentity(
   deckId: string, name: string, code: string,
 ): Promise<void> {
-  const { error } = await supabase.from('decks').update({ name, code }).eq('id', deckId)
+  const { error } = await supabase.from('decks').update({ name: name.trim(), code }).eq('id', deckId)
   if (error) throw new Error(error.message)
 }
 
@@ -141,7 +141,7 @@ export async function createDeck(input: {
     .insert({
       project_id: input.projectId,
       seq: input.seq,
-      name: input.name,
+      name: input.name.trim(),
       code: input.code,
     })
     .select('id')
@@ -521,7 +521,7 @@ export async function duplicateDeck(
   input: { name: string; code: string },
 ): Promise<{ deckId: string; drawingCopied: boolean }> {
   const { data, error } = await supabase.rpc('duplicate_deck', {
-    src: src.id, new_name: input.name, new_code: input.code,
+    src: src.id, new_name: input.name.trim(), new_code: input.code,
   })
   if (error) throw new Error(error.message)
   const deckId = data as string

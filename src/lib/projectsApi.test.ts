@@ -147,6 +147,15 @@ describe('createProject', () => {
     expect(projectInsert.single).toHaveBeenCalled()
   })
 
+  it('saves the name without surrounding spaces', async () => {
+    const projectInsert = builder({ data: { id: 'p1' } })
+    from.mockImplementationOnce(() => projectInsert)
+
+    await createProject({ name: 'Sư Tử Trắng ', code: 'STTP2B' })
+
+    expect(projectInsert.insert).toHaveBeenCalledWith({ name: 'Sư Tử Trắng', code: 'STTP2B' })
+  })
+
   it('throws when the project insert fails', async () => {
     from.mockImplementationOnce(() => builder({ error: { message: 'duplicate code' } }))
     await expect(createProject({ name: 'x', code: 'x' })).rejects.toThrow('duplicate code')
@@ -185,6 +194,15 @@ describe('updateProject', () => {
     expect(from).toHaveBeenCalledWith('projects')
     expect(b.update).toHaveBeenCalledWith({ name: 'New Name', code: 'NEW' })
     expect(b.eq).toHaveBeenCalledWith('id', 'p1')
+  })
+
+  it('saves the name without surrounding spaces', async () => {
+    const b = builder({})
+    from.mockImplementationOnce(() => b)
+
+    await updateProject('p1', { name: ' Sư Tử Trắng ', code: 'STTP2B' })
+
+    expect(b.update).toHaveBeenCalledWith({ name: 'Sư Tử Trắng', code: 'STTP2B' })
   })
 })
 

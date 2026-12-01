@@ -21,7 +21,7 @@ export interface ProjectRow {
 export async function createProject(input: { name: string; code: string }): Promise<string> {
   const { data, error } = await supabase
     .from('projects')
-    .insert({ name: input.name, code: input.code })
+    .insert({ name: input.name.trim(), code: input.code })
     .select('id')
     .single()
   if (error) throw new Error(error.message)
@@ -37,7 +37,7 @@ export async function updateProject(
 ): Promise<void> {
   const { error } = await supabase
     .from('projects')
-    .update({ name: input.name, code: input.code })
+    .update({ name: input.name.trim(), code: input.code })
     .eq('id', id)
   if (error) throw new Error(error.message)
 }

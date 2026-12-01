@@ -40,6 +40,16 @@ const TONES: Record<ConsequenceTone, { fg: string; bg: string; icon: ReactNode }
 }
 
 /**
+ * What a typed confirmation is compared on: one Unicode form (some Windows
+ * keyboards type decomposed Vietnamese marks) and spaces that do not count —
+ * surrounding ones, and runs inside, on either side. A name saved with a
+ * trailing space could otherwise never be typed (Linh, 2026-12-01).
+ */
+function confirmKey(text: string): string {
+  return text.normalize('NFC').trim().replace(/\s+/g, ' ')
+}
+
+/**
  * A confirmation that says what will happen, not merely that something will.
  *
  * `Modal.confirm`'s "Bạn có chắc không?" is a speed bump: it tells the admin
@@ -123,7 +133,7 @@ export function ConsequenceModal({
     setWasOpen(open)
     if (open) setTyped('')
   }
-  const armed = confirmText === undefined || typed.trim() === confirmText
+  const armed = confirmText === undefined || confirmKey(typed) === confirmKey(confirmText)
   const confirm = () => {
     if (armed) onOk()
   }
