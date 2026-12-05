@@ -68,8 +68,10 @@ describe('VtPickSeriesChart (RV9-4)', () => {
         tooltipLabel={(k) => (k === 'P1' ? 'Dự án 1 (P1)' : k)}
       />,
     )
-    expect((captured.xAxis?.tickFormatter as (k: string) => string)('P1')).toBe('P1')
-    expect((captured.tooltip?.labelFormatter as (k: string) => string)('P1')).toBe('Dự án 1 (P1)')
+    const tick = captured.xAxis?.tickFormatter as (k: string) => string
+    const title = captured.tooltip?.labelFormatter as (k: string) => string
+    expect(tick('P1')).toBe('P1')
+    expect(title('P1')).toBe('Dự án 1 (P1)')
   })
 
   it('unticked series are not drawn; with none ticked, "Chọn ít nhất một dữ liệu"', async () => {
