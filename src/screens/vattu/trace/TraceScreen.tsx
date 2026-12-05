@@ -1,6 +1,6 @@
 import { Alert, Input, Skeleton } from 'antd'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
@@ -17,7 +17,7 @@ import {
   assetTrace, batchTrace, buildTraceIndex, materialTrace, projectTrace, type TraceIndex, type TraceView,
 } from './traceModel'
 import {
-  HIT_KIND_LABEL, hitHref, resolveTraceParams, traceTargets, type TraceHit, type TraceTarget,
+  HIT_KIND_LABEL, hitHref, pickHit, resolveTraceParams, searchTrace, traceTargets, type TraceHit, type TraceTarget,
 } from './traceSearch'
 import { text } from './traceColumns'
 import { TraceLink, TraceTable } from './TraceTable'
@@ -41,16 +41,23 @@ export function TraceScreen() {
   const { data, error } = useTraceData()
   const today = vtToday()
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
 
   // The box shows what is typed at once; the address follows it, debounced
   // (FLT-08). An address changed by a link (a trace, a hit) resets the box.
+  // `fromTyping`: the query in the address was typed here, not brought by a
+  // link -- an exact phiếu or YCXK number then waits for Enter (M-2).
   const urlQ = params.get('q') ?? ''
   const [typed, setTyped] = useState(urlQ)
+  const [fromTyping, setFromTyping] = useState(false)
   const settled = useDebouncedValue(typed)
   const [seenQ, setSeenQ] = useState(urlQ)
   if (urlQ !== seenQ) {
     setSeenQ(urlQ)
-    if (urlQ !== settled) setTyped(urlQ)
+    if (urlQ !== settled) {
+      setTyped(urlQ)
+      setFromTyping(false)
+    }
   }
   // `setParams` changes with every address: held aside, so only a settled
   // query writes -- never the old one again after a link moved on.
@@ -84,7 +91,14 @@ export function TraceScreen() {
       allowClear
       style={{ width: phone ? '100%' : 420 }}
       value={typed}
-      onChange={(e) => setTyped(e.target.value)}
+      onChange={(e) => {
+        setTyped(e.target.value)
+        setFromTyping(true)
+      }}
+      onPressEnter={() => {
+        const pick = pickHit(searchTrace(targets, typed), typed)
+        if (pick !== null) navigate(hitHref(pick))
+      }}
     />
   )
 
@@ -92,7 +106,9 @@ export function TraceScreen() {
   if (loadError !== null) body = <Alert type="error" showIcon message={loadError} />
   else if (index === null) body = <Skeleton active />
   else if (resolved === null) body = <EmptyState title="Nhập mã vật tư, lô, Mã quản lý, dự án hoặc số phiếu" />
-  else if ('redirect' in resolved) body = <Navigate to={resolved.redirect} replace />
+  // A link's exact phiếu or YCXK number opens Đề xuất mua (a new history entry, so Back returns here);
+  // typed, its hit is listed first and Enter opens it.
+  else if ('redirect' in resolved) body = fromTyping ? <Hits hits={searchTrace(targets, urlQ)} /> : <Navigate to={resolved.redirect} />
   else if ('missing' in resolved) body = <EmptyState title={resolved.missing} />
   else if ('hits' in resolved) body = <Hits hits={resolved.hits} />
   else if (view !== null) body = <TraceOf key={`${view.kind}|${targetId ?? ''}`} view={view} />

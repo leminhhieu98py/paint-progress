@@ -215,9 +215,21 @@ describe('TraceScreen search (TRC-5)', () => {
 })
 
 describe('TraceScreen exact phiếu or YCXK (M-2)', () => {
-  it('goes straight to Đề xuất mua searched for the number', async () => {
+  it('goes straight to Đề xuất mua when a link carries the number', async () => {
     renderAt('/vat-tu/truy-xuat?q=ycxk-01')
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/vat-tu/de-xuat?q=YCXK-01'))
+  })
+
+  it('keeps a typed exact number on Truy xuất, its hit first, and opens it on Enter', async () => {
+    renderAt('/vat-tu/truy-xuat')
+    const box = await screen.findByRole('textbox', { name: 'Tìm truy xuất' })
+    await userEvent.type(box, 'YCXK-01')
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/vat-tu/truy-xuat?q=YCXK-01'))
+    const hits = await findCard('Kết quả')
+    expect(within(hits).getAllByRole('link')[0]).toHaveTextContent('YCXK-01')
+    expect(screen.getByTestId('where')).toHaveTextContent('/vat-tu/truy-xuat?q=YCXK-01')
+    await userEvent.type(box, '{Enter}')
+    expect(screen.getByTestId('where')).toHaveTextContent('/vat-tu/de-xuat?q=YCXK-01')
   })
 })
 
