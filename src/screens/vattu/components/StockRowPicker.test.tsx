@@ -73,6 +73,13 @@ describe('StockRowPicker', () => {
     expect(outside[0].closest('.ant-select')).toBeNull()
   })
 
+  it('names a picked row that no longer holds stock by its place and batch, never by its key', () => {
+    renderPicker({ value: pickOf('w2', null, 'b1') })
+    const box = screen.getByRole('combobox', { name: 'Lấy từ' }).closest('.ant-select') as HTMLElement
+    expect(box).toHaveTextContent('Kho B · Lô B-JAN · HSD 10/01/2027')
+    expect(box).not.toHaveTextContent('w2|')
+  })
+
   it('says where an earlier expiry is when another warehouse is picked (C21)', () => {
     renderPicker({ value: pickOf('w1', 'l1', 'b1') })
     expect(screen.getByText('Lô hết hạn sớm hơn đang ở Kho B')).toBeInTheDocument()

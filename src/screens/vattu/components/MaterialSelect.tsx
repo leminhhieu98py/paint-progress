@@ -2,9 +2,9 @@ import { Select } from 'antd'
 import { useMemo } from 'react'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
-import { compareText } from '../../../domain/piping/text'
 import type { Material } from '../../../domain/vattu/types'
 import { space } from '../../../theme'
+import { compareVt } from './vtCompare'
 import { MaterialImage } from './MaterialImage'
 
 /**
@@ -33,7 +33,7 @@ export function MaterialSelect({ materials, value, onChange, mode, stock, ariaLa
       return mode === 'issue' && (stock?.get(m.id) ?? 0) > 0
     })
     return [...shown]
-      .sort((a, b) => compareText(a.code, b.code))
+      .sort((a, b) => compareVt(a.code, b.code))
       .map((m) => ({
         value: m.id,
         title: `${m.code} · ${m.name}`,

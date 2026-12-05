@@ -2,11 +2,11 @@ import { Button, Select } from 'antd'
 import { useEffect, useMemo } from 'react'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
-import { compareText } from '../../../domain/piping/text'
 import { fefoCandidates, fefoDefault, isExpired, type FefoCandidate } from '../../../domain/vattu/fefo'
 import { formatDay, formatQty } from '../../../domain/vattu/format'
 import type { Batch, DayKey, Location, Material, StockPick, StockRow, Warehouse } from '../../../domain/vattu/types'
 import { space } from '../../../theme'
+import { compareVt } from './vtCompare'
 
 const keyOf = (p: StockPick) => `${p.warehouseId}|${p.locationId ?? ''}|${p.batchId ?? ''}`
 const pickOf = (c: FefoCandidate): StockPick => ({ warehouseId: c.warehouseId, locationId: c.locationId, batchId: c.batchId })
@@ -49,25 +49,29 @@ export function StockRowPicker({
   }, [material.id, fallbackKey, value === null])
 
   const warehouseName = (id: string) => warehouses.find((w) => w.id === id)?.name ?? id
-  const placeOf = (c: FefoCandidate) => {
+  const placeOf = (c: StockPick) => {
     const location = c.locationId === null ? null : locations.find((l) => l.id === c.locationId)?.name ?? null
     return location === null ? warehouseName(c.warehouseId) : `${warehouseName(c.warehouseId)} / ${location}`
   }
-  const labelOf = (c: FefoCandidate) => [
-    placeOf(c),
-    c.batchId === null ? null : `Lô ${batches.get(c.batchId)?.batchNo ?? ''}`,
-    c.batchId === null ? null : `HSD ${formatDay(c.expiryDate)}`,
-    `còn ${formatQty(c.qty)}`,
-  ].filter((part) => part !== null).join(' · ')
+  /** The row's place and batch; with `qty`, what it holds ("còn X"). */
+  const labelOf = (p: StockPick, qty?: number) => {
+    const batch = p.batchId === null ? undefined : batches.get(p.batchId)
+    return [
+      placeOf(p),
+      p.batchId === null ? null : `Lô ${batch?.batchNo ?? ''}`,
+      p.batchId === null ? null : `HSD ${formatDay(batch?.expiryDate ?? null)}`,
+      qty === undefined ? null : `còn ${formatQty(qty)}`,
+    ].filter((part) => part !== null).join(' · ')
+  }
 
   const ordered = [...candidates].sort((a, b) =>
     Number(isExpired(a.expiryDate, today)) - Number(isExpired(b.expiryDate, today))
     || (a.expiryDate ?? '9999').localeCompare(b.expiryDate ?? '9999')
     || (a.firstInOn ?? '9999').localeCompare(b.firstInOn ?? '9999')
-    || compareText(placeOf(a), placeOf(b)))
+    || compareVt(placeOf(a), placeOf(b)))
 
   const options = ordered.map((c) => {
-    const label = labelOf(c)
+    const label = labelOf(c, c.qty)
     return {
       value: keyOf(c),
       title: label,
@@ -98,7 +102,8 @@ export function StockRowPicker({
         style={{ width: '100%' }}
         value={value === null ? null : keyOf(value)}
         // The chosen row as text: its expired tag stands beside the select.
-        labelRender={(picked) => options.find((o) => o.value === picked.value)?.title ?? picked.label}
+        // A picked row that holds no stock any more (issued since) is named from the pick itself.
+        labelRender={(picked) => options.find((o) => o.value === picked.value)?.title ?? (value === null ? null : labelOf(value))}
         onChange={(key: string) => {
           const c = candidates.find((x) => keyOf(x) === key)
           onChange(c === undefined ? null : pickOf(c))
