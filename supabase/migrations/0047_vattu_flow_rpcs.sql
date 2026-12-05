@@ -235,11 +235,51 @@ begin
 end;
 $$;
 
+-- A person of an admin edit (ruling R-EDITPERSON): the id stored on the row
+-- (p_emp / p_prof, with its name snapshot p_name) is kept as it is even when
+-- that employee or account has since been deactivated; any other person is
+-- resolved as new and must be active (vt_resolve_person).
+create or replace function vt_keep_person(
+  p      jsonb,
+  p_label text,
+  p_emp  uuid,
+  p_prof uuid,
+  p_name text,
+  out o_employee_id uuid,
+  out o_profile_id  uuid,
+  out o_name        text
+)
+language plpgsql
+stable
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  emp  text;
+  prof text;
+begin
+  if p is not null and jsonb_typeof(p) = 'object' then
+    emp := lower(nullif(btrim(coalesce(p ->> 'employee_id', '')), ''));
+    prof := lower(nullif(btrim(coalesce(p ->> 'profile_id', '')), ''));
+    if (p_emp is not null and emp = p_emp::text and prof is null)
+       or (p_prof is not null and prof = p_prof::text and emp is null) then
+      o_employee_id := p_emp;
+      o_profile_id := p_prof;
+      o_name := p_name;
+      return;
+    end if;
+  end if;
+  select x.employee_id, x.profile_id, x.name into o_employee_id, o_profile_id, o_name
+  from vt_resolve_person(p, p_label) as x;
+end;
+$$;
+
 -- Releases the live lines of an issue (ISS-4, B19, B20), under the caller's
 -- locks: each line and its movements are cancelled; a live (non-historical)
 -- asset line puts its asset back in stock where it was issued from, with an
 -- 'issue_cancel' event -- refused once the asset has been returned under that
--- line or is no longer issued. Returns the released line ids.
+-- line or is no longer issued, or when that place has been stopped since
+-- (B27). Returns the released line ids.
 create or replace function vt_release_issue_lines(p_issue uuid, p_historical boolean)
 returns uuid[]
 language plpgsql
@@ -260,6 +300,7 @@ begin
          or not exists (select 1 from vt_assets a where a.id = ln.asset_id and a.status = 'issued') then
         raise exception 'Tài sản đã hoàn trả, huỷ phiếu trả trước';
       end if;
+      perform vt_check_place(ln.warehouse_id, ln.location_id);
       update vt_assets a
       set status = 'in_stock', warehouse_id = ln.warehouse_id, location_id = ln.location_id,
           holder_employee_id = null, holder_profile_id = null, holder_name = null,
@@ -329,7 +370,11 @@ declare
   v_line_due date;
   v_line     uuid;
   v_out      jsonb := '[]'::jsonb;
+  old_iss    vt_issues%rowtype;
 begin
+  if p_issue is not null then
+    select * into old_iss from vt_issues i where i.id = p_issue;
+  end if;
   v_prj := vt_json_uuid(p, 'project_id', null);
   if v_prj is null then
     raise exception 'Cần chọn dự án';
@@ -344,12 +389,17 @@ begin
   end if;
   v_day := vt_json_day(p, 'issued_on', null);
   perform vt_check_day(v_day, null, not p_historical);
-  select x.employee_id, x.profile_id, x.name into req_emp, req_prof, req_name
-  from vt_resolve_person(p -> 'requester', 'Người đề nghị') as x;
-  select x.employee_id, x.profile_id, x.name into iss_emp, iss_prof, iss_name
-  from vt_resolve_person(p -> 'issuer', 'Người cấp') as x;
-  select x.employee_id, x.profile_id, x.name into rcv_emp, rcv_prof, rcv_name
-  from vt_resolve_person(p -> 'receiver', 'Người nhận') as x;
+  -- R-EDITPERSON: on an edit, a person left as stored stays even when no
+  -- longer active (on create old_iss is all nulls, so everyone is new).
+  select o.o_employee_id, o.o_profile_id, o.o_name into req_emp, req_prof, req_name
+  from vt_keep_person(p -> 'requester', 'Người đề nghị', old_iss.requester_employee_id,
+                      old_iss.requester_profile_id, old_iss.requester_name) as o;
+  select o.o_employee_id, o.o_profile_id, o.o_name into iss_emp, iss_prof, iss_name
+  from vt_keep_person(p -> 'issuer', 'Người cấp', old_iss.issuer_employee_id,
+                      old_iss.issuer_profile_id, old_iss.issuer_name) as o;
+  select o.o_employee_id, o.o_profile_id, o.o_name into rcv_emp, rcv_prof, rcv_name
+  from vt_keep_person(p -> 'receiver', 'Người nhận', old_iss.receiver_employee_id,
+                      old_iss.receiver_profile_id, old_iss.receiver_name) as o;
   if not p_historical then
     if num_nonnulls(iss_emp, iss_prof) = 0 then
       raise exception 'Cần chọn người cấp';
@@ -1379,7 +1429,9 @@ $$;
 --   refused once an asset of the issue was returned), then the header and
 --   the new lines are written as on create, without the active-project rule.
 --   Each old line points at the first new line of its material (of its asset
---   when it has none), null when dropped (C12). A historical issue gets its
+--   when it has none), null when dropped (C12). A person left as stored is
+--   kept even if no longer active (R-EDITPERSON); assets are released only
+--   into a place still in use. A historical issue gets its
 --   header and lines replaced without movements (B10). Returns as create.
 create or replace function vt_edit_issue(p_issue uuid, p jsonb)
 returns jsonb
@@ -1423,7 +1475,8 @@ begin
   if exists (
     select 1 from vt_issue_lines l
     where l.issue_id = p_issue and not l.cancelled
-      and (l.material_id <> all (v_mats) or l.asset_id <> all (v_assets))
+      and ((l.material_id is not null and l.material_id <> all (v_mats))
+           or (l.asset_id is not null and l.asset_id <> all (v_assets)))
   ) then
     raise exception 'Phiếu cấp phát vừa thay đổi, hãy tải lại';
   end if;
@@ -1482,7 +1535,8 @@ begin
   if exists (
     select 1 from vt_issue_lines l
     where l.issue_id = p_issue and not l.cancelled
-      and (l.material_id <> all (v_mats) or l.asset_id <> all (v_assets))
+      and ((l.material_id is not null and l.material_id <> all (v_mats))
+           or (l.asset_id is not null and l.asset_id <> all (v_assets)))
   ) then
     raise exception 'Phiếu cấp phát vừa thay đổi, hãy tải lại';
   end if;
@@ -1501,8 +1555,9 @@ $$;
 -- vt_create_return(p jsonb) returns uuid[]
 --   p = {asset_ids, returned_on, project_id, returner, receiver, condition,
 --   warehouse_id, location_id, damage_note, repair_slip_no}. Each asset must
---   be issued. One return row per asset, tied to its open issue line (the
---   live line not returned yet) and to project_id or else the asset's
+--   be issued, and the day no earlier than its issue. One return row per
+--   asset, tied to its open issue line (the live line not returned yet) and
+--   to project_id or else the asset's
 --   project. new/used/good -> in stock at the place; damaged (note and slip
 --   required) -> repair at the place; disposed -> disposed, no place. Holder
 --   and project cleared; event 'return' (+ 'dispose'). Returns the return
@@ -1536,6 +1591,7 @@ declare
   v_rprj   uuid;
   v_id     uuid;
   v_out    uuid[] := '{}';
+  v_issued date;
 begin
   if not vt_is_writer() then
     raise exception 'Chỉ admin hoặc Thủ kho được thực hiện thao tác này' using errcode = '42501';
@@ -1607,12 +1663,15 @@ begin
     if ast.status <> 'issued' then
       raise exception 'Tài sản % không ở trạng thái Đang cấp', ast.mgmt_code;
     end if;
-    select l.id into v_line
+    select l.id, i.issued_on into v_line, v_issued
     from vt_issue_lines l join vt_issues i on i.id = l.issue_id
     where l.asset_id = ast.id and not l.cancelled and not i.cancelled
       and not exists (select 1 from vt_returns r where r.issue_line_id = l.id and not r.cancelled)
     order by i.issued_on desc, l.created_at desc, l.id desc
     limit 1;
+    if v_day < v_issued then
+      raise exception 'Ngày trả trước ngày cấp phát';
+    end if;
     v_rprj := coalesce(v_prj, ast.project_id);
     insert into vt_returns (asset_id, issue_line_id, project_id, returned_on,
                             returner_employee_id, returner_profile_id, returner_name,
@@ -1745,7 +1804,7 @@ $$;
 --   recorded after the return's own. Events of one transaction share their
 --   created_at, so the state check is what catches a move in the same
 --   transaction. The asset goes back to issued with the issue line's
---   receiver and project; event 'return_cancel'.
+--   receiver and project and the Hạn trả it had; event 'return_cancel'.
 create or replace function vt_cancel_return(p_return uuid)
 returns void
 language plpgsql
@@ -1762,6 +1821,7 @@ declare
   h_emp      uuid;
   h_prof     uuid;
   h_name     text;
+  v_due      date;
 begin
   if not is_admin() then
     raise exception 'Chỉ admin được thực hiện thao tác này' using errcode = '42501';
@@ -1794,9 +1854,20 @@ begin
     from vt_issue_lines l join vt_issues i on i.id = l.issue_id
     where l.id = ret.issue_line_id;
   end if;
+  -- The Hạn trả the return cleared (R-MMTBDUE): the audit image of the
+  -- asset row before the return's own update, written in the return's
+  -- transaction (so at = the return's created_at).
+  select (g.old_row ->> 'return_due_on')::date into v_due
+  from vt_audit_log g
+  where g.table_name = 'vt_assets' and g.row_id = ast.id::text and g.op = 'UPDATE'
+    and g.at = ret.created_at and g.old_row ->> 'status' = 'issued'
+    and g.new_row ->> 'status' = v_expected
+  order by g.id
+  limit 1;
   update vt_assets a
   set status = 'issued', warehouse_id = null, location_id = null,
-      holder_employee_id = h_emp, holder_profile_id = h_prof, holder_name = h_name, project_id = v_prj
+      holder_employee_id = h_emp, holder_profile_id = h_prof, holder_name = h_name, project_id = v_prj,
+      return_due_on = v_due
   where a.id = ast.id;
   update vt_returns r set cancelled = true, cancelled_at = now() where r.id = ret.id;
   insert into vt_asset_events (asset_id, kind, event_on, project_id, person_name, ref_issue_line_id, ref_return_id)
@@ -1894,6 +1965,14 @@ begin
   end if;
   perform vt_lock_materials(array[v_old, v_mat]);
   select * into ast from vt_assets a where a.id = v_id for update;
+  -- Mã VTTB is fixed once the asset was received, issued or returned (its
+  -- lines and project figures carry that material).
+  if v_mat is distinct from ast.material_id
+     and (ast.delivery_id is not null
+          or exists (select 1 from vt_issue_lines l where l.asset_id = ast.id)
+          or exists (select 1 from vt_returns r where r.asset_id = ast.id)) then
+    raise exception 'Tài sản đã có phát sinh, không đổi được Mã VTTB';
+  end if;
   if exists (select 1 from vt_assets a where lower(a.mgmt_code) = lower(v_code) and a.id <> v_id) then
     raise exception 'Mã quản lý đã tồn tại: %', v_code;
   end if;
@@ -1969,6 +2048,7 @@ revoke all on function vt_delivery_put_away(uuid) from public, anon, authenticat
 revoke all on function vt_json_ids(jsonb, text) from public, anon, authenticated;
 revoke all on function vt_write_stock_in(text, uuid, uuid, uuid, date, jsonb, jsonb, uuid, uuid, text, numeric)
   from public, anon, authenticated;
+revoke all on function vt_keep_person(jsonb, text, uuid, uuid, text) from public, anon, authenticated;
 revoke all on function vt_release_issue_lines(uuid, boolean) from public, anon, authenticated;
 revoke all on function vt_write_issue(uuid, jsonb, boolean) from public, anon, authenticated;
 
@@ -2050,11 +2130,12 @@ declare
     'vt_create_issue', 'vt_edit_issue', 'vt_cancel_issue'];
   helpers  text[] := array[
     'vt_check_place', 'vt_delivery_put_away', 'vt_json_ids', 'vt_write_stock_in', 'vt_release_issue_lines',
-    'vt_write_issue'];
+    'vt_write_issue', 'vt_keep_person'];
   helper_sigs text[] := array[
     'public.vt_check_place(uuid, uuid)', 'public.vt_delivery_put_away(uuid)', 'public.vt_json_ids(jsonb, text)',
     'public.vt_write_stock_in(text, uuid, uuid, uuid, date, jsonb, jsonb, uuid, uuid, text, numeric)',
-    'public.vt_release_issue_lines(uuid, boolean)', 'public.vt_write_issue(uuid, jsonb, boolean)'];
+    'public.vt_release_issue_lines(uuid, boolean)', 'public.vt_write_issue(uuid, jsonb, boolean)',
+    'public.vt_keep_person(jsonb, text, uuid, uuid, text)'];
   admin_id uuid;
   sk_id    uuid;
   suffix   text := replace(gen_random_uuid()::text, '-', '');
@@ -2097,6 +2178,12 @@ declare
   iss2     uuid;
   ret1     uuid;
   ret2     uuid;
+  loc3     uuid;
+  px       uuid;
+  a4       uuid;
+  a5       uuid;
+  issq     uuid;
+  issa     uuid;
 begin
   -- The twenty-one client functions: one overload each, security definer,
   -- pinned, not executable by anon, executable by authenticated.
@@ -2120,17 +2207,17 @@ begin
     end if;
   end loop;
 
-  -- The six helpers: invoker, pinned, one overload, nobody else's.
+  -- The seven helpers: invoker, pinned, one overload, nobody else's.
   select count(*) into n from pg_proc
   where pronamespace = 'public'::regnamespace and proname = any (helpers)
     and not prosecdef and proconfig @> array['search_path=public, pg_temp'];
-  if n <> 6 then
-    raise exception '0047: % of the 6 helpers are a pinned security invoker', n;
+  if n <> 7 then
+    raise exception '0047: % of the 7 helpers are a pinned security invoker', n;
   end if;
   select count(*) into n from pg_proc
   where pronamespace = 'public'::regnamespace and proname = any (helpers);
-  if n <> 6 then
-    raise exception '0047: expected exactly 6 helper overloads, found %', n;
+  if n <> 7 then
+    raise exception '0047: expected exactly 7 helper overloads, found %', n;
   end if;
   foreach f in array helper_sigs loop
     if has_function_privilege('anon', f, 'execute')
@@ -2336,6 +2423,8 @@ begin
     loc := vt_save_location(null, wh, 'A1', true);
     loc2 := vt_save_location(null, wh, 'A2', true);
     uloc := vt_save_usage_location(null, 'Probe nơi dùng 0047 ' || suffix, true);
+    loc3 := vt_save_location(null, wh, 'A3', true);
+    insert into employees (full_name) values ('0047 probe NV ' || suffix) returning id into px;
     mq := vt_save_material(jsonb_build_object(
       'code', 'P47Q-' || suffix, 'name', 'Probe vật tư', 'grp', 'VTTH', 'unit', 'Cái', 'active', true));
     mq2 := vt_save_material(jsonb_build_object(
@@ -2757,10 +2846,14 @@ begin
       jsonb_build_object('material_id', mb, 'qty', 2, 'warehouse_id', wh, 'location_id', loc, 'batch_id', bl2,
                          'asset_id', null, 'expired_confirmed', false),
       jsonb_build_object('material_id', null, 'qty', 1, 'warehouse_id', null, 'location_id', null,
-                         'batch_id', null, 'asset_id', a1, 'expired_confirmed', false),
+                         'batch_id', null, 'asset_id', a1, 'expired_confirmed', false,
+                         'return_due_on', to_char(today + 10, 'YYYY-MM-DD')),
       jsonb_build_object('material_id', mq, 'qty', 1, 'warehouse_id', wh, 'location_id', loc, 'batch_id', null,
                          'asset_id', null, 'expired_confirmed', false))));
     iss := (res ->> 'issue_id')::uuid;
+    if (select a.return_due_on from vt_assets a where a.id = a1) is distinct from today + 10 then
+      raise exception '0047: vt_create_issue did not set the Hạn trả of the asset';
+    end if;
     if jsonb_array_length(res -> 'lines') <> 4
        or (res -> 'lines' -> 0 ->> 'stock_before')::numeric <> 6
        or (res -> 'lines' -> 0 ->> 'stock_after')::numeric <> 3
@@ -2883,12 +2976,25 @@ begin
     end;
 
     -- Hoàn trả (RET-1, Q37), the repair slip, Sửa xong (RET-2).
+    msg := null;
+    begin
+      perform vt_create_return(jsonb_build_object(
+        'asset_ids', jsonb_build_array(a1), 'returned_on', to_char(today - 1, 'YYYY-MM-DD'),
+        'condition', 'good', 'warehouse_id', wh, 'location_id', loc));
+    exception when raise_exception then msg := sqlerrm;
+    end;
+    if msg is distinct from 'Ngày trả trước ngày cấp phát' then
+      raise exception '0047: vt_create_return took a return dated before the issue (%)', msg;
+    end if;
     ids := vt_create_return(jsonb_build_object(
       'asset_ids', jsonb_build_array(a1), 'returned_on', today_s, 'project_id', null,
       'returner', jsonb_build_object('employee_id', null, 'profile_id', admin_id),
       'receiver', jsonb_build_object('employee_id', null, 'profile_id', sk_id),
       'condition', 'good', 'warehouse_id', wh, 'location_id', loc, 'damage_note', null, 'repair_slip_no', null));
     ret1 := ids[1];
+    if (select a.return_due_on from vt_assets a where a.id = a1) is not null then
+      raise exception '0047: vt_create_return kept the Hạn trả of a returned asset';
+    end if;
     if cardinality(ids) <> 1
        or not exists (
          select 1 from vt_assets a
@@ -2991,6 +3097,9 @@ begin
        or not exists (select 1 from vt_returns r where r.id = ret1 and r.cancelled)
        or not exists (select 1 from vt_asset_events e where e.ref_return_id = ret1 and e.kind = 'return_cancel') then
       raise exception '0047: vt_cancel_return did not give the asset back to its holder';
+    end if;
+    if (select a.return_due_on from vt_assets a where a.id = a1) is distinct from today + 10 then
+      raise exception '0047: vt_cancel_return did not restore the Hạn trả';
     end if;
     msg := null;
     begin
@@ -3108,6 +3217,106 @@ begin
     end;
     if msg is distinct from 'Phiếu cấp phát đã huỷ' then
       raise exception '0047: vt_edit_issue edited a cancelled issue (%)', msg;
+    end if;
+
+    -- A quantity-only issue edited and cancelled; on the edit, a person kept
+    -- as stored though deactivated since, a new one refused (R-EDITPERSON).
+    res := vt_create_issue(base || jsonb_build_object(
+      'receiver', jsonb_build_object('employee_id', px, 'profile_id', null),
+      'lines', jsonb_build_array(
+        jsonb_build_object('material_id', mq, 'qty', 1, 'warehouse_id', wh, 'location_id', loc,
+                           'batch_id', null, 'asset_id', null, 'expired_confirmed', false))));
+    issq := (res ->> 'issue_id')::uuid;
+    update employees e set active = false where e.id = px;
+    res := vt_edit_issue(issq, base || jsonb_build_object(
+      'receiver', jsonb_build_object('employee_id', px, 'profile_id', null),
+      'lines', jsonb_build_array(
+        jsonb_build_object('material_id', mq, 'qty', 2, 'warehouse_id', wh, 'location_id', loc,
+                           'batch_id', null, 'asset_id', null, 'expired_confirmed', false))));
+    if vt_stock_at(mq, wh, loc, null) <> 2
+       or not exists (
+         select 1 from vt_issues i
+         where i.id = issq and i.receiver_employee_id = px and i.receiver_name = ('0047 probe NV ' || suffix)
+           and i.edited_at is not null) then
+      raise exception '0047: vt_edit_issue did not edit a quantity-only issue keeping its receiver (%)', res;
+    end if;
+    msg := null;
+    begin
+      perform vt_edit_issue(issq, base || jsonb_build_object(
+        'requester', jsonb_build_object('employee_id', px, 'profile_id', null),
+        'receiver', jsonb_build_object('employee_id', px, 'profile_id', null),
+        'lines', jsonb_build_array(
+          jsonb_build_object('material_id', mq, 'qty', 1, 'warehouse_id', wh, 'location_id', loc,
+                             'batch_id', null, 'asset_id', null, 'expired_confirmed', false))));
+    exception when raise_exception then msg := sqlerrm;
+    end;
+    if msg is distinct from 'Người đề nghị không còn hoạt động' then
+      raise exception '0047: vt_edit_issue took a new person who is no longer active (%)', msg;
+    end if;
+    perform vt_cancel_issue(issq, 'Probe huỷ');
+    if vt_stock_at(mq, wh, loc, null) <> 4
+       or not exists (select 1 from vt_issues i where i.id = issq and i.cancelled) then
+      raise exception '0047: vt_cancel_issue did not cancel a quantity-only issue';
+    end if;
+
+    -- An issue of one asset without a material (B8): edited, then released
+    -- only into a place still in use (B27).
+    a5 := vt_save_asset(jsonb_build_object(
+      'mgmt_code', 'P47-A5-' || suffix, 'material_id', null, 'name', 'Probe máy không mã',
+      'warehouse_id', wh, 'location_id', loc3));
+    res := vt_create_issue(base || jsonb_build_object('lines', jsonb_build_array(
+      jsonb_build_object('material_id', null, 'qty', 1, 'warehouse_id', null, 'location_id', null,
+                         'batch_id', null, 'asset_id', a5, 'expired_confirmed', false))));
+    issa := (res ->> 'issue_id')::uuid;
+    if (res -> 'lines' -> 0 ->> 'stock_before')::numeric <> 1
+       or (res -> 'lines' -> 0 ->> 'stock_after')::numeric <> 0
+       or (res -> 'lines' -> 0 ->> 'outside_budget')::boolean then
+      raise exception '0047: vt_create_issue did not count an asset without a material (%)', res;
+    end if;
+    perform vt_edit_issue(issa, base || jsonb_build_object('note', 'probe a5', 'lines', jsonb_build_array(
+      jsonb_build_object('material_id', null, 'qty', 1, 'warehouse_id', null, 'location_id', null,
+                         'batch_id', null, 'asset_id', a5, 'expired_confirmed', false))));
+    if (select count(*) from vt_issue_lines l where l.issue_id = issa and l.cancelled) <> 1
+       or not exists (
+         select 1 from vt_issue_lines l
+         where l.issue_id = issa and not l.cancelled and l.asset_id = a5 and l.location_id = loc3)
+       or not exists (select 1 from vt_assets a where a.id = a5 and a.status = 'issued') then
+      raise exception '0047: vt_edit_issue did not edit an issue of an asset without a material';
+    end if;
+    perform vt_save_location(loc3, wh, 'A3', false);
+    msg := null;
+    begin
+      perform vt_cancel_issue(issa, 'Probe huỷ');
+    exception when raise_exception then msg := sqlerrm;
+    end;
+    if msg is distinct from 'Vị trí đã ngưng sử dụng' then
+      raise exception '0047: vt_cancel_issue put an asset back into a stopped location (%)', msg;
+    end if;
+    perform vt_save_location(loc3, wh, 'A3', true);
+    perform vt_cancel_issue(issa, 'Probe huỷ');
+    if not exists (
+      select 1 from vt_assets a where a.id = a5 and a.status = 'in_stock' and a.location_id = loc3
+    ) then
+      raise exception '0047: vt_cancel_issue did not put the asset without a material back';
+    end if;
+
+    -- Mã VTTB: set on a clean asset, fixed once the asset was received.
+    a4 := vt_save_asset(jsonb_build_object(
+      'mgmt_code', 'P47-A6-' || suffix, 'material_id', null, 'name', 'Probe máy 6', 'warehouse_id', wh));
+    perform vt_save_asset(jsonb_build_object(
+      'id', a4, 'mgmt_code', 'P47-A6-' || suffix, 'material_id', ma, 'name', 'Probe máy 6',
+      'warehouse_id', wh));
+    if not exists (select 1 from vt_assets a where a.id = a4 and a.material_id = ma) then
+      raise exception '0047: vt_save_asset did not set the Mã VTTB of a clean asset';
+    end if;
+    msg := null;
+    begin
+      perform vt_save_asset(jsonb_build_object(
+        'id', a2, 'mgmt_code', 'P47-A2-' || suffix, 'material_id', null, 'name', 'Probe CCDC'));
+    exception when raise_exception then msg := sqlerrm;
+    end;
+    if msg is distinct from 'Tài sản đã có phát sinh, không đổi được Mã VTTB' then
+      raise exception '0047: vt_save_asset changed the Mã VTTB of a received asset (%)', msg;
     end if;
 
     -- As the Thủ kho: Thanh lý (B28), the asset register (AST-1, B8).
