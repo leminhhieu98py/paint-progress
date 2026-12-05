@@ -1,6 +1,7 @@
 import { APP_BASE_PATH } from '../../../config'
 import { codeKey } from '../../../domain/vattu/text'
 import { foldForSearch } from '../../../lib/search'
+import { traceHref } from '../components/traceHref'
 import { compareVt } from '../components/vtCompare'
 import type { TraceData, TraceMasters } from './traceModel'
 
@@ -128,17 +129,7 @@ export function pickHit(hits: readonly TraceHit[], query: string): TraceHit | nu
   return null
 }
 
-/** What a trace link names: `?code=`, `?project=`, `?batch=` (with the material's `code`), `?asset=`. */
-export interface TraceLink { code?: string; project?: string; batch?: string; asset?: string }
-
-export function traceHref(link: TraceLink): string {
-  const params = new URLSearchParams()
-  for (const k of ['batch', 'asset', 'project', 'code'] as const) {
-    const v = link[k]
-    if (v !== undefined) params.set(k, v)
-  }
-  return `${APP_BASE_PATH}/vat-tu/truy-xuat?${params.toString()}`
-}
+export { traceHref, type TraceLinkTo } from '../components/traceHref'
 
 /** Đề xuất mua searched for a phiếu or YCXK number. */
 export function requestsHref(number: string): string {

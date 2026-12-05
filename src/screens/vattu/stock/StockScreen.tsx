@@ -19,6 +19,7 @@ import { ExportButton } from '../components/ExportButton'
 import { MaterialImage } from '../components/MaterialImage'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
 import { CountView } from './CountView'
@@ -111,7 +112,10 @@ export function StockScreen() {
       fixed: 'left',
       render: (_v, r) => <MaterialImage path={r.material?.imagePath ?? null} version={r.material?.updatedAt} size={40} alt="" />,
     },
-    { title: 'Mã', key: 'code', render: (_v, r) => r.material?.code ?? MISSING },
+    {
+      title: 'Mã', key: 'code',
+      render: (_v, r) => (r.material === null ? MISSING : <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink>),
+    },
     { title: 'Tên', key: 'name', render: (_v, r) => r.material?.name ?? NO_CODE_LABEL },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => r.material?.unit ?? MISSING },
     { title: 'Tồn xưởng', key: 'stock', align: 'center', render: (_v, r) => formatQty(r.stock) },
@@ -137,8 +141,11 @@ export function StockScreen() {
   ]
 
   const projectColumns: ColumnsType<ProjectStockRow> = [
-    { title: 'Dự án', key: 'project', fixed: 'left', render: (_v, r) => r.project },
-    { title: 'Mã', key: 'code', render: (_v, r) => r.material.code },
+    {
+      title: 'Dự án', key: 'project', fixed: 'left',
+      render: (_v, r) => <VtTraceLink to={{ project: r.projectCode }}>{r.project}</VtTraceLink>,
+    },
+    { title: 'Mã', key: 'code', render: (_v, r) => <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink> },
     { title: 'Tên', key: 'name', render: (_v, r) => r.material.name },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => r.material.unit },
     { title: 'Đã đề xuất', key: 'requested', align: 'center', render: (_v, r) => formatQty(r.requested) },

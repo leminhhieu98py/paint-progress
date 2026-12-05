@@ -22,6 +22,7 @@ import { useFieldPhone } from '../../gs/fieldSections'
 import { ExportButton } from '../components/ExportButton'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { compareVt } from '../components/vtCompare'
 import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
@@ -246,7 +247,10 @@ export function RequestsScreen() {
     {
       title: 'Dự án',
       key: 'project',
-      render: lineCell((r) => text(projectLabel(r.project)), (g) => text(projectLabel(g.project))),
+      render: lineCell(
+        (r) => (r.project === null ? text(null) : <VtTraceLink to={{ project: r.project.code }}>{projectLabel(r.project)}</VtTraceLink>),
+        (g) => text(projectLabel(g.project)),
+      ),
     },
     {
       title: 'Ngày đề xuất',
@@ -259,7 +263,10 @@ export function RequestsScreen() {
       key: 'approver',
       render: lineCell((r) => text(r.request.approverName), (g) => text(g.request.approverName)),
     },
-    { title: 'Mã', key: 'code', render: lineCell((r) => text(r.material?.code ?? null)) },
+    {
+      title: 'Mã', key: 'code',
+      render: lineCell((r) => (r.material === null ? text(null) : <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink>)),
+    },
     {
       title: 'Tên',
       key: 'name',

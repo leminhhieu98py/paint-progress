@@ -101,6 +101,11 @@ describe('IssuesScreen on a desktop (ISS-5)', () => {
       expect(within(x1).getByText(t)).toBeInTheDocument()
     }
     expect(within(row('KH-01')).getByText('Máy khoan')).toBeInTheDocument()
+    const href = (r: HTMLElement, name: string) => within(r).getByRole('link', { name }).getAttribute('href')
+    expect(href(x1, 'SON01')).toBe('/vat-tu/truy-xuat?code=SON01')
+    expect(href(x1, 'L-01 · HSD 31/03/2027')).toBe('/vat-tu/truy-xuat?batch=L-01&code=SON01')
+    expect(href(x1, 'Lạc Đà Vàng (LDV)')).toBe('/vat-tu/truy-xuat?project=LDV')
+    expect(href(row('KH-01'), 'KH-01')).toBe('/vat-tu/truy-xuat?asset=KH-01')
     expect(within(row('03/12/2026')).getByText('Đã sửa')).toBeInTheDocument()
     expect(within(row('02/12/2026')).getByText('Đã huỷ')).toBeInTheDocument()
   })

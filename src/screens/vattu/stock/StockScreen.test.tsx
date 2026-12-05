@@ -110,6 +110,7 @@ describe('StockScreen on a desktop (STK-6)', () => {
     expect(within(paint).getByText('Batch hết hạn')).toBeInTheDocument()
     expect(within(paint).getByText('1.200.000')).toBeInTheDocument()
     expect(within(bolt).getAllByRole('cell')[9]).toHaveTextContent('20')
+    expect(within(bolt).getByRole('link', { name: 'VT01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?code=VT01')
     expect(screen.getByText('mã còn tồn')).toBeInTheDocument()
     expect(screen.getByText('1.200.000 đ')).toBeInTheDocument()
     expect(screen.getByText('mã chưa có đơn giá')).toBeInTheDocument()
@@ -120,11 +121,12 @@ describe('StockScreen on a desktop (STK-6)', () => {
     renderScreen()
     await waitFor(() => expect(codes()).toHaveLength(3))
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: /mở rộng|expand/i }))
-    expect(await screen.findByText('Lô L-01')).toBeInTheDocument()
-    const batchRow = screen.getByText('Lô L-01').closest('tr') as HTMLElement
+    const batchLink = await screen.findByRole('link', { name: 'L-01' })
+    expect(batchLink).toHaveAttribute('href', '/vat-tu/truy-xuat?batch=L-01&code=SON01')
+    const batchRow = batchLink.closest('tr') as HTMLElement
     expect(within(batchRow).getByText('01/12/2026')).toBeInTheDocument()
     expect(within(batchRow).getByText('Hết hạn')).toBeInTheDocument()
-    const later = screen.getByText('Lô L-02').closest('tr') as HTMLElement
+    const later = screen.getByRole('link', { name: 'L-02' }).closest('tr') as HTMLElement
     expect(within(later).getByText('178 ngày')).toBeInTheDocument()
     expect(screen.getByText('Kệ 1')).toBeInTheDocument()
   })
@@ -149,6 +151,7 @@ describe('StockScreen on a desktop (STK-6)', () => {
     await waitFor(() => expect(bodyRows()).toHaveLength(2))
     const cells = bodyRows().map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent))
     expect(cells[0]).toEqual(['Lạc Đà Vàng (LDV)', 'KHOAN', 'Máy khoan', 'Cái', '2', '2', '1', '1'])
+    expect(within(bodyRows()[0]).getByRole('link', { name: 'Lạc Đà Vàng (LDV)' })).toHaveAttribute('href', '/vat-tu/truy-xuat?project=LDV')
     expect(cells[1].at(-1)).toBe('28')
   })
 

@@ -1,5 +1,6 @@
 import { renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { material, project, SETTINGS } from '../../../domain/vattu/__fixtures__/context'
@@ -120,30 +121,32 @@ afterEach(() => {
 
 describe('BudgetScreen (VT-BUD)', () => {
   it('shows Toàn xưởng by material with §4 columns, workshop stock and alerts, and the copyright', async () => {
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(cellTexts(0)).toEqual(['VT001', 'VT002', 'VT003']))
     const son = within(bodyRows()[1]).getAllByRole('cell').map((c) => c.textContent)
     // Mã, Tên, ĐVT, Dự trù, Đã đề xuất, % đề xuất, Đã giao, Chưa giao, Đã cấp phát, % sử dụng, Budget còn lại, Tồn kho (dự án), Nhu cầu mua thêm, Tồn kho xưởng
     expect(son.slice(0, 14)).toEqual(['VT002', 'Sơn lót epoxy', 'Lít', '15', '13', '86,7%', '11', '2', '11', '73,3%', '2', '3', '2', '7'])
     expect(within(bodyRows()[1]).getByText('Vượt Budget')).toBeInTheDocument()
+    expect(within(bodyRows()[1]).getByRole('link', { name: 'VT002' })).toHaveAttribute('href', '/vat-tu/truy-xuat?code=VT002')
     expect(within(bodyRows()[0]).getByText('Tồn kho dưới ngưỡng')).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Mã dự án' })).toBeNull()
     expect(screen.getByText(COPYRIGHT)).toBeInTheDocument()
   })
 
   it('switches to Theo dự án: one row per project and material with its note', async () => {
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     await chooseOption('Xem', 'Theo dự án')
     expect(cellTexts(0)).toEqual(['P1', 'P1', 'P2', 'P2'])
     expect(cellTexts(1)).toEqual(['VT001', 'VT002', 'VT002', 'VT003'])
     expect(within(bodyRows()[1]).getByText('đợt 1')).toBeInTheDocument()
+    expect(within(bodyRows()[0]).getByRole('link', { name: 'P1' })).toHaveAttribute('href', '/vat-tu/truy-xuat?project=P1')
     // No budget line: "-" for the budget and its percentages.
     expect(within(bodyRows()[3]).getAllByRole('cell')[4]).toHaveTextContent('-')
   })
 
   it('sums the strip over the rows shown, in VND without unpriced codes, with the Vượt budget and Dưới ngưỡng counts', async () => {
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     expect(card('Tổng budget')).toHaveTextContent('1.540')
     expect(within(card('Tổng budget')).getByTestId('stat-sub')).toHaveTextContent('1.540 VND')
@@ -167,7 +170,7 @@ describe('BudgetScreen (VT-BUD)', () => {
   })
 
   it('shows quantities in the unit when one material is shown (R-UNITS)', async () => {
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     await userEvent.type(screen.getByRole('textbox', { name: 'Tìm mã hoặc tên vật tư' }), 'gang tay')
     await waitFor(() => expect(cellTexts(0)).toEqual(['VT003']))
@@ -178,7 +181,7 @@ describe('BudgetScreen (VT-BUD)', () => {
   })
 
   it('filters by phase, group, alerts and project as they change', async () => {
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     await chooseOption('Xem', 'Theo dự án')
     await chooseOption('Giai đoạn', 'Đang thi công')
@@ -198,7 +201,7 @@ describe('BudgetScreen (VT-BUD)', () => {
   it('gives read-only roles no write control, but the line history (AC-2)', async () => {
     for (const r of ['gs', 'viewer', 'storekeeper'] as Role[]) {
       role.value = r
-      const { unmount } = renderApp(<BudgetScreen />)
+      const { unmount } = renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
       await waitFor(() => expect(bodyRows()).toHaveLength(3))
       await chooseOption('Xem', 'Theo dự án')
       expect(screen.queryByRole('button', { name: /Nhập Budget/ })).toBeNull()
@@ -212,7 +215,7 @@ describe('BudgetScreen (VT-BUD)', () => {
 
   it('lets the admin edit a line in its row, then reads the figures again', async () => {
     api.updateBudgetLine.mockResolvedValue(undefined)
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     await chooseOption('Xem', 'Theo dự án')
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: 'Sửa dự trù' }))
@@ -235,7 +238,7 @@ describe('BudgetScreen (VT-BUD)', () => {
 
   it('shows the server refusal as it is', async () => {
     api.updateBudgetLine.mockRejectedValue(new Error('Chỉ admin được thực hiện thao tác này'))
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     await chooseOption('Xem', 'Theo dự án')
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: 'Sửa dự trù' }))
@@ -251,7 +254,7 @@ describe('BudgetScreen (VT-BUD)', () => {
       entry('h1', 'import_plan', null, 8, '2026-11-01T02:00:00Z'),
       entry('h2', 'edit', 8, 10, '2026-12-01T02:00:00Z'),
     ])
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     await chooseOption('Xem', 'Theo dự án')
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: 'Lịch sử dự trù' }))
@@ -267,7 +270,7 @@ describe('BudgetScreen (VT-BUD)', () => {
   })
 
   it('reads the figures of the time range for the rows and the trends, while alerts stay all-time', async () => {
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     const [from, to] = screen.getAllByPlaceholderText(/Từ ngày|Đến ngày/)
     await userEvent.click(from)
@@ -287,7 +290,7 @@ describe('BudgetScreen (VT-BUD)', () => {
   })
 
   it('exports the rows shown with the view columns', async () => {
-    renderApp(<BudgetScreen />)
+    renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     await chooseOption('Nhóm', 'VTTH Sơn')
     await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))

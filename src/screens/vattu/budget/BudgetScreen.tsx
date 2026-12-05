@@ -22,6 +22,7 @@ import { ExportButton } from '../components/ExportButton'
 import { VtImportFlow } from '../components/VtImportFlow'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { VtQtyInput } from '../components/VtQtyInput'
 import { budgetSpec } from '../imports/budgetImport'
 import { useVtCan } from '../useVtCan'
@@ -141,13 +142,15 @@ export function BudgetScreen() {
       title: 'Mã dự án',
       key: 'project',
       fixed: phone ? ('left' as const) : undefined,
-      render: (_v: unknown, r: BudgetRow) => <span title={r.project?.name}>{r.project?.code ?? MISSING}</span>,
+      render: (_v: unknown, r: BudgetRow) => (r.project === null ? MISSING : (
+        <span title={r.project.name}><VtTraceLink to={{ project: r.project.code }}>{r.project.code}</VtTraceLink></span>
+      )),
     }] : []),
     {
       title: 'Mã vật tư',
       key: 'code',
       fixed: phone && !projectView ? 'left' : undefined,
-      render: (_v, r) => r.material.code,
+      render: (_v, r) => <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink>,
     },
     { title: 'Tên', key: 'name', render: (_v, r) => r.material.name },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => r.material.unit },

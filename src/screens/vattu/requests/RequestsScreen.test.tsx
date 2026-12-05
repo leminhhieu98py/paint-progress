@@ -108,6 +108,8 @@ describe('RequestsScreen table (PDX-4)', () => {
       expect(within(l1).getByText(text)).toBeInTheDocument()
     }
     expect(within(rowOf('003.010.006.025')).getByText('Giao thiếu (đóng)')).toBeInTheDocument()
+    expect(within(l1).getByRole('link', { name: 'VT01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?code=VT01')
+    expect(within(l1).getByRole('link', { name: 'Lạc Đà Vàng (LDV)' })).toHaveAttribute('href', '/vat-tu/truy-xuat?project=LDV')
     const facts = screen.getByTestId('key-facts')
     expect(within(facts).getByText('3')).toBeInTheDocument()
     expect(within(facts).getByText('dòng trễ')).toBeInTheDocument()
