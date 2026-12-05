@@ -118,6 +118,10 @@ export function parseAssets(wb: VtWorkbook, ctx: VtImportContext): VtParseResult
       }
       if (holder === null && !ctx.isAdmin) errors.push({ row, message: `người ${holderName ?? holderCode} chưa có trong Nhân lực` })
     }
+    // Issued to nobody on no project: the server cannot place it either.
+    if (!kx && returnedOn === null && holderCode === null && holderName === null && projectText === null) {
+      errors.push({ row, message: 'thiếu người nhận và dự án' })
+    }
     if (mgmtCode !== null) {
       const first = noteFirst(seen, codeKey(mgmtCode), row)
       if (first !== null) errors.push({ row, message: `Mã quản lý ${mgmtCode} lặp ở dòng ${first}, ${row}` })

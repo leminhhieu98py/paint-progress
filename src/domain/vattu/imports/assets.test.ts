@@ -139,4 +139,14 @@ describe('parseAssets', () => {
     const keeper = { ...ctx, isAdmin: false, people: [person('employee', 'MC999 - Phạm Ngọc Trường')] }
     expect(parseAssets(wb(rows), keeper).errors).toEqual([3, 4].map((row) => ({ row, message: 'người Phạm Ngọc Trường chưa có trong Nhân lực' })))
   })
+
+  it('refuses an issued asset with neither holder nor project, as the server does', () => {
+    const rows = DIM_MMTB.rows.slice(0, 4).map((x) => [...x])
+    for (const r of [rows[1], rows[3]]) {
+      r[17] = null
+      r[18] = null
+    }
+    rows[3][20] = null
+    expect(parseAssets(wb(rows), ctx).errors).toEqual([{ row: 4, message: 'thiếu người nhận và dự án' }])
+  })
 })
