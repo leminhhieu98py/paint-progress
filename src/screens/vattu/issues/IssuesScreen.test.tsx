@@ -108,6 +108,9 @@ describe('IssuesScreen on a desktop (ISS-5)', () => {
     expect(href(row('KH-01'), 'KH-01')).toBe('/vat-tu/truy-xuat?asset=KH-01')
     expect(within(row('03/12/2026')).getByText('Đã sửa')).toBeInTheDocument()
     expect(within(row('02/12/2026')).getByText('Đã huỷ')).toBeInTheDocument()
+    // Who recorded it and when (final review M-1).
+    expect(within(x1).getByText('Linh')).toBeInTheDocument()
+    expect(within(x1).getByText('07:00 01/12/2026')).toBeInTheDocument()
   })
 
   it('gives the reason of a cancel on its Đã huỷ pill', async () => {
@@ -124,9 +127,14 @@ describe('IssuesScreen on a desktop (ISS-5)', () => {
     await waitFor(() => expect(screen.queryByText('L-01 · HSD 31/03/2027')).toBeNull())
     await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
     await waitFor(() => expect(exportXlsx).toHaveBeenCalledTimes(1))
-    const arg = exportXlsx.mock.calls[0][0] as { rows: Array<{ key: string }>; columns: Array<{ header: string }> }
+    const arg = exportXlsx.mock.calls[0][0] as {
+      rows: Array<{ key: string }>
+      columns: Array<{ header: string; value: (r: unknown) => unknown }>
+    }
     expect(arg.rows.map((r) => r.key)).toEqual(['x2'])
     expect(arg.columns.map((c) => c.header)).toContain('Tồn trước')
+    const value = (h: string) => arg.columns.find((c) => c.header === h)?.value(arg.rows[0])
+    expect([value('Người ghi'), value('Ghi lúc')]).toEqual(['Linh', '07:00 01/12/2026'])
   })
 
   it('lets the admin cancel an issue with a reason (ISS-4)', async () => {

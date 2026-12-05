@@ -4,6 +4,7 @@ import {
   ASSET_STATUS_LABEL, CONDITION_LABEL, LINE_STATUS_TONE, MISSING, formatDay, formatLate, formatQty,
 } from '../../../domain/vattu/format'
 import type { AssetStatus, Batch, Material, VtProject } from '../../../domain/vattu/types'
+import { formatDateTimeVN } from '../../../lib/format'
 import { AlertTag } from '../components/AlertTag'
 import {
   projectLabel, type AlertRow, type AssetLine, type DeliveryRow, type IssueRow, type RequestRow, type ReturnBucket,
@@ -121,6 +122,8 @@ export function issueColumns(scope: ListScope): ColumnsType<IssueRow> {
       render: (_, r) => (r.asset !== null ? assetLink(r.asset.mgmtCode) : batchLink(r.batch, r.material)),
     },
     { title: 'Lấy từ', key: 'place', render: (_, r) => text(r.place) },
+    { title: 'Người ghi', key: 'createdBy', render: (_, r) => text(r.issue.createdByName) },
+    { title: 'Ghi lúc', key: 'createdAt', align: 'center', render: (_, r) => formatDateTimeVN(r.issue.createdAt) || MISSING },
   ]
 }
 

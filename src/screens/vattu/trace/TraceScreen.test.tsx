@@ -115,6 +115,9 @@ describe('TraceScreen by code (TRC-1, AC-8)', () => {
     for (const text of ['Dự án Một (DA001)', '120', 'Nguyễn Đề Nghị', 'Thủ Kho', 'Phạm Nhận', 'Block B1', 'LOT-A', 'Kho A / Kệ 1']) {
       expect(within(i1).getByText(text)).toBeInTheDocument()
     }
+    // Who recorded the issue and when (final review M-1).
+    expect(within(i1).getByText('Linh')).toBeInTheDocument()
+    expect(within(i1).getByText('09:00 01/10/2026')).toBeInTheDocument()
 
     expect(within(card('6. Hoàn trả')).getByText('Chưa có phiếu trả')).toBeInTheDocument()
 

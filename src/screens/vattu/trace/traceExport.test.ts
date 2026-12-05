@@ -30,6 +30,7 @@ describe('traceSheets (the Excel export of every trace, one sheet per block)', (
     ])
     expect(cells(find(sheets, 'Cấp phát'))?.at(-1)).toEqual([
       '2026-11-02', 'Dự án Một (DA001)', 120, 'Nguyễn Đề Nghị', 'Thủ Kho', 'Phạm Nhận', 'Block B1', 'LOT-A', null, 'Kho A / Kệ 1',
+      'Linh', '09:00 01/10/2026',
     ])
     expect(cells(find(sheets, 'Tồn kho'))).toEqual([
       ['Kho A / Kệ 1', 'LOT-A', '2027-09-01', 80], ['Kho A / Kệ 2', 'LOT-B', '2026-12-20', 70], ['Kho B', 'LOT-A', '2027-09-01', 30],
@@ -54,6 +55,8 @@ describe('traceSheets (the Excel export of every trace, one sheet per block)', (
     ])
     expect(cells(sheets[0])?.find((r) => r[0] === 'VT001')).toEqual(['VT001', 'Sơn lót epoxy', 'Lít', 500, 300, 0.6, 300, 0, 120, 0, 0.24, 200, 180, 200])
     expect(headers(find(sheets, 'Cấp phát'))?.slice(0, 4)).toEqual(['Ngày cấp', 'Mã', 'Tên', 'ĐVT'])
+    expect(headers(find(sheets, 'Cấp phát'))?.slice(-2)).toEqual(['Người ghi', 'Ghi lúc'])
+    expect(cells(find(sheets, 'Cấp phát'))?.[0].slice(-2)).toEqual(['Linh', '09:00 01/10/2026'])
   })
 
   it('batch trace: Nhật ký lô, its stock and issues; asset trace: Lịch sử', () => {

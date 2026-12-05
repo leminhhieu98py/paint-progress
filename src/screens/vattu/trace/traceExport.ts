@@ -4,6 +4,7 @@ import {
   ASSET_STATUS_LABEL, CONDITION_LABEL, GROUP_LABEL, MOVEMENT_LABEL, formatLate, formatQty,
 } from '../../../domain/vattu/format'
 import type { DayKey, Material, VtProject } from '../../../domain/vattu/types'
+import { formatDateTimeVN } from '../../../lib/format'
 import type { VtExportColumn, VtSheet } from '../../../lib/vattu/export'
 import { BUCKET_LABEL, alertDetail } from './traceColumns'
 import {
@@ -88,6 +89,8 @@ function issueSheet(title: string, rows: IssueRow[], scope: Scope, day: DayCell)
     { header: 'Lô', value: (r) => r.batch?.batchNo ?? null, width: 16 },
     { header: 'Mã quản lý', value: (r) => r.asset?.mgmtCode ?? null, width: 16 },
     { header: 'Lấy từ', value: (r) => r.place, width: 22 },
+    { header: 'Người ghi', value: (r) => r.issue.createdByName, width: 22 },
+    { header: 'Ghi lúc', value: (r) => formatDateTimeVN(r.issue.createdAt) || null, width: 18 },
   ], rows)
 }
 
