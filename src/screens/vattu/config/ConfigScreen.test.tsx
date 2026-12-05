@@ -55,6 +55,24 @@ vi.mock('../../../lib/vattu/image', () => ({ resizeToJpeg: (b: Blob) => resize(b
 const listEmployees = vi.hoisted(() => vi.fn())
 vi.mock('../../../lib/employeesApi', () => ({ listEmployees: (all: boolean) => listEmployees(all) }))
 
+const buildXlsx = vi.hoisted(() => vi.fn())
+const download = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/vattu/export', async (original) => ({
+  ...(await original<typeof import('../../../lib/vattu/export')>()),
+  buildVtTableXlsx: (i: unknown) => buildXlsx(i),
+}))
+vi.mock('../../../lib/projectReport', () => ({ downloadWorkbook: (_b: Blob, name: string) => download(name) }))
+
+/** The rows of the one export built so far, as its columns write them. */
+async function exported(): Promise<{ headers: string[]; cells: unknown[][] }> {
+  await waitFor(() => expect(buildXlsx).toHaveBeenCalledTimes(1))
+  const { columns, rows } = buildXlsx.mock.calls[0][0] as {
+    columns: Array<{ header: string; value: (r: unknown) => unknown }>
+    rows: unknown[]
+  }
+  return { headers: columns.map((c) => c.header), cells: rows.map((r) => columns.map((c) => c.value(r))) }
+}
+
 const tab = (name: string) => userEvent.click(screen.getByRole('tab', { name }))
 const panel = () => document.querySelector('.ant-tabs-tabpane-active') as HTMLElement
 
@@ -76,6 +94,8 @@ beforeEach(() => {
   api.listBatches.mockResolvedValue([])
   api.listRequests.mockResolvedValue([])
   listEmployees.mockReset().mockResolvedValue([])
+  buildXlsx.mockReset().mockResolvedValue(new Blob(['x']))
+  download.mockReset()
 })
 afterEach(() => restore())
 
@@ -173,6 +193,25 @@ describe('ConfigScreen (VT-CFG)', () => {
     await userEvent.type(within(panel()).getByRole('textbox', { name: 'Tên vị trí mới' }), 'Kệ B')
     await userEvent.click(within(panel()).getByRole('button', { name: 'Thêm vị trí' }))
     await waitFor(() => expect(api.saveLocation).toHaveBeenCalledWith({ name: 'Kệ B', active: true, warehouseId: 'w:KXDVTH' }))
+  })
+
+  it('exports the warehouses with their locations, in their order (final review I-2)', async () => {
+    renderApp(<ConfigScreen />)
+    await tab('Kho & vị trí')
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Xuất Excel' }))
+    expect(await exported()).toEqual({
+      headers: ['Kho', 'Trạng thái kho', 'Vị trí', 'Trạng thái vị trí'],
+      cells: [['KXDVTH', 'Đang dùng', 'Kệ A', 'Đang dùng'], ['Kho CAM 1', 'Đang dùng', null, null]],
+    })
+    expect(download).toHaveBeenCalledWith(expect.stringMatching(/^KhoViTri_\d{8}\.xlsx$/))
+  })
+
+  it('exports the usage locations (final review I-2)', async () => {
+    renderApp(<ConfigScreen />)
+    await tab('Vị trí sử dụng')
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Xuất Excel' }))
+    expect(await exported()).toEqual({ headers: ['Vị trí sử dụng', 'Trạng thái'], cells: [['Xưởng 1', 'Đang dùng']] })
+    expect(download).toHaveBeenCalledWith(expect.stringMatching(/^ViTriSuDung_\d{8}\.xlsx$/))
   })
 
   it('adds a usage location', async () => {

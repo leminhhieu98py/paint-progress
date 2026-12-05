@@ -1,6 +1,6 @@
 import { calcRow, orderedOpen, pendingDelivery, shortage, stockByMaterial, totalValue, valueOf } from '../../../domain/vattu/calc'
 import { daysBetween } from '../../../domain/vattu/dates'
-import { GROUP_LABEL } from '../../../domain/vattu/format'
+import { ASSET_STATUS_LABEL, GROUP_LABEL } from '../../../domain/vattu/format'
 import type {
   Asset, Batch, DayKey, LineProgress, Location, Material, MaterialGroup, ProjectFigures, RequestLine, StockRow,
   VtProject, Warehouse,
@@ -402,5 +402,65 @@ export const PROJECT_STOCK_EXPORT_COLUMNS: VtExportColumn<ProjectStockRow>[] = [
   { header: 'Đã đề xuất', value: (r) => r.requested },
   { header: 'Đã cấp phát', value: (r) => r.issued },
   { header: 'Hoàn trả', value: (r) => r.returned },
-  { header: 'Tồn theo dự án', value: (r) => r.projectStock },
+  { header: 'Tồn kho (dự án)', value: (r) => r.projectStock },
 ]
+
+/** One line of the export's detail sheet: a stock row of a place, or the count of an asset state there. */
+export interface StockDetailLine {
+  key: string
+  material: Material | null
+  warehouse: string
+  place: string
+  batch: Batch | undefined
+  /** The asset state the line counts; null for a quantity row. */
+  assets: 'in_stock' | 'repair' | null
+  qty: number
+}
+
+/**
+ * The rows shown, opened up as StockDetail opens one (final review M-4):
+ * kho → vị trí → lô with its quantity, then the assets Trong kho and Chờ
+ * sửa of each place. A warehouse filter has already narrowed the rows.
+ */
+export function stockDetailLines(rows: readonly StockMaterialRow[]): StockDetailLine[] {
+  return rows.flatMap((r) => r.warehouses.flatMap((w) => w.places.flatMap((p) => {
+    const base = { material: r.material, warehouse: w.name, place: p.label }
+    return [
+      ...p.batches.map((b) => ({ ...base, key: `${r.key}|${b.key}`, batch: b.batch, assets: null, qty: b.qty })),
+      ...(p.inStock > 0 ? [{ ...base, key: `${r.key}|${p.key}|in_stock`, batch: undefined, assets: 'in_stock' as const, qty: p.inStock }] : []),
+      ...(p.repair > 0 ? [{ ...base, key: `${r.key}|${p.key}|repair`, batch: undefined, assets: 'repair' as const, qty: p.repair }] : []),
+    ]
+  })))
+}
+
+/** The detail sheet of the "Theo vật tư" export; `dayCell` is the export helper's `vtDayCell`, loaded with it. */
+export function stockDetailExportColumns(dayCell: (d: DayKey | null) => Date | null): VtExportColumn<StockDetailLine>[] {
+  return [
+    { header: 'Mã VTTB', value: (l) => l.material?.code ?? NO_CODE_LABEL, width: 18 },
+    { header: 'Tên TTTB', value: (l) => l.material?.name ?? null, width: 40 },
+    { header: 'Đơn vị', value: (l) => l.material?.unit ?? null },
+    { header: 'Kho', value: (l) => l.warehouse, width: 20 },
+    { header: 'Vị trí', value: (l) => l.place, width: 20 },
+    {
+      header: 'Lô / Tài sản',
+      value: (l) => (l.assets !== null ? `Tài sản ${ASSET_STATUS_LABEL[l.assets]}` : l.batch?.batchNo ?? null),
+      width: 20,
+    },
+    { header: 'NSX', value: (l) => dayCell(l.batch?.mfgDate ?? null) },
+    { header: 'HSD', value: (l) => dayCell(l.batch?.expiryDate ?? null) },
+    { header: 'Tồn', value: (l) => l.qty },
+  ]
+}
+
+/** The export of "Kiểm kê" under its filters (final review I-2): the book quantity of each row shown. */
+export function countExportColumns(dayCell: (d: DayKey | null) => Date | null): VtExportColumn<CountRow>[] {
+  return [
+    { header: 'Mã VTTB', value: (r) => r.material.code, width: 18 },
+    { header: 'Tên TTTB', value: (r) => r.material.name, width: 40 },
+    { header: 'Kho / Vị trí', value: (r) => r.place, width: 24 },
+    { header: 'Lô', value: (r) => r.batch?.batchNo ?? null, width: 16 },
+    { header: 'HSD', value: (r) => dayCell(r.batch?.expiryDate ?? null) },
+    { header: 'Tồn sổ sách', value: (r) => r.qty },
+    { header: 'Đơn vị', value: (r) => r.material.unit },
+  ]
+}

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { vtDayCell } from '../../../lib/vattu/export'
 import type { LineProgress, RequestLine } from '../../../domain/vattu/types'
 import {
-  DEFAULT_STOCK_FILTERS, buildCountRows, buildProjectStockRows, buildStockRows, filterCountRows, filterProjectStockRows,
-  filterStockRows, stockFacts, stockFilterCount, type StockInput,
+  DEFAULT_STOCK_FILTERS, buildCountRows, buildProjectStockRows,
+  buildStockRows, filterCountRows, filterProjectStockRows, filterStockRows, countExportColumns, stockDetailExportColumns, stockDetailLines, stockFacts, stockFilterCount,
+  type StockInput,
 } from './stockRows'
 import { asset, batch, figures, location, material, project, stockRow, warehouse } from './stockFixtures'
 
@@ -112,6 +114,37 @@ describe('buildStockRows (STK-6)', () => {
   })
 })
 
+describe('stockDetailLines (final review M-4: the Tồn kho export detail sheet)', () => {
+  const columns = stockDetailExportColumns(vtDayCell)
+  const cells = (rows: ReturnType<typeof buildStockRows>) => stockDetailLines(rows).map((l) => columns.map((c) => c.value(l)))
+  const day = (s: string) => new Date(`${s}T00:00:00.000Z`)
+
+  it('writes kho → vị trí → lô (NSX, HSD, tồn) and the asset states of the rows shown', () => {
+    expect(columns.map((c) => c.header)).toEqual([
+      'Mã VTTB', 'Tên TTTB', 'Đơn vị', 'Kho', 'Vị trí', 'Lô / Tài sản', 'NSX', 'HSD', 'Tồn',
+    ])
+    const rows = buildStockRows(input())
+    const paint = rows.filter((r) => r.material?.code === 'SON01' || r.material?.code === 'KHOAN')
+    expect(cells(paint)).toEqual([
+      ['KHOAN', 'Tên KHOAN', 'Cái', 'Kho A', '(Không có vị trí)', 'Tài sản Chờ sửa', null, null, 1],
+      ['KHOAN', 'Tên KHOAN', 'Cái', 'Kho A', 'Kệ 1', 'Tài sản Trong kho', null, null, 1],
+      ['SON01', 'Tên SON01', 'Lít', 'Kho A', 'Kệ 1', 'L-01', day('2026-01-01'), day('2026-12-01'), 2],
+      ['SON01', 'Tên SON01', 'Lít', 'Kho A', 'Kệ 1', 'L-02', null, day('2026-12-20'), 4],
+      ['SON01', 'Tên SON01', 'Lít', 'Kho B', '(Không có vị trí)', 'L-03', null, day('2027-06-01'), 10],
+    ])
+  })
+
+  it('keeps a row without batch and the assets without a Mã VTTB; follows the warehouse filter', () => {
+    const shown = filterStockRows(buildStockRows(input()), { ...DEFAULT_STOCK_FILTERS, warehouseId: 'w:Kho B' })
+    expect(cells(shown).map((c) => [c[0], c[3], c[5], c[8]])).toEqual([
+      ['SON01', 'Kho B', 'L-03', 10],
+      ['VT01', 'Kho B', null, 1.5],
+      ['Chưa có mã VTTB', 'Kho B', 'Tài sản Trong kho', 1],
+      ['Chưa có mã VTTB', 'Kho B', 'Tài sản Chờ sửa', 1],
+    ])
+  })
+})
+
 describe('filterStockRows', () => {
   const rows = buildStockRows(input())
   const codes = (f: Partial<typeof DEFAULT_STOCK_FILTERS>) =>
@@ -184,5 +217,15 @@ describe('buildCountRows (STK-4)', () => {
       'VT09 Kho A / Kệ 2 - 3',
     ])
     expect(filterCountRows(rows, { warehouseId: 'w:Kho B', group: null, search: 'vt' }).map((r) => r.material.code)).toEqual(['VT01'])
+  })
+
+  it('exports the count rows shown with their book quantity (final review I-2)', () => {
+    const columns = countExportColumns(vtDayCell)
+    expect(columns.map((c) => c.header)).toEqual(['Mã VTTB', 'Tên TTTB', 'Kho / Vị trí', 'Lô', 'HSD', 'Tồn sổ sách', 'Đơn vị'])
+    const [first, , , bolt] = buildCountRows(input())
+    expect(columns.map((c) => c.value(first))).toEqual([
+      'SON01', 'Tên SON01', 'Kho A / Kệ 1', 'L-01', new Date('2026-12-01T00:00:00.000Z'), 2, 'Lít',
+    ])
+    expect(columns.map((c) => c.value(bolt))).toEqual(['VT01', 'Tên VT01', 'Kho B', null, null, 1.5, 'Cái'])
   })
 })
