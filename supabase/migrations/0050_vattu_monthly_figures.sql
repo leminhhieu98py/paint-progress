@@ -14,7 +14,10 @@
 --   requested     Σ qty of non-cancelled request lines, by the request's request_date;
 --   delivered     Σ non-cancelled deliveries of non-cancelled lines, by delivered_on;
 --   put_away      Σ non-cancelled 'putaway' movements of those deliveries, by
---                 occurred_on (assets are not movements, B7, and do not count);
+--                 occurred_on, plus 1 per active asset registered from one of
+--                 those deliveries (non-cancelled), by the delivery's
+--                 delivered_on -- as `stored` in 0045 (assets are not
+--                 movements, B7);
 --   issued        Σ live issue lines (line and header not cancelled) with a
 --                 material, by the header's issued_on (an asset line counts 1);
 --   returned      live returns of assets with a material and a project, by returned_on;
@@ -56,6 +59,12 @@ as $$
     join vt_deliveries d on d.id = v.delivery_id
     join lines l on l.line_id = d.line_id
     where v.kind = 'putaway' and not v.cancelled
+    union all
+    select l.project_id, l.material_id, d.delivered_on, 0, 0, 1, 0, 0, 0
+    from vt_assets a
+    join vt_deliveries d on d.id = a.delivery_id
+    join lines l on l.line_id = d.line_id
+    where a.active and not d.cancelled
     union all
     select i.project_id, il.material_id, i.issued_on, 0, 0, 0, il.qty, 0, 0
     from vt_issue_lines il
@@ -106,6 +115,11 @@ begin
      'TABLE(month date, project_id uuid, material_id uuid, requested numeric, delivered numeric, '
      || 'put_away numeric, issued numeric, returned numeric, returned_good numeric)' then
     raise exception '0050: vt_monthly_figures returns %', pg_get_function_result(f::regprocedure);
+  end if;
+
+  -- put_away counts registered assets as 0045's `stored` does.
+  if not exists (select 1 from pg_proc where oid = f::regprocedure and prosrc like '%from vt_assets a%') then
+    raise exception '0050: vt_monthly_figures does not count registered assets in put_away';
   end if;
 
   -- Grants: anon nothing, authenticated executes.
