@@ -20,7 +20,20 @@ const renderDeckDrawing = vi.hoisted(() => vi.fn())
 const renderDeckPie = vi.hoisted(() => vi.fn())
 const getDrawingUrl = vi.hoisted(() => vi.fn())
 
-vi.mock('../../lib/projectsApi', () => ({ listProjectNames: () => listProjectNames() }))
+vi.mock('../../lib/projectsApi', () => ({ listProjectNames: (o?: unknown) => listProjectNames(o) }))
+
+/**
+ * listProjectNames as the API answers it (R-INACTIVE): under `activeOnly` a
+ * Ngưng project is left out unless it is `includeId`. 'Alpha cũ' sorts first
+ * by name, so a screen that defaulted to the raw first row would open it.
+ */
+const ALL_PROJECTS = [
+  { id: 'p0', name: 'Alpha cũ', code: 'AC', active: false },
+  { id: 'p1', name: 'BB1', code: 'BB1', active: true },
+  { id: 'p2', name: 'Rạng Đông RD-2', code: 'RD2', active: true },
+]
+const projectNamesAsApi = (o: { activeOnly?: boolean; includeId?: string } = {}) =>
+  Promise.resolve(o.activeOnly ? ALL_PROJECTS.filter((p) => p.active || p.id === o.includeId) : ALL_PROJECTS)
 const deleteDeck = vi.hoisted(() => vi.fn())
 const duplicateDeck = vi.hoisted(() => vi.fn())
 const saveDeckOrder = vi.hoisted(() => vi.fn())
@@ -197,6 +210,29 @@ describe('DecksScreen project selection', () => {
     expect(bar.querySelector('label')).toBeNull()
     // The page action stays in the title row, not in the bar.
     expect(within(bar).queryByRole('button', { name: /Tạo sàn/ })).toBeNull()
+  })
+})
+
+describe('DecksScreen — Ngưng projects (R-INACTIVE)', () => {
+  beforeEach(() => {
+    listProjectNames.mockImplementation(projectNamesAsApi)
+  })
+
+  it('hides a Ngưng project and opens the first active one', async () => {
+    renderScreen()
+    await waitFor(() => expect(listDecks).toHaveBeenCalledWith('p1'))
+    expect(listProjectNames).toHaveBeenCalledWith(expect.objectContaining({ activeOnly: true }))
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Dự án' }))
+    expect(await screen.findByTitle('Rạng Đông RD-2 (RD2)')).toBeInTheDocument()
+    expect(screen.queryByTitle('Alpha cũ (AC)')).toBeNull()
+  })
+
+  it('keeps the linked Ngưng project, selected', async () => {
+    renderScreen('/decks?project=p0')
+    await waitFor(() => expect(listDecks).toHaveBeenCalledWith('p0'))
+    expect(listProjectNames).toHaveBeenCalledWith({ activeOnly: true, includeId: 'p0' })
+    expect(screen.getByRole('combobox', { name: 'Dự án' }).closest('.ant-select')).toHaveTextContent('Alpha cũ (AC)')
   })
 })
 

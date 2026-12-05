@@ -18,6 +18,7 @@ import { decryptSecret, encryptSecret, importKey } from './crypto.ts'
 import {
   changeRole,
   duplicateNameMessage,
+  MANAGED_ROLES,
   parseChangeRole,
   safeError,
   USERNAME_PATTERN,
@@ -99,8 +100,9 @@ async function callerAdminId(req: Request): Promise<string | null> {
  * fine": an id with no profile is either a deleted account or a typo, and
  * neither is something to act on.
  *
- * Since 0028 the managed accounts are GS and viewer, so the check is "not an
- * admin" rather than "is a GS". Returns null when the caller may proceed.
+ * Since 0028 the managed accounts are GS and viewer (and storekeeper since
+ * 0043), so the check is "not an admin" rather than "is a GS". Returns null
+ * when the caller may proceed.
  */
 async function refuseAdminTarget(userId: string): Promise<Response | null> {
   const { data, error } = await admin
@@ -111,7 +113,7 @@ async function refuseAdminTarget(userId: string): Promise<Response | null> {
   if (error) return json({ error: 'Could not read the target account' }, 500)
   if (!data) return json({ error: 'No such account' }, 404)
   if (data.role === 'admin') {
-    return json({ error: 'This action is only available for GS and viewer accounts' }, 403)
+    return json({ error: 'This action is only available for GS, viewer and storekeeper accounts' }, 403)
   }
   return null
 }
@@ -215,7 +217,7 @@ function staffPorts(key: CryptoKey): StaffPorts {
         .from('profiles')
         .select(ACCOUNT_COLUMNS)
         .eq('hidden', true)
-        .in('role', ['gs', 'viewer'])
+        .in('role', [...MANAGED_ROLES])
       return { rows: (data ?? []).map(toAccount), error }
     },
     async createAuthUser(username, password) {
@@ -279,6 +281,12 @@ function staffPorts(key: CryptoKey): StaffPorts {
         .upsert({ project_id: projectId, user_id: userId }, { onConflict: 'project_id,user_id', ignoreDuplicates: true })
       return error
     },
+    async removeMemberships(userId) {
+      // R-SKMEM: a Thủ kho holds no project. work_members rows left behind are
+      // inert without the project membership (my_works joins it, 0028).
+      const { error } = await admin.from('project_members').delete().eq('user_id', userId)
+      return error
+    },
     async insertEmployee(fullName, active) {
       const { data, error } = await admin
         .from('employees')
@@ -319,7 +327,8 @@ Deno.serve(async (req) => {
       case 'create': {
         // Default gs: the app before Feedback Rv2 never sent a role, and a
         // missing field must keep meaning what it always meant. A GS needs a
-        // project; a Visitor gets none (NL-05, see validateCreate).
+        // project; a Visitor or a Thủ kho gets none (NL-05, VT-ROLE-1, see
+        // validateCreate).
         const checked = validateCreate(body)
         if (!checked.ok) return json({ error: checked.error }, 400)
         const { username, fullName, password, projectId, role } = checked.value
@@ -581,8 +590,9 @@ Deno.serve(async (req) => {
       }
 
       case 'change_role': {
-        // NL-04: Nhân viên ↔ GS/Visitor, and GS ↔ Visitor. The flow, its
-        // ordering around 0037 and its undo steps: staff.ts changeRole.
+        // NL-04: Nhân viên ↔ GS/Visitor/Thủ kho, and between those three.
+        // The flow, its ordering around 0037 and its undo steps: staff.ts
+        // changeRole.
         const parsed = parseChangeRole(body)
         if (!parsed.ok) return json({ error: parsed.error }, 400)
         const outcome = await changeRole(staffPorts(key), parsed.value)

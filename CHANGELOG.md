@@ -10,6 +10,158 @@ own branch, verified against the development Supabase project, and deployed to
 production by the owner. **Database migrations are listed per release and must
 reach production before the app that needs them.**
 
+## [3.0.0] - 2026-12-05
+
+Linh's "Quản lý vật tư" module: the materials of the workshop, from the budget
+and the purchase request through receiving, the warehouse, issues to the
+projects and returns, to the trace of any code, batch, asset or project. It
+replaces her `XDVTH_Quản lý vật tư.xlsx` workbook, whose sheets import as
+history. A new role, **Thủ kho** (storekeeper), runs the warehouse; every other
+account reads everything and changes nothing. **Ten database migrations,
+`0043` to `0052`, and two Edge Functions.** Deploy in this order, each step
+safe for the app already deployed: `0043` → redeploy `admin-users` (it creates
+and switches Thủ kho accounts) → `0044`–`0052` → deploy `vt-digest` and set its
+secrets and Vault entries (optional; without them the email reports "Chưa cấu
+hình" and nothing else changes) → the app. The 3.0.0 app reads the new project
+columns on every project list, so it must not ship before `0044`.
+
+### Added
+
+- **Thủ kho**, a fourth role created and switched on Nhân lực like GS and
+  Visitor accounts (login and password, no project). It lands on `/vat-tu`,
+  never sees the paint or Piping screens (their URLs show the 404 with "Về
+  trang chính"), and follows the one-person-one-name rule.
+- **Vật tư**, a menu item for the admin after Piping and a header link for the
+  GS and the Visitor. One shell for every role: a side menu from 768 px, a top
+  bar and a bottom tab bar on a phone (Cấp phát, Nhập kho, Tồn kho, Truy xuất
+  and Thêm for writers; Tổng quan, Tồn kho, Truy xuất and Thêm for the
+  others). Admin, Thủ kho, GS and Visitor read every Vật tư screen but Cấu
+  hình and export every table; the change log, the import log and the alert
+  recipients are the admin's alone. The read-only roles see no write control
+  at all. Who writes
+  what follows Linh's matrix: the admin keeps the catalogue, projects, budget,
+  opening stock, Kiểm kê, Cấu hình, the history imports and every edit or
+  cancel; the Thủ kho writes the daily flows.
+- **Danh mục**: the catalogue in Linh's six groups (VTTH, VTTH Sơn, BHLĐ, CCDC,
+  MMTB, Hạt mài), one unit, one price and one photo per code, "Quản lý theo
+  Batch" (on by default for VTTH Sơn), a warning threshold, Đang sử dụng /
+  Ngừng sử dụng. The import reads DIM_Vattu with the photos embedded in its
+  Hình ảnh column. Group, unit and the batch flag lock once a code has data.
+- **Dự án**: Giám sát trưởng, start and end dates, Đang hoạt động / Ngưng, and
+  the derived phase (Sắp thi công, Đang thi công, Đã thi công) on the projects
+  shared with paint and Piping, with value columns (Budget, Đề xuất, Giao,
+  Cấp phát), percent used and late lines; the admin creates, edits and imports
+  them (DIM_DuAN).
+- **Budget**: Toàn xưởng or Theo dự án, every figure per project and code (Dự
+  trù, Đã đề xuất, Đã giao, Chưa giao, Đã cấp phát, % sử dụng, Budget còn lại,
+  Tồn kho (dự án), Nhu cầu mua thêm) with warnings and an optional date range;
+  import Plan (replaces the projects in the file) or Update Plan (changes only
+  what the file names), an inline edit and a history of every change; a strip
+  of value cards and charts.
+- **Đề xuất mua**: upload the purchase request as a Word file (.docx, or the
+  Word XML that Linh's `.doc` sample really is; a genuine old `.doc` asks to be
+  saved as .docx). It reads the number, date and every line ("1,540" → 1540)
+  and shows a preview against the stored request; a re-upload shows what
+  changed. Lines carry Ngày cần (request date + 50 days by default), Đang mua /
+  Đang giao, the YCXK number, close and reopen, cancel, and their deliveries.
+- **Nhận hàng** and **Nhập kho**, two steps (mobile first): receive what
+  arrived against a request line into a warehouse, then put it away into a
+  location, split by batch (Batch No, NSX, HSD) or, for CCDC/MMTB, as assets
+  with generated Mã quản lý. **Nhập khác** takes stock in without a request
+  and needs a reason.
+- **Tồn kho**: stock by code, warehouse, location and batch, by project
+  (Đề xuất − Cấp phát + Hoàn trả), a quick phone lookup, expired and expiring
+  batches flagged; **Tồn đầu** (opening stock, entered or imported once per
+  place, admin), **Kiểm kê** (count and adjust, admin) and **Chuyển** kho/vị
+  trí for stock rows and assets.
+- **Cấp phát** (mobile first): one issue of many lines for one project, with
+  the requester, issuer and receiver, the usage place and an optional return
+  date for assets. Each line picks its stock row; the default is FEFO across
+  the workshop (the earliest expiry that has not passed, first in on a tie).
+  An expired batch can be issued after a confirmation; more than the stock is
+  refused; budget and purchase warnings show before and after saving. Only the
+  admin edits or cancels an issue, with a reason, at any time.
+- **Tài sản & Hoàn trả**: the CCDC/MMTB register by Mã quản lý with status,
+  holder, project and due date; returns in five conditions: Mới, Đã sử dụng
+  and Tốt go back to stock, Hư hỏng waits for repair (slip number and an
+  optional file) until Sửa xong, Thanh lý takes the asset out.
+- **Truy xuất**: everything about a code, a batch, an asset or a project in
+  one page: budget, requests and their approver, deliveries, put-away, stock,
+  issues, returns and the warnings ("Vượt Budget", "Vượt số lượng mua").
+  The search also finds request and YCXK numbers.
+- **Tổng quan** and **Phân tích**: stat cards, the alert panel grouped by
+  severity and project (eleven alerts: late deliveries, over budget, over the
+  purchased quantity, expired and expiring batches, projects ending without
+  enough material, missing requests or YCXK, stock under the threshold), and
+  trends of issues, net use and stock value.
+- **Email cảnh báo**: one email every morning at 07:00 to the addresses the
+  admin lists in Cấu hình, with expired and expiring batches and the count of
+  every other alert, and a "Gửi thử" button. Off until the admin switches it
+  on; setup steps in `supabase/README.md`.
+- **Cấu hình** (admin): thresholds, Ngày tồn đầu, email, warehouses and
+  locations, usage places, the import history and the change log of every
+  Vật tư write.
+- **History imports** (admin): FACT_Request (requests with their deliveries),
+  FACT_CapPhat (issues) and DIM_MMTB (the asset register; the Thủ kho may
+  import new assets too). History counts in every project figure and trace,
+  never in physical stock, and re-running a file adds nothing. Unknown project
+  codes are mapped to a project or created as old projects (Ngưng); KX… codes
+  are warehouses.
+
+### Changed
+
+- **Paint and Piping admin selects** (Sàn, Công việc, KPI, Tổng quan, Nhân lực,
+  Piping) no longer offer a Ngưng project, except the one already chosen; the
+  Visitor's project list hides Ngưng projects without decks.
+- **Deleting a project** that has Vật tư data is refused: "Dự án đã có dữ liệu
+  vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án."
+- **Projects** (paint admin) shows a read-only "Ngưng" pill on an inactive
+  project; the status is edited in Vật tư > Dự án.
+- **Nhân lực** lists Thủ kho accounts after Visitor, with their own badge and
+  description; switching an account to Thủ kho removes its project
+  memberships.
+
+### Dependencies
+
+- `jszip@3.10.1`, pinned, dynamically imported by the Word upload.
+
+### Known limitation
+
+- The preview of the history imports reads the employee list in one request,
+  which the server caps at 1 000 rows. Past 1 000 employees (retired ones
+  included) the preview may list a known person as new; the import itself
+  matches names on the server.
+
+### Database
+
+- `0043_storekeeper_role.sql` — the `storekeeper` role, `is_storekeeper()`,
+  and the 0037 name rule widened to it.
+- `0044_projects_vattu_fields.sql` — `projects.manager`, `start_date`,
+  `end_date`, `active`.
+- `0045_vattu_schema.sql` — the twenty `vt_` tables, five views, read access
+  for every active account (three admin-only tables), stamps and the change
+  log, the private storage bucket `vattu`, the seven warehouses.
+- `0046_vattu_master_rpcs.sql`, `0047_vattu_flow_rpcs.sql`,
+  `0048_vattu_history_rpcs.sql` — every write, as admin-only or admin-or-Thủ
+  kho functions.
+- `0049_vattu_digest_cron.sql` — pg_cron and pg_net, the 07:00 job.
+- `0050_vattu_monthly_figures.sql` — the monthly figures behind the trends.
+- `0051_vattu_keep_name.sql` — an admin edit keeps a name-only person on an
+  issue.
+- `0052_vattu_hardening.sql` — material locks only for known materials (at
+  most 2 000 per call), warehouse and location read under a share lock, a Thủ
+  kho disposes only of an asset in repair, no repair slip on a cancelled
+  return.
+
+### Operational
+
+Deploy order above. `admin-users` must be redeployed after `0043` and before
+the app: the 3.0.0 Nhân lực screen sends the new role and reads the new
+messages. `supabase/verify_schema.sql` gains rows 47–51 for `0043`–`0051`
+(role, project columns, Vật tư RLS, the `vattu` bucket, pinned functions), and
+`tests/vattu.integration.test.ts` runs the four roles against a live project;
+it needs a `rlstest-storekeeper` account (`.env.test.local.example`).
+
 ## [2.2.1] - 2026-12-01
 
 A fix from Linh on 2.2.0. No database migration, no Edge Function.

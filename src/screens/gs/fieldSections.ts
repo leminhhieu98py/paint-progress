@@ -19,6 +19,13 @@ export const FIELD_SECTIONS = [
 /** The section of the Piping module, shown only for a project with Piping on. */
 export const PIPING_SECTION = FIELD_SECTIONS[3]
 
+/**
+ * The way from a project's pages to Vật tư (VT-NAV-4): company-wide, not a
+ * page of the project, so it is not one of FIELD_SECTIONS and no project
+ * page reads it as its own. `to` follows APP_BASE_PATH.
+ */
+export const VATTU_LINK = { label: 'Vật tư', to: '/vat-tu' } as const
+
 export type FieldSection = (typeof FIELD_SECTIONS)[number]
 
 /**

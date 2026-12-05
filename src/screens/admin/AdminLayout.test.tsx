@@ -82,6 +82,15 @@ describe('AdminLayout', () => {
     expect(labels.indexOf('Piping')).toBe(labels.indexOf('KPI') + 1)
   })
 
+  // VT-NAV-4: Vật tư is its own shell; the admin reaches it from here, after Piping.
+  it('leads to Vật tư right after Piping, at /vat-tu, never marked as the open destination here', () => {
+    renderAt('/admin/piping')
+    const labels = screen.getAllByRole('menuitem').map((i) => i.textContent)
+    expect(labels.indexOf('Vật tư')).toBe(labels.indexOf('Piping') + 1)
+    expect(screen.getByRole('link', { name: 'Vật tư' })).toHaveAttribute('href', '/vat-tu')
+    expect(screen.getByRole('menuitem', { name: /Vật tư/ })).not.toHaveClass('ant-menu-item-selected')
+  })
+
   it('marks Piping as the open destination on its own route', () => {
     renderAt('/admin/piping')
     expect(screen.getByText('nội dung Piping')).toBeInTheDocument()

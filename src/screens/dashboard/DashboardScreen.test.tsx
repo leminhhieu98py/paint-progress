@@ -17,7 +17,7 @@ vi.mock('../../lib/progressApi', () => ({
   listProjectEvents: (id: string) => listProjectEvents(id),
 }))
 vi.mock('../../lib/projectsApi', () => ({
-  listProjectNames: () => listProjectNames(),
+  listProjectNames: (o?: unknown) => listProjectNames(o),
 }))
 // The field header asks whether the project has Piping (piping spec §2, R-1): none here.
 vi.mock('../../lib/pipingApi/settingsRead', () => ({
@@ -239,6 +239,43 @@ describe('DashboardScreen (admin)', () => {
     expect(await screen.findByText('Không tải được số liệu năng suất')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
     expect(await screen.findByText('DASHBOARD 2 sự kiện · Tất cả sàn · công việc đầu')).toBeInTheDocument()
+  })
+})
+
+
+/**
+ * listProjectNames as the API answers it (R-INACTIVE): under `activeOnly` a
+ * Ngưng project is left out unless it is `includeId`. 'A cũ' sorts first by
+ * name, so a screen that defaulted to the raw first row would open it.
+ */
+const ALL_PROJECTS = [
+  { id: 'p0', name: 'A cũ', code: 'AC', active: false },
+  { id: 'p1', name: 'Giàn A', code: 'GA', active: true },
+  { id: 'p2', name: 'Giàn B', code: 'GB', active: true },
+]
+const projectNamesAsApi = (o: { activeOnly?: boolean; includeId?: string } = {}) =>
+  Promise.resolve(o.activeOnly ? ALL_PROJECTS.filter((p) => p.active || p.id === o.includeId) : ALL_PROJECTS)
+
+describe('DashboardScreen (admin) — Ngưng projects (R-INACTIVE)', () => {
+  beforeEach(() => {
+    listProjectNames.mockImplementation(projectNamesAsApi)
+  })
+
+  it('hides a Ngưng project and opens the first active one', async () => {
+    renderAdmin()
+    await waitFor(() => expect(loadProjectModel).toHaveBeenCalledWith('p1'))
+    expect(listProjectNames).toHaveBeenCalledWith(expect.objectContaining({ activeOnly: true }))
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Dự án' }))
+    expect(await screen.findByTitle('Giàn B (GB)')).toBeInTheDocument()
+    expect(screen.queryByTitle('A cũ (AC)')).toBeNull()
+  })
+
+  it('keeps the linked Ngưng project, selected', async () => {
+    renderAdmin('/admin/dashboard?project=p0')
+    await waitFor(() => expect(loadProjectModel).toHaveBeenCalledWith('p0'))
+    expect(loadProjectModel).not.toHaveBeenCalledWith('p1')
+    expect(listProjectNames).toHaveBeenCalledWith({ activeOnly: true, includeId: 'p0' })
   })
 })
 

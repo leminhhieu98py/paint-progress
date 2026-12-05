@@ -16,7 +16,17 @@ export interface ProjectRow {
   cellCount: number
   totalAreaM2: number
   progress: number
+  /** Đang hoạt động (true) / Ngưng (false), 0044. Edited in Vật tư > Dự án only. */
+  active: boolean
+  /** Giám sát trưởng, 0044; null when not recorded. */
+  manager: string | null
+  startDate: string | null
+  endDate: string | null
 }
+
+/** PRJ-3: a project with any Vật tư row is kept by the vt_ foreign keys (on delete restrict). */
+export const PROJECT_HAS_VATTU_MESSAGE =
+  'Dự án đã có dữ liệu vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án.'
 
 export async function createProject(input: { name: string; code: string }): Promise<string> {
   const { data, error } = await supabase
@@ -66,18 +76,29 @@ export async function myFirstProjectId(): Promise<string | null> {
  * area_m2/stage_id for every project in order to read three fields off each
  * row -- on the site tether the admin/GS bundle split exists to protect, that
  * downloads thousands of rows for a `<Select>`.
+ *
+ * Every project by default, Ngưng included: the field project switch and
+ * PipingExportAction look the current project up in this list and must find
+ * it. `activeOnly` is the paint admin selects' opt-in (R-INACTIVE): Ngưng
+ * projects drop out except `includeId`, the one already selected or linked,
+ * so a deep link to a Ngưng project still opens it. Filtered here rather
+ * than in the query, so the id never becomes part of a PostgREST filter.
  */
-export async function listProjectNames(): Promise<Array<{ id: string; name: string; code: string }>> {
+export async function listProjectNames(
+  options: { activeOnly?: boolean; includeId?: string } = {},
+): Promise<Array<{ id: string; name: string; code: string; active: boolean }>> {
   const { data, error } = await supabase
     .from('projects')
-    .select('id, name, code')
+    .select('id, name, code, active')
     .order('name')
   if (error) throw new Error(error.message)
-  return (data ?? []).map((row) => ({
+  const rows = (data ?? []).map((row) => ({
     id: row.id as string,
     name: row.name as string,
     code: row.code as string,
+    active: row.active as boolean,
   }))
+  return options.activeOnly ? rows.filter((r) => r.active || r.id === options.includeId) : rows
 }
 
 /** One card of the viewer's project picker (RV6-23). */
@@ -93,21 +114,27 @@ export interface ProjectCard {
  * facts the viewer's picker shows. Deck ids only, counted here: `decks(count)`
  * needs the aggregate switch PostgREST ships off, and `listProjects` pulls
  * every stage, bay and state of every project for a page of cards.
+ *
+ * A project with no deck has nothing for a viewer to open and is left out,
+ * whatever its status (§21 R-INACTIVE, final review I-1: Vật tư creates
+ * projects with no paint data); a Ngưng project that has decks stays.
  */
 export async function listProjectCards(): Promise<ProjectCard[]> {
   const { data, error } = await supabase
     .from('projects')
-    .select('id, name, code, decks(id)')
+    .select('id, name, code, active, decks(id)')
     .order('name')
   if (error) throw new Error(error.message)
-  return (data ?? []).map((row) => {
+  return (data ?? []).flatMap((row) => {
     const r = row as unknown as Record<string, unknown>
-    return {
+    const deckCount = ((r.decks ?? []) as unknown[]).length
+    if (deckCount === 0) return []
+    return [{
       id: r.id as string,
       name: r.name as string,
       code: r.code as string,
-      deckCount: ((r.decks ?? []) as unknown[]).length,
-    }
+      deckCount,
+    }]
   })
 }
 
@@ -117,7 +144,7 @@ export async function listProjects(): Promise<ProjectRow[]> {
   const { data, error } = await supabase
     .from('projects')
     .select(
-      'id, name, code,'
+      'id, name, code, active, manager, start_date, end_date,'
       + ' works(id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit, work_decks(deck_id, weight)),'
       + ' decks(id, seq, code, name, total_area_m2, image_path,'
       + ' deck_stages(id, work_id, deck_id, seq, name, color, weight),'
@@ -146,6 +173,10 @@ export async function listProjects(): Promise<ProjectRow[]> {
       cellCount: model.decks.reduce((sum, d) => sum + d.cellCount, 0),
       totalAreaM2: model.decks.reduce((sum, d) => sum + d.totalAreaM2, 0),
       progress: computeProjectProgress(model.models).progress,
+      active: r.active as boolean,
+      manager: (r.manager as string | null) ?? null,
+      startDate: (r.start_date as string | null) ?? null,
+      endDate: (r.end_date as string | null) ?? null,
     }
   })
 }
@@ -173,7 +204,11 @@ export async function deleteProject(
     .filter((p): p is string => p !== null)
 
   const { error } = await supabase.from('projects').delete().eq('id', projectId)
-  if (error) throw new Error(error.message)
+  if (error) {
+    // Only the vt_ tables restrict a project delete; any other 23503 keeps its own text.
+    const vattu = error.code === '23503' && `${error.message} ${error.details ?? ''}`.includes('vt_')
+    throw new Error(vattu ? PROJECT_HAS_VATTU_MESSAGE : error.message)
+  }
 
   if (paths.length === 0) return { drawingsRemoved: 0, drawingsTotal: 0 }
   const { error: storageError } = await supabase.storage.from(DRAWINGS_BUCKET).remove(paths)

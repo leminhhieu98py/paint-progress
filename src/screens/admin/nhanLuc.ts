@@ -11,11 +11,12 @@ import { matchesSearch } from '../../lib/search'
  * foreman picks -- and this file is how the screen lays them side by side.
  */
 
-/** The Phân quyền badge; the database keeps `viewer` for Visitor. */
+/** The Phân quyền badge; the database keeps `viewer` for Visitor and `storekeeper` for Thủ kho. */
 export const ROLE_LABEL = {
   employee: 'Nhân viên',
   gs: 'GS',
   viewer: 'Visitor',
+  storekeeper: 'Thủ kho',
 } as const satisfies Record<StaffRole, CategoryValue<'role'>>
 
 /**
@@ -26,6 +27,7 @@ export const ROLE_DESCRIPTION: Record<StaffRole, string> = {
   employee: 'Nhân viên không đăng nhập và được GS chọn làm nhóm trưởng hoặc thợ chính khi ghi tiến độ.',
   gs: 'GS đăng nhập trên máy tính bảng và ghi tiến độ ở các dự án được gán.',
   viewer: 'Visitor đăng nhập, xem mọi dự án và mọi công việc, tải được báo cáo nhưng không ghi được gì.',
+  storekeeper: 'Thủ kho đăng nhập để nhập kho, cấp phát và nhận hoàn trả vật tư.',
 }
 
 export type StaffStatus = CategoryValue<'accountStatus'> | CategoryValue<'employeeStatus'>
@@ -44,10 +46,10 @@ export type StaffRow =
 
 const statusOfAccount = (a: GsUser): CategoryValue<'accountStatus'> => (a.hidden ? 'Đã ẩn' : a.active ? 'Đang dùng' : 'Đã khoá')
 
-/** The list's role order (NL-08): the accounts that sign in first, GS before Visitor, then the roster. */
-const ROLE_ORDER: Record<StaffRole, number> = { gs: 0, viewer: 1, employee: 2 }
+/** The list's role order (NL-08): the accounts that sign in first, GS before Visitor before Thủ kho, then the roster. */
+const ROLE_ORDER: Record<StaffRole, number> = { gs: 0, viewer: 1, storekeeper: 2, employee: 3 }
 
-/** Both lists, one row per person: GS, then Visitor, then Nhân viên, each by full name in Vietnamese order (NL-08). */
+/** Both lists, one row per person: GS, Visitor, Thủ kho, then Nhân viên, each by full name in Vietnamese order (NL-08). */
 export function buildRows(accounts: GsUser[], employees: Employee[]): StaffRow[] {
   const rows: StaffRow[] = [
     ...accounts.map((a): StaffRow => ({
@@ -81,6 +83,7 @@ export const ROLE_OPTIONS: { value: RoleFilter; label: string }[] = [
   { value: 'employee', label: ROLE_LABEL.employee },
   { value: 'gs', label: ROLE_LABEL.gs },
   { value: 'viewer', label: ROLE_LABEL.viewer },
+  { value: 'storekeeper', label: ROLE_LABEL.storekeeper },
 ]
 
 export const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [

@@ -236,7 +236,9 @@
 -- Every returned row must begin with PASS: 45 rows in total on a linked
 -- project with 0001-0032 applied (measured 2026-09-07; the numbering above
 -- runs 1-41 because one earlier check emits two rows and some later ones
--- several). A row beginning with FAIL means
+-- several). Row 46 arrives with 0037/0043 and rows 47-51 with the Vật tư
+-- migrations 0043-0051 (3.0.0); each reports FAIL until its migration is
+-- applied, so a project with 0001-0051 returns 51 rows. A row beginning with FAIL means
 -- a regression in the trigger/FK/RLS behaviour set up across migrations
 -- 0001-0023; re-read those migrations' comments before changing this file.
 --
@@ -1322,11 +1324,13 @@ end $$;
 create or replace function _verify_nhan_luc_names() returns setof text language plpgsql as $$
 declare
   fns int; emp_trg boolean; prof_trg boolean; coded int; guarded int; grants_ok boolean;
-  account_clashes int; cross_clashes int;
+  account_clashes int; cross_clashes int; storekeeper int;
 begin
-  -- 46. 0037: one person, one row across GS/Visitor accounts and employees.
+  -- 46. 0037: one person, one row across GS/Visitor accounts and employees;
+  -- 0043 widens the accounts to GS/Visitor/Thủ kho (storekeeper).
   -- Both name checks are pinned definers raising PPDUP, both BEFORE row
-  -- triggers sit on the events the rule needs, and the data obeys the rule.
+  -- triggers sit on the events the rule needs, both name the storekeeper in
+  -- every role list, and the data obeys the rule.
   select count(*) into fns from pg_proc
    where pronamespace = 'public'::regnamespace
      and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
@@ -1335,6 +1339,11 @@ begin
    where pronamespace = 'public'::regnamespace
      and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
      and prosrc like '%PPDUP%';
+  select count(*) into storekeeper from pg_proc
+   where pronamespace = 'public'::regnamespace
+     and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
+     and prosrc like '%(''gs'', ''viewer'', ''storekeeper'')%'
+     and prosrc not like '%(''gs'', ''viewer'')%';
   -- I-1: anon and non-admin sessions never reach the lookup, and cannot insert
   -- where the grant already says no.
   select count(*) into guarded from pg_proc
@@ -1359,17 +1368,198 @@ begin
        and tgenabled = 'O'
        and pg_get_triggerdef(oid) like '%BEFORE INSERT OR UPDATE OF full_name, role, hidden ON %profiles FOR EACH ROW%');
   select count(*) into account_clashes from (
-    select 1 from profiles where role in ('gs', 'viewer')
+    select 1 from profiles where role in ('gs', 'viewer', 'storekeeper')
      group by lower(btrim(full_name)) having count(*) > 1) d;
   select count(*) into cross_clashes from employees e
     join profiles p on lower(btrim(p.full_name)) = lower(btrim(e.full_name))
-                   and p.role in ('gs', 'viewer') and not p.hidden;
+                   and p.role in ('gs', 'viewer', 'storekeeper') and not p.hidden;
   return next format(
-    '%s 0037 unique person names: pinned definers %s (need 2), raising PPDUP %s (need 2), lookup only for admin/service %s (need 2), insert grants narrowed %s, employees trigger %s, profiles trigger %s, account name clashes %s (need 0), employee/visible-account clashes %s (need 0)',
-    case when fns = 2 and coded = 2 and guarded = 2 and grants_ok and emp_trg and prof_trg
+    '%s 0037/0043 unique person names: pinned definers %s (need 2), raising PPDUP %s (need 2), covering storekeeper %s (need 2), lookup only for admin/service %s (need 2), insert grants narrowed %s, employees trigger %s, profiles trigger %s, account name clashes %s (need 0), employee/visible-account clashes %s (need 0)',
+    case when fns = 2 and coded = 2 and storekeeper = 2 and guarded = 2 and grants_ok and emp_trg and prof_trg
               and account_clashes = 0 and cross_clashes = 0
          then 'PASS' else 'FAIL' end,
-    fns, coded, guarded, grants_ok, emp_trg, prof_trg, account_clashes, cross_clashes);
+    fns, coded, storekeeper, guarded, grants_ok, emp_trg, prof_trg, account_clashes, cross_clashes);
+end $$;
+
+-- Rows 47-51: the Vật tư module (3.0.0, migrations 0043-0051). Catalog-only,
+-- no fixtures; each reports FAIL until its migration is applied. Like every
+-- row here they prove shape, not decisions: tests/vattu.integration.test.ts
+-- is what signs in as admin, Thủ kho, GS and Visitor.
+create or replace function _verify_vattu() returns setof text language plpgsql as $$
+declare
+  role_ok boolean; pred_ok boolean; pred_anon boolean;
+  cols int; dates_ok boolean;
+  tables int; rls_off text; policy_bad text; read_pol int; admin_pol int; write_grants int; anon_grants int;
+  views_inv int; view_grants int;
+  bucket_ok boolean; pol_names int; pol_total int; read_ok boolean; mat_ok int; rep_ok int;
+  unpinned text; overloads text; rpcs int; exec_ok int; exec_extra text; anon_exec int;
+  rpc_names text[] := array[
+    -- 0046, admin
+    'vt_save_settings', 'vt_set_alert_recipients', 'vt_save_warehouse', 'vt_save_location',
+    'vt_save_usage_location', 'vt_reorder', 'vt_save_material', 'vt_set_material_images',
+    'vt_import_materials', 'vt_create_project', 'vt_update_project', 'vt_import_projects',
+    'vt_import_budget', 'vt_update_budget_line', 'vt_save_opening', 'vt_import_opening',
+    'vt_adjust_stock', 'vt_save_batch_dates', 'vt_cancel_movement',
+    -- 0047, writer (admin or Thủ kho)
+    'vt_save_request', 'vt_update_request', 'vt_update_request_lines', 'vt_cancel_request_line',
+    'vt_add_delivery', 'vt_put_away', 'vt_other_in', 'vt_transfer', 'vt_transfer_asset',
+    'vt_create_issue', 'vt_create_return', 'vt_set_return_file', 'vt_repair_done', 'vt_dispose_asset',
+    'vt_save_asset',
+    -- 0047, admin
+    'vt_edit_delivery', 'vt_cancel_delivery', 'vt_edit_issue', 'vt_cancel_issue', 'vt_cancel_return',
+    'vt_deactivate_asset',
+    -- 0048: two admin, the asset register writer
+    'vt_import_request_history', 'vt_import_issue_history', 'vt_import_assets'];
+  -- What authenticated may execute besides the 43 writes: predicates and reads.
+  read_names text[] := array[
+    'vt_can_read', 'vt_is_admin', 'vt_is_writer', 'vt_today', 'vt_is_asset_group', 'vt_material_in_use',
+    'vt_projects', 'vt_people', 'vt_project_material_between', 'vt_monthly_figures'];
+  admin_tables text[] := array['vt_alert_recipients', 'vt_import_log', 'vt_audit_log'];
+begin
+  -- 47. 0043: the role check admits 'storekeeper', and is_storekeeper() is a
+  -- pinned definer that authenticated (not anon) executes; vt_is_writer()
+  -- (0045) is what reads it.
+  select pg_get_constraintdef(oid) like '%storekeeper%' into role_ok
+  from pg_constraint where conname = 'profiles_role_check' and conrelid = 'public.profiles'::regclass;
+  select prosecdef and proconfig @> array['search_path=public, pg_temp']
+         and has_function_privilege('authenticated', oid, 'execute'),
+         not has_function_privilege('anon', oid, 'execute')
+    into pred_ok, pred_anon
+  from pg_proc where pronamespace = 'public'::regnamespace and proname = 'is_storekeeper';
+  pred_ok := coalesce(pred_ok, false) and exists (
+    select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'vt_is_writer'
+       and prosrc like '%is_storekeeper()%');
+  return next format(
+    '%s 0043 storekeeper role: allowed by profiles_role_check %s, is_storekeeper pinned definer for authenticated read by vt_is_writer %s, anon refused %s',
+    case when coalesce(role_ok, false) and pred_ok and coalesce(pred_anon, false) then 'PASS' else 'FAIL' end,
+    coalesce(role_ok, false), pred_ok, coalesce(pred_anon, false));
+
+  -- 48. 0044: the four Vật tư columns of projects (active defaults to true,
+  -- so every existing project stays Đang hoạt động) and the date order check.
+  select count(*) into cols from information_schema.columns
+   where table_schema = 'public' and table_name = 'projects'
+     and ((column_name = 'manager' and data_type = 'text' and is_nullable = 'YES')
+       or (column_name in ('start_date', 'end_date') and data_type = 'date' and is_nullable = 'YES')
+       or (column_name = 'active' and data_type = 'boolean' and is_nullable = 'NO' and column_default = 'true'));
+  dates_ok := exists (select 1 from pg_constraint
+                       where conname = 'projects_vt_dates_check' and conrelid = 'public.projects'::regclass);
+  return next format('%s 0044 projects Vật tư columns %s (need 4), projects_vt_dates_check %s',
+                     case when cols = 4 and dates_ok then 'PASS' else 'FAIL' end, cols, dates_ok);
+
+  -- 49. 0045: every vt_ table has RLS on and exactly one policy, a SELECT:
+  -- <table>_read through vt_can_read() (every active account) on 17 of them,
+  -- <table>_admin_read through is_admin() on the 3 admin-only ones (B4).
+  -- No client role holds a write grant (writes go through the definer
+  -- functions), anon holds nothing, and the five views run as the reader.
+  select count(*), string_agg(relname, ', ' order by relname) filter (where not relrowsecurity)
+    into tables, rls_off
+  from pg_class
+  where relnamespace = 'public'::regnamespace and relkind = 'r' and relname like 'vt\_%';
+  select string_agg(t.relname || '=' || coalesce(p.n, 0), ', ' order by t.relname)
+    into policy_bad
+  from pg_class t
+  left join (select tablename, count(*) as n from pg_policies where schemaname = 'public' group by tablename) p
+    on p.tablename = t.relname
+  where t.relnamespace = 'public'::regnamespace and t.relkind = 'r' and t.relname like 'vt\_%'
+    and coalesce(p.n, 0) <> 1;
+  select count(*) into read_pol from pg_policies
+   where schemaname = 'public' and tablename like 'vt\_%' and tablename <> all (admin_tables)
+     and policyname = tablename || '_read' and cmd = 'SELECT' and qual like '%vt_can_read()%';
+  select count(*) into admin_pol from pg_policies
+   where schemaname = 'public' and tablename = any (admin_tables)
+     and policyname = tablename || '_admin_read' and cmd = 'SELECT' and qual like '%is_admin()%';
+  select count(*) filter (where has_table_privilege('authenticated', c.oid, 'insert')
+                             or has_table_privilege('authenticated', c.oid, 'update')
+                             or has_table_privilege('authenticated', c.oid, 'delete')
+                             or has_table_privilege('authenticated', c.oid, 'truncate')),
+         count(*) filter (where has_table_privilege('anon', c.oid, 'select')
+                             or has_table_privilege('anon', c.oid, 'insert')
+                             or has_table_privilege('anon', c.oid, 'update')
+                             or has_table_privilege('anon', c.oid, 'delete'))
+    into write_grants, anon_grants
+  from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and c.relname like 'vt\_%';
+  select count(*) filter (where 'security_invoker=true' = any (coalesce(reloptions, '{}'))),
+         count(*) filter (where not has_table_privilege('authenticated', oid, 'select'))
+    into views_inv, view_grants
+  from pg_class
+  where relnamespace = 'public'::regnamespace and relkind = 'v'
+    and relname in ('vt_stock', 'vt_material_list', 'vt_line_progress', 'vt_pending_putaway',
+                    'vt_project_material');
+  return next format(
+    '%s 0045 vt_ RLS: tables %s (need 20), rls off: %s, not exactly one policy: %s, vt_can_read reads %s (need 17), admin-only reads %s (need 3), authenticated write grants %s (need 0), anon grants %s (need 0), security_invoker views %s (need 5), views authenticated cannot select %s (need 0)',
+    case when tables = 20 and rls_off is null and policy_bad is null and read_pol = 17 and admin_pol = 3
+              and write_grants = 0 and anon_grants = 0 and views_inv = 5 and view_grants = 0
+         then 'PASS' else 'FAIL' end,
+    tables, coalesce(rls_off, 'none'), coalesce(policy_bad, 'none'), read_pol, admin_pol,
+    write_grants, anon_grants, views_inv, view_grants);
+
+  -- 50. 0045: the private `vattu` bucket (10 MB; jpeg, png, webp, pdf) and
+  -- its five storage policies -- every active account reads, the admin
+  -- writes under materials/, admin or Thủ kho under repairs/ (B43), and no
+  -- DELETE policy (nothing is removed).
+  bucket_ok := exists (
+    select 1 from storage.buckets
+     where id = 'vattu' and not public and file_size_limit = 10485760
+       and allowed_mime_types @> array['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+       and allowed_mime_types <@ array['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+  select count(*) filter (where policyname in ('vattu_read', 'vattu_materials_insert', 'vattu_materials_update',
+                                               'vattu_repairs_insert', 'vattu_repairs_update')),
+         count(*)
+    into pol_names, pol_total
+  from pg_policies
+  where schemaname = 'storage' and tablename = 'objects'
+    and (policyname like 'vattu%' or coalesce(qual, '') || coalesce(with_check, '') like '%''vattu''%');
+  read_ok := exists (select 1 from pg_policies
+                      where schemaname = 'storage' and tablename = 'objects' and policyname = 'vattu_read'
+                        and cmd = 'SELECT' and qual like '%vt_can_read()%');
+  select count(*) into mat_ok from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and policyname in ('vattu_materials_insert', 'vattu_materials_update')
+     and with_check like '%''materials''%' and with_check like '%is_admin()%';
+  select count(*) into rep_ok from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and policyname in ('vattu_repairs_insert', 'vattu_repairs_update')
+     and with_check like '%''repairs''%' and with_check like '%vt_is_writer()%';
+  return next format(
+    '%s 0045 vattu bucket private, 10 MB, 4 types %s; storage policies %s of 5 named (%s on the bucket in all), read via vt_can_read %s, materials admin-only %s (need 2), repairs admin or Thủ kho %s (need 2)',
+    case when bucket_ok and pol_names = 5 and pol_total = 5 and read_ok and mat_ok = 2 and rep_ok = 2
+         then 'PASS' else 'FAIL' end,
+    bucket_ok, pol_names, pol_total, read_ok, mat_ok, rep_ok);
+
+  -- 51. 0045-0051: every vt_ function pins search_path and has one
+  -- overload; the 43 write functions are definers authenticated executes;
+  -- authenticated executes no other vt_ function than the 10 predicates and
+  -- reads (helpers, the internal writers and vt_digest_call stay revoked;
+  -- trigger functions cannot be called directly and are not counted); anon
+  -- executes none.
+  select string_agg(proname, ', ' order by proname) filter (
+           where not coalesce(proconfig @> array['search_path=public, pg_temp'], false))
+    into unpinned
+  from pg_proc where pronamespace = 'public'::regnamespace and proname like 'vt\_%';
+  select string_agg(proname, ', ' order by proname) into overloads
+  from (select proname from pg_proc
+         where pronamespace = 'public'::regnamespace and proname like 'vt\_%'
+         group by proname having count(*) > 1) o;
+  select count(*) into rpcs from pg_proc
+   where pronamespace = 'public'::regnamespace and proname = any (rpc_names) and prosecdef;
+  select count(*) filter (where proname = any (rpc_names || read_names)),
+         string_agg(proname, ', ' order by proname) filter (where proname <> all (rpc_names || read_names))
+    into exec_ok, exec_extra
+  from pg_proc
+  where pronamespace = 'public'::regnamespace and proname like 'vt\_%'
+    and prorettype <> 'trigger'::regtype
+    and has_function_privilege('authenticated', oid, 'execute');
+  select count(*) into anon_exec from pg_proc
+   where pronamespace = 'public'::regnamespace and proname like 'vt\_%'
+     and has_function_privilege('anon', oid, 'execute');
+  return next format(
+    '%s 0045-0051 vt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 43), authenticated executes %s of 53, beyond those: %s, anon executes %s (need 0)',
+    case when unpinned is null and overloads is null and rpcs = 43 and exec_ok = 53 and exec_extra is null
+              and anon_exec = 0
+         then 'PASS' else 'FAIL' end,
+    coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
+    anon_exec);
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
@@ -1405,7 +1595,9 @@ select * from _verify_deadline()
 union all
 select * from _verify_employees()
 union all
-select * from _verify_nhan_luc_names();
+select * from _verify_nhan_luc_names()
+union all
+select * from _verify_vattu();
 
 drop function _verify_triggers();
 drop function _verify_rls();
@@ -1421,3 +1613,4 @@ drop function _verify_work_items();
 drop function _verify_roles_and_work_members();
 drop function _verify_seed_work(uuid, uuid);
 drop function _verify_nhan_luc_names();
+drop function _verify_vattu();

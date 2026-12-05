@@ -8,7 +8,7 @@ export interface ProjectOption {
   label: string
 }
 
-export const ROLE_RADIOS = (['employee', 'gs', 'viewer'] as const).map((value) => ({ value, label: ROLE_LABEL[value] }))
+export const ROLE_RADIOS = (['employee', 'gs', 'viewer', 'storekeeper'] as const).map((value) => ({ value, label: ROLE_LABEL[value] }))
 
 /** The login rule the Edge Function enforces, said before the round trip. */
 export const USERNAME_RULES = [
