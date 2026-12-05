@@ -27,8 +27,8 @@ const tooltipValue = (unit: VtChartUnit) => (value: unknown) => (typeof value ==
  * Recharts.
  */
 export function VtPickSeriesChart({
-  data, series, unit, kind = 'bar', categoryKey = 'month', categoryLabel = monthLabel, height = 280,
-  testId = 'vt-pick-chart',
+  data, series, unit, kind = 'bar', categoryKey = 'month', categoryLabel = monthLabel, tooltipLabel = categoryLabel,
+  height = 280, testId = 'vt-pick-chart',
 }: {
   data: readonly object[]
   series: readonly VtSeries[]
@@ -36,6 +36,8 @@ export function VtPickSeriesChart({
   kind?: 'bar' | 'line'
   categoryKey?: string
   categoryLabel?: (key: string) => string
+  /** The tooltip's title of a category; the axis label by default (a code on the axis, "Name (CODE)" here). */
+  tooltipLabel?: (key: string) => string
   height?: number
   testId?: string
 }) {
@@ -72,7 +74,7 @@ export function VtPickSeriesChart({
           <YAxis tick={AXIS} width={unit === 'value' ? 72 : 56} tickFormatter={chartTick(unit, axisTick)} />
           <Tooltip
             separator={TOOLTIP_SEPARATOR}
-            labelFormatter={(k) => categoryLabel(String(k))}
+            labelFormatter={(k) => tooltipLabel(String(k))}
             formatter={tooltipValue(unit)}
           />
           {shown.map((s) => (kind === 'bar'

@@ -30,17 +30,21 @@ vi.mock('../vtMasters', () => ({
   }),
 }))
 
-const api = vi.hoisted(() => ({ listMonthlyFigures: vi.fn(), listMovements: vi.fn(), listProjectFigures: vi.fn() }))
+const api = vi.hoisted(() => ({ listMonthlyFigures: vi.fn(), listMovements: vi.fn(), listProjectFigures: vi.fn(), listStock: vi.fn() }))
 vi.mock('../../../lib/vattuApi', () => api)
 
 /** The charts stand in: what each is handed, printed. */
-interface ChartProps { data: unknown; series?: Array<{ key: string; name: string }>; unit: string; testId?: string; name?: string }
+interface ChartProps {
+  data: unknown; series?: Array<{ key: string; name: string }>; unit: string; testId?: string; name?: string
+  tooltipLabel?: (key: string) => string
+}
 const stub = (p: ChartProps) => (
   <div
     data-testid={p.testId}
     data-unit={p.unit}
     data-series={JSON.stringify(p.series?.map((s) => s.name) ?? [p.name])}
     data-points={JSON.stringify(p.data)}
+    data-tip={p.tooltipLabel?.('P1')}
   />
 )
 vi.mock('./charts', () => ({ VtSeriesChart: stub, VtTopChart: stub }))
@@ -80,6 +84,7 @@ beforeEach(() => {
     { month: '2026-12-01', projectId: P2.id, materialId: CHOI.id, requested: 0, delivered: 0, putAway: 1, issued: 4, returned: 0, returnedGood: 0 },
   ])
   api.listMovements.mockResolvedValue([otherIn(SON.id, 2, '2026-11-10')])
+  api.listStock.mockResolvedValue([{ materialId: SON.id, warehouseId: 'w1', locationId: null, batchId: null, qty: 5, firstInOn: null }])
   api.listProjectFigures.mockResolvedValue([
     fig(P1.id, SON.id, { budget: 4, requested: 2, issued: 5 }),
     fig(P2.id, CHOI.id, { budget: 10, issued: 4 }),
@@ -98,7 +103,11 @@ describe('AnalyticsScreen (VT-ANA-1)', () => {
     await waitFor(() => expect(points('chart-used')).toHaveLength(12))
     expect(api.listMonthlyFigures).toHaveBeenCalledTimes(1)
     expect(api.listMonthlyFigures).toHaveBeenCalledWith('2026-01-01', '2026-12-05')
-    expect(api.listMovements).toHaveBeenCalledWith({ to: '2026-12-05' })
+    expect(api.listMovements).toHaveBeenCalledTimes(1)
+    expect(api.listMovements).toHaveBeenCalledWith({ from: '2026-01-01' })
+    expect(api.listStock).toHaveBeenCalledTimes(1)
+    expect(points('chart-stock')[11]).toMatchObject({ month: '2026-12', stock: 500 })
+    expect(points('chart-stock')[9]).toMatchObject({ month: '2026-10', stock: 300 })
     for (const title of [
       'Trend sử dụng toàn xưởng', 'Sử dụng theo dự án', 'Trend nhập kho', 'Trend cấp phát', 'Trend hoàn trả',
       'Nhu cầu vật tư theo thời gian', 'Budget vs Đề xuất vs Cấp phát', 'Tồn kho theo thời gian', 'Top vật tư sử dụng nhiều',
@@ -109,8 +118,9 @@ describe('AnalyticsScreen (VT-ANA-1)', () => {
     expect(seriesOf('chart-inbound')).toEqual(['Nhập kho', 'Nhập khác'])
     expect(seriesOf('chart-projects')).toEqual(['Dự án 1 (P1)', 'Dự án 2 (P2)'])
     expect(seriesOf('chart-budget')).toEqual(['Budget', 'Đề xuất', 'Cấp phát'])
+    expect(screen.getByTestId('chart-budget')).toHaveAttribute('data-tip', 'Dự án 1 (P1)')
     expect(points('top-over')).toEqual([{ key: SON.id, label: 'VT002', title: 'VT002 · Sơn lót', value: 100 }])
-    expect(screen.getByLabelText('Không gồm CCDC/MMTB theo mã quản lý')).toBeInTheDocument()
+    expect(screen.getByLabelText('Tồn kho toàn xưởng, không theo dự án; không gồm CCDC/MMTB theo mã quản lý')).toBeInTheDocument()
     expect(screen.getByText(COPYRIGHT)).toBeInTheDocument()
   })
 
@@ -130,8 +140,25 @@ describe('AnalyticsScreen (VT-ANA-1)', () => {
     expect(await optionTitles('Người phụ trách')).toEqual(['Tất cả người phụ trách', 'An', 'Bình', 'Chi'])
     await chooseOption('Người phụ trách', 'Chi')
     expect(seriesOf('chart-inbound')).toEqual(['Nhập kho'])
-    expect(points('chart-used')[10]).toMatchObject({ used: 0, otherIn: 0 })
+    expect(points('chart-used')[10]).toMatchObject({ used: 0, otherIn: null })
     expect(points('chart-used')[11]).toMatchObject({ used: 40 })
+    expect(within(bodyRows()[0]).getAllByRole('cell')[5]).toHaveTextContent(/^-$/)
+  })
+
+  it('offers only the materials of the chosen Nhóm and clears the material when the group changes', async () => {
+    renderApp(<AnalyticsScreen />)
+    await waitFor(() => expect(points('chart-used')).toHaveLength(12))
+    await chooseOption('Vật tư', /VT002/)
+    expect(screen.getByTestId('chart-used')).toHaveAttribute('data-unit', 'qty')
+    await chooseOption('Nhóm', 'VTTH')
+    expect(screen.getByTestId('chart-used')).toHaveAttribute('data-unit', 'value')
+    // jsdom keeps the Nhóm dropdown unhidden, so the material's is told apart by its options.
+    await userEvent.click(screen.getByRole('combobox', { name: 'Vật tư' }))
+    await waitFor(() => {
+      const titles = [...document.querySelectorAll('.ant-select-dropdown .ant-select-item-option')]
+        .map((o) => o.getAttribute('title')).filter((t) => t?.includes(' · '))
+      expect(titles).toEqual(['VT001 · Chổi'])
+    })
   })
 
   it('a new time range reads its months in one call', async () => {
@@ -147,7 +174,11 @@ describe('AnalyticsScreen (VT-ANA-1)', () => {
     await user.clear(to)
     await user.type(to, '30/11/2026{Enter}')
     await waitFor(() => expect(api.listMonthlyFigures).toHaveBeenLastCalledWith('2026-10-01', '2026-11-30'))
+    expect(api.listMovements).toHaveBeenLastCalledWith({ from: '2026-10-01' })
     await waitFor(() => expect(points('chart-used')).toHaveLength(2))
+    // One movement read (and one stock read) per range read.
+    expect(api.listMovements).toHaveBeenCalledTimes(api.listMonthlyFigures.mock.calls.length)
+    expect(api.listStock).toHaveBeenCalledTimes(api.listMonthlyFigures.mock.calls.length)
   })
 
   it('shows the monthly table; a viewer has no write control and exports the rows shown', async () => {

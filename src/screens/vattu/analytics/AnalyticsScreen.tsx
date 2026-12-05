@@ -9,7 +9,7 @@ import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { useTablePagination } from '../../../components/tablePagination'
 import { monthKeys, vtToday } from '../../../domain/vattu/dates'
-import { GROUP_LABEL, PROJECT_STATUS_LABEL } from '../../../domain/vattu/format'
+import { GROUP_LABEL, MISSING, PROJECT_STATUS_LABEL } from '../../../domain/vattu/format'
 import { PHASE_LABEL } from '../../../domain/vattu/phase'
 import { MATERIAL_GROUPS, type MaterialGroup, type ProjectPhase } from '../../../domain/vattu/types'
 import { space } from '../../../theme'
@@ -97,11 +97,13 @@ export function AnalyticsScreen() {
   const months = useMemo(() => monthKeys(filters.from, filters.to), [filters.from, filters.to])
   const managers = useMemo(() => (m === null ? [] : managerOptions(m.projects)), [m])
 
-  const monthly = useMemo(() => (scope === null || data.monthly === null || data.movements === null ? null : {
-    points: monthlyPoints({ monthly: data.monthly, movements: data.movements, months, scope, from: filters.from, to: filters.to }),
+  const monthly = useMemo(() => (scope === null || data.monthly === null || data.movements === null || data.stock === null ? null : {
+    points: monthlyPoints({
+      monthly: data.monthly, movements: data.movements, stock: data.stock ?? [], months, scope, from: filters.from, to: filters.to,
+    }),
     byProject: projectSeries({ monthly: data.monthly, months, scope, projects: m?.projects ?? [] }),
     top: topUsedInRange({ monthly: data.monthly, scope }),
-  }), [scope, data.monthly, data.movements, months, filters.from, filters.to, m])
+  }), [scope, data.monthly, data.movements, data.stock, months, filters.from, filters.to, m])
   const allTime = useMemo(() => (scope === null || data.figures === null || m === null ? null : {
     budget: budgetVsProjects({ figures: data.figures, scope, projects: m.projects }),
     over: topOver({ figures: data.figures, scope }),
@@ -110,6 +112,10 @@ export function AnalyticsScreen() {
     ? 0
     : unpricedCount({ monthly: data.monthly, figures: data.figures, scope })), [scope, data.monthly, data.figures])
 
+  const projectTitle = useMemo(() => {
+    const byCode = new Map((m?.projects ?? []).map((p) => [p.code, `${p.name} (${p.code})`]))
+    return (code: string) => byCode.get(code) ?? code
+  }, [m])
   const unit = scope?.mode ?? 'value'
   const unitFact: KeyFact[] = [{ value: unit === 'qty' ? (scope?.unit ?? '') : 'VND' }]
   const error = data.error ?? (m === null ? masters.error?.message ?? null : null)
@@ -120,7 +126,7 @@ export function AnalyticsScreen() {
   const monthlyState = (keys: Array<keyof MonthPoint>): 'loading' | 'error' | 'empty' | 'ready' => {
     if (error !== null) return 'error'
     if (monthly === null) return 'loading'
-    return points.every((p) => keys.every((k) => p[k] === 0)) ? 'empty' : 'ready'
+    return points.every((p) => keys.every((k) => (p[k] ?? 0) === 0)) ? 'empty' : 'ready'
   }
   const listState = (list: readonly unknown[] | undefined): 'loading' | 'error' | 'empty' | 'ready' => {
     if (error !== null) return 'error'
@@ -138,7 +144,10 @@ export function AnalyticsScreen() {
       title: c.header,
       key: c.header,
       align: 'center' as const,
-      render: (_v: unknown, p: MonthPoint) => formatChartValue(unit, c.value(p) as number),
+      render: (_v: unknown, p: MonthPoint) => {
+        const v = c.value(p)
+        return typeof v === 'number' ? formatChartValue(unit, v) : MISSING
+      },
     })),
   ]
 
@@ -221,13 +230,13 @@ export function AnalyticsScreen() {
             {...searchSelectProps}
             {...fullOptions}
             value={filters.group ?? ALL}
-            onChange={(v) => setFilter({ group: v === ALL ? null : (v as MaterialGroup) })}
+            onChange={(v) => setFilter({ group: v === ALL ? null : (v as MaterialGroup), materialId: null })}
             options={[{ value: ALL, label: 'Tất cả nhóm' }, ...MATERIAL_GROUPS.map((g) => ({ value: g, label: GROUP_LABEL[g] }))]}
             style={{ width: w(160) }}
           />
           <div style={{ width: w(260) }}>
             <MaterialSelect
-              materials={m.materials}
+              materials={filters.group === null ? m.materials : m.materials.filter((x) => x.grp === filters.group)}
               value={filters.materialId}
               onChange={(materialId) => setFilter({ materialId })}
               mode="filter"
@@ -296,11 +305,12 @@ export function AnalyticsScreen() {
             unit={unit}
             categoryKey="code"
             categoryLabel={sameKey}
+            tooltipLabel={projectTitle}
           />
         </ChartCard>
         <ChartCard
           title="Tồn kho theo thời gian"
-          info="Không gồm CCDC/MMTB theo mã quản lý"
+          info="Tồn kho toàn xưởng, không theo dự án; không gồm CCDC/MMTB theo mã quản lý"
           facts={unitFact}
           state={monthlyState(['stock'])}
         >

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { material, project } from '../../../domain/vattu/__fixtures__/context'
-import type { Movement, MovementKind, ProjectFigures } from '../../../domain/vattu/types'
+import { monthlyStockValue } from '../../../domain/vattu/calc'
+import type { Movement, MovementKind, ProjectFigures, StockRow } from '../../../domain/vattu/types'
 import type { MonthlyFigures } from '../../../lib/vattuApi'
 import {
-  analyticsScope, budgetVsProjects, defaultAnalyticsFilters, managerOptions, monthlyPoints, projectSeries, topOver,
-  topUsedInRange, unpricedCount, type AnalyticsFilters,
+  analyticsScope, budgetVsProjects, defaultAnalyticsFilters, managerOptions, monthlyExportColumns, monthlyPoints, projectSeries,
+  topOver, topUsedInRange, unpricedCount, type AnalyticsFilters,
 } from './analyticsData'
 
 const SON = material('VT002', 'Lít', 'VTTH_SON', { name: 'Sơn lót', unitPrice: 100 })
@@ -48,6 +49,15 @@ const MOVEMENTS = [
   mv('other_in', SON.id, 9, '2025-11-30'),
 ]
 
+/** The stock now: every non-cancelled movement summed per material, as vt_stock holds it. */
+const stockNow = (moves: readonly Movement[]): StockRow[] => {
+  const by = new Map<string, number>()
+  for (const x of moves) if (!x.cancelled) by.set(x.materialId, (by.get(x.materialId) ?? 0) + x.qty)
+  return [...by].map(([materialId, qty]) => ({ materialId, warehouseId: 'w1', locationId: null, batchId: null, qty, firstInOn: null }))
+}
+/** The movements a range reads: from the first day of its first month on. */
+const since = (moves: readonly Movement[], from: string) => moves.filter((x) => x.occurredOn >= from)
+
 describe('defaultAnalyticsFilters', () => {
   it('covers the last 12 months up to today, every project and material', () => {
     expect(filters()).toEqual({
@@ -81,7 +91,10 @@ describe('analyticsScope', () => {
 
 describe('monthlyPoints', () => {
   it('sums each month in value: net use (C9), gross issues, returns, put-away, Nhập khác, requests, month-end stock', () => {
-    const pts = monthlyPoints({ monthly: MONTHLY, movements: MOVEMENTS, months: ['2026-10', '2026-11', '2026-12'], scope: scope(), from: '2026-10-01', to: '2026-12-05' })
+    const pts = monthlyPoints({
+      monthly: MONTHLY, movements: since(MOVEMENTS, '2026-10-01'), stock: stockNow(MOVEMENTS), months: ['2026-10', '2026-11', '2026-12'],
+      scope: scope(), from: '2026-10-01', to: '2026-12-05',
+    })
     expect(pts).toEqual([
       { month: '2026-10', used: 300, issued: 400, returned: 200, putAway: 600, otherIn: 0, requested: 500, stock: 1500 },
       // GANG has no price: left out of every value (B38).
@@ -92,10 +105,38 @@ describe('monthlyPoints', () => {
 
   it('in one material, its quantities; a project filter leaves Nhập khác out (it has no project)', () => {
     const pts = monthlyPoints({
-      monthly: MONTHLY, movements: MOVEMENTS, months: ['2026-11'], scope: scope({ materialId: SON.id, projectId: P2.id }),
-      from: '2026-11-01', to: '2026-11-30',
+      monthly: MONTHLY, movements: since(MOVEMENTS, '2026-11-01'), stock: stockNow(MOVEMENTS), months: ['2026-11'],
+      scope: scope({ materialId: SON.id, projectId: P2.id }), from: '2026-11-01', to: '2026-11-30',
     })
-    expect(pts).toEqual([{ month: '2026-11', used: 2, issued: 2, returned: 0, putAway: 1, otherIn: 0, requested: 0, stock: 18 }])
+    expect(pts).toEqual([{ month: '2026-11', used: 2, issued: 2, returned: 0, putAway: 1, otherIn: null, requested: 0, stock: 18 }])
+  })
+
+  it('month-end stock = stock now less the movements after the month, equal to the ledger rebuilt from the start', () => {
+    const ledger = [
+      ...MOVEMENTS,
+      mv('putaway', CHOI.id, 6, '2026-09-01'),
+      mv('transfer_out', CHOI.id, -1, '2026-11-02'),
+      mv('transfer_in', CHOI.id, 1, '2026-11-02'),
+      mv('issue', SON.id, -2, '2026-12-03'),
+      mv('issue', CHOI.id, -3, '2026-12-04', { cancelled: true }),
+      mv('adjust', GANG.id, 4, '2026-10-20'),
+    ]
+    const months = ['2026-10', '2026-11']
+    for (const over of [{}, { materialId: SON.id }, { group: 'VTTH' as const }]) {
+      const sc = scope(over)
+      const weights = [...sc.materials.values()].map((m) => (sc.mode === 'qty' ? { ...m, unitPrice: 1 } : m))
+      const pts = monthlyPoints({
+        monthly: [], movements: since(ledger, '2026-10-01'), stock: stockNow(ledger), months, scope: sc, from: '2026-10-01', to: '2026-11-30',
+      })
+      expect(pts.map((p) => ({ month: p.month, value: p.stock }))).toEqual(monthlyStockValue(ledger, weights, months))
+    }
+  })
+})
+
+describe('monthlyExportColumns', () => {
+  it('writes Nhập khác blank when a project filter left it out', () => {
+    const col = monthlyExportColumns().find((c) => c.header === 'Nhập khác')
+    expect(col?.value({ month: '2026-11', used: 0, issued: 0, returned: 0, putAway: 0, otherIn: null, requested: 0, stock: 0 })).toBeNull()
   })
 })
 

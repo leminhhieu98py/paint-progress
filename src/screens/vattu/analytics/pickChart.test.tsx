@@ -57,6 +57,21 @@ describe('VtPickSeriesChart (RV9-4)', () => {
     expect(label('2026-11')).toBe('11/2026')
   })
 
+  it('a category reads its code on the axis and its own tooltip title', () => {
+    render(
+      <VtPickSeriesChart
+        data={[{ code: 'P1', a: 1, b: 2 }]}
+        series={SERIES}
+        unit="value"
+        categoryKey="code"
+        categoryLabel={(k) => k}
+        tooltipLabel={(k) => (k === 'P1' ? 'Dự án 1 (P1)' : k)}
+      />,
+    )
+    expect((captured.xAxis?.tickFormatter as (k: string) => string)('P1')).toBe('P1')
+    expect((captured.tooltip?.labelFormatter as (k: string) => string)('P1')).toBe('Dự án 1 (P1)')
+  })
+
   it('unticked series are not drawn; with none ticked, "Chọn ít nhất một dữ liệu"', async () => {
     const user = userEvent.setup()
     render(<VtPickSeriesChart data={DATA} series={SERIES} unit="qty" kind="line" />)

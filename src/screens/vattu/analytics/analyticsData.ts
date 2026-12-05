@@ -1,7 +1,8 @@
-import { monthlyStockValue } from '../../../domain/vattu/calc'
 import { monthKey } from '../../../domain/vattu/dates'
 import { splitManagers } from '../../../domain/vattu/phase'
-import type { DayKey, Material, MaterialGroup, Movement, ProjectFigures, ProjectPhase, VtProject } from '../../../domain/vattu/types'
+import type {
+  DayKey, Material, MaterialGroup, Movement, ProjectFigures, ProjectPhase, StockRow, VtProject,
+} from '../../../domain/vattu/types'
 import type { VtExportColumn } from '../../../lib/vattu/export'
 import type { MonthlyFigures } from '../../../lib/vattuApi'
 import { trendRange } from '../budget/budgetRows'
@@ -14,8 +15,9 @@ import { monthLabel } from './chartFormat'
  * The figures of Phân tích (VT-ANA-1), pure: the filters' scope, one point
  * per month for the trends, the per-project series, Budget vs Đề xuất vs
  * Cấp phát and the two tops. The month figures come from one read of
- * `vt_monthly_figures` (ruling R-MONTHLY), the stock over time and Nhập
- * khác from the movements. Values in VND leave unpriced materials out
+ * `vt_monthly_figures` (ruling R-MONTHLY); the stock over time from the
+ * stock now and the movements since the range began, Nhập khác from the
+ * same movements. Values in VND leave unpriced materials out
  * (B38); one material chosen, everything is its quantity (R-UNITS).
  */
 
@@ -93,26 +95,32 @@ export interface MonthPoint {
   returned: number
   /** Nhập kho: put-away, registered assets included. */
   putAway: number
-  /** Nhập khác (no project). */
-  otherIn: number
+  /** Nhập khác (no project); null when a project filter leaves it out. */
+  otherIn: number | null
   /** Nhu cầu: requested by request month. */
   requested: number
-  /** Tồn kho cuối tháng from the movements (assets by Mã quản lý not included). */
+  /** Tồn kho cuối tháng, the whole workshop's (assets by Mã quản lý not included). */
   stock: number
 }
 
-type Sums = Omit<MonthPoint, 'month' | 'stock'>
+type Sums = Omit<MonthPoint, 'month' | 'stock' | 'otherIn'> & { otherIn: number }
 const ZERO: Sums = { used: 0, issued: 0, returned: 0, putAway: 0, otherIn: 0, requested: 0 }
 
 /**
  * One point per month of the range. Nhập khác is read from the movements
  * (`other_in`, not cancelled, in the range) and only without a project
- * filter; the month-end stock is the whole workshop's of the materials in
- * scope (`calc.monthlyStockValue`), measured as the scope measures.
+ * filter. The month-end stock is the whole workshop's of the materials in
+ * scope, measured as the scope measures: the stock now less every
+ * non-cancelled movement dated after the month (ruling I-1 Fix B), so only
+ * the movements since the range's first month are read -- the same figure
+ * `calc.monthlyStockValue` rebuilds from the whole ledger.
  */
 export function monthlyPoints(i: {
   monthly: readonly MonthlyFigures[]
+  /** Every movement from the first day of the range's first month on (later than `to` included). */
   movements: readonly Movement[]
+  /** The stock now (`vt_stock`). */
+  stock: readonly StockRow[]
   months: readonly string[]
   scope: AnalyticsScope
   from: DayKey
@@ -139,9 +147,19 @@ export function monthlyPoints(i: {
       if (sum !== undefined && m !== undefined) sum.otherIn += measure(mv.qty, m, scope.mode)
     }
   }
-  // In quantities every material weighs 1 (one material is in scope then).
-  const weights = [...scope.materials.values()].map((m) => (scope.mode === 'qty' ? { ...m, unitPrice: 1 } : m))
-  const stock = new Map(monthlyStockValue([...moves], weights, [...i.months]).map((p) => [p.month, p.value]))
+  let now = 0
+  for (const r of i.stock) {
+    const m = scope.materials.get(r.materialId)
+    if (m !== undefined) now += measure(r.qty, m, scope.mode)
+  }
+  const after = new Map<string, number>()
+  for (const mv of moves) {
+    const m = scope.materials.get(mv.materialId)
+    if (mv.cancelled || m === undefined) continue
+    const k = monthKey(mv.occurredOn)
+    after.set(k, (after.get(k) ?? 0) + measure(mv.qty, m, scope.mode))
+  }
+  const later = [...after]
   return i.months.map((month) => {
     const s = sums.get(month) ?? ZERO
     return {
@@ -150,9 +168,9 @@ export function monthlyPoints(i: {
       issued: round2(s.issued),
       returned: round2(s.returned),
       putAway: round2(s.putAway),
-      otherIn: round2(s.otherIn),
+      otherIn: scope.projectFiltered ? null : round2(s.otherIn),
       requested: round2(s.requested),
-      stock: stock.get(month) ?? 0,
+      stock: round2(later.reduce((v, [k, q]) => (k > month ? v - q : v), now)),
     }
   })
 }
