@@ -38,8 +38,9 @@
 --     vt_match_person finds the employee (whole name, or the part after
 --     ' - '), else an active account of that name; an exact name wins over a
 --     ' - ' match; still more than one -> 'Dòng N: tên "X" khớp nhiều
---     người'. With a code, an employee '<other code> - <name>' is someone
---     else (R-PERSONCODE). No match: the admin's import creates the
+--     người'. With a code (Mã nhân viên, or the name's own '<code> - '
+--     head), an employee '<other code> - <name>' is someone else
+--     (R-PERSONCODE). No match: the admin's import creates the
 --     employee; a Thủ kho's is refused (CR-8). Each distinct person is
 --     resolved once per call (vt_import_person's cache).
 --   * One import of a kind at a time (vt_import_lock, after the caller
@@ -169,8 +170,9 @@ $$;
 --   1. the code: the one employee '<code> - …'; with no name, also the
 --      employee whose whole name is the code;
 --   2. the name (vt_match_person: employees, else accounts; an exact name
---      wins over a ' - ' match). With a code, an employee named '<other
---      code> - <name>' is someone else (ruling R-PERSONCODE);
+--      wins over a ' - ' match). With a code -- p_code, else the '<code> - '
+--      head of p_name (Mn-1) -- an employee named '<other code> - <name>'
+--      is someone else (ruling R-PERSONCODE);
 --   3. none: the admin creates the employee '<code> - <name>' (or whichever
 --      is given) and `created` is true; anyone else is refused (CR-8).
 create or replace function vt_import_person(
@@ -192,6 +194,7 @@ declare
   v_code  text := nullif(btrim(normalize(p_code, NFC)), '');
   v_name  text := nullif(btrim(normalize(p_name, NFC)), '');
   v_key   text;
+  v_tag   text;
   v_hit   jsonb;
   v_hits  jsonb;
   v_new   text;
@@ -244,6 +247,9 @@ begin
   end if;
 
   if employee_id is null and v_name is not null then
+    -- The code a person carries: the Mã nhân viên, else the '<code> - ' head
+    -- of the name itself ('MC2 - X' is not the stored 'MC1 - X', Mn-1).
+    v_tag := coalesce(v_code, case when strpos(v_name, ' - ') > 1 then left(v_name, strpos(v_name, ' - ') - 1) end);
     -- One call, exact names first.
     select coalesce(jsonb_agg(jsonb_build_object(
              'kind', m.kind, 'id', m.id, 'name', m.name,
@@ -251,10 +257,10 @@ begin
              order by (lower(btrim(normalize(m.name, NFC))) = lower(v_name)) desc, m.name, m.id), '[]'::jsonb)
     into v_hits
     from vt_match_person(v_name) m
-    where v_code is null
+    where v_tag is null
        or strpos(btrim(normalize(m.name, NFC)), ' - ') <= 1
        or lower(left(btrim(normalize(m.name, NFC)), strpos(btrim(normalize(m.name, NFC)), ' - ') - 1))
-          = lower(v_code);
+          = lower(v_tag);
     select count(*), count(*) filter (where (h.j ->> 'exact')::boolean) into n, n_exact
     from jsonb_array_elements(v_hits) as h(j);
     if n_exact > 1 or (n_exact = 0 and n > 1) then
@@ -1011,6 +1017,7 @@ declare
   emp_code_id uuid;
   emp_k       uuid;
   emp_d       uuid;
+  emp_m       uuid;
   new_emp     uuid;
   suffix      text := replace(gen_random_uuid()::text, '-', '');
   today       date := vt_today();
@@ -1179,6 +1186,7 @@ begin
     insert into employees (full_name) values ('P48C' || suffix || ' - Probe mã') returning id into emp_code_id;
     insert into employees (full_name) values ('P48K' || suffix) returning id into emp_k;
     insert into employees (full_name) values ('P48D' || suffix || ' - Trùng tên ' || suffix) returning id into emp_d;
+    insert into employees (full_name) values ('P48M1' || suffix || ' - Mn ' || suffix) returning id into emp_m;
 
     -- As the admin: the master rows the imports name (0046).
     perform set_config('request.jwt.claims',
@@ -1570,6 +1578,24 @@ begin
     if (res ->> 'issues')::int <> 1 or (res ->> 'skipped')::int <> 0
        or res -> 'employees_created' <> '[]'::jsonb then
       raise exception '0048: vt_import_issue_history took an asset issue for a re-run (%)', res;
+    end if;
+    -- Mn-1: a name 'MC2 - X' is not the stored 'MC1 - X'; a bare 'X' still is.
+    res := vt_import_issue_history(jsonb_build_object(
+      'projects', '[]'::jsonb,
+      'issues', jsonb_build_array(jsonb_build_object(
+        'project_code', 'P48-' || suffix, 'issued_on', to_char(today - 1, 'YYYY-MM-DD'),
+        'requester_name', 'Mn ' || suffix, 'issuer_name', null,
+        'receiver_name', 'P48M2' || suffix || ' - Mn ' || suffix,
+        'lines', jsonb_build_array(jsonb_build_object('row', 2, 'material_id', mq, 'unit', 'Cái', 'qty', 1))))),
+      'fact_capphat_3.xlsx', null);
+    if (res ->> 'issues')::int <> 1
+       or res -> 'employees_created' <> jsonb_build_array('P48M2' || suffix || ' - Mn ' || suffix)
+       or not exists (
+         select 1 from vt_issues i
+         where i.project_id = prj and i.issued_on = today - 1 and i.historical
+           and i.requester_employee_id = emp_m and i.receiver_employee_id <> emp_m
+           and i.receiver_name = 'P48M2' || suffix || ' - Mn ' || suffix) then
+      raise exception '0048: vt_import_issue_history matched a name with another code (%)', res;
     end if;
 
     -- R-HIST: no history row reached the stock ledger.
