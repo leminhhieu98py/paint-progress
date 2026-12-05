@@ -110,6 +110,56 @@ describe('useVtSignedUrls', () => {
     expect(signed).toHaveBeenCalledTimes(2)
   })
 
+  describe('the refresh timer', () => {
+    const MIN = 60 * 1000
+    /** Advances in small steps, letting React render between them, as a busy page would. */
+    const advanceInSteps = async (ms: number, steps = 20) => {
+      for (let i = 0; i < steps; i += 1) {
+        act(() => vi.advanceTimersByTime(ms / steps))
+        await settle()
+      }
+    }
+
+    it('rests after a failed re-sign until the next 50 minutes, without re-rendering meanwhile', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      let renders = 0
+      renderHook(() => {
+        renders += 1
+        return useVtSignedUrls(['materials/a.jpg'])
+      })
+      await settle()
+      expect(signed).toHaveBeenCalledOnce()
+      signed.mockRejectedValueOnce(new Error('mạng'))
+      act(() => vi.advanceTimersByTime(50 * MIN))
+      await settle()
+      expect(signed).toHaveBeenCalledTimes(2)
+      const before = renders
+      await advanceInSteps(5000)
+      expect(renders - before).toBeLessThanOrEqual(1)
+      expect(signed).toHaveBeenCalledTimes(2)
+      await advanceInSteps(50 * MIN)
+      expect(signed).toHaveBeenCalledTimes(3)
+    })
+
+    it('does not spin while a re-sign is in flight', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      let renders = 0
+      renderHook(() => {
+        renders += 1
+        return useVtSignedUrls(['materials/a.jpg'])
+      })
+      await settle()
+      signed.mockReturnValueOnce(new Promise(() => {}))
+      act(() => vi.advanceTimersByTime(50 * MIN))
+      await settle()
+      expect(signed).toHaveBeenCalledTimes(2)
+      const before = renders
+      await advanceInSteps(5000)
+      expect(renders - before).toBeLessThanOrEqual(1)
+      expect(signed).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it('forgets every url when the session ends', async () => {
     const { result } = renderHook(() => useVtSignedUrls(['materials/a.jpg']))
     await settle()

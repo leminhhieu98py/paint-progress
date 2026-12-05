@@ -9,7 +9,8 @@ import { onSessionEnd } from '../../../lib/sessionCache'
  * effects that asked. A URL is kept for the session and signed again after
  * 50 minutes, before the hour it is valid for runs out. A path that could
  * not be signed (no such object, a failed request) is not asked for again
- * for as long, and only a change of the cache wakes the hooks.
+ * for as long. Each answer wakes the hooks once; a path being signed sets
+ * no timer, so nothing re-renders while it waits.
  */
 const REFRESH_MS = 50 * 60 * 1000
 
@@ -54,7 +55,6 @@ function flush(): void {
     .then((urls) => {
       if (session !== generation) return
       const at = Date.now()
-      let changed = false
       for (const p of paths) {
         const url = urls.get(p)
         if (url === undefined) {
@@ -62,10 +62,8 @@ function flush(): void {
         } else {
           failed.delete(p)
           cache.set(p, { url, at })
-          changed = true
         }
       }
-      if (changed) bump()
     })
     // A failed signing leaves the placeholder, and the paths rest until REFRESH_MS has passed.
     .catch(() => {
@@ -74,8 +72,22 @@ function flush(): void {
       for (const p of paths) failed.set(p, at)
     })
     .finally(() => {
-      if (session === generation) for (const p of paths) inFlight.delete(p)
+      if (session !== generation) return
+      for (const p of paths) inFlight.delete(p)
+      // Once per answer, signed or not: the hooks read the new URLs, or set their next try from the failure.
+      bump()
     })
+}
+
+/**
+ * When a path is next due: 50 minutes after it was last signed or last
+ * failed, whichever is later; undefined while it is being signed (its
+ * answer wakes the hooks) or before it was ever asked for.
+ */
+function nextDueOf(p: string, signedAt: number | undefined): number | undefined {
+  if (inFlight.has(p)) return undefined
+  const last = Math.max(signedAt ?? -Infinity, failed.get(p) ?? -Infinity)
+  return last === -Infinity ? undefined : last + REFRESH_MS
 }
 
 /** Queues the paths that are not signed, or signed 50 minutes ago or more. */
@@ -97,15 +109,15 @@ function ensure(paths: string[]): void {
 export function useVtSignedUrls(paths: (string | null)[]): Map<string, string> {
   const key = [...new Set(paths.filter((p): p is string => p !== null && p !== ''))].sort().join('\n')
   const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot)
-  /** Bumped when the oldest URL of the set turns 50 minutes old, to sign it again. */
+  /** Bumped when a path of the set is due again (signed or failed 50 minutes ago), to sign it again. */
   const [due, setDue] = useState(0)
 
   useEffect(() => {
     const list = key === '' ? [] : key.split('\n')
     ensure(list)
-    const ats = list.flatMap((p) => current.get(p)?.at ?? [])
-    if (ats.length === 0) return
-    const timer = setTimeout(() => setDue((d) => d + 1), Math.max(0, Math.min(...ats) + REFRESH_MS - Date.now()))
+    const dues = list.flatMap((p) => nextDueOf(p, current.get(p)?.at) ?? [])
+    if (dues.length === 0) return
+    const timer = setTimeout(() => setDue((d) => d + 1), Math.max(0, Math.min(...dues) - Date.now()))
     return () => clearTimeout(timer)
   }, [key, current, due])
 
