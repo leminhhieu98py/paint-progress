@@ -18,7 +18,7 @@ const inStock = (r: AssetImportRow) => r.kxWarehouseId !== null || r.returnedOn 
  */
 function holderOf(r: AssetImportRow, people: readonly Person[]): { name: string; created: boolean } | null {
   if (r.holderCode === null && r.holderName === null) return null
-  const byCode = r.holderCode === null ? null : findEmployeeCode(r.holderCode, people)
+  const byCode = r.holderCode === null ? null : findEmployeeCode(r.holderCode, people, r.holderName)
   const found = byCode ?? (r.holderName === null ? null : findPerson(r.holderName, people, r.holderCode))
   if (found !== null && 'person' in found) return { name: found.person.name, created: false }
   const name = r.holderCode !== null && r.holderName !== null ? `${r.holderCode} - ${r.holderName}` : (r.holderName ?? r.holderCode ?? '')

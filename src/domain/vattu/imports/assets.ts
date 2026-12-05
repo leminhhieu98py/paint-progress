@@ -110,7 +110,7 @@ export function parseAssets(wb: VtWorkbook, ctx: VtImportContext): VtParseResult
     const holderName = nfcText(at(index.holderName))
     // An issued asset's holder, found as the server finds it: by Mã nhân viên, then by name (R-PERSONCODE).
     if (!kx && returnedOn === null && (holderCode !== null || holderName !== null)) {
-      let holder = holderCode === null ? null : findEmployeeCode(holderCode, ctx.people)
+      let holder = holderCode === null ? null : findEmployeeCode(holderCode, ctx.people, holderName)
       if (holder !== null && 'ambiguous' in holder) errors.push({ row, message: `mã nhân viên ${holderCode} khớp nhiều người` })
       else if (holder === null && holderName !== null) {
         holder = findPerson(holderName, ctx.people, holderCode)
@@ -119,6 +119,12 @@ export function parseAssets(wb: VtWorkbook, ctx: VtImportContext): VtParseResult
       if (holder === null && !ctx.isAdmin) errors.push({ row, message: `người ${holderName ?? holderCode} chưa có trong Nhân lực` })
     }
     // Issued to nobody on no project: the server cannot place it either.
+    // In stock: in the KX… warehouse, else the place named, else KXDVTH -- one in use (as the server places it).
+    if (kx || returnedOn !== null) {
+      const wh = kx ?? (place === null ? undefined : warehouses.get(codeKey(place))) ?? warehouses.get(codeKey('KXDVTH'))
+      if (!wh) errors.push({ row, message: 'Không tìm thấy kho KXDVTH' })
+      else if (!wh.active) errors.push({ row, message: 'Kho đã ngưng sử dụng' })
+    }
     if (!kx && returnedOn === null && holderCode === null && holderName === null && projectText === null) {
       errors.push({ row, message: 'thiếu người nhận và dự án' })
     }

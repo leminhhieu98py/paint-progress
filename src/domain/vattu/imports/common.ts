@@ -365,25 +365,27 @@ export type PersonMatch = { person: Person } | { ambiguous: true } | null
 
 /**
  * A person of a history file (B2/B3), as the server's `vt_import_person`
- * finds one: employees whose name or part after " - " meets the name's
- * (either way round); only when none does, accounts. When the input carries
- * an employee code -- `code` (DIM_MMTB's "Mã nhân viên"), else the "<code>"
- * of a name written "<code> - Name" -- a person kept under a DIFFERENT
- * "<code> - " is someone else (R-PERSONCODE). Of several, the one whose
- * whole name is the name wins; otherwise they are `ambiguous`. Null = nobody
- * (the admin's import creates an employee).
+ * finds one by name (`vt_match_person`): employees whose name or part after
+ * " - " meets the name's (either way round), retired ones included when the
+ * list has them; only when no employee does, accounts. Then, when the input
+ * carries an employee code -- `code` (DIM_MMTB's "Mã nhân viên"), else the
+ * "<code>" of a name written "<code> - Name" -- a person kept under a
+ * DIFFERENT "<code> - " is dropped (R-PERSONCODE); that never brings the
+ * accounts back. Of several, the one whose whole name is the name wins;
+ * otherwise they are `ambiguous`. Null = nobody (the admin's import creates
+ * an employee).
  */
 export function findPerson(name: string, people: readonly Person[], code: string | null = null): PersonMatch {
   const keys = personKeys(name)
   if (keys.length === 0) return null
-  const ownCode = code === null ? codeOfName(name) : codeKey(code)
-  const fits = (p: Person) => {
-    const other = codeOfName(p.name)
-    if (ownCode !== null && other !== null && other !== ownCode) return false
-    return personKeys(p.name).some((k) => keys.includes(k))
-  }
-  let found = people.filter((p) => p.kind === 'employee' && fits(p))
-  if (found.length === 0) found = people.filter((p) => p.kind === 'account' && fits(p))
+  const meets = (p: Person) => personKeys(p.name).some((k) => keys.includes(k))
+  const employees = people.filter((p) => p.kind === 'employee' && meets(p))
+  const byName = employees.length > 0 ? employees : people.filter((p) => p.kind === 'account' && meets(p))
+  const tag = code === null ? codeOfName(name) : codeKey(code)
+  const found = byName.filter((p) => {
+    const own = codeOfName(p.name)
+    return tag === null || own === null || own === tag
+  })
   if (found.length === 0) return null
   const exact = found.filter((p) => codeKey(p.name) === codeKey(name))
   if (exact.length > 1 || (exact.length === 0 && found.length > 1)) return { ambiguous: true }
@@ -396,12 +398,19 @@ export function matchPerson(name: string, people: readonly Person[]): Person | n
   return found !== null && 'person' in found ? found.person : null
 }
 
-/** The employee kept as "<code> - Name" (AST-2 "Mã nhân viên"); `ambiguous` when more than one is. */
-export function findEmployeeCode(code: string, people: readonly Person[]): PersonMatch {
-  const prefix = `${codeKey(code)} - `
-  const found = people.filter((p) => p.kind === 'employee' && codeKey(p.name).startsWith(prefix))
+/**
+ * The employee kept as "<code> - Name" (AST-2 "Mã nhân viên"); `ambiguous`
+ * when more than one is. With no name to go on, an employee whose whole name
+ * is the code (the server's first step).
+ */
+export function findEmployeeCode(code: string, people: readonly Person[], name: string | null = null): PersonMatch {
+  const key = codeKey(code)
+  const employees = people.filter((p) => p.kind === 'employee')
+  const found = employees.filter((p) => codeOfName(p.name) === key)
   if (found.length > 1) return { ambiguous: true }
-  return found.length === 1 ? { person: found[0] } : null
+  if (found.length === 1) return { person: found[0] }
+  const whole = name === null ? employees.find((p) => codeKey(p.name) === key) : undefined
+  return whole === undefined ? null : { person: whole }
 }
 
 /** `findEmployeeCode` without the ambiguity: the employee, or null. */

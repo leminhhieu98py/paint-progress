@@ -138,6 +138,13 @@ describe('findPerson (R-PERSONCODE)', () => {
     expect(findPerson('Lê B', people)).toEqual({ person: people[2] })
     expect(findPerson('Lê B', people.slice(0, 2))).toEqual({ ambiguous: true })
   })
+
+  it('decides employee or account by the name first, then drops another code: no fallback to the account', () => {
+    const people = [person('employee', 'MC1 - Nguyễn A'), person('account', 'Nguyễn A')]
+    expect(findPerson('MC2 - Nguyễn A', people)).toBeNull()
+    expect(findPerson('Nguyễn A', people, 'MC2')).toBeNull()
+    expect(findPerson('Nguyễn A', [people[1]], 'MC2')).toEqual({ person: people[1] })
+  })
 })
 
 describe('findEmployeeCode', () => {
@@ -146,6 +153,12 @@ describe('findEmployeeCode', () => {
     expect(findEmployeeCode('MC1', people)).toEqual({ ambiguous: true })
     expect(findEmployeeCode('MC2', people)).toEqual({ person: people[2] })
     expect(findEmployeeCode('MC3', people)).toBeNull()
+  })
+
+  it('with no name, takes the employee whose whole name is the code', () => {
+    const people = [person('employee', 'MC7'), person('employee', 'MC8 - D')]
+    expect(findEmployeeCode('mc7', people, null)).toEqual({ person: people[0] })
+    expect(findEmployeeCode('MC7', people, 'Tên')).toBeNull()
   })
 })
 

@@ -77,4 +77,16 @@ describe('parseOpening', () => {
     expect(parseOpening(wb([['V1', 'Kho GG', null, null, null, null, 1]]), none).errors)
       .toEqual([{ row: null, message: 'Chưa đặt Ngày tồn đầu ở Cấu hình' }])
   })
+
+  it('refuses a stopped warehouse or location, as the server does', () => {
+    const stopped = {
+      ...ctx,
+      warehouses: [warehouse('Kho CAM 1'), warehouse('Kho GG', { active: false })],
+      locations: [{ id: 'l:A', warehouseId: 'w:Kho CAM 1', name: 'Kệ A', active: false, sort: 1 }],
+    }
+    expect(parseOpening(wb([['V1', 'Kho GG', null, null, null, null, 1], ['V1', 'Kho CAM 1', 'Kệ A', null, null, null, 1]]), stopped).errors).toEqual([
+      { row: 2, message: 'Kho đã ngưng sử dụng' },
+      { row: 3, message: 'Vị trí đã ngưng sử dụng' },
+    ])
+  })
 })

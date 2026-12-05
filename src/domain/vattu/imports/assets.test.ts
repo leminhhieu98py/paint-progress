@@ -149,4 +149,31 @@ describe('parseAssets', () => {
     rows[3][20] = null
     expect(parseAssets(wb(rows), ctx).errors).toEqual([{ row: 4, message: 'thiếu người nhận và dự án' }])
   })
+
+  it('puts an in-stock asset only in a warehouse in use, KXDVTH by default, as the server does', () => {
+    const rows = DIM_MMTB.rows.map((x) => [...x])
+    const stoppedKx = { ...ctx, warehouses: [warehouse('KXDVTH', { active: false }), warehouse('Kho CAM 1')] }
+    expect(parseAssets(wb(rows), stoppedKx).errors).toEqual([
+      { row: 2, message: 'Kho đã ngưng sử dụng' },
+      { row: 6, message: 'Kho đã ngưng sử dụng' },
+    ])
+    const noKx = { ...ctx, warehouses: [warehouse('Kho CAM 1')], projects: [...ctx.projects, project('KXDVTH')] }
+    expect(parseAssets(wb(rows), noKx).errors).toEqual([{ row: 6, message: 'Không tìm thấy kho KXDVTH' }])
+    rows[5][24] = 'Kho CAM 2'
+    const stoppedPlace = { ...ctx, warehouses: [...ctx.warehouses, warehouse('Kho CAM 2', { active: false })] }
+    expect(parseAssets(wb(rows), stoppedPlace).errors).toEqual([{ row: 6, message: 'Kho đã ngưng sử dụng' }])
+  })
+
+  it('does not fall back to an account when the only employee namesake carries another code (R-PERSONCODE)', () => {
+    const rows = DIM_MMTB.rows.slice(0, 4).map((x) => [...x])
+    for (const r of rows.slice(1)) {
+      r[17] = 'MC2'
+      r[18] = 'Nguyễn A'
+    }
+    const people = [person('employee', 'MC1 - Nguyễn A'), person('account', 'Nguyễn A')]
+    expect(parseAssets(wb(rows), { ...ctx, isAdmin: false, people }).errors).toEqual(
+      [3, 4].map((row) => ({ row, message: 'người Nguyễn A chưa có trong Nhân lực' })),
+    )
+    expect(parseAssets(wb(rows), { ...ctx, people }).errors).toEqual([])
+  })
 })
