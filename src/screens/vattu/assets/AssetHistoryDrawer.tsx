@@ -27,7 +27,7 @@ export function AssetHistoryDrawer({ row, events, returns, masters, onClose }: {
   const type = useTypeScale()
   const phone = useFieldPhone()
   const a = row.asset
-  const mine = sortEvents(events.filter((e) => e.assetId === a.id)).reverse()
+  const mine = sortEvents(events.filter((e) => e.assetId === a.id))
   const returnsById = new Map(returns.map((r) => [r.id, r]))
   const urls = useVtSignedUrls(mine.map((e) => (e.refReturnId === null ? null : (returnsById.get(e.refReturnId)?.repairFilePath ?? null))))
   const caption = { ...type.caption, color: palette.textSecondary }

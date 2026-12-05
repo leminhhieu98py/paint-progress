@@ -71,16 +71,36 @@ describe('filterAssets', () => {
   })
 })
 
-describe('sortEvents', () => {
-  it('orders by day, then time, then kind for events of one moment', () => {
+describe('sortEvents (newest first)', () => {
+  const ids = (events: Parameters<typeof sortEvents>[0]) => sortEvents(events).map((e) => e.id)
+
+  it('keeps an import and a return with its Thanh lý in the order they happened', () => {
+    const imported = '2026-12-01T00:00:00Z'
     const at = '2026-12-03T03:00:00Z'
-    const events = [
-      event('e4', 'a', 'dispose', '2026-12-03', { createdAt: at }),
+    expect(ids([
       event('e3', 'a', 'return', '2026-12-03', { createdAt: at }),
-      event('e2', 'a', 'issue', '2026-11-02', { createdAt: '2026-12-01T00:00:00Z', historical: true }),
-      event('e1', 'a', 'register', '2026-11-02', { createdAt: '2026-12-01T00:00:00Z', historical: true }),
-    ]
-    expect(sortEvents(events).map((e) => e.id)).toEqual(['e1', 'e2', 'e3', 'e4'])
+      event('i2', 'a', 'issue', '2026-11-02', { createdAt: imported, historical: true }),
+      event('e4', 'a', 'dispose', '2026-12-03', { createdAt: at }),
+      event('i3', 'a', 'return', '2026-11-20', { createdAt: imported, historical: true }),
+      event('i1', 'a', 'register', '2026-11-02', { createdAt: imported, historical: true }),
+    ])).toEqual(['e4', 'e3', 'i3', 'i2', 'i1'])
+  })
+
+  it('puts the new issue of an admin edit above the cancel it replaces, whatever their days', () => {
+    const edit = '2026-12-05T08:00:00Z'
+    expect(ids([
+      event('old', 'a', 'issue', '2026-12-01', { createdAt: '2026-12-01T03:00:00Z' }),
+      event('new', 'a', 'issue', '2026-11-30', { createdAt: edit }),
+      event('cancel', 'a', 'issue_cancel', '2026-12-05', { createdAt: edit }),
+    ])).toEqual(['new', 'cancel', 'old'])
+  })
+
+  it('puts a return recorded again with a past day above the cancel of the first one', () => {
+    expect(ids([
+      event('r1', 'a', 'return', '2026-12-03', { createdAt: '2026-12-03T03:00:00Z' }),
+      event('c1', 'a', 'return_cancel', '2026-12-05', { createdAt: '2026-12-05T02:00:00Z' }),
+      event('r2', 'a', 'return', '2026-12-02', { createdAt: '2026-12-05T03:00:00Z' }),
+    ])).toEqual(['r2', 'c1', 'r1'])
   })
 })
 

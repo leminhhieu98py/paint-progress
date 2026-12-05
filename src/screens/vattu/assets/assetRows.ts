@@ -51,18 +51,20 @@ export const EVENT_LABEL: Record<AssetEventKind, string> = {
 
 /**
  * The order of events written in one transaction -- they share their
- * created_at (a return and its Thanh lý, an imported registration and its
- * issue) -- which is the order they happened in.
+ * created_at -- which is the order they happened in: an imported
+ * registration before its issue and return, a return before its Thanh lý,
+ * and a cancel before the event that replaces it (an admin's edit of an
+ * issue cancels the old line, then issues anew).
  */
 const KIND_RANK: Record<AssetEventKind, number> = {
   register: 0,
   edit: 1,
   transfer: 2,
-  issue: 3,
-  issue_cancel: 4,
-  return: 5,
-  dispose: 6,
-  return_cancel: 7,
+  issue_cancel: 3,
+  issue: 4,
+  return_cancel: 5,
+  return: 6,
+  dispose: 7,
   repair_done: 8,
   deactivate: 9,
 }
@@ -170,12 +172,16 @@ export function holderNames(rows: readonly AssetRowView[]): string[] {
   return [...names].sort(compareVt)
 }
 
-/** An asset's events in the order they happened: by day, then time, then kind (one transaction shares its time). */
+/**
+ * An asset's events, the newest first: by when they were written (a
+ * backdated return recorded after a cancel is still the newer), then by
+ * kind within one transaction, then by their day.
+ */
 export function sortEvents(events: readonly AssetEvent[]): AssetEvent[] {
-  return [...events].sort((a, b) => a.eventOn.localeCompare(b.eventOn)
-    || a.createdAt.localeCompare(b.createdAt)
-    || KIND_RANK[a.kind] - KIND_RANK[b.kind]
-    || a.id.localeCompare(b.id))
+  return [...events].sort((a, b) => b.createdAt.localeCompare(a.createdAt)
+    || KIND_RANK[b.kind] - KIND_RANK[a.kind]
+    || b.eventOn.localeCompare(a.eventOn)
+    || b.id.localeCompare(a.id))
 }
 
 /** A row of Phiếu trả: the return, its asset and what they are named by. */
