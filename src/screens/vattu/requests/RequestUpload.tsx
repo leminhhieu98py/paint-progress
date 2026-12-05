@@ -34,10 +34,12 @@ type Step =
  * picked, an amber warning when the number names another project, an
  * error when the number already belongs to another one.
  */
-export function RequestUpload({ data, masters, isAdmin, onSaved }: {
+export function RequestUpload({ data, masters, isAdmin, block = false, onSaved }: {
   data: RequestData
   masters: VtMasters
   isAdmin: boolean
+  /** A phone: the select and the button stacked, full width, as a row of their own. */
+  block?: boolean
   onSaved: () => Promise<void>
 }) {
   const { message } = App.useApp()
@@ -125,29 +127,40 @@ export function RequestUpload({ data, masters, isAdmin, onSaved }: {
 
   return (
     <>
-      <div style={{ width: 240, maxWidth: '100%' }}>
-        <VtProjectSelect
-          projects={masters.projects}
-          value={projectId}
-          onChange={setProjectId}
-          mode="input"
-          ariaLabel="Dự án của phiếu"
-          allowClear
-        />
-      </div>
-      <Upload
-        accept=".docx,.doc,.xml"
-        disabled={reading}
-        showUploadList={false}
-        maxCount={1}
-        beforeUpload={(file) => {
-          void read(file)
-          // Nothing is uploaded anywhere: the file is read in the browser.
-          return false
-        }}
+      <div
+        role="group"
+        aria-label="Tải phiếu đề xuất"
+        style={block
+          ? { display: 'flex', flexDirection: 'column', gap: space.md, width: '100%' }
+          : { display: 'flex', alignItems: 'center', gap: space.md }}
       >
-        <Button type="primary" icon={<UploadOutlined aria-hidden />} loading={reading}>Nhập phiếu đề xuất</Button>
-      </Upload>
+        <div style={{ width: block ? '100%' : 240, maxWidth: '100%' }}>
+          <VtProjectSelect
+            projects={masters.projects}
+            value={projectId}
+            onChange={setProjectId}
+            mode="input"
+            ariaLabel="Dự án của phiếu"
+            allowClear
+          />
+        </div>
+        <Upload
+          accept=".docx,.doc,.xml"
+          disabled={reading}
+          showUploadList={false}
+          maxCount={1}
+          style={block ? { display: 'block', width: '100%' } : undefined}
+          beforeUpload={(file) => {
+            void read(file)
+            // Nothing is uploaded anywhere: the file is read in the browser.
+            return false
+          }}
+        >
+          <Button type="primary" block={block} icon={<UploadOutlined aria-hidden />} loading={reading}>
+            Nhập phiếu đề xuất
+          </Button>
+        </Upload>
+      </div>
 
       <Modal
         open={step?.kind === 'errors'}

@@ -107,7 +107,7 @@ describe('reviewRequest (PDX-3)', () => {
     expect(r.preview.lines.map((l) => [l.change, l.label, l.from, l.to])).toEqual([
       ['added', 'VT03 · Tên VT03', null, '2 Bộ'],
       ['changed', 'VT01 · Tên VT01', '25 Cái · cần 15/05/2026', '30 Cái · cần 15/05/2026'],
-      ['removed', 'VT02 · Tên VT02', '1.540 Lít · cần 15/05/2026', 'Huỷ dòng'],
+      ['cancelled', 'VT02 · Tên VT02', '1.540 Lít · cần 15/05/2026', 'Huỷ dòng'],
     ])
     expect(r.preview.consequences).toEqual([`Cập nhật phiếu ${NUMBER}`, '1 dòng không còn trong file sẽ bị huỷ'])
   })

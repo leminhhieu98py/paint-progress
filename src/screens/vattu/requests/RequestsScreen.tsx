@@ -333,7 +333,7 @@ export function RequestsScreen() {
       ]}
       actions={(
         <>
-          {writer && m !== null && data !== null && (
+          {writer && !phone && m !== null && data !== null && (
             <RequestUpload data={data} masters={m} isAdmin={isAdmin} onSaved={reload} />
           )}
           <ExportButton section="DeXuat" build={exportRows} disabled={shown.length === 0} />
@@ -343,6 +343,10 @@ export function RequestsScreen() {
       filterSummary={filters.projectId === null ? 'Tất cả dự án' : projectLabel(m?.projects.find((p) => p.id === filters.projectId) ?? null) ?? 'Bộ lọc'}
       filterCount={filterCount(applied) + (grouped ? 1 : 0)}
     >
+      {/* A phone's action row holds the filters: the upload gets a row of its own, full width. */}
+      {writer && phone && m !== null && data !== null && (
+        <RequestUpload data={data} masters={m} isAdmin={isAdmin} block onSaved={reload} />
+      )}
       {loadError !== null && <Alert type="error" showIcon message={loadError} />}
       {writer && selected.length > 0 && (
         <div

@@ -219,6 +219,21 @@ describe('RequestsScreen upload (PDX-1..3, AC-5)', () => {
     expect(within(dialog).getByRole('button', { name: 'Lưu phiếu' })).toBeDisabled()
   })
 
+  it('marks a stored line the file no longer has as Huỷ', async () => {
+    const stored = request('r2', NUMBER, 'p:BB1_CPPTS', '2026-04-24')
+    api.listRequests.mockResolvedValue([R1, stored])
+    api.listRequestLines.mockResolvedValue([...LINES, line('s1', 'r2', 'm:VT01', 30, 3)])
+    renderApp(<RequestsScreen />)
+    await screen.findAllByRole('row', { name: /VT01/ })
+    await pick(sampleFile())
+    const dialog = await screen.findByRole('dialog', { name: 'Xem trước phiếu đề xuất' })
+    // 29 added lines first, ten a page: the cancelled one is last, on page 3.
+    await userEvent.click(within(dialog).getByTitle('3'))
+    const cancelled = within(dialog).getByText('Huỷ dòng').closest('tr') as HTMLElement
+    expect(within(cancelled).getByText('VT01 · Tên VT01')).toBeInTheDocument()
+    expect(within(cancelled).getByText('Huỷ')).toBeInTheDocument()
+  })
+
   it('refuses a stored number of another project before anything is written', async () => {
     api.listRequests.mockResolvedValue([R1, request('r2', NUMBER, 'p:BB1_CPPTS', '2026-04-24')])
     await renderScreen()
@@ -252,6 +267,24 @@ describe('RequestsScreen upload (PDX-1..3, AC-5)', () => {
     await pick(new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0])], 'cu.doc'))
     const dialog = await screen.findByRole('dialog', { name: 'Không nhập được cu.doc' })
     expect(within(dialog).getByText('File .doc kiểu cũ: mở bằng Word và lưu lại dạng .docx')).toBeInTheDocument()
+  })
+})
+
+describe('RequestsScreen upload on a phone', () => {
+  it('gives the upload its own full-width row in the page body at 390 px', async () => {
+    restore()
+    restore = setViewport(390)
+    await renderScreen()
+    const row = screen.getByRole('group', { name: 'Tải phiếu đề xuất' })
+    expect(within(row).getByRole('combobox', { name: 'Dự án của phiếu' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: /Nhập phiếu đề xuất/ })).toHaveClass('ant-btn-block')
+    for (const el of [row, ...row.querySelectorAll<HTMLElement>('*')]) {
+      const width = /^(\d+(?:\.\d+)?)px$/.exec(el.style.width)
+      if (width) expect(Number(width[1])).toBeLessThanOrEqual(390)
+      expect(el.style.width === '' || el.style.width === '100%' || width !== null).toBe(true)
+    }
+    // Before the table, not squeezed into the filter row's actions.
+    expect(row.compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 

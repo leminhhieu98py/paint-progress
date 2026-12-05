@@ -99,7 +99,7 @@ export function reviewRequest(
       const l = storedLine.get(r.lineId)
       if (!l) return []
       return [{
-        key: `r:${r.lineId}`, change: 'removed' as const, label: label(l.materialId),
+        key: `r:${r.lineId}`, change: 'cancelled' as const, label: label(l.materialId),
         from: describe(l.qty, unitOf(l.materialId), l.needBy), to: 'Huỷ dòng',
       }]
     }),
