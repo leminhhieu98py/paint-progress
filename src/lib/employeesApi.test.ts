@@ -72,7 +72,7 @@ describe('createEmployee', () => {
 
   it('says a GS/Visitor account already carries the name (0037, NL-03)', async () => {
     from.mockReturnValue(builder({ error: { code: 'PPDUP', message: 'duplicate_person_name: Lê Văn A is already the name of an account', details: 'account' } }))
-    await expect(createEmployee('Lê Văn A')).rejects.toThrow('Đã có tài khoản GS/Visitor tên "Lê Văn A".')
+    await expect(createEmployee('Lê Văn A')).rejects.toThrow('Đã có tài khoản GS/Visitor/Thủ kho tên "Lê Văn A".')
   })
 })
 
@@ -107,6 +107,6 @@ describe('updateEmployee', () => {
 
   it('says a GS/Visitor account already carries the new name (0037, NL-03)', async () => {
     from.mockReturnValue(builder({ error: { code: 'PPDUP', message: 'duplicate_person_name: x', details: 'account' } }))
-    await expect(updateEmployee('e1', { fullName: 'Trần B' })).rejects.toThrow('Đã có tài khoản GS/Visitor tên "Trần B".')
+    await expect(updateEmployee('e1', { fullName: 'Trần B' })).rejects.toThrow('Đã có tài khoản GS/Visitor/Thủ kho tên "Trần B".')
   })
 })

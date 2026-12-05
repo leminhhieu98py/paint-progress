@@ -31,14 +31,15 @@ export interface RoleChangeValues {
  * happen. Nhân viên → GS/Visitor carries a login and a password (only the
  * password when a hidden account of the same name is re-opened, ruling A1)
  * and a project for a GS. GS/Visitor → Nhân viên locks and hides the account.
- * Visitor → GS names every project the account will write to.
+ * Visitor → GS names every project the account will write to. Thủ kho
+ * (VT-ROLE-1) has its own branch: no project, memberships kept.
  */
 export function planRoleChange(
   row: StaffRow, rows: StaffRow[], projects: ProjectOption[], values: RoleChangeValues,
 ): { request: RoleChangeRequest; confirmation: Confirmation } {
   const role = values.role
   const parked = row.kind === 'employee' && role !== 'employee' ? parkedAccountFor(rows, row.fullName) : null
-  const needsProject = role === 'gs' && (row.kind === 'employee' || row.role === 'viewer')
+  const needsProject = role === 'gs' && (row.kind === 'employee' || row.role === 'viewer' || row.role === 'storekeeper')
   const request: RoleChangeRequest = { kind: row.kind, id: row.id, role }
   if (row.kind === 'employee' && role !== 'employee') {
     if (!parked) request.username = (values.username ?? '').trim().toLowerCase()
@@ -46,7 +47,9 @@ export function planRoleChange(
   }
   if (needsProject) request.projectId = values.projectId
   const projectName = projects.find((p) => p.value === values.projectId)?.label ?? ''
-  const scope = role === 'gs' ? projectName : 'Mọi dự án'
+  const scope = role === 'gs' ? projectName : role === 'storekeeper' ? 'Kho vật tư' : 'Mọi dự án'
+  /** A Thủ kho leaving that role stops writing Vật tư; it never recorded progress. */
+  const leavesStore = row.role === 'storekeeper'
 
   if (row.kind === 'employee') {
     return {
@@ -91,7 +94,7 @@ export function planRoleChange(
           'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ',
           'Lịch sử ghi nhận vẫn mang tên người này',
           'Một nhân viên đang làm cùng tên được thêm vào ô chọn của GS',
-          'Đổi lại thành GS hoặc Visitor là mở lại đúng tài khoản này',
+          'Đổi lại thành GS, Visitor hoặc Thủ kho là mở lại đúng tài khoản này',
         ],
       },
     }
@@ -106,9 +109,27 @@ export function planRoleChange(
         items: [who],
         consequences: [
           'Xem được mọi dự án và công việc',
-          'Không ghi được tiến độ nữa',
+          leavesStore ? 'Không ghi được vật tư nữa' : 'Không ghi được tiến độ nữa',
           // Memberships are kept across GS ↔ Visitor, unused while a Visitor.
           'Dự án đã gán được giữ lại, không dùng khi là Visitor',
+        ],
+      },
+    }
+  }
+  // Explicit, never the GS fall-through below (VT-ROLE-4): memberships are
+  // kept and unused while a Thủ kho, and none is added.
+  if (role === 'storekeeper') {
+    return {
+      request,
+      confirmation: {
+        tone: 'warn',
+        title: `Đổi ${row.account.username} thành Thủ kho?`,
+        description: 'Phân quyền của tài khoản đổi thành Thủ kho:',
+        items: [who],
+        consequences: [
+          'Nhập kho, cấp phát và nhận hoàn trả vật tư',
+          'Không xem được tiến độ sơn và Piping nữa',
+          'Dự án đã gán được giữ lại, không dùng khi là Thủ kho',
         ],
       },
     }
@@ -130,8 +151,9 @@ export function planRoleChange(
         })),
       ],
       consequences: [
-        // A Visitor sees every project (0034); a GS only its own.
-        'Không còn xem được dự án ngoài các dự án trên',
+        // A Visitor sees every project (0034); a GS only its own. A Thủ kho
+        // saw none of them, and loses its Vật tư writes instead.
+        leavesStore ? 'Không ghi được vật tư nữa' : 'Không còn xem được dự án ngoài các dự án trên',
         'Bỏ bớt dự án ở mục «Dự án và công việc» của hộp Sửa sau khi đổi',
       ],
     },

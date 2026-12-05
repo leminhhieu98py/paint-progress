@@ -8,8 +8,10 @@ import { supabase } from '../lib/supabase'
  * admin runs the app; gs records progress on the tablet; viewer (0028, the
  * bosses' account) reads exactly what a gs on the same projects reads and
  * writes nothing -- enforced by the database, mirrored by the screens.
+ * storekeeper (Thủ kho, 0043) runs the Vật tư warehouse and never sees the
+ * paint or Piping screens (VT-ROLE-1).
  */
-export type Role = 'admin' | 'gs' | 'viewer'
+export type Role = 'admin' | 'gs' | 'viewer' | 'storekeeper'
 
 export interface Profile {
   id: string

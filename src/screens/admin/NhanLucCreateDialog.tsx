@@ -21,7 +21,7 @@ interface CreateValues {
  * "Thêm nhân lực" (NL-02): one dialog for the three kinds of row. Phân quyền
  * first, Nhân viên by default, with the role's sentence under it; then only
  * the fields that role needs -- a name for an employee, a login and a password
- * for a Visitor, and a project too for a GS. A name or login already on the
+ * for a Visitor or a Thủ kho, and a project too for a GS. A name or login already on the
  * list is refused beside its field before anything is sent; what the server
  * still refuses shows at the top of the dialog, which stays open.
  */
@@ -61,7 +61,7 @@ export function NhanLucCreateDialog({
           fullName,
           password: values.password ?? '',
           role: values.role,
-          // A Visitor reads every project: nothing to send (NL-05).
+          // A Visitor reads every project, a Thủ kho has none: nothing to send (NL-05, VT-ROLE-1).
           ...(values.role === 'gs' ? { projectId: values.projectId } : {}),
         })
       }

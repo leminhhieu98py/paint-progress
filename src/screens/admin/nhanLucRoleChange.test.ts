@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+import type { GsUser } from '../../lib/adminApi'
+import type { Employee } from '../../lib/employeesApi'
+import { expectConsequenceItem } from '../../test/copy'
+import { buildRows, type StaffRow } from './nhanLuc'
+import { planRoleChange } from './nhanLucRoleChange'
+
+const account = (over: Partial<GsUser>): GsUser => ({
+  id: 'u1', username: 'gs1', fullName: 'GS Một', active: true, role: 'gs', hidden: false, projects: [], ...over,
+})
+const employee = (over: Partial<Employee>): Employee => ({ id: 'e1', fullName: 'Lê Văn A', active: true, ...over })
+
+const P1 = { id: 'p1', name: 'Bạch Hổ', allWorks: true, workIds: [], workCount: 2 }
+const ROWS = buildRows(
+  [
+    account({ id: 'u-gs', username: 'gs.mot', fullName: 'GS Một', projects: [P1] }),
+    account({ id: 'u-view', username: 'sep.mot', fullName: 'Sếp Một', role: 'viewer', projects: [P1] }),
+    account({ id: 'u-kho', username: 'kho.mot', fullName: 'Kho Một', role: 'storekeeper' }),
+  ],
+  [employee({ id: 'e-hai', fullName: 'Cao Minh Hải' })],
+)
+const PROJECTS = [{ value: 'p1', label: 'Bạch Hổ' }, { value: 'p2', label: 'Rạng Đông' }]
+const row = (key: string): StaffRow => ROWS.find((r) => r.key === key)!
+
+describe('planRoleChange: Thủ kho (VT-ROLE-1, VT-ROLE-4)', () => {
+  it.each([
+    ['account:u-gs', 'gs.mot'],
+    ['account:u-view', 'sep.mot'],
+  ])('turns %s into a Thủ kho with no project and no GS text', (key, username) => {
+    const { request, confirmation } = planRoleChange(row(key), ROWS, PROJECTS, { role: 'storekeeper', projectId: 'p2' })
+    expect(request).toEqual({ kind: 'account', id: row(key).id, role: 'storekeeper' })
+    expect(confirmation.title).toBe(`Đổi ${username} thành Thủ kho?`)
+    expect(confirmation.description).toBe('Phân quyền của tài khoản đổi thành Thủ kho:')
+    expect(confirmation.items).toHaveLength(1)
+    expect(confirmation.consequences).toEqual([
+      'Nhập kho, cấp phát và nhận hoàn trả vật tư',
+      'Không xem được tiến độ sơn và Piping nữa',
+      'Dự án đã gán được giữ lại, không dùng khi là Thủ kho',
+    ])
+    const text = JSON.stringify(confirmation)
+    expect(text).not.toMatch(/thành GS|ghi được tiến độ ở các dự án|Visitor/)
+    confirmation.consequences.forEach(expectConsequenceItem)
+  })
+
+  it('makes an employee a Thủ kho with a login and a password, and no project', () => {
+    const { request, confirmation } = planRoleChange(row('employee:e-hai'), ROWS, PROJECTS, {
+      role: 'storekeeper', username: ' Kho.Hai ', password: 'pw', projectId: 'p2',
+    })
+    expect(request).toEqual({ kind: 'employee', id: 'e-hai', role: 'storekeeper', username: 'kho.hai', password: 'pw' })
+    expect(confirmation.title).toBe('Đổi Cao Minh Hải thành Thủ kho?')
+    expect(confirmation.items).toEqual([{ label: 'Tài khoản mới kho.hai', meta: 'Kho vật tư' }])
+  })
+
+  it('needs a project to turn a Thủ kho into a GS, and says it stops writing Vật tư', () => {
+    const { request, confirmation } = planRoleChange(row('account:u-kho'), ROWS, PROJECTS, { role: 'gs', projectId: 'p2' })
+    expect(request).toEqual({ kind: 'account', id: 'u-kho', role: 'gs', projectId: 'p2' })
+    expect(confirmation.items).toEqual([{ label: 'Rạng Đông', meta: 'mới gán' }])
+    expect(confirmation.consequences).toContain('Không ghi được vật tư nữa')
+    expect(confirmation.consequences).not.toContain('Không còn xem được dự án ngoài các dự án trên')
+  })
+
+  it('turns a Thủ kho into a Visitor without saying it stops recording progress it never recorded', () => {
+    const { request, confirmation } = planRoleChange(row('account:u-kho'), ROWS, PROJECTS, { role: 'viewer' })
+    expect(request).toEqual({ kind: 'account', id: 'u-kho', role: 'viewer' })
+    expect(confirmation.consequences).toEqual([
+      'Xem được mọi dự án và công việc',
+      'Không ghi được vật tư nữa',
+      'Dự án đã gán được giữ lại, không dùng khi là Visitor',
+    ])
+  })
+
+  it('tells the admin a Thủ kho made an employee comes back as the same account', () => {
+    const { confirmation } = planRoleChange(row('account:u-kho'), ROWS, PROJECTS, { role: 'employee' })
+    expect(confirmation.consequences).toContain('Đổi lại thành GS, Visitor hoặc Thủ kho là mở lại đúng tài khoản này')
+  })
+
+  it('keeps the GS and Visitor texts as they were', () => {
+    expect(planRoleChange(row('account:u-view'), ROWS, PROJECTS, { role: 'gs', projectId: 'p2' }).confirmation.consequences)
+      .toContain('Không còn xem được dự án ngoài các dự án trên')
+    expect(planRoleChange(row('account:u-gs'), ROWS, PROJECTS, { role: 'viewer' }).confirmation.consequences)
+      .toContain('Không ghi được tiến độ nữa')
+  })
+})

@@ -1,7 +1,25 @@
+import type { Role } from '../../auth/AuthProvider'
 import type { DayKey, PipingSettings, ViewMode } from '../../domain/piping/types'
 
 /** Who is looking: the admin, a foreman of the project, or a viewer (spec §1). */
 export type PipingRole = 'admin' | 'gs' | 'viewer'
+
+/**
+ * The field page's role, spelled out per app role (VT-ROLE-4). The route admits
+ * gs and viewer only; a storekeeper never reaches it, and any role that did
+ * would read, never write -- the gs fall-through this replaces handed a fourth
+ * role the foreman's write controls.
+ */
+export function fieldPipingRole(role: Role | undefined): PipingRole {
+  switch (role) {
+    case 'gs': return 'gs'
+    case 'viewer':
+    case 'storekeeper':
+    case 'admin':
+    case undefined:
+      return 'viewer'
+  }
+}
 
 /**
  * What the Piping page hands each tab panel (Reinstatement, Manpower,

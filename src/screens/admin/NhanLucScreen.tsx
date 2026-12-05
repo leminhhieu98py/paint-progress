@@ -45,17 +45,18 @@ import { type ProjectOption } from './nhanLucForm'
 
 /**
  * Quy tắc áp dụng (RUL-01): what the admin can do here and what the app does,
- * one present-tense sentence each. The three role sentences are the create
+ * one present-tense sentence each. The four role sentences are the create
  * dialog's helper texts, from the same constant.
  */
 const RULES: Rule[] = [
   { id: 'NL-role-employee', text: ROLE_DESCRIPTION.employee },
   { id: 'NL-role-gs', text: ROLE_DESCRIPTION.gs },
   { id: 'NL-role-viewer', text: ROLE_DESCRIPTION.viewer },
+  { id: 'NL-role-storekeeper', text: ROLE_DESCRIPTION.storekeeper },
   { id: 'NL-one-row', text: 'Họ tên và tên đăng nhập không trùng với người đã có trong danh sách.' },
   { id: 'USR-R5', text: 'Tài khoản chỉ khoá hoặc ẩn được, không xoá được.' },
   { id: 'NL-change-role', text: 'Đổi tài khoản thành nhân viên thì tài khoản bị khoá và ẩn.' },
-  { id: 'NL-change-role-back', text: 'Đổi nhân viên đó lại thành GS hoặc Visitor thì mở lại đúng tài khoản cũ.' },
+  { id: 'NL-change-role-back', text: 'Đổi nhân viên đó lại thành GS, Visitor hoặc Thủ kho thì mở lại đúng tài khoản cũ.' },
   { id: 'USR-R7', text: 'Mỗi lần xem mật khẩu đều được ghi vào nhật ký, kèm người xem, tài khoản và thời điểm.' },
   { id: 'USR-R9', text: 'Giới hạn công việc chỉ ẩn tiến độ của công việc không được gán và không ẩn sàn nào.' },
   {
@@ -82,7 +83,9 @@ function ProjectList({ user }: { user: GsUser }) {
   // still holds from an assignment made before that -- printing those rows
   // told the admin the account was limited to them (QA F5).
   if (user.role === 'viewer') return <span style={projectTextStyle(user)}>Mọi dự án</span>
-  if (user.projects.length === 0) return NONE
+  // A Thủ kho has no project (VT-ROLE-1); memberships kept from an earlier
+  // role are unused while it is one.
+  if (user.role === 'storekeeper' || user.projects.length === 0) return NONE
   // A restricted membership says how much of the project it sees (item 1c);
   // the common case -- every work -- stays a bare name.
   const labelOf = (p: GsUser['projects'][number]) =>
@@ -92,11 +95,14 @@ function ProjectList({ user }: { user: GsUser }) {
 
 /**
  * The projects an account covers, as a confirm dialog names them: the list's
- * own rule, a Visitor reading every project whatever it still holds (M9).
+ * own rule, a Visitor reading every project whatever it still holds (M9), a
+ * Thủ kho the warehouse rather than a project (VT-ROLE-1).
  */
 const projectsText = (user: GsUser) => (user.role === 'viewer'
   ? 'Mọi dự án'
-  : user.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án')
+  : user.role === 'storekeeper'
+    ? 'Kho vật tư'
+    : user.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án')
 
 /**
  * Nhân lực (NL-01): the GS/Visitor accounts and the employees on one list.

@@ -246,7 +246,7 @@ describe('NhanLucScreen — filter bar (FLT-01, RV7-3)', () => {
     expect(within(bar()).queryByRole('button', { name: 'Đặt lại' })).toBeNull()
     expect(within(bar()).queryByRole('button', { name: 'Tìm' })).toBeNull()
     expect(within(bar()).queryByRole('button', { name: /Thêm nhân lực|Xuất danh sách/ })).toBeNull()
-    expect(await optionTitles('Phân quyền', bar())).toEqual(['Tất cả phân quyền', 'Nhân viên', 'GS', 'Visitor'])
+    expect(await optionTitles('Phân quyền', bar())).toEqual(['Tất cả phân quyền', 'Nhân viên', 'GS', 'Visitor', 'Thủ kho'])
     expect(await optionTitles('Trạng thái', bar()))
       .toEqual(['Trừ đã ẩn, đã nghỉ', 'Tất cả trạng thái', 'Đang dùng', 'Đang làm', 'Đã khoá', 'Đã nghỉ', 'Đã ẩn'])
   })
@@ -415,6 +415,16 @@ describe('NhanLucScreen — accounts, as before (USR)', () => {
     expect(cell.querySelectorAll('span, div').length).toBeLessThanOrEqual(1)
     expect(list.style.background).toBe('')
     expect(list.style.padding).toBe('')
+  })
+
+  it('shows a Thủ kho with its badge and "-" for projects, whatever memberships it kept (VT-ROLE-1)', async () => {
+    listGsUsers.mockResolvedValue([account({ id: 'u8', username: 'kho1', fullName: 'Kho Một', role: 'storekeeper', projects: [member('p1', 'BB1')] })])
+    listEmployees.mockResolvedValue([])
+    renderScreen()
+    await screen.findByText('kho1')
+    expect(within(rowOf('Kho Một')).getByText('Thủ kho')).toBeInTheDocument()
+    expect(within(rowOf('Kho Một')).getByText('-')).toBeInTheDocument()
+    expect(within(rowOf('Kho Một')).queryByText('BB1')).toBeNull()
   })
 
   it('puts "-" in the project cell of an unassigned GS', async () => {
@@ -740,7 +750,7 @@ describe('NhanLucScreen — employees, as before (Rv4, Rv5)', () => {
     await userEvent.clear(name)
     await userEvent.type(name, 'gs một')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor tên "GS Một".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "GS Một".')).toBeInTheDocument()
     expect(updateEmployee).not.toHaveBeenCalled()
   })
 
@@ -806,17 +816,17 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     await userEvent.clear(within(dialog).getByLabelText('Họ tên'))
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'GS Hai')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor tên "GS Hai".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "GS Hai".')).toBeInTheDocument()
     expect(createEmployee).not.toHaveBeenCalled()
   })
 
   it('shows the server\'s refusal inside the dialog', async () => {
-    createEmployee.mockRejectedValue(new Error('Đã có tài khoản GS/Visitor tên "Người Ẩn".'))
+    createEmployee.mockRejectedValue(new Error('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn".'))
     renderScreen()
     const dialog = await open()
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'Người Ẩn')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor tên "Người Ẩn".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn".')).toBeInTheDocument()
   })
 
   it('creates a GS with a login, a password and a project', async () => {
@@ -896,6 +906,22 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     await waitFor(() => expect(createEmployee).toHaveBeenCalledWith('Nguyễn Mới'))
   })
 
+  it('creates a Thủ kho with a login, no project field, and sends no project (VT-ROLE-1)', async () => {
+    renderScreen()
+    const dialog = await open()
+    await pick('Thủ kho')
+    expect(within(dialog).queryByRole('combobox', { name: 'Dự án' })).toBeNull()
+    expect(within(dialog).getByText('Thủ kho đăng nhập để nhập kho, cấp phát và nhận hoàn trả vật tư.')).toBeInTheDocument()
+    await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'Kho A')
+    await userEvent.type(within(dialog).getByLabelText('Tên đăng nhập'), 'Kho.A')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sinh mật khẩu' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
+    await waitFor(() => expect(createGsUser).toHaveBeenCalledTimes(1))
+    const sent = createGsUser.mock.calls[0][0] as Record<string, unknown>
+    expect(sent).toMatchObject({ username: 'kho.a', fullName: 'Kho A', role: 'storekeeper' })
+    expect(sent.projectId).toBeUndefined()
+  })
+
   it('creates a Visitor with no project field and sends no project (NL-05)', async () => {
     renderScreen()
     const dialog = await open()
@@ -920,7 +946,7 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     await pick('GS')
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'người ẩn')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor tên "Người Ẩn" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')).toBeInTheDocument()
     // An employee may share a hidden account's name (A1): the error goes.
     await pick('Nhân viên')
     await waitFor(() => expect(within(dialog).queryByText(/Đã có tài khoản GS\/Visitor tên "người ẩn"/)).toBeNull())
@@ -973,6 +999,23 @@ describe('NhanLucScreen — Đổi phân quyền, from the Sửa dialog (NL-04, 
     }))
     expect(await screen.findByText('Đã tạo tài khoản gs.a')).toBeInTheDocument()
     await waitFor(() => expect(listGsUsers).toHaveBeenCalledTimes(2))
+  })
+
+  it('turns a GS into a Thủ kho with its own confirmation, no project and no GS text (VT-ROLE-4)', async () => {
+    listProjectNames.mockResolvedValue(PROJECTS)
+    changeRole.mockResolvedValue({ ok: true })
+    renderScreen()
+    await screen.findByText('gs1')
+    const dialog = await openChange('GS Một')
+    await pickNew(dialog, 'Thủ kho')
+    expect(within(dialog).queryByRole('combobox', { name: 'Dự án' })).toBeNull()
+    await next(dialog)
+    expect(await screen.findByText('Đổi gs1 thành Thủ kho?')).toBeInTheDocument()
+    expect(screen.getByText('Dự án đã gán được giữ lại, không dùng khi là Thủ kho')).toBeInTheDocument()
+    expect(screen.queryByText(/ghi được tiến độ ở các dự án này/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Vẫn đổi' }))
+    await waitFor(() => expect(changeRole).toHaveBeenCalledWith({ kind: 'account', id: 'u7', role: 'storekeeper' }))
+    expect(await screen.findByText('Đã đổi phân quyền')).toBeInTheDocument()
   })
 
   it('re-opens the hidden account of the same name instead of asking for a login (A1)', async () => {
@@ -1054,7 +1097,7 @@ describe('NhanLucScreen — Đổi phân quyền, from the Sửa dialog (NL-04, 
       'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ',
       'Lịch sử ghi nhận vẫn mang tên người này',
       'Một nhân viên đang làm cùng tên được thêm vào ô chọn của GS',
-      'Đổi lại thành GS hoặc Visitor là mở lại đúng tài khoản này',
+      'Đổi lại thành GS, Visitor hoặc Thủ kho là mở lại đúng tài khoản này',
     ])
     await userEvent.click(screen.getByRole('button', { name: 'Vẫn đổi' }))
     await waitFor(() => expect(changeRole).toHaveBeenCalledWith({ kind: 'account', id: 'u7', role: 'employee' }))
@@ -1141,13 +1184,14 @@ describe('NhanLucScreen — rules (RUL-01, CPY-05)', () => {
       'Nhân viên không đăng nhập và được GS chọn làm nhóm trưởng hoặc thợ chính khi ghi tiến độ.',
       'GS đăng nhập trên máy tính bảng và ghi tiến độ ở các dự án được gán.',
       'Visitor đăng nhập, xem mọi dự án và mọi công việc, tải được báo cáo nhưng không ghi được gì.',
+      'Thủ kho đăng nhập để nhập kho, cấp phát và nhận hoàn trả vật tư.',
     ]) expect(screen.getByText(text)).toBeInTheDocument()
     // Every entry one present-tense helper sentence (RUL-01).
-    expect(ruleTexts().slice(3)).toEqual([
+    expect(ruleTexts().slice(4)).toEqual([
       'Họ tên và tên đăng nhập không trùng với người đã có trong danh sách.',
       'Tài khoản chỉ khoá hoặc ẩn được, không xoá được.',
       'Đổi tài khoản thành nhân viên thì tài khoản bị khoá và ẩn.',
-      'Đổi nhân viên đó lại thành GS hoặc Visitor thì mở lại đúng tài khoản cũ.',
+      'Đổi nhân viên đó lại thành GS, Visitor hoặc Thủ kho thì mở lại đúng tài khoản cũ.',
       'Mỗi lần xem mật khẩu đều được ghi vào nhật ký, kèm người xem, tài khoản và thời điểm.',
       'Giới hạn công việc chỉ ẩn tiến độ của công việc không được gán và không ẩn sàn nào.',
       'Người đã tắt Đang làm không còn trong ô chọn của GS nhưng vẫn giữ tên trên các lần cập nhật đã ghi.',
@@ -1533,6 +1577,44 @@ describe('NhanLucScreen — actions and dialogs (M7, M8, M9, NL-09)', () => {
     dialog = await dialogOf('Đổi mật khẩu cho gs2?')
     expect(within(dialog).getByText('Mọi dự án')).toBeInTheDocument()
     expect(consequenceItems(dialog)).toEqual(['Người dùng không nhận được thông báo nào', 'Anh tự giao mật khẩu mới, hiện ra ngay sau bước này'])
+  })
+})
+
+describe('NhanLucScreen — a Thủ kho in the confirmations (VT-ROLE-1)', () => {
+  const dialogOf = async (title: string) => (await screen.findByText(title)).closest('.ant-modal') as HTMLElement
+
+  it('names Kho vật tư, not a project, in the lock and hide dialogs', async () => {
+    listGsUsers.mockResolvedValue([account({ id: 'u8', username: 'kho1', fullName: 'Kho Một', role: 'storekeeper', projects: [] })])
+    renderScreen()
+    await screen.findByText('kho1')
+    await userEvent.click(within(rowOf('Kho Một')).getByRole('button', { name: 'Khoá tài khoản' }))
+    let dialog = await dialogOf('Khoá tài khoản kho1?')
+    expect(within(dialog).getByText('Kho vật tư')).toBeInTheDocument()
+    expect(within(dialog).queryByText('chưa gán dự án')).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Huỷ' }))
+
+    await userEvent.click(within(rowOf('Kho Một')).getByRole('button', { name: 'Ẩn tài khoản' }))
+    dialog = await dialogOf('Ẩn tài khoản kho1?')
+    expect(within(dialog).getByText('Kho vật tư')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Huỷ' }))
+
+    await userEvent.click(within(rowOf('Kho Một')).getByRole('button', { name: 'Sửa' }))
+    const edit = await dialogOf('Sửa · Kho Một')
+    await userEvent.type(within(edit).getByLabelText('Mật khẩu'), 'Bh7@Deck2026')
+    await userEvent.click(within(edit).getByRole('button', { name: 'Lưu' }))
+    dialog = await dialogOf('Đổi mật khẩu cho kho1?')
+    expect(within(dialog).getByText('Kho vật tư')).toBeInTheDocument()
+  })
+
+  it('asks a Thủ kho turning GS for a project', async () => {
+    listGsUsers.mockResolvedValue([account({ id: 'u8', username: 'kho1', fullName: 'Kho Một', role: 'storekeeper', projects: [] })])
+    listProjectNames.mockResolvedValue(PROJECTS)
+    renderScreen()
+    await screen.findByText('kho1')
+    await userEvent.click(within(rowOf('Kho Một')).getByRole('button', { name: 'Sửa' }))
+    const edit = await dialogOf('Sửa · Kho Một')
+    await userEvent.click(within(within(edit).getByRole('radiogroup', { name: 'Phân quyền' })).getByLabelText('GS'))
+    expect(await within(edit).findByRole('combobox', { name: 'Dự án' })).toBeInTheDocument()
   })
 })
 
