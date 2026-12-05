@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { builder } from '../../test/supabaseBuilder'
 import { PIPING_PAGE } from '../pipingApi/shared'
 import { NO_PERMISSION } from './shared'
-import { importBudget, listBudgetHistory, listBudgetLines, listProjectFigures, updateBudgetLine } from './budget'
+import {
+  importBudget, listBudgetHistory, listBudgetLines, listMonthlyFigures, listProjectFigures, updateBudgetLine,
+} from './budget'
 
 const from = vi.hoisted(() => vi.fn())
 const rpc = vi.hoisted(() => vi.fn())
@@ -48,6 +50,42 @@ describe('listBudgetHistory', () => {
     }])
     expect(from).toHaveBeenCalledWith('vt_budget_history')
     expect(b.order.mock.calls).toEqual([['created_at', { ascending: true }], ['id', { ascending: true }]])
+    expect(b.eq).not.toHaveBeenCalled()
+  })
+
+  it('reads one line\'s history only, filtered on the server', async () => {
+    const b = builder({ data: [] })
+    from.mockReturnValue(b)
+    await listBudgetHistory({ projectId: 'p1', materialId: 'm1' })
+    expect(b.eq.mock.calls).toEqual([['project_id', 'p1'], ['material_id', 'm1']])
+  })
+})
+
+describe('listMonthlyFigures', () => {
+  const ROW = {
+    month: '2026-11-01', project_id: 'p1', material_id: 'm1', requested: '10', delivered: 8, put_away: '7.5',
+    issued: '3.5', returned: 2, returned_good: 1,
+  }
+
+  it('calls vt_monthly_figures in one total order, numbers as numbers', async () => {
+    const b = builder({ data: [ROW] })
+    rpc.mockReturnValue(b)
+    expect(await listMonthlyFigures('2026-01-01', '2026-12-05')).toEqual([{
+      month: '2026-11-01', projectId: 'p1', materialId: 'm1', requested: 10, delivered: 8, putAway: 7.5, issued: 3.5,
+      returned: 2, returnedGood: 1,
+    }])
+    expect(rpc).toHaveBeenCalledWith('vt_monthly_figures', { p_from: '2026-01-01', p_to: '2026-12-05' })
+    expect(b.order.mock.calls).toEqual([
+      ['month', { ascending: true }], ['project_id', { ascending: true }], ['material_id', { ascending: true }],
+    ])
+  })
+
+  it('takes open bounds as null and pages past 1000', async () => {
+    const second = builder({ data: [ROW] })
+    rpc.mockReturnValueOnce(builder({ data: Array.from({ length: PIPING_PAGE }, () => ROW) })).mockReturnValueOnce(second)
+    expect(await listMonthlyFigures(null, null)).toHaveLength(PIPING_PAGE + 1)
+    expect(rpc).toHaveBeenCalledWith('vt_monthly_figures', { p_from: null, p_to: null })
+    expect(second.range).toHaveBeenCalledWith(PIPING_PAGE, 2 * PIPING_PAGE - 1)
   })
 })
 
