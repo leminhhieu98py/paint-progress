@@ -30,6 +30,7 @@ export function useBudgetData(from: DayKey | null, to: DayKey | null): BudgetDat
   const [ranged, setRanged] = useState<{ key: string; figures: ProjectFigures[] } | null>(null)
   const [stock, setStock] = useState<Map<string, number> | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [rangeError, setRangeError] = useState<{ key: string; message: string } | null>(null)
   const [stockError, setStockError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -60,8 +61,12 @@ export function useBudgetData(from: DayKey | null, to: DayKey | null): BudgetDat
     if (rangeKey === null) return
     let live = true
     listProjectFigures({ ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) }).then(
-      (figures) => { if (live) setRanged({ key: rangeKey, figures }) },
-      (e: unknown) => { if (live) setError((e as Error).message) },
+      (figures) => {
+        if (!live) return
+        setRanged({ key: rangeKey, figures })
+        setRangeError(null)
+      },
+      (e: unknown) => { if (live) setRangeError({ key: rangeKey, message: (e as Error).message }) },
     )
     return () => {
       live = false
@@ -72,14 +77,16 @@ export function useBudgetData(from: DayKey | null, to: DayKey | null): BudgetDat
   const all = base?.all ?? null
   // While the range's figures are on their way, nothing is shown rather than the previous range's.
   const range = rangeKey === null ? all : ranged?.key === rangeKey ? ranged.figures : null
+  // A range that failed says so until a read of the range now set succeeds.
+  const failed = error ?? (rangeError !== null && rangeError.key === rangeKey ? rangeError.message : null)
   return {
     all,
     range,
     lines: base?.lines ?? null,
     stock,
-    error,
+    error: failed,
     stockError,
-    loading: range === null && error === null,
+    loading: range === null && failed === null,
     reload,
   }
 }

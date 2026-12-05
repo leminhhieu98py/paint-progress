@@ -68,7 +68,6 @@ export function BudgetScreen() {
   const [searchText, setSearchText] = useState('')
   const search = useDebouncedValue(searchText)
   const data = useBudgetData(filters.from, filters.to)
-  const [version, setVersion] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const [historyOf, setHistoryOf] = useState<BudgetRow | null>(null)
@@ -97,10 +96,7 @@ export function BudgetScreen() {
     setFilters((f) => ({ ...f, ...patch }))
   }
 
-  const reload = () => {
-    data.reload()
-    setVersion((v) => v + 1)
-  }
+  const reload = data.reload
 
   const importCtx = useMemo<VtImportContext | null>(() => (m === null || data.lines === null ? null : {
     today,
@@ -350,7 +346,7 @@ export function BudgetScreen() {
       {loadError !== null && <Alert type="error" showIcon message="Không tải được budget" description={loadError} />}
       {data.stockError !== null && <Alert type="error" showIcon message="Không tải được tồn kho" description={data.stockError} />}
       {m !== null && data.range !== null && (
-        <BudgetDashboard rows={rows} from={filters.from} to={filters.to} today={today} version={version} />
+        <BudgetDashboard rows={rows} from={filters.from} to={filters.to} today={today} />
       )}
       <SectionCard bodyPadding={0}>
         <Table<BudgetRow>

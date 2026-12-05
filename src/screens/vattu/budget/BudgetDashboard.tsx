@@ -5,11 +5,12 @@ import { InfoTip } from '../../../components/InfoTip'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatCard } from '../../../components/StatCard'
 import { formatMoney, formatQty, MISSING } from '../../../domain/vattu/format'
-import type { DayKey, ProjectFigures } from '../../../domain/vattu/types'
-import { listProjectFigures } from '../../../lib/vattuApi'
+import type { DayKey } from '../../../domain/vattu/types'
+import { listMonthlyFigures, type MonthlyFigures } from '../../../lib/vattuApi'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
-import { budgetTotals, shortMoney, topUsed, trendMonths, trendPoints, type BudgetRow, type BudgetTotals } from './budgetRows'
+import { shortMoney } from '../analytics/chartFormat'
+import { budgetTotals, topUsed, trendPoints, trendRange, type BudgetRow, type BudgetTotals } from './budgetRows'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
 
@@ -27,7 +28,7 @@ const CARDS: Array<{ key: Measure; label: string }> = [
   { key: 'delivered', label: 'Đã giao' },
   { key: 'undelivered', label: 'Chưa giao' },
   { key: 'issued', label: 'Đã cấp phát' },
-  { key: 'stock', label: 'Tồn kho' },
+  { key: 'stock', label: 'Tồn kho (dự án)' },
   { key: 'needToBuy', label: 'Nhu cầu mua thêm' },
 ]
 
@@ -40,24 +41,26 @@ function cardFigure(t: BudgetTotals, key: Measure): { value: string; sub: string
   return { value: shortMoney(n), sub: `${formatMoney(n)} VND` }
 }
 
-/** The figures of each month of the trends, read per month from the same function as the table. */
-function useMonthFigures(from: DayKey | null, to: DayKey | null, today: DayKey, version: number) {
-  const months = useMemo(() => trendMonths(from, to, today), [from, to, today])
-  const key = `${JSON.stringify(months)}|${version}`
-  const [state, setState] = useState<{ key: string; months: Array<{ month: string; figures: ProjectFigures[] }> } | null>(null)
+/**
+ * The monthly figures of the trends' range, in one read. Keyed on the range
+ * alone: a budget edit changes no request or issue, so it reads nothing again.
+ */
+function useMonthlyFigures(from: DayKey, to: DayKey) {
+  const key = `${from}|${to}`
+  const [state, setState] = useState<{ key: string; rows: MonthlyFigures[] } | null>(null)
   const [error, setError] = useState<{ key: string; message: string } | null>(null)
   useEffect(() => {
     let live = true
-    Promise.all(months.map((m) => listProjectFigures({ from: m.from, to: m.to }).then((figures) => ({ month: m.month, figures })))).then(
-      (list) => { if (live) setState({ key, months: list }) },
+    listMonthlyFigures(from, to).then(
+      (rows) => { if (live) setState({ key, rows }) },
       (e: unknown) => { if (live) setError({ key, message: (e as Error).message }) },
     )
     return () => {
       live = false
     }
-  }, [key, months])
+  }, [key, from, to])
   return {
-    months: state?.key === key ? state.months : null,
+    rows: state?.key === key ? state.rows : null,
     error: error?.key === key ? error.message : null,
   }
 }
@@ -65,25 +68,31 @@ function useMonthFigures(from: DayKey | null, to: DayKey | null, today: DayKey, 
 /**
  * The Budget dashboard strip (VT-BUD-2) over the rows the table shows: value
  * cards -- Tổng budget, Budget còn lại, Đã đề xuất, Đã giao, Chưa giao, Đã
- * cấp phát, Tồn kho, Nhu cầu mua thêm -- and the counts Vượt budget (ALR-2,
+ * cấp phát, Tồn kho (dự án) (R − I + T, may be negative), Nhu cầu mua thêm
+ * -- and the counts Vượt budget (ALR-2,
  * B36: distinct materials, their lines beneath, B39) and Dưới ngưỡng; then
  * Top vật tư sử dụng nhiều (net, C9), Trend sử dụng (net) and Trend nhu cầu
  * mua (requested by request month). Values in VND leave unpriced materials
  * out (B38); one material shown, everything is its quantity (R-UNITS).
  */
-export function BudgetDashboard({ rows, from, to, today, version }: {
+export function BudgetDashboard({ rows, from, to, today }: {
   rows: readonly BudgetRow[]
   from: DayKey | null
   to: DayKey | null
   today: DayKey
-  /** Bumped after a write, so the trends are read again. */
-  version: number
 }) {
   const phone = useFieldPhone()
   const totals = useMemo(() => budgetTotals(rows), [rows])
   const top = useMemo(() => topUsed(rows), [rows])
-  const { months, error } = useMonthFigures(from, to, today, version)
-  const trend = useMemo(() => (months === null ? null : trendPoints(months, rows)), [months, rows])
+  const range = useMemo(() => trendRange(from, to, today), [from, to, today])
+  const monthly = useMonthlyFigures(range.from, range.to)
+  const error = monthly.error
+  const trend = useMemo(
+    () => (monthly.rows === null ? null : trendPoints(monthly.rows, range.months, rows)),
+    [monthly.rows, range.months, rows],
+  )
+  const noUse = trend !== null && trend.every((p) => p.used === 0)
+  const noRequest = trend !== null && trend.every((p) => p.requested === 0)
   const unitFact = [{ value: totals.mode === 'qty' ? (totals.unit ?? '') : 'VND' }]
 
   return (
@@ -135,7 +144,7 @@ export function BudgetDashboard({ rows, from, to, today, version }: {
             ? <Alert type="error" showIcon message={error} />
             : trend === null
               ? chartFallback
-              : (
+              : noUse ? <EmptyState title="Chưa có số liệu" /> : (
                 <Suspense fallback={chartFallback}>
                   <VtSeriesChart data={trend} series={[{ key: 'used', name: 'Sử dụng (net)' }]} unit={totals.mode} />
                 </Suspense>
@@ -146,7 +155,7 @@ export function BudgetDashboard({ rows, from, to, today, version }: {
             ? <Alert type="error" showIcon message={error} />
             : trend === null
               ? chartFallback
-              : (
+              : noRequest ? <EmptyState title="Chưa có số liệu" /> : (
                 <Suspense fallback={chartFallback}>
                   <VtSeriesChart data={trend} series={[{ key: 'requested', name: 'Đã đề xuất' }]} unit={totals.mode} />
                 </Suspense>

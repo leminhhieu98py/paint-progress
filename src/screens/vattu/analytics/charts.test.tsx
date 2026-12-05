@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setViewport } from '../../../test/viewport'
 import { palette } from '../../../theme'
-import { formatChartValue, monthLabel } from './chartFormat'
+import { formatChartValue, monthLabel, shortMoney } from './chartFormat'
 import { VtSeriesChart, VtTopChart } from './charts'
 
 /**
@@ -69,6 +69,14 @@ describe('formatters', () => {
     expect(formatChartValue('value', 1234567.4)).toBe('1.234.567')
     expect(formatChartValue('qty', 1540.25)).toBe('1.540,25')
   })
+
+  it('shortens large values, never below a million', () => {
+    expect(shortMoney(999_999)).toBe('999.999')
+    expect(shortMoney(456_740_000)).toBe('456,7 triệu')
+    expect(shortMoney(1_234_000_000)).toBe('1,23 tỷ')
+    expect(shortMoney(12_300_000_000)).toBe('12,3 tỷ')
+    expect(shortMoney(-2_500_000_000)).toBe('-2,5 tỷ')
+  })
 })
 
 describe('VtSeriesChart', () => {
@@ -88,6 +96,8 @@ describe('VtSeriesChart', () => {
     expect(screen.getByTestId('bar-requested')).toHaveAttribute('data-fill', palette.categorical[1])
     expect(fn(captured.xAxis, 'tickFormatter')('2026-11')).toBe('11/2026')
     expect(fn(captured.yAxis, 'tickFormatter')(1800)).toBe('1.800')
+    // Value ticks shortened, so a long axis keeps its width.
+    expect(fn(captured.yAxis, 'tickFormatter')(12_300_000_000)).toBe('12,3 tỷ')
     expect(fn(captured.tooltip, 'formatter')(1234.6)).toBe('1.235')
     expect(fn(captured.tooltip, 'labelFormatter')('2026-12')).toBe('12/2026')
     expect(screen.getByTestId('legend')).toHaveAttribute('data-layout', '')
@@ -97,6 +107,7 @@ describe('VtSeriesChart', () => {
     render(<VtSeriesChart data={DATA} series={[{ key: 'used', name: 'Sử dụng' }]} unit="qty" kind="line" />)
     expect(screen.getByTestId('line-used')).toHaveAttribute('data-stroke', palette.categorical[0])
     expect(fn(captured.tooltip, 'formatter')(12.5)).toBe('12,5')
+    expect(fn(captured.yAxis, 'tickFormatter')(2_000_000)).toBe('2.000.000')
   })
 
   it('puts the legend under the plot, one item per line, on a phone', () => {
@@ -123,6 +134,7 @@ describe('VtTopChart', () => {
     expect(screen.getByTestId('bar-value')).toHaveAttribute('data-name', 'Sử dụng (net)')
     expect(captured.yAxis?.dataKey).toBe('label')
     expect(fn(captured.xAxis, 'tickFormatter')(2000)).toBe('2.000')
+    expect(fn(captured.xAxis, 'tickFormatter')(3_000_000_000)).toBe('3 tỷ')
     expect(fn(captured.tooltip, 'labelFormatter')('VT001')).toBe('VT001 · Chổi')
     expect(fn(captured.tooltip, 'formatter')(500)).toBe('500')
   })

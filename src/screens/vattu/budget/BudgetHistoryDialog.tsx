@@ -32,12 +32,9 @@ export function BudgetHistoryDialog({ projectId, materialId, title, onClose }: {
 
   useEffect(() => {
     let live = true
-    listBudgetHistory().then(
-      (all) => {
-        if (!live) return
-        // Oldest first from the API; the dialog reads newest first.
-        setEntries(all.filter((e) => e.projectId === projectId && e.materialId === materialId).reverse())
-      },
+    listBudgetHistory({ projectId, materialId }).then(
+      // Oldest first from the API; the dialog reads newest first.
+      (list) => { if (live) setEntries([...list].reverse()) },
       (e: unknown) => { if (live) setError((e as Error).message) },
     )
     return () => {

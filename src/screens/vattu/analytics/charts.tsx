@@ -4,7 +4,7 @@ import { categoricalColor, palette } from '../../../theme'
 import {
   ACTIVE_BAR, ACTIVE_DOT, AXIS, axisTick, legendText, TOOLTIP_SEPARATOR, useLegendHighlight,
 } from '../../dashboard/chartKit'
-import { formatChartValue, monthLabel, type VtChartUnit } from './chartFormat'
+import { chartTick, formatChartValue, monthLabel, type VtChartUnit } from './chartFormat'
 
 export type { VtChartUnit } from './chartFormat'
 
@@ -52,7 +52,7 @@ export function VtSeriesChart({
         <ComposedChart data={data as object[]} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={palette.borderSplit} vertical={false} />
           <XAxis dataKey={categoryKey} tickFormatter={(k: string) => categoryLabel(String(k))} tick={AXIS} />
-          <YAxis tick={AXIS} width={unit === 'value' ? 88 : 56} tickFormatter={axisTick} />
+          <YAxis tick={AXIS} width={unit === 'value' ? 72 : 56} tickFormatter={chartTick(unit, axisTick)} />
           <Tooltip
             separator={TOOLTIP_SEPARATOR}
             labelFormatter={(k) => categoryLabel(String(k))}
@@ -116,7 +116,7 @@ export function VtTopChart({ data, name, unit, color = palette.categorical[0], t
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart layout="vertical" data={data as VtTopItem[]} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={palette.borderSplit} horizontal={false} />
-          <XAxis type="number" tick={AXIS} tickFormatter={axisTick} />
+          <XAxis type="number" tick={AXIS} tickFormatter={chartTick(unit, axisTick)} />
           <YAxis type="category" dataKey="label" tick={AXIS} width={96} />
           <Tooltip
             separator={TOOLTIP_SEPARATOR}

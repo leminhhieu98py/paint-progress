@@ -9,7 +9,6 @@ import { renderApp } from '../../../test/renderApp'
 import { chooseOption } from '../../../test/select'
 import { setViewport } from '../../../test/viewport'
 import { BudgetScreen } from './BudgetScreen'
-import { shortMoney } from './budgetRows'
 import { useBudgetData } from './useBudgetData'
 
 const role = vi.hoisted(() => ({ value: 'admin' as Role }))
@@ -37,6 +36,7 @@ vi.mock('../vtMasters', () => ({
 
 const api = vi.hoisted(() => ({
   listProjectFigures: vi.fn(),
+  listMonthlyFigures: vi.fn(),
   listBudgetLines: vi.fn(),
   listBudgetHistory: vi.fn(),
   listStock: vi.fn(),
@@ -79,7 +79,10 @@ const ALL = [
   fig('p:P1', 'm:VT001', { budget: 4 }),
   fig('p:P2', 'm:VT003', { requested: 3, delivered: 3, issued: 3 }),
 ]
-const NOVEMBER = [fig('p:P1', 'm:VT002', { issued: 3, returnedGood: 1, requested: 2 })]
+const NOVEMBER = [
+  fig('p:P1', 'm:VT002', { issued: 3, returnedGood: 1, requested: 2 }),
+  fig('p:P2', 'm:VT003', { issued: 3 }),
+]
 
 const bodyRows = () => [...document.querySelectorAll('.ant-table-tbody tr.ant-table-row')] as HTMLElement[]
 const cellTexts = (col: number) => bodyRows().map((r) => r.querySelectorAll('td')[col]?.textContent)
@@ -98,6 +101,9 @@ beforeEach(() => {
     if (range === undefined) return ALL
     return range.from === '2026-11-01' && range.to === '2026-11-30' ? NOVEMBER : []
   })
+  api.listMonthlyFigures.mockResolvedValue([
+    { month: '2026-11-01', projectId: 'p:P1', materialId: 'm:VT002', requested: 2, delivered: 0, putAway: 0, issued: 3, returned: 1, returnedGood: 1 },
+  ])
   api.listBudgetLines.mockResolvedValue([line('p:P1', 'm:VT002', 10, 'đợt 1')])
   api.listStock.mockResolvedValue([
     { materialId: 'm:VT002', warehouseId: 'w1', locationId: null, batchId: null, qty: 7, firstInOn: null },
@@ -154,7 +160,10 @@ describe('BudgetScreen (VT-BUD)', () => {
     expect(used).toHaveLength(12)
     expect(used.find((p) => p.month === '2026-11')).toEqual({ month: '2026-11', used: 200, requested: 200 })
     expect(screen.getByTestId('series-requested')).toHaveAttribute('data-name', 'Đã đề xuất')
-    expect(api.listProjectFigures).toHaveBeenCalledWith({ from: '2026-12-01', to: '2026-12-05' })
+    // One read of the last 12 months, not one per month.
+    expect(api.listMonthlyFigures).toHaveBeenCalledTimes(1)
+    expect(api.listMonthlyFigures).toHaveBeenCalledWith('2026-01-01', '2026-12-05')
+    expect(card('Tồn kho (dự án)')).toHaveTextContent('300')
   })
 
   it('shows quantities in the unit when one material is shown (R-UNITS)', async () => {
@@ -220,6 +229,8 @@ describe('BudgetScreen (VT-BUD)', () => {
     expect(api.updateBudgetLine).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('Đã lưu dự trù VT002 của dự án P1')).toBeInTheDocument()
     await waitFor(() => expect(api.listBudgetLines).toHaveBeenCalledTimes(2))
+    // A budget edit changes no request or issue: the trends are not read again.
+    expect(api.listMonthlyFigures).toHaveBeenCalledTimes(1)
   })
 
   it('shows the server refusal as it is', async () => {
@@ -239,13 +250,13 @@ describe('BudgetScreen (VT-BUD)', () => {
     api.listBudgetHistory.mockResolvedValue([
       entry('h1', 'import_plan', null, 8, '2026-11-01T02:00:00Z'),
       entry('h2', 'edit', 8, 10, '2026-12-01T02:00:00Z'),
-      entry('h3', 'edit', 1, 4, '2026-12-02T02:00:00Z', 'm:VT001'),
     ])
     renderApp(<BudgetScreen />)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     await chooseOption('Xem', 'Theo dự án')
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: 'Lịch sử dự trù' }))
     const dialog = await screen.findByRole('dialog')
+    expect(api.listBudgetHistory).toHaveBeenCalledWith({ projectId: 'p:P1', materialId: 'm:VT002' })
     expect(within(dialog).getByText('Lịch sử dự trù VT002 · P1')).toBeInTheDocument()
     await waitFor(() => expect(within(dialog).getAllByRole('row')).toHaveLength(3))
     const rows = within(dialog).getAllByRole('row').slice(1).map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent))
@@ -253,6 +264,26 @@ describe('BudgetScreen (VT-BUD)', () => {
       ['09:00 01/12/2026', 'Linh', 'Sửa', '8', '10'],
       ['09:00 01/11/2026', 'Linh', 'Nhập Plan', '-', '8'],
     ])
+  })
+
+  it('reads the figures of the time range for the rows and the trends, while alerts stay all-time', async () => {
+    renderApp(<BudgetScreen />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    const [from, to] = screen.getAllByPlaceholderText(/Từ ngày|Đến ngày/)
+    await userEvent.click(from)
+    await userEvent.type(from, '01/11/2026{Enter}')
+    await userEvent.type(to, '30/11/2026{Enter}')
+    await waitFor(() => expect(api.listProjectFigures).toHaveBeenCalledWith({ from: '2026-11-01', to: '2026-11-30' }))
+    // November alone: its figures in the rows.
+    await waitFor(() => expect(cellTexts(0)).toEqual(['VT002', 'VT003']))
+    const son = within(bodyRows()[0]).getAllByRole('cell').map((c) => c.textContent)
+    expect(son[4]).toBe('2')
+    expect(son[8]).toBe('3')
+    // VT003 issued 3 against 0 requested in November, but 3 of 3 all-time: no Vượt Budget.
+    expect(within(bodyRows()[1]).getAllByRole('cell')[8]).toHaveTextContent('3')
+    expect(within(bodyRows()[1]).queryByText('Vượt Budget')).toBeNull()
+    expect(within(bodyRows()[0]).getByText('Vượt Budget')).toBeInTheDocument()
+    await waitFor(() => expect(api.listMonthlyFigures).toHaveBeenLastCalledWith('2026-11-01', '2026-11-30'))
   })
 
   it('exports the rows shown with the view columns', async () => {
@@ -265,15 +296,6 @@ describe('BudgetScreen (VT-BUD)', () => {
     expect(arg.rows.map((r) => r.key)).toEqual(['m:VT002'])
     expect(arg.title).toBe('Budget - Toàn xưởng')
     expect(arg.columns.map((c) => c.header)).toContain('Tồn kho xưởng')
-  })
-})
-
-describe('shortMoney', () => {
-  it('shortens values a card cannot hold, never below a million', () => {
-    expect(shortMoney(999_999)).toBe('999.999')
-    expect(shortMoney(456_740_000)).toBe('456,7 triệu')
-    expect(shortMoney(1_234_000_000)).toBe('1,23 tỷ')
-    expect(shortMoney(-2_500_000_000)).toBe('-2,5 tỷ')
   })
 })
 
