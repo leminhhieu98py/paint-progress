@@ -1,4 +1,3 @@
-import type { StatusTone } from '../../../components/StatusPill'
 import { lineLateDays, lineStatus, type LineStatus } from '../../../domain/vattu/calc'
 import type {
   DayKey, Delivery, LineProgress, Material, Request, RequestLine, VtProject, Warehouse,
@@ -47,17 +46,6 @@ export const LINE_STATUSES: readonly LineStatus[] = [
   'Giao thiếu (đóng)', 'Huỷ',
 ]
 
-export const LINE_STATUS_TONE: Record<LineStatus, StatusTone> = {
-  'Đã đề xuất': 'slate',
-  'Đang mua': 'info',
-  'Đang giao': 'accent',
-  'Nhận một phần': 'gold',
-  'Đã nhận đủ': 'ok',
-  'Đã nhập kho một phần': 'gold',
-  'Đã nhập kho': 'ok',
-  'Giao thiếu (đóng)': 'warn',
-  Huỷ: 'off',
-}
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
@@ -137,7 +125,9 @@ export function filterLineRows(rows: LineRow[], f: LineFilters): LineRow[] {
     && (!f.lateOnly || r.lateDays !== null)
     && (f.from === null || r.request.requestDate >= f.from)
     && (f.to === null || r.request.requestDate <= f.to)
-    && (f.search.trim() === '' || matchesSearch(`${r.material?.code ?? ''} ${r.material?.name ?? ''}`, f.search)))
+    && (f.search.trim() === '' || matchesSearch(
+      `${r.material?.code ?? ''} ${r.material?.name ?? ''} ${r.request.number} ${r.line.ycxkNo ?? ''}`, f.search,
+    )))
 }
 
 /** How many filters are off their defaults (the phone's `Bộ lọc` badge); a date range counts once. */

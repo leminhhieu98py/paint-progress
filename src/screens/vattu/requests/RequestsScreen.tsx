@@ -3,6 +3,7 @@ import { Alert, App, Button, Checkbox, DatePicker, Dropdown, Input, Select, Spac
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
@@ -12,7 +13,7 @@ import { useTablePagination } from '../../../components/tablePagination'
 import { useTypeScale } from '../../../components/typeScale'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { vtToday } from '../../../domain/vattu/dates'
-import { MISSING, PURCHASE_STATUS_LABEL, formatDay, formatQty } from '../../../domain/vattu/format'
+import { LINE_STATUS_TONE, MISSING, PURCHASE_STATUS_LABEL, formatDay, formatQty } from '../../../domain/vattu/format'
 import type { DayKey, PurchaseStatus, Request } from '../../../domain/vattu/types'
 import { cancelRequestLine, updateRequestLines } from '../../../lib/vattuApi'
 import type { VtExportColumn } from '../../../lib/vattu/export'
@@ -21,6 +22,7 @@ import { useFieldPhone } from '../../gs/fieldSections'
 import { ExportButton } from '../components/ExportButton'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { compareVt } from '../components/vtCompare'
 import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
@@ -28,7 +30,7 @@ import { DeliveriesDialog } from './DeliveriesDialog'
 import { LineEditDialog, RequestEditDialog, YcxkDialog } from './LineDialogs'
 import { RequestUpload } from './RequestUpload'
 import {
-  LINE_STATUSES, LINE_STATUS_TONE, NO_FILTERS, buildLineRows, filterCount, filterLineRows, groupByRequest,
+  LINE_STATUSES, NO_FILTERS, buildLineRows, filterCount, filterLineRows, groupByRequest,
   projectLabel, type LineFilters, type LineRow, type RequestGroup,
 } from './requestRows'
 import { useRequestData } from './useRequestData'
@@ -66,7 +68,9 @@ export function RequestsScreen() {
   const today = vtToday()
 
   const [filters, setFilters] = useState<LineFilters>(NO_FILTERS)
-  const [searchText, setSearchText] = useState('')
+  // A Truy xuất link opens the list searched for its phiếu or YCXK number (`?q=`).
+  const [searchParams] = useSearchParams()
+  const [searchText, setSearchText] = useState(() => searchParams.get('q') ?? '')
   const search = useDebouncedValue(searchText)
   const [grouped, setGrouped] = useState(false)
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
@@ -196,8 +200,8 @@ export function RequestsScreen() {
         options={LINE_STATUSES.map((s) => ({ value: s, label: s, title: s }))}
       />
       <Input
-        aria-label="Tìm mã, tên vật tư"
-        placeholder="Mã, tên vật tư"
+        aria-label="Tìm mã, tên vật tư, số phiếu, YCXK"
+        placeholder="Mã, tên, số phiếu, YCXK"
         allowClear
         style={{ width: w(200) }}
         value={searchText}
@@ -243,7 +247,10 @@ export function RequestsScreen() {
     {
       title: 'Dự án',
       key: 'project',
-      render: lineCell((r) => text(projectLabel(r.project)), (g) => text(projectLabel(g.project))),
+      render: lineCell(
+        (r) => (r.project === null ? text(null) : <VtTraceLink to={{ project: r.project.code }}>{projectLabel(r.project)}</VtTraceLink>),
+        (g) => text(projectLabel(g.project)),
+      ),
     },
     {
       title: 'Ngày đề xuất',
@@ -256,7 +263,10 @@ export function RequestsScreen() {
       key: 'approver',
       render: lineCell((r) => text(r.request.approverName), (g) => text(g.request.approverName)),
     },
-    { title: 'Mã', key: 'code', render: lineCell((r) => text(r.material?.code ?? null)) },
+    {
+      title: 'Mã', key: 'code',
+      render: lineCell((r) => (r.material === null ? text(null) : <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink>)),
+    },
     {
       title: 'Tên',
       key: 'name',

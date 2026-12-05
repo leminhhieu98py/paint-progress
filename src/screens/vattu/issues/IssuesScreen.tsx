@@ -24,6 +24,7 @@ import { ExportButton } from '../components/ExportButton'
 import { VtImportFlow } from '../components/VtImportFlow'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { importContext } from '../imports/importContext'
 import { issueHistorySpec } from '../imports/issueHistoryImport'
 import { useVtCan } from '../useVtCan'
@@ -196,13 +197,25 @@ export function IssuesScreen() {
       fixed: phone ? 'left' : undefined,
       render: (_v, r) => formatDay(r.issue.issuedOn),
     },
-    { title: 'Dự án', key: 'project', render: (_v, r) => text(r.projectLabel) },
-    { title: 'Mã', key: 'code', render: (_v, r) => text(r.code) },
+    {
+      title: 'Dự án', key: 'project',
+      render: (_v, r) => (r.project === null ? text(r.projectLabel) : <VtTraceLink to={{ project: r.project.code }}>{r.projectLabel}</VtTraceLink>),
+    },
+    { title: 'Mã', key: 'code', render: (_v, r) => (r.code === null ? text(null) : <VtTraceLink to={{ code: r.code }}>{r.code}</VtTraceLink>) },
     { title: 'Tên', key: 'name', render: (_v, r) => text(r.name) },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => text(r.unit) },
     { title: 'Số lượng', key: 'qty', align: 'center', render: (_v, r) => formatQty(r.line.qty) },
     { title: 'Lấy từ', key: 'place', render: (_v, r) => text(r.place) },
-    { title: 'Lô / Mã quản lý', key: 'lot', render: (_v, r) => text(r.lot) },
+    {
+      title: 'Lô / Mã quản lý', key: 'lot',
+      render: (_v, r) => {
+        if (r.asset !== null && r.batch === null) return <VtTraceLink to={{ asset: r.asset.mgmtCode }}>{r.lot}</VtTraceLink>
+        if (r.batch !== null && r.material !== null) {
+          return <VtTraceLink to={{ code: r.material.code, batch: r.batch.batchNo }}>{r.lot}</VtTraceLink>
+        }
+        return text(r.lot)
+      },
+    },
     { title: 'Tồn trước', key: 'before', align: 'center', render: (_v, r) => formatQty(r.line.stockBefore) },
     { title: 'Tồn sau', key: 'after', align: 'center', render: (_v, r) => formatQty(r.line.stockAfter) },
     ...PEOPLE.map(({ role, label }) => ({

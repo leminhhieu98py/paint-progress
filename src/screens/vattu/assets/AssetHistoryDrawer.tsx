@@ -2,13 +2,14 @@ import { Drawer } from 'antd'
 import { EmptyState } from '../../../components/EmptyState'
 import { StatusPill } from '../../../components/StatusPill'
 import { useTypeScale } from '../../../components/typeScale'
+import { EVENT_LABEL, sortEvents } from '../../../domain/vattu/assetEvents'
 import { ASSET_STATUS_LABEL, CONDITION_LABEL, MISSING, formatDay } from '../../../domain/vattu/format'
 import type { AssetEvent, Return } from '../../../domain/vattu/types'
 import { palette, space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { useVtSignedUrls } from '../components/useVtSignedUrls'
 import {
-  ASSET_STATUS_TONE, EVENT_LABEL, placeLabel, projectLabel, sortEvents, type AssetMasters, type AssetRowView,
+  ASSET_STATUS_TONE, placeLabel, projectLabel, type AssetMasters, type AssetRowView,
 } from './assetRows'
 
 /**

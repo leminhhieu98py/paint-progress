@@ -22,6 +22,7 @@ import { MaterialSelect } from '../components/MaterialSelect'
 import { VtImportFlow } from '../components/VtImportFlow'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { useVtSignedUrls } from '../components/useVtSignedUrls'
 import { assetsSpec } from '../imports/assetsImport'
 import { importContext } from '../imports/importContext'
@@ -175,8 +176,14 @@ export function AssetsScreen() {
   const historyRow = historyOf === null ? undefined : allRows.find((r) => r.asset.id === historyOf)
 
   const assetColumns: ColumnsType<AssetRowView> = [
-    { title: 'Mã quản lý', key: 'code', fixed: 'left', render: (_v, r) => r.asset.mgmtCode },
-    { title: 'Mã VTTB', key: 'material', render: (_v, r) => r.material?.code ?? MISSING },
+    {
+      title: 'Mã quản lý', key: 'code', fixed: 'left',
+      render: (_v, r) => <VtTraceLink to={{ asset: r.asset.mgmtCode }}>{r.asset.mgmtCode}</VtTraceLink>,
+    },
+    {
+      title: 'Mã VTTB', key: 'material',
+      render: (_v, r) => (r.material === null ? MISSING : <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink>),
+    },
     { title: 'Tên', key: 'name', render: (_v, r) => r.asset.name },
     { title: 'Model', key: 'model', render: (_v, r) => r.asset.model ?? MISSING },
     { title: 'Hãng', key: 'maker', render: (_v, r) => r.asset.maker ?? MISSING },
@@ -187,7 +194,10 @@ export function AssetsScreen() {
       render: (_v, r) => <StatusPill tone={ASSET_STATUS_TONE[r.asset.status]}>{ASSET_STATUS_LABEL[r.asset.status]}</StatusPill>,
     },
     { title: 'Người giữ', key: 'holder', render: (_v, r) => r.asset.holder?.name ?? MISSING },
-    { title: 'Dự án', key: 'project', render: (_v, r) => r.projectLabel ?? MISSING },
+    {
+      title: 'Dự án', key: 'project',
+      render: (_v, r) => (r.project === null ? MISSING : <VtTraceLink to={{ project: r.project.code }}>{r.projectLabel}</VtTraceLink>),
+    },
     { title: 'Kho / Vị trí', key: 'place', render: (_v, r) => r.place ?? MISSING },
     {
       title: 'Hạn trả',
@@ -237,7 +247,10 @@ export function AssetsScreen() {
   ]
 
   const returnColumns: ColumnsType<ReturnRowView> = [
-    { title: 'Mã quản lý', key: 'code', fixed: 'left', render: (_v, r) => r.asset?.mgmtCode ?? MISSING },
+    {
+      title: 'Mã quản lý', key: 'code', fixed: 'left',
+      render: (_v, r) => (r.asset === null ? MISSING : <VtTraceLink to={{ asset: r.asset.mgmtCode }}>{r.asset.mgmtCode}</VtTraceLink>),
+    },
     { title: 'Ngày trả', key: 'day', align: 'center', render: (_v, r) => formatDay(r.ret.returnedOn) },
     { title: 'Tên', key: 'name', render: (_v, r) => r.asset?.name ?? MISSING },
     { title: 'Dự án', key: 'project', render: (_v, r) => r.projectLabel ?? MISSING },

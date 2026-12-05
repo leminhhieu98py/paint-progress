@@ -132,6 +132,8 @@ describe('AssetsScreen (VT-AST)', () => {
     expect(within(first).getByText('Lạc Đà Vàng (LDV)')).toBeInTheDocument()
     expect(within(first).getByText('01/12/2026')).toBeInTheDocument()
     expect(within(first).getByText('Quá hạn 4 ngày')).toBeInTheDocument()
+    expect(within(first).getByRole('link', { name: 'MQL-01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?asset=MQL-01')
+    expect(within(first).getByRole('link', { name: 'Lạc Đà Vàng (LDV)' })).toHaveAttribute('href', '/vat-tu/truy-xuat?project=LDV')
     expect(within(rowOf('MQL-04')).getByText('Chờ sửa')).toBeInTheDocument()
     expect(within(rowOf('MQL-05')).getByText('Đã thanh lý')).toBeInTheDocument()
     expect(screen.getByText(COPYRIGHT)).toBeInTheDocument()

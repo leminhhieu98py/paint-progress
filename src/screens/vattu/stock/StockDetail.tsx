@@ -1,13 +1,15 @@
 import { Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
+import type { ReactNode } from 'react'
 import { StatusPill } from '../../../components/StatusPill'
 import { ASSET_STATUS_LABEL, MISSING, formatDay, formatQty } from '../../../domain/vattu/format'
+import { VtTraceLink } from '../components/VtTraceLink'
 import type { BatchFlag, StockMaterialRow } from './stockRows'
 
 /** One line of the expanded tree: a warehouse, a place in it, a batch or an asset state there. */
 interface DetailRow {
   key: string
-  label: string
+  label: ReactNode
   mfg?: string | null
   expiry?: string | null
   daysLeft?: number | null
@@ -26,7 +28,14 @@ function detailRows(row: StockMaterialRow): DetailRow[] {
       const children: DetailRow[] = [
         ...p.batches.filter((b) => b.batchId !== null).map((b) => ({
           key: b.key,
-          label: `Lô ${b.batch?.batchNo ?? MISSING}`,
+          label: !b.batch ? `Lô ${MISSING}` : (
+            <>
+              {'Lô '}
+              {row.material === null
+                ? b.batch.batchNo
+                : <VtTraceLink to={{ code: row.material.code, batch: b.batch.batchNo }}>{b.batch.batchNo}</VtTraceLink>}
+            </>
+          ),
           mfg: b.batch?.mfgDate ?? null,
           expiry: b.batch?.expiryDate ?? null,
           daysLeft: b.daysLeft,
