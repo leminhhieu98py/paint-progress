@@ -34,11 +34,16 @@
 --     false), or the project of that code when one exists by now. A row's
 --     project_code resolves to the project of that code (case-insensitive)
 --     first, then to the map; else 'Dòng N: mã dự án X chưa được xử lý'.
---   * People (B2/B3): rows carry names. vt_match_person finds the employee
---     (whole name, or the part after ' - '), else an active account of that
---     name; an exact name wins over a ' - ' match; still more than one ->
---     'Dòng N: tên "X" khớp nhiều người'. No match: the admin's import
---     creates the employee; a Thủ kho's is refused (CR-8).
+--   * People (B2/B3): rows carry names (and DIM_MMTB a Mã nhân viên).
+--     vt_match_person finds the employee (whole name, or the part after
+--     ' - '), else an active account of that name; an exact name wins over a
+--     ' - ' match; still more than one -> 'Dòng N: tên "X" khớp nhiều
+--     người'. With a code, an employee '<other code> - <name>' is someone
+--     else (R-PERSONCODE). No match: the admin's import creates the
+--     employee; a Thủ kho's is refused (CR-8). Each distinct person is
+--     resolved once per call (vt_import_person's cache).
+--   * One import of a kind at a time (vt_import_lock, after the caller
+--     check); the asset import then locks its materials (B22).
 --   * Idempotent (CR-10): an existing request number, an identical
 --     historical issue, an existing Mã quản lý is skipped, so running the
 --     same file again writes nothing new.
@@ -58,10 +63,26 @@
 -- Security invoker with a pinned search_path, revoked from every client role
 -- (section 5): they run as the owner inside the definer functions.
 
--- The "Mã dự án lạ" answers (C17, R-OLDPROJ, CR-8): {lower(code): project
--- id} for every code of p_projects, and how many old projects were created.
--- A code that names a project by now keeps that project; a chosen project
--- must exist; null creates the old project, admin only.
+-- One import of a kind at a time (two admins confirming the same file would
+-- otherwise both pass the CR-10 checks): a transaction-level advisory lock
+-- per kind, taken right after the caller check. The only advisory lock of
+-- this file; vt_lock_materials comes after it, never before.
+create or replace function vt_import_lock(p_kind text)
+returns void
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('vt_import'), hashtext(p_kind));
+end;
+$$;
+
+-- The project codes of a history import (C17, R-OLDPROJ, CR-8):
+-- {lower(code): project id} of every project, then of every code of
+-- p_projects that names none: a chosen project must exist; null creates the
+-- old project, admin only. `created` counts the old projects created. Built
+-- once per call, so resolving a row is a lookup (vt_history_project).
 create or replace function vt_history_project_map(p_projects jsonb, out map jsonb, out created int)
 language plpgsql
 security invoker
@@ -72,8 +93,14 @@ declare
   v_code text;
   v_id   uuid;
 begin
-  map := '{}'::jsonb;
   created := 0;
+  -- Several codes equal but for case: the first by code, then id (as PRJ-4).
+  select coalesce(jsonb_object_agg(s.k, s.id), '{}'::jsonb) into map
+  from (
+    select distinct on (lower(btrim(pr.code))) lower(btrim(pr.code)) as k, pr.id
+    from projects pr
+    order by lower(btrim(pr.code)), pr.code, pr.id
+  ) s;
   if p_projects is null or jsonb_typeof(p_projects) = 'null' then
     return;
   end if;
@@ -89,39 +116,33 @@ begin
       raise exception 'Dữ liệu không hợp lệ (projects)';
     end if;
     v_id := vt_json_uuid(e.j, 'project_id', null);
+    -- A code that names a project by now keeps it; a code twice keeps the first.
     if map ? lower(v_code) then
       continue;
     end if;
-    select pr.id into v_id from projects pr
-    where lower(btrim(pr.code)) = lower(v_code)
-    order by pr.code, pr.id
-    limit 1;
-    if not found then
-      v_id := vt_json_uuid(e.j, 'project_id', null);
-      if v_id is not null then
-        perform 1 from projects pr where pr.id = v_id;
-        if not found then
-          raise exception 'Không tìm thấy dự án đã chọn cho mã %', v_code;
-        end if;
-      elsif not is_admin() then
-        raise exception 'Chỉ admin được tạo dự án cũ (%)', v_code;
-      else
-        insert into projects (name, code, active) values (v_code, v_code, false)
-        returning id into v_id;
-        created := created + 1;
+    if v_id is not null then
+      perform 1 from projects pr where pr.id = v_id;
+      if not found then
+        raise exception 'Không tìm thấy dự án đã chọn cho mã %', v_code;
       end if;
+    elsif not is_admin() then
+      raise exception 'Chỉ admin được tạo dự án cũ (%)', v_code;
+    else
+      insert into projects (name, code, active) values (v_code, v_code, false)
+      returning id into v_id;
+      created := created + 1;
     end if;
     map := map || jsonb_build_object(lower(v_code), v_id);
   end loop;
 end;
 $$;
 
--- The project a row names: the project of that code, else the map's answer;
--- null for no code.
+-- The project a row names (by its code, case-insensitively, in the map of
+-- vt_history_project_map); null for no code.
 create or replace function vt_history_project(p_map jsonb, p_code text, p_prefix text)
 returns uuid
 language plpgsql
-stable
+immutable
 security invoker
 set search_path = public, pg_temp
 as $$
@@ -131,13 +152,7 @@ begin
   if p_code is null then
     return null;
   end if;
-  select pr.id into v_id from projects pr
-  where lower(btrim(pr.code)) = lower(p_code)
-  order by pr.code, pr.id
-  limit 1;
-  if v_id is null then
-    v_id := (p_map ->> lower(p_code))::uuid;
-  end if;
+  v_id := (p_map ->> lower(p_code))::uuid;
   if v_id is null then
     raise exception '%mã dự án % chưa được xử lý', coalesce(p_prefix, ''), p_code;
   end if;
@@ -146,15 +161,23 @@ end;
 $$;
 
 -- A person a history row names (B2/B3, AST-2): p_code is DIM_MMTB's "Mã nhân
--- viên" (the employee kept as '<code> - Name'), p_name the name. Both null =
--- nobody. The code is tried first, then the name (vt_match_person: employees,
--- else accounts; an exact name wins over a ' - ' match). No match: the admin
--- creates the employee '<code> - <name>' (or whichever is given) and
--- `created` is true; anyone else is refused (CR-8).
+-- viên" (the employee kept as '<code> - Name'), p_name the name; both null =
+-- nobody. p_state is the caller's per-call cache, '{}' at first: "people"
+-- (every pair resolved so far, so each distinct person costs one lookup) and
+-- "codes" ({lower(code): [{id, name}]} of the employees named '<code> - …',
+-- built at the first code). In order:
+--   1. the code: the one employee '<code> - …'; with no name, also the
+--      employee whose whole name is the code;
+--   2. the name (vt_match_person: employees, else accounts; an exact name
+--      wins over a ' - ' match). With a code, an employee named '<other
+--      code> - <name>' is someone else (ruling R-PERSONCODE);
+--   3. none: the admin creates the employee '<code> - <name>' (or whichever
+--      is given) and `created` is true; anyone else is refused (CR-8).
 create or replace function vt_import_person(
-  p_code   text,
-  p_name   text,
-  p_prefix text,
+  p_code    text,
+  p_name    text,
+  p_prefix  text,
+  inout p_state jsonb,
   out employee_id uuid,
   out profile_id uuid,
   out name text,
@@ -168,65 +191,112 @@ declare
   prefix  text := coalesce(p_prefix, '');
   v_code  text := nullif(btrim(normalize(p_code, NFC)), '');
   v_name  text := nullif(btrim(normalize(p_name, NFC)), '');
-  v_head  text;
+  v_key   text;
+  v_hit   jsonb;
+  v_hits  jsonb;
   v_new   text;
+  v_at    int;
   n       int;
   n_exact int;
-  m_kind  text;
-  m_id    uuid;
-  m_name  text;
 begin
   created := false;
   if v_code is null and v_name is null then
     return;
   end if;
+  p_state := coalesce(p_state, '{}'::jsonb);
+  if not (p_state ? 'people') then
+    p_state := p_state || jsonb_build_object('people', '{}'::jsonb);
+  end if;
+  v_key := coalesce(lower(v_code), '') || '|' || coalesce(lower(v_name), '');
+  v_hit := p_state -> 'people' -> v_key;
+  if v_hit is not null then
+    employee_id := (v_hit ->> 'employee_id')::uuid;
+    profile_id := (v_hit ->> 'profile_id')::uuid;
+    name := v_hit ->> 'name';
+    return;
+  end if;
+
   if v_code is not null then
-    v_head := lower(v_code) || ' - ';
-    select count(*) into n from employees e
-    where left(lower(btrim(normalize(e.full_name, NFC))), length(v_head)) = v_head;
+    if not (p_state ? 'codes') then
+      select coalesce(jsonb_object_agg(s.k, s.v), '{}'::jsonb) into v_hits
+      from (
+        select lower(left(t.n, strpos(t.n, ' - ') - 1)) as k,
+               jsonb_agg(jsonb_build_object('id', t.id, 'name', t.full_name) order by t.full_name, t.id) as v
+        from (select e.id, e.full_name, btrim(normalize(e.full_name, NFC)) as n from employees e) t
+        where strpos(t.n, ' - ') > 1
+        group by 1
+      ) s;
+      p_state := p_state || jsonb_build_object('codes', v_hits);
+    end if;
+    v_hits := p_state -> 'codes' -> lower(v_code);
+    n := coalesce(jsonb_array_length(v_hits), 0);
     if n > 1 then
       raise exception '%mã nhân viên % khớp nhiều người', prefix, v_code;
     end if;
     if n = 1 then
-      select e.id, e.full_name into employee_id, name from employees e
-      where left(lower(btrim(normalize(e.full_name, NFC))), length(v_head)) = v_head;
-      return;
+      employee_id := (v_hits -> 0 ->> 'id')::uuid;
+      name := v_hits -> 0 ->> 'name';
+    elsif v_name is null then
+      -- The code alone may be an employee's whole name (employees_name_key).
+      select e.id, e.full_name into employee_id, name
+      from employees e where lower(btrim(e.full_name)) = lower(v_code);
     end if;
   end if;
-  if v_name is not null then
-    select count(*), count(*) filter (where lower(btrim(normalize(m.name, NFC))) = lower(v_name))
-    into n, n_exact
-    from vt_match_person(v_name) m;
+
+  if employee_id is null and v_name is not null then
+    -- One call, exact names first.
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'kind', m.kind, 'id', m.id, 'name', m.name,
+             'exact', lower(btrim(normalize(m.name, NFC))) = lower(v_name))
+             order by (lower(btrim(normalize(m.name, NFC))) = lower(v_name)) desc, m.name, m.id), '[]'::jsonb)
+    into v_hits
+    from vt_match_person(v_name) m
+    where v_code is null
+       or strpos(btrim(normalize(m.name, NFC)), ' - ') <= 1
+       or lower(left(btrim(normalize(m.name, NFC)), strpos(btrim(normalize(m.name, NFC)), ' - ') - 1))
+          = lower(v_code);
+    select count(*), count(*) filter (where (h.j ->> 'exact')::boolean) into n, n_exact
+    from jsonb_array_elements(v_hits) as h(j);
     if n_exact > 1 or (n_exact = 0 and n > 1) then
       raise exception '%tên "%" khớp nhiều người', prefix, v_name;
     end if;
-    if n > 0 then
-      select m.kind, m.id, m.name into m_kind, m_id, m_name
-      from vt_match_person(v_name) m
-      order by (lower(btrim(normalize(m.name, NFC))) = lower(v_name)) desc, m.name, m.id
-      limit 1;
-      if m_kind = 'employee' then
-        employee_id := m_id;
+    if n = 1 or n_exact = 1 then
+      if v_hits -> 0 ->> 'kind' = 'employee' then
+        employee_id := (v_hits -> 0 ->> 'id')::uuid;
       else
-        profile_id := m_id;
+        profile_id := (v_hits -> 0 ->> 'id')::uuid;
       end if;
-      name := m_name;
-      return;
+      name := v_hits -> 0 ->> 'name';
     end if;
   end if;
-  if not is_admin() then
-    raise exception '%người % chưa có trong Nhân lực', prefix, coalesce(v_name, v_code);
+
+  if employee_id is null and profile_id is null then
+    if not is_admin() then
+      raise exception '%người % chưa có trong Nhân lực', prefix, coalesce(v_name, v_code);
+    end if;
+    v_new := case when v_code is not null and v_name is not null then v_code || ' - ' || v_name
+                  else coalesce(v_name, v_code) end;
+    begin
+      insert into employees (full_name) values (v_new) returning id into employee_id;
+    exception
+      -- A locked account keeps its name (0037): no employee may take it.
+      when sqlstate 'PPDUP' then
+        raise exception '%tên "%" trùng tên một tài khoản đang khoá', prefix, v_new;
+      when unique_violation then
+        raise exception '%tên "%" đã có trong Nhân lực', prefix, v_new;
+    end;
+    name := v_new;
+    created := true;
+    -- Later rows of this call find the new employee by its code too.
+    v_at := strpos(v_new, ' - ');
+    if v_at > 1 and p_state ? 'codes' then
+      p_state := jsonb_set(p_state, array['codes', lower(left(v_new, v_at - 1))],
+                           coalesce(p_state -> 'codes' -> lower(left(v_new, v_at - 1)), '[]'::jsonb)
+                           || jsonb_build_array(jsonb_build_object('id', employee_id, 'name', v_new)));
+    end if;
   end if;
-  v_new := case when v_code is not null and v_name is not null then v_code || ' - ' || v_name
-                else coalesce(v_name, v_code) end;
-  -- A locked account keeps its name (0037): no employee may take it.
-  begin
-    insert into employees (full_name) values (v_new) returning id into employee_id;
-  exception when sqlstate 'PPDUP' then
-    raise exception '%tên "%" trùng tên một tài khoản đang khoá', prefix, v_new;
-  end;
-  name := v_new;
-  created := true;
+  p_state := jsonb_set(p_state, array['people', v_key],
+                       jsonb_build_object('employee_id', employee_id, 'profile_id', profile_id, 'name', name));
 end;
 $$;
 
@@ -297,6 +367,7 @@ begin
   if v_close is null then
     raise exception 'Dữ liệu không hợp lệ (close_lines)';
   end if;
+  perform vt_import_lock('request_history');
   if (select count(*) from jsonb_path_query(v_requests, 'lax $[*].lines[*]')) > 20000
      or (select count(*) from jsonb_path_query(v_requests, 'lax $[*].lines[*].deliveries[*]')) > 20000 then
     raise exception 'File vượt quá 20 000 dòng';
@@ -445,9 +516,10 @@ $$;
 --   issuer_name, receiver_name, lines:[{row, material_id, unit, qty}]}]}, one
 --   issue per (project, day, three names) as the client grouped them. The
 --   three people are optional; unknown names become employees. A live
---   historical issue that this call did not write, with the same project,
---   day, three people (name snapshots, case-insensitive) and the same
---   multiset of (material, qty) is skipped (CR-10). Lines: historical, no
+--   historical issue from before this call -- not an asset's B11 issue --
+--   with the same project, day, three people (name snapshots,
+--   case-insensitive) and the same multiset of (material, qty) is skipped
+--   (CR-10). Lines: historical, no
 --   warehouse, stock or movement (B10); CCDC/MMTB as quantity lines;
 --   outside_budget as a live issue (B5/B6). Returns {log_id, issues, lines,
 --   skipped, employees_created, projects_created}.
@@ -475,7 +547,8 @@ declare
   v_qty      numeric;
   a_mat      uuid[];
   a_qty      numeric[];
-  v_sig      jsonb;
+  v_sig      text;
+  v_sigs     jsonb;
   req_emp    uuid;
   req_prof   uuid;
   req_name   text;
@@ -487,8 +560,8 @@ declare
   rcv_name   text;
   v_created  boolean;
   v_people   text[] := '{}';
+  v_state    jsonb := '{}'::jsonb;
   v_issue    uuid;
-  v_new      uuid[] := '{}';
   n          int;
   n_issues   int := 0;
   n_lines    int := 0;
@@ -509,9 +582,25 @@ begin
   if (select count(*) from jsonb_path_query(v_issues, 'lax $[*].lines[*]')) > 20000 then
     raise exception 'File vượt quá 20 000 dòng';
   end if;
+  perform vt_import_lock('issue_history');
   select count(distinct x.r) into n_rows from jsonb_path_query(v_issues, 'lax $[*].lines[*].row') as x(r);
 
   select x.map, x.created into v_map, n_prj from vt_history_project_map(p -> 'projects') as x;
+  -- CR-10, read once: the signature of every live historical issue -- project,
+  -- day, the three name snapshots (case-insensitive), its (material, qty)
+  -- multiset -- that is not an asset's B11 issue (M-2). Issues this call
+  -- writes are not in it, so two equal groups of one file are both kept.
+  select coalesce(jsonb_object_agg(g.k, true), '{}'::jsonb) into v_sigs
+  from (
+    select distinct jsonb_build_array(
+             i.project_id, i.issued_on, lower(i.requester_name), lower(i.issuer_name), lower(i.receiver_name),
+             (select string_agg(l.material_id::text || ':' || trim_scale(l.qty)::text, ','
+                                order by l.material_id, l.qty)
+              from vt_issue_lines l where l.issue_id = i.id and not l.cancelled))::text as k
+    from vt_issues i
+    where i.historical and not i.cancelled
+      and not exists (select 1 from vt_issue_lines la where la.issue_id = i.id and la.asset_id is not null)
+  ) g;
 
   for s in
     select x.j, x.ord from jsonb_array_elements(v_issues) with ordinality as x(j, ord) order by x.ord
@@ -565,35 +654,31 @@ begin
       a_qty := a_qty || v_qty;
     end loop;
 
-    select x.employee_id, x.profile_id, x.name, x.created into req_emp, req_prof, req_name, v_created
-    from vt_import_person(null, vt_json_text(s.j, 'requester_name'), v_head) as x;
+    select x.p_state, x.employee_id, x.profile_id, x.name, x.created
+    into v_state, req_emp, req_prof, req_name, v_created
+    from vt_import_person(null, vt_json_text(s.j, 'requester_name'), v_head, v_state) as x;
     if v_created then
       v_people := v_people || req_name;
     end if;
-    select x.employee_id, x.profile_id, x.name, x.created into iss_emp, iss_prof, iss_name, v_created
-    from vt_import_person(null, vt_json_text(s.j, 'issuer_name'), v_head) as x;
+    select x.p_state, x.employee_id, x.profile_id, x.name, x.created
+    into v_state, iss_emp, iss_prof, iss_name, v_created
+    from vt_import_person(null, vt_json_text(s.j, 'issuer_name'), v_head, v_state) as x;
     if v_created then
       v_people := v_people || iss_name;
     end if;
-    select x.employee_id, x.profile_id, x.name, x.created into rcv_emp, rcv_prof, rcv_name, v_created
-    from vt_import_person(null, vt_json_text(s.j, 'receiver_name'), v_head) as x;
+    select x.p_state, x.employee_id, x.profile_id, x.name, x.created
+    into v_state, rcv_emp, rcv_prof, rcv_name, v_created
+    from vt_import_person(null, vt_json_text(s.j, 'receiver_name'), v_head, v_state) as x;
     if v_created then
       v_people := v_people || rcv_name;
     end if;
 
-    -- CR-10: the same issue imported before (not by this call) is skipped.
-    select jsonb_agg(jsonb_build_array(u.m, u.q) order by u.m, u.q) into v_sig
-    from unnest(a_mat, a_qty) as u(m, q);
-    if exists (
-      select 1 from vt_issues i
-      where i.historical and not i.cancelled and i.id <> all (v_new)
-        and i.project_id = v_prj and i.issued_on = v_day
-        and lower(i.requester_name) is not distinct from lower(req_name)
-        and lower(i.issuer_name) is not distinct from lower(iss_name)
-        and lower(i.receiver_name) is not distinct from lower(rcv_name)
-        and (select jsonb_agg(jsonb_build_array(l.material_id, l.qty) order by l.material_id, l.qty)
-             from vt_issue_lines l where l.issue_id = i.id and not l.cancelled) = v_sig
-    ) then
+    -- CR-10: the same issue imported before this call is skipped.
+    v_sig := jsonb_build_array(
+      v_prj, v_day, lower(req_name), lower(iss_name), lower(rcv_name),
+      (select string_agg(u.m::text || ':' || trim_scale(u.q)::text, ',' order by u.m, u.q)
+       from unnest(a_mat, a_qty) as u(m, q)))::text;
+    if v_sigs ? v_sig then
       n_skipped := n_skipped + 1;
       continue;
     end if;
@@ -605,7 +690,6 @@ begin
     values (v_prj, v_day, req_emp, req_prof, req_name, iss_emp, iss_prof, iss_name,
             rcv_emp, rcv_prof, rcv_name, true)
     returning id into v_issue;
-    v_new := v_new || v_issue;
     n_issues := n_issues + 1;
     insert into vt_issue_lines (issue_id, seq, material_id, qty, outside_budget, historical)
     select v_issue, u.ord, u.m, u.q,
@@ -644,7 +728,8 @@ $$;
 --     * else returned_on -> in stock at place_warehouse_id, else KXDVTH;
 --     * else issued to the holder (vt_import_person on holder_code /
 --       holder_name; created by the admin only), on the row's project (none
---       when blank), due back on return_due_on (R-MMTBDUE).
+--       when blank), due back on return_due_on (R-MMTBDUE); with neither
+--       holder nor project -> 'Dòng N: thiếu người nhận và dự án' (M-4).
 --   An in-stock asset keeps no project, holder or Hạn trả. Historical events:
 --   'register' on coalesce(received_on, today); 'issue' on received_on when
 --   the asset was out (issued, or returned) -- a KX row's Ngày nhận is the
@@ -699,6 +784,7 @@ declare
   v_issue    uuid;
   v_line     uuid;
   v_people   text[] := '{}';
+  v_state    jsonb := '{}'::jsonb;
   n_added    int := 0;
   n_skipped  int := 0;
   n_stock    int := 0;
@@ -720,6 +806,7 @@ begin
   if n_rows > 20000 then
     raise exception 'File vượt quá 20 000 dòng';
   end if;
+  perform vt_import_lock('asset_history');
   v_all_mats := vt_json_ids(v_rows, 'material_id');
   perform vt_lock_materials(v_all_mats);
 
@@ -805,8 +892,13 @@ begin
     else
       v_status := 'issued';
       v_wh := null;
-      select x.employee_id, x.profile_id, x.name, x.created into h_emp, h_prof, h_name, v_created
-      from vt_import_person(v_hcode, v_hname, prefix) as x;
+      -- M-4 ruling: an issued asset names its holder or its project.
+      if v_hcode is null and v_hname is null and v_prj is null then
+        raise exception '%thiếu người nhận và dự án', prefix;
+      end if;
+      select x.p_state, x.employee_id, x.profile_id, x.name, x.created
+      into v_state, h_emp, h_prof, h_name, v_created
+      from vt_import_person(v_hcode, v_hname, prefix, v_state) as x;
       if v_created then
         v_people := v_people || h_name;
       end if;
@@ -884,9 +976,10 @@ $$;
 -- 5. Grants
 -- ---------------------------------------------------------------------------
 -- Functions are executable by PUBLIC unless told otherwise (0022, 0028).
+revoke all on function vt_import_lock(text) from public, anon, authenticated;
 revoke all on function vt_history_project_map(jsonb) from public, anon, authenticated;
 revoke all on function vt_history_project(jsonb, text, text) from public, anon, authenticated;
-revoke all on function vt_import_person(text, text, text) from public, anon, authenticated;
+revoke all on function vt_import_person(text, text, text, jsonb) from public, anon, authenticated;
 
 revoke all on function vt_import_request_history(jsonb, text, jsonb) from public, anon;
 grant execute on function vt_import_request_history(jsonb, text, jsonb) to authenticated;
@@ -906,15 +999,18 @@ declare
   rpc_sigs    text[] := array[
     'public.vt_import_request_history(jsonb, text, jsonb)', 'public.vt_import_issue_history(jsonb, text, jsonb)',
     'public.vt_import_assets(jsonb, text, jsonb)'];
-  helpers     text[] := array['vt_history_project_map', 'vt_history_project', 'vt_import_person'];
+  helpers     text[] := array['vt_import_lock', 'vt_history_project_map', 'vt_history_project',
+                              'vt_import_person'];
   helper_sigs text[] := array[
-    'public.vt_history_project_map(jsonb)', 'public.vt_history_project(jsonb, text, text)',
-    'public.vt_import_person(text, text, text)'];
+    'public.vt_import_lock(text)', 'public.vt_history_project_map(jsonb)',
+    'public.vt_history_project(jsonb, text, text)', 'public.vt_import_person(text, text, text, jsonb)'];
   admin_id    uuid;
   sk_id       uuid;
   acc_id      uuid;
   emp_id      uuid;
   emp_code_id uuid;
+  emp_k       uuid;
+  emp_d       uuid;
   new_emp     uuid;
   suffix      text := replace(gen_random_uuid()::text, '-', '');
   today       date := vt_today();
@@ -961,17 +1057,17 @@ begin
     end if;
   end loop;
 
-  -- The three helpers: invoker, pinned, one overload, nobody else's.
+  -- The four helpers: invoker, pinned, one overload, nobody else's.
   select count(*) into n from pg_proc
   where pronamespace = 'public'::regnamespace and proname = any (helpers)
     and not prosecdef and proconfig @> array['search_path=public, pg_temp'];
-  if n <> 3 then
-    raise exception '0048: % of the 3 helpers are a pinned security invoker', n;
+  if n <> 4 then
+    raise exception '0048: % of the 4 helpers are a pinned security invoker', n;
   end if;
   select count(*) into n from pg_proc
   where pronamespace = 'public'::regnamespace and proname = any (helpers);
-  if n <> 3 then
-    raise exception '0048: expected exactly 3 helper overloads, found %', n;
+  if n <> 4 then
+    raise exception '0048: expected exactly 4 helper overloads, found %', n;
   end if;
   foreach f in array helper_sigs loop
     if has_function_privilege('anon', f, 'execute')
@@ -999,13 +1095,23 @@ begin
     raise exception '0048: vt_import_assets does not check vt_is_writer() with 42501';
   end if;
 
-  -- R-HIST: nothing here writes the stock ledger. B22: the asset import,
-  -- which puts assets in stock, locks through vt_lock_materials and asserts.
+  -- R-HIST: nothing here writes the stock ledger. The one advisory lock is
+  -- vt_import_lock's, taken by each import for its own kind (M-1). B22: the
+  -- asset import, which puts assets in stock, locks through
+  -- vt_lock_materials and asserts.
   select count(*) into n from pg_proc
   where pronamespace = 'public'::regnamespace and proname = any (rpcs || helpers)
-    and (prosrc like '%vt_movements%' or prosrc like '%pg_advisory%');
+    and (prosrc like '%vt_movements%' or (prosrc like '%pg_advisory%' and proname <> 'vt_import_lock'));
   if n <> 0 then
     raise exception '0048: % functions touch vt_movements or take an advisory lock directly', n;
+  end if;
+  select count(*) into n from pg_proc
+  where pronamespace = 'public'::regnamespace
+    and ((proname = 'vt_import_request_history' and prosrc like '%vt_import_lock(''request_history'')%')
+      or (proname = 'vt_import_issue_history' and prosrc like '%vt_import_lock(''issue_history'')%')
+      or (proname = 'vt_import_assets' and prosrc like '%vt_import_lock(''asset_history'')%'));
+  if n <> 3 then
+    raise exception '0048: % of the 3 imports take their kind''s vt_import_lock', n;
   end if;
   select count(*) into n from pg_proc
   where pronamespace = 'public'::regnamespace and proname = 'vt_import_assets'
@@ -1071,6 +1177,8 @@ begin
     values (acc_id, '__0048_probe_acc_' || suffix, 'P48 Tài khoản ' || suffix, 'viewer', true);
     insert into employees (full_name) values ('P48 Nhân viên ' || suffix) returning id into emp_id;
     insert into employees (full_name) values ('P48C' || suffix || ' - Probe mã') returning id into emp_code_id;
+    insert into employees (full_name) values ('P48K' || suffix) returning id into emp_k;
+    insert into employees (full_name) values ('P48D' || suffix || ' - Trùng tên ' || suffix) returning id into emp_d;
 
     -- As the admin: the master rows the imports name (0046).
     perform set_config('request.jwt.claims',
@@ -1406,6 +1514,62 @@ begin
        or (select count(*) from vt_assets a where a.mgmt_code like 'P48-A_-' || suffix) <> 5
        or (select count(*) from vt_issue_lines l where l.asset_id in (a3, a4, a5)) <> 3 then
       raise exception '0048: re-running the asset import wrote again (%)', res;
+    end if;
+
+    -- A Mã nhân viên alone that is an employee's whole name; a name whose
+    -- employee carries another code is someone else (R-PERSONCODE).
+    res := vt_import_assets(jsonb_build_object(
+      'projects', '[]'::jsonb,
+      'rows', jsonb_build_array(
+        jsonb_build_object(
+          'row', 2, 'mgmt_code', 'P48-B1-' || suffix, 'material_id', ma, 'name', 'Probe máy B1',
+          'project_code', 'P48-' || suffix, 'received_on', to_char(today - 2, 'YYYY-MM-DD'),
+          'holder_code', 'p48k' || suffix, 'holder_name', null),
+        jsonb_build_object(
+          'row', 3, 'mgmt_code', 'P48-B2-' || suffix, 'material_id', ma, 'name', 'Probe máy B2',
+          'project_code', 'P48-' || suffix, 'received_on', to_char(today - 2, 'YYYY-MM-DD'),
+          'holder_code', 'P48E' || suffix, 'holder_name', 'Trùng tên ' || suffix))),
+      'dim_mmtb_b.xlsx', null);
+    if (res ->> 'added')::int <> 2 or (res ->> 'issued')::int <> 2
+       or res -> 'employees_created' <> jsonb_build_array('P48E' || suffix || ' - Trùng tên ' || suffix)
+       or not exists (
+         select 1 from vt_assets a where a.mgmt_code = 'P48-B1-' || suffix and a.holder_employee_id = emp_k
+           and a.holder_name = 'P48K' || suffix)
+       or not exists (
+         select 1 from vt_assets a join employees e on e.id = a.holder_employee_id
+         where a.mgmt_code = 'P48-B2-' || suffix and e.id <> emp_d
+           and e.full_name = 'P48E' || suffix || ' - Trùng tên ' || suffix) then
+      raise exception '0048: vt_import_assets matched a holder by code wrongly (%)', res;
+    end if;
+    -- M-4 ruling: an issued row needs a holder or a project.
+    msg := null;
+    begin
+      perform vt_import_assets(jsonb_build_object(
+        'projects', '[]'::jsonb,
+        'rows', jsonb_build_array(jsonb_build_object(
+          'row', 4, 'mgmt_code', 'P48-B3-' || suffix, 'material_id', ma, 'name', 'Probe máy B3',
+          'received_on', to_char(today - 1, 'YYYY-MM-DD')))),
+        'x.xlsx', null);
+    exception when raise_exception then msg := sqlerrm;
+    end;
+    if msg is distinct from 'Dòng 4: thiếu người nhận và dự án' then
+      raise exception '0048: vt_import_assets issued an asset to nobody on no project (%)', msg;
+    end if;
+    -- M-2: an asset's B11 issue does not make an equal FACT_CapPhat group a
+    -- re-run (A3 and A5: prj, today - 7, the new holder, two lines (CCDC, 1)).
+    res := vt_import_issue_history(jsonb_build_object(
+      'projects', '[]'::jsonb,
+      'issues', jsonb_build_array(jsonb_build_object(
+        'project_code', 'P48-' || suffix, 'issued_on', to_char(today - 7, 'YYYY-MM-DD'),
+        'requester_name', null, 'issuer_name', null,
+        'receiver_name', 'MC48N' || suffix || ' - P48 Thợ ' || suffix,
+        'lines', jsonb_build_array(
+          jsonb_build_object('row', 2, 'material_id', ma, 'unit', 'Cái', 'qty', 1),
+          jsonb_build_object('row', 3, 'material_id', ma, 'unit', 'Cái', 'qty', 1))))),
+      'fact_capphat_2.xlsx', null);
+    if (res ->> 'issues')::int <> 1 or (res ->> 'skipped')::int <> 0
+       or res -> 'employees_created' <> '[]'::jsonb then
+      raise exception '0048: vt_import_issue_history took an asset issue for a re-run (%)', res;
     end if;
 
     -- R-HIST: no history row reached the stock ledger.
