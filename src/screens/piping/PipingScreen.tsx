@@ -23,7 +23,7 @@ import { EnablePipingModal } from './EnablePipingModal'
 import { InsulationPanel } from './InsulationPanel'
 import { InsulationUnitProvider } from './insulationUnit'
 import { ManpowerPanel } from './ManpowerPanel'
-import type { PipingPanelProps, PipingRole } from './panelProps'
+import { fieldPipingRole, type PipingPanelProps, type PipingRole } from './panelProps'
 import { PipingConfigModal } from './PipingConfigModal'
 import { knownPipingEnabled, readPipingSettings } from './pipingEnabled'
 import { PipingExportAction } from './PipingExportAction'
@@ -182,11 +182,15 @@ function AdminPiping() {
   const [configuring, setConfiguring] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
 
+  // Ngưng projects are left out but for the linked one (R-INACTIVE), so the
+  // first project below is always an active one. Read once, on mount.
   useEffect(() => {
-    listProjectNames()
+    listProjectNames({ activeOnly: true, includeId: searchParams.get('project') ?? undefined })
       .then(setProjects)
       .catch((e: Error) => setListError(e.message))
       .finally(() => setListSettled(true))
+    // Re-running when a choice rewrites ?project= would refetch for nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // As on KPI: `?project=` when it names a project, else the first one; derived, not copied.
@@ -287,7 +291,7 @@ function FieldPiping({ projectId }: { projectId: string | null }) {
   const data = usePipingSettings(projectId)
   const phone = useFieldPhone()
   const projectCode = useFieldProjectCode(projectId)
-  const role: PipingRole = profile?.role === 'viewer' ? 'viewer' : 'gs'
+  const role: PipingRole = fieldPipingRole(profile?.role)
   const todayKey = today()
   const panel: PipingPanelProps | null = projectId !== null && data.enabled !== null
     ? { projectId, settings: data.enabled, mode, variant: 'gs', role, todayKey, refreshKey: 0 }

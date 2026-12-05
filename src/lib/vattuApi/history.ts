@@ -67,6 +67,8 @@ export interface AssetImportPayload {
     kxWarehouseId: string | null
     receivedOn: DayKey | null
     returnedOn: DayKey | null
+    /** "Hạn trả" of a still-issued asset (R-MMTBDUE). */
+    returnDueOn: DayKey | null
     holderCode: string | null
     holderName: string | null
     placeWarehouseId: string | null
@@ -153,6 +155,7 @@ export async function importAssets(i: ImportArgs<AssetImportPayload>): Promise<V
         kx_warehouse_id: r.kxWarehouseId,
         received_on: r.receivedOn,
         returned_on: r.returnedOn,
+        return_due_on: r.returnDueOn,
         holder_code: r.holderCode,
         holder_name: r.holderName,
         place_warehouse_id: r.placeWarehouseId,

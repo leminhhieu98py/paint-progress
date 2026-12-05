@@ -139,10 +139,14 @@ function AdminDashboard() {
   const [listError, setListError] = useState<string | null>(null)
   const scope = useAppliedFilters(DEFAULT_PRODUCTIVITY_FILTERS)
 
+  // Ngưng projects are left out but for the linked one (R-INACTIVE), so the
+  // first project below is always an active one. Read once, on mount.
   useEffect(() => {
-    listProjectNames()
+    listProjectNames({ activeOnly: true, includeId: searchParams.get('project') ?? undefined })
       .then(setProjects)
       .catch((e: Error) => setListError(e.message))
+    // Re-running when a choice rewrites ?project= would refetch for nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // `?project=` wins when it names a project that exists, as on the decks

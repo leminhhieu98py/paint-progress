@@ -45,17 +45,18 @@ import { type ProjectOption } from './nhanLucForm'
 
 /**
  * Quy tắc áp dụng (RUL-01): what the admin can do here and what the app does,
- * one present-tense sentence each. The three role sentences are the create
+ * one present-tense sentence each. The four role sentences are the create
  * dialog's helper texts, from the same constant.
  */
 const RULES: Rule[] = [
   { id: 'NL-role-employee', text: ROLE_DESCRIPTION.employee },
   { id: 'NL-role-gs', text: ROLE_DESCRIPTION.gs },
   { id: 'NL-role-viewer', text: ROLE_DESCRIPTION.viewer },
+  { id: 'NL-role-storekeeper', text: ROLE_DESCRIPTION.storekeeper },
   { id: 'NL-one-row', text: 'Họ tên và tên đăng nhập không trùng với người đã có trong danh sách.' },
   { id: 'USR-R5', text: 'Tài khoản chỉ khoá hoặc ẩn được, không xoá được.' },
   { id: 'NL-change-role', text: 'Đổi tài khoản thành nhân viên thì tài khoản bị khoá và ẩn.' },
-  { id: 'NL-change-role-back', text: 'Đổi nhân viên đó lại thành GS hoặc Visitor thì mở lại đúng tài khoản cũ.' },
+  { id: 'NL-change-role-back', text: 'Đổi nhân viên đó lại thành GS, Visitor hoặc Thủ kho thì mở lại đúng tài khoản cũ.' },
   { id: 'USR-R7', text: 'Mỗi lần xem mật khẩu đều được ghi vào nhật ký, kèm người xem, tài khoản và thời điểm.' },
   { id: 'USR-R9', text: 'Giới hạn công việc chỉ ẩn tiến độ của công việc không được gán và không ẩn sàn nào.' },
   {
@@ -82,7 +83,9 @@ function ProjectList({ user }: { user: GsUser }) {
   // still holds from an assignment made before that -- printing those rows
   // told the admin the account was limited to them (QA F5).
   if (user.role === 'viewer') return <span style={projectTextStyle(user)}>Mọi dự án</span>
-  if (user.projects.length === 0) return NONE
+  // A Thủ kho has no project (VT-ROLE-1, R-SKMEM): "-" whatever rows an
+  // account switched before R-SKMEM may still hold.
+  if (user.role === 'storekeeper' || user.projects.length === 0) return NONE
   // A restricted membership says how much of the project it sees (item 1c);
   // the common case -- every work -- stays a bare name.
   const labelOf = (p: GsUser['projects'][number]) =>
@@ -92,11 +95,19 @@ function ProjectList({ user }: { user: GsUser }) {
 
 /**
  * The projects an account covers, as a confirm dialog names them: the list's
- * own rule, a Visitor reading every project whatever it still holds (M9).
+ * own rule, a Visitor reading every project whatever it still holds (M9), a
+ * Thủ kho the warehouse rather than a project (VT-ROLE-1).
  */
 const projectsText = (user: GsUser) => (user.role === 'viewer'
   ? 'Mọi dự án'
-  : user.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án')
+  : user.role === 'storekeeper'
+    ? 'Kho vật tư'
+    : user.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án')
+
+/** What a lock stops at once: a Thủ kho records Vật tư, every other account progress. */
+const lockedOut = (user: GsUser | null) => (user?.role === 'storekeeper'
+  ? 'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi vật tư'
+  : 'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ')
 
 /**
  * Nhân lực (NL-01): the GS/Visitor accounts and the employees on one list.
@@ -117,7 +128,8 @@ export function NhanLucScreen() {
   const [employees, setEmployees] = useState<Employee[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [projects, setProjects] = useState<ProjectOption[]>([])
+  /** Every project, Ngưng included: an account's own memberships may be Ngưng ones. */
+  const [projects, setProjects] = useState<Array<ProjectOption & { active: boolean }>>([])
   /** The project list has arrived: until then the Sửa dialog cannot show a GS's memberships (C1). */
   const [projectsReady, setProjectsReady] = useState(false)
   const [projectsFailed, setProjectsFailed] = useState(false)
@@ -161,7 +173,7 @@ export function NhanLucScreen() {
   useEffect(() => {
     void listProjectNames()
       .then((data) => {
-        setProjects(data.map((p) => ({ value: p.id, label: p.name })))
+        setProjects(data.map((p) => ({ value: p.id, label: p.name, active: p.active })))
         setProjectsReady(true)
       })
       // An empty Select with no explanation is the worst of both worlds.
@@ -170,6 +182,19 @@ export function NhanLucScreen() {
         setProjectsFailed(true)
       })
   }, [])
+
+  // R-INACTIVE: a Ngưng project is offered to no new assignment, but stays in
+  // the matrix of an account assigned to it, ticked, so it can be removed.
+  const activeProjects = useMemo(
+    () => projects.filter((p) => p.active).map(({ value, label }) => ({ value, label })),
+    [projects],
+  )
+  const editProjects = useMemo(() => {
+    const own = editTarget?.kind === 'account' ? editTarget.account.projects : []
+    return projects
+      .filter((p) => p.active || own.some((m) => m.id === p.value))
+      .map(({ value, label }) => ({ value, label }))
+  }, [projects, editTarget])
 
   const rows = useMemo(
     () => (accounts !== null && employees !== null ? buildRows(accounts, employees) : []),
@@ -575,8 +600,9 @@ export function NhanLucScreen() {
         // Each consequence its own item (RUL-01): member policies stop granting
         // on the spot (admin-users lockAccount), an open tablet included.
         consequences={[
-          'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ',
-          'Dự án và công việc đã gán giữ nguyên cho lần mở khoá',
+          lockedOut(offTarget),
+          // A Thủ kho holds no project (R-SKMEM): nothing to keep.
+          ...(offTarget?.role === 'storekeeper' ? [] : ['Dự án và công việc đã gán giữ nguyên cho lần mở khoá']),
           'Lịch sử ghi nhận vẫn mang tên người này',
         ]}
         okText="Vẫn khoá"
@@ -608,7 +634,7 @@ export function NhanLucScreen() {
             : []
         }
         consequences={[
-          'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ',
+          lockedOut(hideTarget),
           'Lịch sử ghi nhận vẫn mang tên người này',
           'Tìm lại bằng Trạng thái «Đã ẩn»',
         ]}
@@ -629,7 +655,7 @@ export function NhanLucScreen() {
       <NhanLucCreateDialog
         open={createOpen}
         rows={rows}
-        projects={projects}
+        projects={activeProjects}
         projectsFailed={projectsFailed}
         onClose={() => setCreateOpen(false)}
         onCreated={(done) => {
@@ -643,7 +669,7 @@ export function NhanLucScreen() {
           key={editTarget.key}
           row={editTarget}
           rows={rows}
-          projects={projectsReady ? projects : null}
+          projects={projectsReady ? editProjects : null}
           projectsFailed={projectsFailed}
           onClose={() => setEditTarget(null)}
           onPartial={reload}

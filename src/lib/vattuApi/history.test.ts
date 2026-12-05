@@ -81,7 +81,7 @@ describe('importAssets', () => {
         rows: [{
           row: 5, mgmtCode: 'MQ-01', materialId: null, name: 'Máy mài', fullName: null, model: null, maker: null, unit: 'Cái',
           team: null, dept: null, remark: null, projectCode: 'BAL2', kxWarehouseId: null, receivedOn: '2025-01-01',
-          returnedOn: null, holderCode: 'MC01', holderName: 'An', placeWarehouseId: null,
+          returnedOn: null, returnDueOn: '2027-03-31', holderCode: 'MC01', holderName: 'An', placeWarehouseId: null,
         }],
       },
       fileName: 'DIM_MMTB.xlsx',
@@ -93,7 +93,7 @@ describe('importAssets', () => {
         rows: [{
           row: 5, mgmt_code: 'MQ-01', material_id: null, name: 'Máy mài', full_name: null, model: null, maker: null, unit: 'Cái',
           team: null, dept: null, remark: null, project_code: 'BAL2', kx_warehouse_id: null, received_on: '2025-01-01',
-          returned_on: null, holder_code: 'MC01', holder_name: 'An', place_warehouse_id: null,
+          returned_on: null, return_due_on: '2027-03-31', holder_code: 'MC01', holder_name: 'An', place_warehouse_id: null,
         }],
       },
       p_file_name: 'DIM_MMTB.xlsx',

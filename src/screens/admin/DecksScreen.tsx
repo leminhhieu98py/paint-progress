@@ -113,7 +113,10 @@ export function DecksScreen() {
   useEffect(() => {
     void (async () => {
       try {
-        const rows = await listProjectNames()
+        // Ngưng projects are left out but for the linked one (R-INACTIVE),
+        // so the first row below is always an active project.
+        const requested = searchParams.get('project')
+        const rows = await listProjectNames({ activeOnly: true, includeId: requested ?? undefined })
         setProjects(rows)
         // Only seed the default once: an explicit later choice must not be
         // clobbered if the project list happens to refresh.
@@ -123,7 +126,6 @@ export function DecksScreen() {
         // would quietly show the admin a different project's decks than the row
         // they clicked. An id that no longer resolves -- a bookmark to a
         // deleted project -- falls back rather than showing an empty screen.
-        const requested = searchParams.get('project')
         const wanted = rows.some((r) => r.id === requested) ? requested : null
         setProjectId((prev) => prev ?? wanted ?? rows[0]?.id ?? null)
         setError(null)

@@ -163,7 +163,7 @@ export function NhanLucEditDialog({
   // The change-role fields, as NL-04 asks for them.
   const becomesAccount = row.kind === 'employee' && target !== 'employee'
   const parked = becomesAccount ? parkedAccountFor(rows, named.fullName) : null
-  const needsProject = target === 'gs' && (row.kind === 'employee' || row.role === 'viewer')
+  const needsProject = target === 'gs' && (row.kind === 'employee' || row.role === 'viewer' || row.role === 'storekeeper')
   /**
    * What the missing list holds back (N1): a change to GS needs a project
    * from it; a GS's own dialog waits for its matrix while the list loads (C1),
@@ -309,7 +309,9 @@ export function NhanLucEditDialog({
             label: withName(v.fullName).fullName,
             meta: account.role === 'viewer'
               ? 'Mọi dự án'
-              : account.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án',
+              : account.role === 'storekeeper'
+                ? 'Kho vật tư'
+                : account.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án',
           }],
           consequences: ['Người dùng không nhận được thông báo nào', 'Anh tự giao mật khẩu mới, hiện ra ngay sau bước này'],
         },

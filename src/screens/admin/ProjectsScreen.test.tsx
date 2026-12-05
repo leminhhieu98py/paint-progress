@@ -41,11 +41,13 @@ beforeEach(() => {
       id: 'p1', name: 'BB1 - CPPTS', code: 'BB1',
       deckCount: 5, decksWithDrawing: 4, cellCount: 917,
       totalAreaM2: 19978.2, progress: 0.4846,
+      active: true, manager: null, startDate: null, endDate: null,
     },
     {
       id: 'p2', name: 'Rạng Đông RD-2', code: 'RD2',
       deckCount: 3, decksWithDrawing: 3, cellCount: 614,
       totalAreaM2: 18402.75, progress: 0.712,
+      active: true, manager: null, startDate: null, endDate: null,
     },
   ])
 })
@@ -306,6 +308,49 @@ describe('ProjectsScreen — deleting a project', () => {
 
     expect(await screen.findByText('Đã xóa, nhưng chưa dọn được file bản vẽ trên kho lưu trữ'))
       .toBeInTheDocument()
+  })
+})
+
+describe('ProjectsScreen — Ngưng projects (VT-PRJ-2, PRJ-3)', () => {
+  it('marks a Ngưng project with a Ngưng pill beside its name, and an active one with nothing', async () => {
+    listProjects.mockResolvedValue([
+      {
+        id: 'p1', name: 'BB1 - CPPTS', code: 'BB1', deckCount: 5, decksWithDrawing: 4, cellCount: 917,
+        totalAreaM2: 19978.2, progress: 0.4846, active: true, manager: null, startDate: null, endDate: null,
+      },
+      {
+        id: 'p3', name: 'FEM1', code: 'FEM1', deckCount: 0, decksWithDrawing: 0, cellCount: 0,
+        totalAreaM2: 0, progress: 0, active: false, manager: null, startDate: null, endDate: null,
+      },
+    ])
+    renderScreen()
+    const inactive = (await screen.findByText('FEM1')).closest('td') as HTMLElement
+    expect(within(inactive).getByText('Ngưng')).toBeInTheDocument()
+    expect(inactive).toHaveTextContent(/^FEM1 \(FEM1\)Ngưng$/)
+    const active = screen.getByText('BB1 - CPPTS').closest('td') as HTMLElement
+    expect(active).toHaveTextContent(/^BB1 - CPPTS \(BB1\)$/)
+    // Read-only here: the status is edited in Vật tư > Dự án.
+    await userEvent.click(screen.getAllByRole('button', { name: 'Sửa' })[1])
+    const dialog = await screen.findByRole('dialog', { name: 'Sửa dự án' })
+    expect(within(dialog).queryByText('Ngưng')).toBeNull()
+  })
+
+  it('shows the Vật tư message when the delete is refused, and keeps the dialog', async () => {
+    deleteProject.mockRejectedValue(new Error(
+      'Dự án đã có dữ liệu vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án.',
+    ))
+    renderScreen()
+    await screen.findByText('BB1 - CPPTS')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Xóa dự án' })[0])
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText('Gõ đúng tên để xác nhận'), 'BB1 - CPPTS')
+    await userEvent.click(within(dialog).getByRole('button', { name: /Xóa dự án/ }))
+
+    expect(await screen.findByText(
+      'Dự án đã có dữ liệu vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án.',
+    )).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(listProjects).toHaveBeenCalledTimes(1)
   })
 })
 

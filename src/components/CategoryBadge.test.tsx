@@ -33,7 +33,7 @@ describe('CategoryBadge', () => {
   })
 
   it('covers the fixed sets the screens show', () => {
-    expect(Object.keys(CATEGORY_TONE.role)).toEqual(['Nhân viên', 'GS', 'Visitor'])
+    expect(Object.keys(CATEGORY_TONE.role)).toEqual(['Nhân viên', 'GS', 'Visitor', 'Thủ kho'])
     expect(Object.keys(CATEGORY_TONE.accountStatus)).toEqual(['Đang dùng', 'Đã khoá', 'Đã ẩn'])
     expect(Object.keys(CATEGORY_TONE.employeeStatus)).toEqual(['Đang làm', 'Đã nghỉ'])
     expect(Object.keys(CATEGORY_TONE.workKind)).toEqual(['Theo ô', 'Nhập tay'])
