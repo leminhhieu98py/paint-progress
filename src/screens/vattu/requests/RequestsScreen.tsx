@@ -240,7 +240,6 @@ export function RequestsScreen() {
   const numberCell = (number: string) => (
     <Button
       type="link"
-      size="small"
       style={{ padding: 0, height: 'auto', whiteSpace: 'normal', textAlign: 'left' }}
       onClick={(e) => {
         e.stopPropagation()

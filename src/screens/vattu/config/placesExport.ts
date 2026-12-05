@@ -19,7 +19,7 @@ export interface PlaceExportRow {
 }
 
 export function placeExportRows(warehouses: readonly Warehouse[], locations: readonly Location[]): PlaceExportRow[] {
-  return bySort(warehouses).flatMap((w) => {
+  return bySort(warehouses).flatMap((w): PlaceExportRow[] => {
     const own = bySort(locations.filter((l) => l.warehouseId === w.id))
     return own.length === 0
       ? [{ key: w.id, warehouse: w, location: null }]

@@ -369,7 +369,7 @@ describe.skipIf(!configured)('Vật tư 0043-0051: roles, RLS and storage', { ti
     issueId = issued.issue_id
   })
 
-  it('storekeeper: takes a damaged asset back, files the repair slip, repairs it, and disposes of another', async () => {
+  it('storekeeper: takes a damaged asset back, files the repair slip, repairs it; the admin disposes of another (R-DISPOSE)', async () => {
     const returned = await ok<string[]>(sk, 'vt_create_return', {
       p: {
         asset_ids: [assetIds[0]], returned_on: today, project_id: null,
@@ -381,7 +381,10 @@ describe.skipIf(!configured)('Vật tư 0043-0051: roles, RLS and storage', { ti
     returnId = returned[0]
     await ok(sk, 'vt_set_return_file', { p_return: returnId, p_path: `repairs/${returnId}.pdf` })
     await ok(sk, 'vt_repair_done', { p_asset: assetIds[0], p_warehouse: warehouseId, p_location: locA, p_on: today })
-    await ok(sk, 'vt_dispose_asset', { p_asset: assetIds[1], p_on: today, p_note: 'RLS thanh lý' })
+    // 0052 (R-DISPOSE): an asset in stock is the admin's to dispose of.
+    const { error } = await sk.rpc('vt_dispose_asset', { p_asset: assetIds[1], p_on: today, p_note: 'RLS thanh lý' })
+    expect(error?.message).toBe('Chỉ admin được thanh lý tài sản trong kho')
+    await ok(admin, 'vt_dispose_asset', { p_asset: assetIds[1], p_on: today, p_note: 'RLS thanh lý' })
   })
 
   it('storekeeper: registers an asset and imports new assets (C11, CR-8)', async () => {
