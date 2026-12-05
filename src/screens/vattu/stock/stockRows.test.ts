@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LineProgress, RequestLine } from '../../../domain/vattu/types'
 import {
   DEFAULT_STOCK_FILTERS, buildCountRows, buildProjectStockRows, buildStockRows, filterCountRows, filterProjectStockRows,
-  filterStockRows, stockFacts, type StockInput,
+  filterStockRows, stockFacts, stockFilterCount, type StockInput,
 } from './stockRows'
 import { asset, batch, figures, location, material, project, stockRow, warehouse } from './stockFixtures'
 
@@ -124,11 +124,31 @@ describe('filterStockRows', () => {
     expect(paint?.warehouses.map((w) => w.name)).toEqual(['Kho B'])
   })
 
+  it('judges the batch flag on the chosen warehouse only, Dưới ngưỡng on the workshop', () => {
+    // SON01's expired and expiring batches lie in Kho A; Kho B holds a batch far from its HSD.
+    expect(codes({ warehouseId: 'w:Kho B', alert: 'expiring' })).toEqual([])
+    const paint = filterStockRows(rows, { ...DEFAULT_STOCK_FILTERS, warehouseId: 'w:Kho B' }).find((r) => r.material?.code === 'SON01')
+    expect(paint?.batchFlag).toBeNull()
+    expect(codes({ warehouseId: 'w:Kho B', alert: 'below' })).toEqual(['SON01', 'VT01'])
+  })
+
   it('filters by group, code or name, below threshold, expiring batches', () => {
     expect(codes({ group: 'CCDC' })).toEqual(['KHOAN'])
     expect(codes({ search: 'son' })).toEqual(['SON01'])
     expect(codes({ alert: 'below' })).toEqual(['SON01', 'VT01'])
     expect(codes({ alert: 'expiring' })).toEqual(['SON01'])
+  })
+})
+
+describe('stockFilterCount', () => {
+  const set = { warehouseId: 'w1', group: 'VTTH' as const, alert: 'below' as const, projectId: 'p1', search: 'x' }
+
+  it('counts only the filters the view shows', () => {
+    expect(stockFilterCount('material', set)).toBe(4)
+    expect(stockFilterCount('project', set)).toBe(3)
+    expect(stockFilterCount('lookup', set)).toBe(2)
+    expect(stockFilterCount('count', set)).toBe(3)
+    expect(stockFilterCount('material', { warehouseId: null, group: null, alert: 'all', projectId: null, search: ' ' })).toBe(0)
   })
 })
 

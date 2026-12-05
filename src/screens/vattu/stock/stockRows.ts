@@ -102,6 +102,12 @@ function batchFlag(expiry: DayKey | undefined, today: DayKey, warnDays: number):
 const worse = (a: BatchFlag, b: BatchFlag): BatchFlag =>
   (a === 'expired' || b === 'expired' ? 'expired' : a ?? b)
 
+/** The worst flag of the batches still holding stock. */
+const worstFlag = (warehouses: readonly StockWarehouse[]): BatchFlag =>
+  warehouses.flatMap((w) => w.places.flatMap((p) => p.batches))
+    .filter((b) => b.qty > 0)
+    .reduce<BatchFlag>((f, b) => worse(f, b.flag), null)
+
 function sum<T>(items: readonly T[], f: (t: T) => number): number {
   return round2(items.reduce((s, x) => s + f(x), 0))
 }
@@ -184,9 +190,6 @@ export function buildStockRows(i: StockInput): StockMaterialRow[] {
     const id = material?.id ?? null
     const stock = id === null ? assets.filter((a) => a.status === 'in_stock').length : physical.get(id) ?? 0
     const warehouses = placesOf(rows, assets, i, batches)
-    const flag = warehouses.flatMap((w) => w.places.flatMap((p) => p.batches))
-      .filter((b) => b.qty > 0)
-      .reduce<BatchFlag>((f, b) => worse(f, b.flag), null)
     const figures = id === null ? [] : i.figures.filter((f) => f.materialId === id)
     return {
       key: id ?? 'no-code',
@@ -199,7 +202,7 @@ export function buildStockRows(i: StockInput): StockMaterialRow[] {
       issued: sum(figures, (f) => f.issued),
       disposed: assets.filter((a) => a.status === 'disposed').length,
       below: material !== null && material.active && material.warnThreshold !== null && stock <= material.warnThreshold,
-      batchFlag: flag,
+      batchFlag: worstFlag(warehouses),
       value: material === null ? null : valueOf(stock, material.unitPrice),
       warehouses,
     }
@@ -216,7 +219,7 @@ export function buildStockRows(i: StockInput): StockMaterialRow[] {
 
 /**
  * The rows under the filters. A warehouse keeps the materials with stock or
- * assets Chờ sửa there, Tồn and value counted there only.
+ * assets Chờ sửa there, Tồn, value and batch flag counted there only.
  */
 export function filterStockRows(rows: readonly StockMaterialRow[], f: StockFilters): StockMaterialRow[] {
   const out: StockMaterialRow[] = []
@@ -224,18 +227,50 @@ export function filterStockRows(rows: readonly StockMaterialRow[], f: StockFilte
     if (f.group !== null && r.material?.grp !== f.group) continue
     const text = r.material === null ? NO_CODE_LABEL : `${r.material.code} ${r.material.name}`
     if (!matchesSearch(text, f.search)) continue
-    if (f.alert === 'below' && !r.below) continue
-    if (f.alert === 'expiring' && r.batchFlag === null) continue
-    if (f.warehouseId === null) {
-      out.push(r)
-      continue
-    }
-    const warehouses = r.warehouses.filter((w) => w.warehouseId === f.warehouseId)
-    if (warehouses.length === 0) continue
-    const stock = sum(warehouses, (w) => w.qty)
-    out.push({ ...r, warehouses, stock, repair: sum(warehouses.flatMap((w) => w.places), (p) => p.repair), value: r.material === null ? null : valueOf(stock, r.material.unitPrice) })
+    const shown = f.warehouseId === null ? r : narrowTo(r, f.warehouseId)
+    if (shown === null) continue
+    // Dưới ngưỡng stays the workshop's (ALR-11); the batch flag is the shown warehouse's.
+    if (f.alert === 'below' && !shown.below) continue
+    if (f.alert === 'expiring' && shown.batchFlag === null) continue
+    out.push(shown)
   }
   return out
+}
+
+/** A row as one warehouse holds it: its places, stock, Chờ sửa, value and batch flag; null when it holds nothing there. */
+function narrowTo(r: StockMaterialRow, warehouseId: string): StockMaterialRow | null {
+  const warehouses = r.warehouses.filter((w) => w.warehouseId === warehouseId)
+  if (warehouses.length === 0) return null
+  const stock = sum(warehouses, (w) => w.qty)
+  return {
+    ...r,
+    warehouses,
+    stock,
+    repair: sum(warehouses.flatMap((w) => w.places), (p) => p.repair),
+    value: r.material === null ? null : valueOf(stock, r.material.unitPrice),
+    batchFlag: worstFlag(warehouses),
+  }
+}
+
+/** The views of Tồn kho. */
+export type StockView = 'material' | 'project' | 'lookup' | 'count'
+
+/**
+ * How many filters are off their defaults among those the view shows: Kho
+ * outside Theo dự án, Nhóm everywhere, mã/tên outside Kiểm tra tồn (its own
+ * search box), Cảnh báo in Theo vật tư, Dự án in Theo dự án.
+ */
+export function stockFilterCount(
+  view: StockView,
+  f: { warehouseId: string | null; group: MaterialGroup | null; alert: StockAlertFilter; projectId: string | null; search: string },
+): number {
+  return [
+    view !== 'project' && f.warehouseId !== null,
+    f.group !== null,
+    view !== 'lookup' && f.search.trim() !== '',
+    view === 'material' && f.alert !== 'all',
+    view === 'project' && f.projectId !== null,
+  ].filter(Boolean).length
 }
 
 /** The page facts (C8, B38): codes with stock, the priced value, the codes with stock and no price. */

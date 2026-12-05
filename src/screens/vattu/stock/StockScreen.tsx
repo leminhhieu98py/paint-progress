@@ -28,13 +28,13 @@ import { useStockData } from './stockData'
 import {
   DEFAULT_STOCK_FILTERS, NO_CODE_LABEL, PROJECT_STOCK_EXPORT_COLUMNS, STOCK_EXPORT_COLUMNS, buildCountRows,
   buildProjectStockRows, buildStockRows, filterCountRows, filterProjectStockRows, filterStockRows, stockFacts,
-  type ProjectStockRow, type StockAlertFilter, type StockMaterialRow,
+  stockFilterCount, type ProjectStockRow, type StockAlertFilter, type StockMaterialRow, type StockView,
 } from './stockRows'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
 const ALL = '__all__'
 
-type View = 'material' | 'project' | 'lookup' | 'count'
+type View = StockView
 
 const VIEW_LABEL: Record<View, string> = {
   material: 'Theo vật tư',
@@ -84,8 +84,9 @@ export function StockScreen() {
     warehouses: m.warehouses, locations: m.locations,
   })), [m, data, today])
   const rows = useMemo(
-    () => filterStockRows(all, { ...DEFAULT_STOCK_FILTERS, warehouseId, group, alert, search: query }),
-    [all, warehouseId, group, alert, query],
+    // The alert filter is Theo vật tư's own: the other views never hide by it.
+    () => filterStockRows(all, { ...DEFAULT_STOCK_FILTERS, warehouseId, group, alert: view === 'material' ? alert : 'all', search: query }),
+    [all, warehouseId, group, alert, query, view],
   )
   const projectRows = useMemo(() => (m === null || data === null ? [] : filterProjectStockRows(
     buildProjectStockRows(data.figures, m.materials, m.projects), { projectId, group, search: query },
@@ -218,8 +219,7 @@ export function StockScreen() {
       )}
     </>
   )
-  const filterCount = (warehouseId === null ? 0 : 1) + (group === null ? 0 : 1) + (alert === 'all' ? 0 : 1)
-    + (projectId === null ? 0 : 1) + (query.trim() === '' || view === 'lookup' ? 0 : 1)
+  const filterCount = stockFilterCount(view, { warehouseId, group, alert, projectId, search: query })
   const filterSummary = [
     VIEW_LABEL[view],
     view === 'project' ? null : (m?.warehouses.find((w) => w.id === warehouseId)?.name ?? 'Tất cả kho'),

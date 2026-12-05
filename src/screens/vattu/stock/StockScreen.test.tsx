@@ -178,6 +178,25 @@ describe('StockScreen on a desktop (STK-6)', () => {
     expectOneHeight(document.body)
   })
 
+  it('says so when the count matches the books and writes nothing new', async () => {
+    api.adjustStock.mockResolvedValue(null)
+    renderScreen()
+    await chooseOption('Chế độ xem', 'Kiểm kê')
+    await userEvent.type(await screen.findByRole('spinbutton', { name: 'Số đếm VT01 Kho B' }), '30')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Lưu kiểm kê' })[2])
+    expect(await screen.findByText('Số đếm khớp tồn, không ghi gì')).toBeInTheDocument()
+  })
+
+  it('applies the alert filter to Theo vật tư only', async () => {
+    renderScreen()
+    await waitFor(() => expect(codes()).toHaveLength(3))
+    await chooseOption('Cảnh báo', 'Chỉ dưới ngưỡng')
+    await waitFor(() => expect(codes()).toEqual(['SON01']))
+    await chooseOption('Chế độ xem', 'Kiểm tra tồn')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Tìm mã hoặc tên' }), 'bulong')
+    expect(await screen.findByRole('listitem', { name: 'VT01 · Bulong M12' })).toBeInTheDocument()
+  })
+
   it('leads the admin to Tồn đầu and writers to Chuyển kho', async () => {
     renderScreen()
     await userEvent.click(await screen.findByRole('button', { name: 'Tồn đầu' }))
@@ -221,6 +240,15 @@ describe('StockScreen on a phone: Kiểm tra tồn', () => {
     expect(within(card).getByText('Hết hạn')).toBeInTheDocument()
     expect(screen.queryByRole('listitem', { name: /VT01/ })).toBeNull()
     expectOneHeight(document.body)
+  })
+
+  it('counts the alert filter on the filter button in Theo vật tư', async () => {
+    renderScreen()
+    const badge = () => document.querySelector('[role="search"] .ant-badge sup')?.textContent ?? '0'
+    await userEvent.click(await screen.findByRole('button', { name: 'Bộ lọc', expanded: false }))
+    await chooseOption('Chế độ xem', 'Theo vật tư')
+    await chooseOption('Cảnh báo', 'Chỉ dưới ngưỡng')
+    await waitFor(() => expect(badge()).toBe('1'))
   })
 
   it('shows Chờ sửa of an asset material apart', async () => {
