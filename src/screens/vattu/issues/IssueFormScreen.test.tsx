@@ -258,6 +258,21 @@ describe('IssueFormScreen', () => {
     })))
   })
 
+  it('offers no Thêm lô on a row the lines above emptied', async () => {
+    renderForm()
+    await screen.findByRole('group', { name: 'Dòng 1' })
+    await fillHeader()
+    await chooseMaterial('Dòng 1', 'SON01 · Sơn lót')
+    await typeQty('Dòng 1', '1')
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm dòng' }))
+    await chooseMaterial('Dòng 2', 'SON01 · Sơn lót')
+    await waitFor(() => expect(within(card('Dòng 2')).getByTitle('Kho B · Lô B-DEC · HSD 20/12/2026 · còn 2')).toBeInTheDocument())
+    await typeQty('Dòng 2', '2')
+    // Line 1 now takes the whole row line 2 points at.
+    await typeQty('Dòng 1', '3')
+    expect(within(card('Dòng 2')).queryByRole('button', { name: 'Thêm lô' })).toBeNull()
+  })
+
   it('issues CCDC by Mã quản lý at a warehouse, qty = count, with a Hạn trả', async () => {
     renderForm()
     await screen.findByRole('group', { name: 'Dòng 1' })
@@ -322,6 +337,25 @@ describe('IssueFormScreen editing (ISS-4, admin)', () => {
     }))
     expect(await screen.findByText('Đã lưu thay đổi phiếu cấp phát: 1 dòng')).toBeInTheDocument()
     expect(await screen.findByTestId('where')).toHaveTextContent('/vat-tu/cap-phat')
+  })
+
+  it('sends a stored name-only person back as it is (R-KEEPNAME)', async () => {
+    const gone = { employeeId: null, profileId: null, name: 'Người đã xoá' }
+    api.listIssues.mockResolvedValue([issue('i1', 'p:LDV', '2026-12-02', { issuer: gone, receiver: gone })])
+    renderForm('/vat-tu/cap-phat/i1/sua')
+    await screen.findByRole('group', { name: 'Dòng 1' })
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }))
+    await waitFor(() => expect(api.editIssue).toHaveBeenCalledWith('i1', expect.objectContaining({ issuer: gone, receiver: gone })))
+  })
+
+  it('says up front that an issue whose asset came back cannot be edited (B20)', async () => {
+    api.listIssueLines.mockResolvedValue([
+      issueLine('x1', 'i1', 1, KHOAN.id, 1, { warehouseId: KHO_A.id, assetId: 'a:KH-01' }),
+    ])
+    // KH-01 was returned: in stock again.
+    renderForm('/vat-tu/cap-phat/i1/sua')
+    expect(await screen.findByText('Tài sản đã hoàn trả, huỷ phiếu trả trước')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Lưu thay đổi' })).toBeNull()
   })
 
   it('says so when the issue does not exist', async () => {

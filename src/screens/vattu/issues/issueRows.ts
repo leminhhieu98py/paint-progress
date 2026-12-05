@@ -44,14 +44,17 @@ export interface IssueRow {
 
 /**
  * The lines an issue holds now. A live issue: its lines not cancelled. A
- * cancelled one: the lines it was cancelled with -- the last ones written,
- * which share one stamp (an edit writes its lines in one transaction) --
- * not the ones an earlier edit replaced.
+ * cancelled one: the lines it was cancelled with, found by the header.
+ * Invariant (0047 vt_create_issue / vt_edit_issue): one call writes the
+ * header stamp and its lines in one transaction, and now() is the
+ * transaction's time -- so the lines of the last write carry exactly the
+ * header's edited_at (or, never edited, its created_at), to the
+ * microsecond, and both come back as the same timestamptz text.
  */
 export function currentLines(issue: Issue, lines: IssueLine[]): IssueLine[] {
   if (!issue.cancelled) return lines.filter((l) => !l.cancelled)
-  const last = lines.reduce<string | null>((m, l) => (m === null || l.createdAt > m ? l.createdAt : m), null)
-  return lines.filter((l) => l.createdAt === last)
+  const stamp = issue.editedAt ?? issue.createdAt
+  return lines.filter((l) => l.createdAt === stamp)
 }
 
 export function buildIssueRows(data: IssueData, masters: VtMasters): IssueRow[] {

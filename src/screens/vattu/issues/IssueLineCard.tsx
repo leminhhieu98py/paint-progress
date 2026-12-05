@@ -184,7 +184,8 @@ export function IssueLineCard({
                 onChange={(pick) => onChange({ ...line, pick })}
                 today={today}
                 qty={line.qty ?? 0}
-                onAddLine={pickedRow === undefined ? undefined : () => onAddLot(pickedRow.qty)}
+                // A row the lines above emptied has nothing to keep: no Thêm lô.
+                onAddLine={pickedRow === undefined || pickedRow.qty <= 0 ? undefined : () => onAddLot(pickedRow.qty)}
               />
             </Form.Item>
           )}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Asset, Material } from '../../../domain/vattu/types'
 import {
-  assetChoices, assetWarehouses, cardWarnings, draftError, draftFromIssue, emptyDraft, expiredCards, lineSpans, newLine,
+  assetChoices, assetsReturned, assetWarehouses, cardWarnings, draftError, draftFromIssue, emptyDraft, expiredCards, lineSpans, newLine,
   releaseIssue, spanLabel, stockForLine, toIssueInput, type FormCtx, type IssueDraft, type LineDraft,
 } from './issueForm'
 import {
@@ -79,6 +79,11 @@ describe('draftError', () => {
     const assets = draft([line({ materialId: KHOAN.id, assetIds: [A1.id] })], { returnDueOn: '2026-12-04' })
     expect(draftError(assets, ctx(), TODAY)).toBe('Hạn trả trước ngày cấp phát')
     expect(draftError({ ...ok, returnDueOn: '2026-12-04' }, ctx(), TODAY)).toBeNull()
+  })
+
+  it('takes a stored name-only person as chosen (R-KEEPNAME)', () => {
+    const nameOnly = { employeeId: null, profileId: null, name: 'Người đã xoá' }
+    expect(draftError({ ...ok, issuer: nameOnly, receiver: nameOnly }, ctx(), TODAY)).toBeNull()
   })
 
   it('asks a historical issue for neither the people nor the place', () => {
@@ -215,6 +220,15 @@ describe('releaseIssue (B19/B20: an edit sees its own lines as stock)', () => {
     expect(base.assets.find((a) => a.id === issued.id)).toMatchObject({ status: 'in_stock', warehouseId: 'w:B', locationId: null })
     expect(base.figures.map((f) => f.issued)).toEqual([6, 0])
     expect(base.totals).toEqual(new Map([[SON.id, 3], [BULONG.id, 4], [KHOAN.id, 2]]))
+  })
+
+  it('releases only the assets still issued (B20)', () => {
+    const returned = asset('KH-03', KHOAN.id, { status: 'in_stock', warehouseId: 'w:C' })
+    const base = releaseIssue(old, lines, { stock: [], assets: [returned], figures: [] })
+    expect(base.assets[0]).toEqual(returned)
+    expect(assetsReturned(old, lines, new Map([[returned.id, returned]]))).toBe(true)
+    expect(assetsReturned(old, lines, new Map([[issued.id, issued]]))).toBe(false)
+    expect(assetsReturned({ ...old, historical: true }, lines, new Map([[returned.id, returned]]))).toBe(false)
   })
 
   it('changes nothing for a historical issue', () => {

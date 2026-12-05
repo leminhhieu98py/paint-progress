@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildIssueRows, filterCount, filterIssueRows, NO_FILTERS, personNames, type IssueData,
+  buildIssueRows, currentLines, filterCount, filterIssueRows, NO_FILTERS, personNames, type IssueData,
 } from './issueRows'
 import {
   asset, batch, issue, issueLine, location, masters, material, project, warehouse,
@@ -23,7 +23,10 @@ const DATA: IssueData = {
   issues: [
     issue('i1', 'p:LDV', '2026-12-01', { requester: AN, receiver: BINH, usageLocationName: 'Xưởng 1', usageLocationId: 'u1' }),
     issue('i2', 'p:BB1', '2026-12-03', { receiver: AN, editedAt: '2026-12-04T00:00:00Z' }),
-    issue('i3', 'p:LDV', '2026-12-02', { cancelled: true, cancelReason: 'Nhập nhầm', createdAt: '2026-12-02T00:00:00Z' }),
+    issue('i3', 'p:LDV', '2026-12-02', {
+      cancelled: true, cancelReason: 'Nhập nhầm', createdAt: '2026-12-02T00:00:00.5+00:00',
+      editedAt: '2026-12-02T05:00:00.123456+00:00',
+    }),
   ],
   lines: [
     issueLine('x1', 'i1', 1, SON.id, 2.5, { warehouseId: 'w:Kho A', locationId: 'l:Kệ 1', batchId: 'b1', stockBefore: 10, stockAfter: 7.5, outsideBudget: true }),
@@ -32,9 +35,11 @@ const DATA: IssueData = {
     issueLine('x3', 'i2', 1, SON.id, 9, { cancelled: true, replacedBy: 'x4' }),
     issueLine('x4', 'i2', 1, SON.id, 4, { createdAt: '2026-12-04T00:00:00Z' }),
     issueLine('x5', 'i2', 2, null, 1, { assetId: LOOSE.id, createdAt: '2026-12-04T00:00:00Z' }),
-    // A cancelled issue: its edited-away line stays out, the lines it was cancelled with stay in.
-    issueLine('x6', 'i3', 1, SON.id, 1, { cancelled: true, createdAt: '2026-12-02T00:00:00Z' }),
-    issueLine('x7', 'i3', 1, SON.id, 3, { cancelled: true, createdAt: '2026-12-02T05:00:00Z' }),
+    // A cancelled issue: the lines its last edit wrote (stamped with its edited_at, to the microsecond) stay in,
+    // the ones that edit replaced -- and one a microsecond off -- stay out.
+    issueLine('x6', 'i3', 1, SON.id, 1, { cancelled: true, createdAt: '2026-12-02T00:00:00.5+00:00' }),
+    issueLine('x7', 'i3', 1, SON.id, 3, { cancelled: true, createdAt: '2026-12-02T05:00:00.123456+00:00' }),
+    issueLine('x8', 'i3', 2, SON.id, 1, { cancelled: true, createdAt: '2026-12-02T05:00:00.123457+00:00' }),
   ],
   batches: [batch('b1', SON.id, 'L-01', '2027-03-31')],
   assets: [KH1, LOOSE],
@@ -55,6 +60,17 @@ describe('buildIssueRows (ISS-5: one row per line)', () => {
     expect(x4.status).toBe('Đã sửa')
     expect(x7.status).toBe('Đã huỷ')
     expect(x1.projectLabel).toBe('Lạc Đà Vàng (LDV)')
+  })
+})
+
+describe('currentLines (M-3)', () => {
+  it('keeps the lines of a cancelled issue never edited: those stamped with its created_at', () => {
+    const i = issue('i9', 'p:LDV', '2026-12-02', { cancelled: true, createdAt: '2026-12-02T01:02:03.000001+00:00' })
+    const lines = [
+      issueLine('y1', 'i9', 1, SON.id, 1, { cancelled: true, createdAt: '2026-12-02T01:02:03.000001+00:00' }),
+      issueLine('y2', 'i9', 2, SON.id, 1, { cancelled: true, createdAt: '2026-12-02T01:02:03.000002+00:00' }),
+    ]
+    expect(currentLines(i, lines).map((l) => l.id)).toEqual(['y1'])
   })
 })
 

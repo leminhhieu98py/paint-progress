@@ -23,7 +23,7 @@ import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
 import { useVtMasters } from '../vtMasters'
 import {
-  assetChoices, cardWarnings, draftError, draftFromIssue, emptyDraft, expiredCards, lineSpans, newLine, picksAssets,
+  assetChoices, assetsReturned, cardWarnings, draftError, draftFromIssue, emptyDraft, expiredCards, lineSpans, newLine, picksAssets,
   releaseIssue, spanLabel, stockForLine, toIssueInput, type FormCtx, type IssueDraft, type LineDraft, type Span,
 } from './issueForm'
 import { IssueLineCard, IssueWarningPills } from './IssueLineCard'
@@ -70,6 +70,9 @@ export function IssueFormScreen() {
   const historical = editing?.issue.historical ?? false
   const missing = editingId !== null && data !== null && editing === null
   const cancelled = editing?.issue.cancelled ?? false
+  // B20, said before the form rather than after it is filled in.
+  const returned = editing !== null && data !== null
+    && assetsReturned(editing.issue, editing.lines, new Map(data.assets.map((a) => [a.id, a])))
 
   /** The lists as if the issue being edited had not been made; on a new issue, as read. */
   const base = useMemo(() => {
@@ -209,10 +212,13 @@ export function IssueFormScreen() {
   const column = { display: 'flex', flexDirection: 'column', gap: phone ? space.lg : space.xl, minWidth: 0 } as const
   const title = editingId === null ? 'Tạo phiếu cấp phát' : 'Sửa phiếu cấp phát'
 
-  if (missing || cancelled) {
+  if (missing || cancelled || returned) {
     return (
       <VtPage title={title}>
-        <EmptyState title={missing ? 'Không tìm thấy phiếu cấp phát' : 'Phiếu cấp phát đã huỷ'} />
+        <EmptyState
+          title={missing ? 'Không tìm thấy phiếu cấp phát'
+            : cancelled ? 'Phiếu cấp phát đã huỷ' : 'Tài sản đã hoàn trả, huỷ phiếu trả trước'}
+        />
       </VtPage>
     )
   }

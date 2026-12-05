@@ -1,4 +1,4 @@
-import { Alert, App, Button, DatePicker, Input, Select, Space, Table } from 'antd'
+import { Alert, App, Button, DatePicker, Input, Select, Space, Table, Tooltip } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -218,7 +218,11 @@ export function IssuesScreen() {
       align: 'center',
       render: (_v, r) => {
         const pills = [
-          r.status === 'Đã huỷ' && <StatusPill key="c" tone="off">Đã huỷ</StatusPill>,
+          r.status === 'Đã huỷ' && (
+            <Tooltip key="c" title={r.issue.cancelReason === null ? undefined : `Lý do huỷ: ${r.issue.cancelReason}`}>
+              <span><StatusPill tone="off">Đã huỷ</StatusPill></span>
+            </Tooltip>
+          ),
           r.status === 'Đã sửa' && <StatusPill key="e" tone="info">Đã sửa</StatusPill>,
           r.line.outsideBudget && <StatusPill key="o" tone="slate">Ngoài budget</StatusPill>,
           r.line.expiredConfirmed && <StatusPill key="x" tone="danger">Lô hết hạn</StatusPill>,

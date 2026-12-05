@@ -312,7 +312,8 @@ export function releaseIssue(
   }
   const assets = base.assets.map((a) => {
     const l = released.get(a.id)
-    return l === undefined ? a : { ...a, status: 'in_stock' as const, warehouseId: l.warehouseId, locationId: l.locationId }
+    // Only an asset still issued comes back; a returned one is where its return put it (B20).
+    return l === undefined || a.status !== 'issued' ? a : { ...a, status: 'in_stock' as const, warehouseId: l.warehouseId, locationId: l.locationId }
   })
   const issued = new Map<string, number>()
   for (const l of live) {
@@ -323,6 +324,15 @@ export function releaseIssue(
     return q === undefined ? f : { ...f, issued: Math.round((f.issued - q) * 100) / 100 }
   })
   return { stock, assets, figures, totals: stockByMaterial(stock, assets) }
+}
+
+/**
+ * Whether a live issue holds an asset that is no longer issued -- returned
+ * since (B20): the server refuses its edit and its cancel then.
+ */
+export function assetsReturned(issue: Issue, lines: IssueLine[], assets: Map<string, Asset>): boolean {
+  if (issue.historical) return false
+  return liveLines(lines).some((l) => l.assetId !== null && assets.get(l.assetId)?.status !== 'issued')
 }
 
 /**

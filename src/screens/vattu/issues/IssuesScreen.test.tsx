@@ -105,6 +105,13 @@ describe('IssuesScreen on a desktop (ISS-5)', () => {
     expect(within(row('02/12/2026')).getByText('Đã huỷ')).toBeInTheDocument()
   })
 
+  it('gives the reason of a cancel on its Đã huỷ pill', async () => {
+    renderList()
+    await screen.findByText('KH-01')
+    await userEvent.hover(within(row('02/12/2026')).getByText('Đã huỷ'))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Lý do huỷ: Nhập nhầm')
+  })
+
   it('exports the rows the filters show', async () => {
     renderList()
     await screen.findByText('KH-01')
