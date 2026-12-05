@@ -25,8 +25,9 @@ describe('DigestStatus (VT-MAIL)', () => {
     renderApp(<DigestStatus digestEnabled recipients={2} />)
     expect(await screen.findByText('Đã cấu hình')).toBeInTheDocument()
     expect(status()).toHaveTextContent('Đã cấu hình')
-    expect(status()).toHaveTextContent('Gửi hằng ngày: Bật')
-    expect(status()).toHaveTextContent('2 email nhận')
+    expect(status()).not.toHaveTextContent('email nhận')
+    expect(screen.getByText('Gửi hằng ngày: Bật')).toBeInTheDocument()
+    expect(screen.getByText('2 email nhận')).toBeInTheDocument()
     expect(testButton()).toBeEnabled()
   })
 
@@ -35,8 +36,9 @@ describe('DigestStatus (VT-MAIL)', () => {
     renderApp(<DigestStatus digestEnabled={false} recipients={0} />)
     expect(await screen.findByText('Chưa cấu hình')).toBeInTheDocument()
     expect(screen.getByLabelText('Thiếu RESEND_API_KEY, VT_DIGEST_FROM. Hướng dẫn trong supabase/README.md.')).toBeInTheDocument()
-    expect(status()).toHaveTextContent('Gửi hằng ngày: Tắt')
-    expect(status()).toHaveTextContent('0 email nhận')
+    expect(status()).toHaveTextContent('Chưa cấu hình')
+    expect(screen.getByText('Gửi hằng ngày: Tắt')).toBeInTheDocument()
+    expect(screen.getByText('0 email nhận')).toBeInTheDocument()
     expect(testButton()).toBeDisabled()
   })
 

@@ -451,7 +451,9 @@ prod value on dev). Never commit any of these values, and keep them out of chat 
 3. **Deploy.** `npx supabase functions deploy vt-digest --no-verify-jwt --project-ref <ref>`.
    `--no-verify-jwt` matches `[functions.vt-digest] verify_jwt = false` in `config.toml`: pg_cron has no user
    JWT, so the function checks every call itself (the secret header, or an active admin's JWT; else 403).
-4. **Vault** (Dashboard → SQL editor), with the same secret as step 2:
+4. **Vault**, with the same secret as step 2. Prefer Dashboard → Integrations → Vault → *Add new secret*
+   (names `vt_digest_url` and `vt_digest_secret`): the value never passes through a saved query. The SQL editor
+   works too, but never save a snippet that contains the secret, and clear it after running:
    ```sql
    select vault.create_secret('https://<ref>.supabase.co/functions/v1/vt-digest', 'vt_digest_url');
    select vault.create_secret('<VT_DIGEST_SECRET>', 'vt_digest_secret');
@@ -463,11 +465,14 @@ prod value on dev). Never commit any of these values, and keep them out of chat 
    `0049_vattu_digest_cron.sql` (the `do $$ … cron.schedule …` block) in the SQL editor. Check with
    `select jobname, schedule, command, active from cron.job where jobname = 'vt-digest';`
    (one row, `0 0 * * *`, `select public.vt_digest_call()`).
-6. **Test.**
+6. **Switch it on.** Cấu hình > Email cảnh báo: add the addresses and turn on **Gửi email cảnh báo hằng ngày**
+   (`digest_enabled` is off by default, so the 07:00 run sends nothing until then; "Gửi thử" works either way).
+7. **Test.**
    - Cấu hình > Email cảnh báo shows **Đã cấu hình** (else the (?) names the missing secrets). Add an address and
      press **Gửi thử**: it sends now, whatever the switch says and even with no alert ("Không có cảnh báo").
    - The scheduled path: `select public.vt_digest_call();` in the SQL editor sends exactly what 07:00 would (it
      respects the switch and the "nothing to report" rule). Its answer lands in
      `select status_code, content from net._http_response order by created desc limit 5;` — 200 with
      `{"sent":true,…}` or the reason it did not send; 403 means the Vault secret and `VT_DIGEST_SECRET` differ.
-   - Function logs: Dashboard → Edge Functions → `vt-digest` → Logs.
+   - Function logs: Dashboard → Edge Functions → `vt-digest` → Logs (a refused send logs `vt-digest: Resend <status>`,
+     status only); the reason itself is in Resend → Logs.

@@ -73,8 +73,8 @@ function sameSecret(a: string, b: string): boolean {
 /** The pg_cron caller: the shared secret, and only when one is set. */
 function isCron(req: Request): boolean {
   const expected = env('VT_DIGEST_SECRET')
-  const sent = req.headers.get('x-vt-digest-secret')
-  return expected !== null && sent !== null && sameSecret(sent, expected)
+  const sent = req.headers.get('x-vt-digest-secret')?.trim()
+  return expected !== null && !!sent && sameSecret(sent, expected)
 }
 
 /** Resolves the bearer token to an active admin profile (same check as admin-users). */
@@ -177,8 +177,10 @@ async function sendEmail(to: string[], subject: string, html: string): Promise<b
     },
     body: JSON.stringify({ from: env('VT_DIGEST_FROM'), to, subject, html }),
   })
-  // The body may echo request details; it is drained, never forwarded.
+  // The body may echo request details; it is drained, never forwarded or
+  // logged. The status alone goes to the function logs.
   await res.body?.cancel()
+  if (!res.ok) console.error('vt-digest: Resend', res.status)
   return res.ok
 }
 

@@ -60,12 +60,8 @@ export function DigestStatus({ digestEnabled, recipients }: { digestEnabled: boo
 
   const ready = check.state === 'ready' && check.configured
   return (
-    <div
-      role="status"
-      aria-label="Trạng thái email cảnh báo"
-      style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space.md }}
-    >
-      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space.md }}>
+      <span role="status" aria-label="Trạng thái email cảnh báo" style={{ display: 'inline-flex', alignItems: 'center' }}>
         {check.state === 'loading' && <StatusPill tone="off">Đang kiểm tra</StatusPill>}
         {check.state === 'error' && (
           <>

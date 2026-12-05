@@ -95,7 +95,7 @@ begin
   perform net.http_post(
     url := v_url,
     body := '{"action":"send"}'::jsonb,
-    headers := jsonb_build_object('Content-Type', 'application/json', 'x-vt-digest-secret', v_secret),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-vt-digest-secret', btrim(v_secret)),
     timeout_milliseconds := 30000
   );
 end;
