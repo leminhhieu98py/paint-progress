@@ -11,7 +11,6 @@ import { CONDITION_LABEL } from '../../../domain/vattu/format'
 import type { DayKey, Location, Person, ReturnCondition, VtProject, Warehouse } from '../../../domain/vattu/types'
 import { palette, space } from '../../../theme'
 import { PersonSelect } from '../components/PersonSelect'
-import { VtProjectSelect } from '../components/VtProjectSelect'
 import { WarehouseLocationSelect } from '../components/WarehouseLocationSelect'
 import { RETURN_CONDITIONS } from './assetRows'
 import { REPAIR_FILE_ACCEPT, repairFileError, type ReturnDraft } from './returnForm'
@@ -23,11 +22,13 @@ import { REPAIR_FILE_ACCEPT, repairFileError, type ReturnDraft } from './returnF
  * note, the repair slip number and its file (PDF or image, up to 10 MB).
  * Thanh lý says how many assets it disposes of.
  */
-export function ReturnFields({ value, onChange, count, people, projects, warehouses, locations, today }: {
+export function ReturnFields({ value, onChange, count, mixedProjects, people, projects, warehouses, locations, today }: {
   value: ReturnDraft
   onChange: (next: ReturnDraft) => void
   /** The assets picked. */
   count: number
+  /** The picked assets are on different projects: no project picked returns each to its own. */
+  mixedProjects: boolean
   people: Person[]
   projects: VtProject[]
   warehouses: Warehouse[]
@@ -57,8 +58,24 @@ export function ReturnFields({ value, onChange, count, people, projects, warehou
         />
       </Form.Item>
       <Form.Item label="Dự án">
-        {/* Old projects too: an asset comes back from whatever project it went to. */}
-        <VtProjectSelect projects={projects} value={value.projectId} onChange={(projectId) => set({ projectId })} mode="filter" allowClear />
+        {/*
+          Every project, old ones marked (Ngưng), as VtProjectSelect's filter: an asset comes back from whatever
+          project it went to. Its own Select for the placeholder: empty means each asset's own project.
+        */}
+        <Select<string>
+          aria-label="Dự án"
+          placeholder={mixedProjects ? 'Dự án của từng tài sản' : 'Dự án'}
+          {...searchSelectProps}
+          {...fullOptions}
+          style={{ width: '100%' }}
+          allowClear
+          value={value.projectId}
+          onChange={(projectId) => set({ projectId: projectId ?? null })}
+          options={projects.map((p) => {
+            const label = `${p.name} (${p.code})${p.active ? '' : ' (Ngưng)'}`
+            return { value: p.id, label, title: label }
+          })}
+        />
       </Form.Item>
       <Form.Item
         label={(

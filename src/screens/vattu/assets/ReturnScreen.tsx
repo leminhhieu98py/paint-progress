@@ -253,6 +253,7 @@ export function ReturnScreen() {
                     setDraft({ ...d, projectId: d.projectId === shown.projectId ? draft.projectId : d.projectId })
                   }}
                   count={selected.length}
+                  mixedProjects={new Set(selectedAssets.map((a) => a.projectId)).size > 1}
                   people={people}
                   projects={m.projects}
                   warehouses={m.warehouses}

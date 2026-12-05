@@ -229,6 +229,15 @@ describe('ReturnScreen', () => {
     expect(await screen.findByText('Đã thanh lý 2 tài sản')).toBeInTheDocument()
   })
 
+  it('says the project is each asset’s own when the picked ones span projects (M-5)', async () => {
+    renderApp(<ReturnScreen />)
+    await pick('MQL-01')
+    await pick('MQL-03')
+    const box = screen.getByRole('combobox', { name: 'Dự án' }).closest('.ant-select') as HTMLElement
+    expect(box).toHaveTextContent('Dự án của từng tài sản')
+    expect(screen.getByRole('combobox', { name: 'Người trả' }).closest('.ant-select')).not.toHaveTextContent('Nguyễn Văn An')
+  })
+
   it('shows a server refusal as it is said and keeps the form', async () => {
     api.createReturn.mockRejectedValue(new Error('Ngày trả trước ngày cấp phát'))
     renderApp(<ReturnScreen />)
