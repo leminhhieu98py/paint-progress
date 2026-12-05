@@ -483,17 +483,25 @@ describe.skipIf(!configured)('Vật tư 0043-0051: roles, RLS and storage', { ti
   it('only the admin reads vt_alert_recipients, vt_import_log and vt_audit_log (B4)', async () => {
     // Positive controls: this run's catalogue import and the audit row of its
     // warehouse. vt_alert_recipients has none of its own (the suite does not
-    // touch the live recipient list); the admin read is asserted error-free.
+    // touch the live recipient list), so its refusal is asserted only when the
+    // admin reads at least one row; an empty table would make it vacuous.
     const log = await admin.from('vt_import_log').select('id').eq('file_name', `rlsv-materials-${RUN}.xlsx`)
     expect(log.error).toBeNull()
     expect(log.data).toHaveLength(1)
     const audit = await admin.from('vt_audit_log').select('id').eq('table_name', 'vt_warehouses').eq('row_id', warehouseId)
     expect(audit.error).toBeNull()
     expect((audit.data ?? []).length).toBeGreaterThan(0)
-    expect((await admin.from('vt_alert_recipients').select('id').limit(1)).error).toBeNull()
+    const recipients = await admin.from('vt_alert_recipients').select('id').limit(1)
+    expect(recipients.error).toBeNull()
+    const tables = (recipients.data ?? []).length > 0
+      ? ADMIN_TABLES
+      : ADMIN_TABLES.filter((t) => t !== 'vt_alert_recipients')
+    if (tables.length < ADMIN_TABLES.length) {
+      console.info('vt_alert_recipients: skipped, the admin reads no row (no positive control)')
+    }
 
     for (const client of [sk, gs, viewer]) {
-      for (const table of ADMIN_TABLES) {
+      for (const table of tables) {
         const { data, error } = await client.from(table).select('id').limit(1)
         expect(error, table).toBeNull()
         expect(data, table).toEqual([])

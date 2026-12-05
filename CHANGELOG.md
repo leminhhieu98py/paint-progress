@@ -35,8 +35,10 @@ columns on every project list, so it must not ship before `0044`.
   GS and the Visitor. One shell for every role: a side menu from 768 px, a top
   bar and a bottom tab bar on a phone (Cấp phát, Nhập kho, Tồn kho, Truy xuất
   and Thêm for writers; Tổng quan, Tồn kho, Truy xuất and Thêm for the
-  others). Admin, Thủ kho, GS and Visitor read every Vật tư screen and export
-  every table; the read-only roles see no write control at all. Who writes
+  others). Admin, Thủ kho, GS and Visitor read every Vật tư screen but Cấu
+  hình and export every table; the change log, the import log and the alert
+  recipients are the admin's alone. The read-only roles see no write control
+  at all. Who writes
   what follows Linh's matrix: the admin keeps the catalogue, projects, budget,
   opening stock, Kiểm kê, Cấu hình, the history imports and every edit or
   cancel; the Thủ kho writes the daily flows.
@@ -113,9 +115,15 @@ columns on every project list, so it must not ship before `0044`.
   Visitor's project list hides Ngưng projects without decks.
 - **Deleting a project** that has Vật tư data is refused: "Dự án đã có dữ liệu
   vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án."
+- **Projects** (paint admin) shows a read-only "Ngưng" pill on an inactive
+  project; the status is edited in Vật tư > Dự án.
 - **Nhân lực** lists Thủ kho accounts after Visitor, with their own badge and
   description; switching an account to Thủ kho removes its project
   memberships.
+
+### Dependencies
+
+- `jszip@3.10.1`, pinned, dynamically imported by the Word upload.
 
 ### Known limitation
 
