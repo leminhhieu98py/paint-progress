@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildVtTableXlsx, vtDayCell, vtExportFileName, VT_DATE_FMT, VT_DEC_FMT, VT_INT_FMT } from './export'
+import { buildVtTableXlsx, buildVtWorkbookXlsx, vtDayCell, vtExportFileName, VT_DATE_FMT, VT_DEC_FMT, VT_INT_FMT } from './export'
 
 interface Row { code: string; qty: number; price: number | null; day: string | null }
 
@@ -52,6 +52,26 @@ describe('buildVtTableXlsx', () => {
     expect(ws.getCell('C4').value).toBeNull()
     expect(ws.getCell('D4').value).toBeNull()
     expect([VT_INT_FMT, VT_DEC_FMT, VT_DATE_FMT]).toEqual(['#,##0', '#,##0.00', 'dd/mm/yyyy'])
+  })
+})
+
+describe('buildVtWorkbookXlsx', () => {
+  it('writes one formatted sheet per table, in order, names cut to Excel rules and kept apart', async () => {
+    const blob = await buildVtWorkbookXlsx([
+      { sheetName: 'Danh mục', title: 'Danh mục vật tư', columns: [{ header: 'Mã', value: (r: Row) => r.code }], rows: ROWS },
+      { sheetName: 'Tồn: kho/vị trí', title: 'Tồn kho', columns: [{ header: 'Tồn', value: (r: Row) => r.qty }], rows: ROWS },
+      { sheetName: 'Danh mục', title: 'Trống', columns: [{ header: 'Mã', value: (r: Row) => r.code }], rows: [] },
+    ])
+    const { Workbook } = await import('exceljs')
+    const wb = new Workbook()
+    await wb.xlsx.load(await blob.arrayBuffer())
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Danh mục', 'Tồn  kho vị trí', 'Danh mục (2)'])
+    const stock = wb.worksheets[1]
+    expect(stock.getCell('A1').value).toBe('Tồn kho')
+    expect(stock.getCell('A2').fill).toMatchObject({ type: 'pattern', fgColor: { argb: 'FFFAE2D5' } })
+    expect(stock.views[0]).toMatchObject({ state: 'frozen', ySplit: 2 })
+    expect(stock.getCell('A3').numFmt).toBe(VT_DEC_FMT)
+    expect(wb.worksheets[2].rowCount).toBe(2)
   })
 })
 

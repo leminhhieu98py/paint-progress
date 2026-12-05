@@ -49,12 +49,14 @@ function sheetName(name: string): string {
   return name.replace(/[[\]:*?/\\]/g, ' ').trim().slice(0, 31) || 'Sheet1'
 }
 
+/** One table of a workbook: its sheet name, the title in row 1, the columns and the rows. */
+export interface VtSheet<T> { sheetName: string; title: string; columns: VtExportColumn<T>[]; rows: T[] }
+
+type ExcelWorkbook = InstanceType<typeof import('exceljs').Workbook>
+
 /** Row 1 the title, row 2 the header band (frozen), one row per item from row 3; a null value is a blank cell. */
-export async function buildVtTableXlsx<T>(i: { sheetName: string; title: string; columns: VtExportColumn<T>[]; rows: T[] }): Promise<Blob> {
-  const { Workbook } = await import('exceljs')
-  const wb = new Workbook()
-  wb.creator = 'paint-progress'
-  const sheet = wb.addWorksheet(sheetName(i.sheetName))
+function addTableSheet<T>(wb: ExcelWorkbook, name: string, i: VtSheet<T>): void {
+  const sheet = wb.addWorksheet(name)
   i.columns.forEach((c, n) => {
     sheet.getColumn(n + 1).width = c.width ?? Math.max(12, Math.min(40, c.header.length + 4))
   })
@@ -85,8 +87,40 @@ export async function buildVtTableXlsx<T>(i: { sheetName: string; title: string;
     })
   })
   sheet.views = [{ state: 'frozen', ySplit: 2 }]
+}
+
+async function writeXlsx(wb: ExcelWorkbook): Promise<Blob> {
   const buffer = await wb.xlsx.writeBuffer()
   return new Blob([buffer], { type: XLSX_TYPE })
+}
+
+/** One table as a workbook of one sheet. */
+export async function buildVtTableXlsx<T>(i: VtSheet<T>): Promise<Blob> {
+  const { Workbook } = await import('exceljs')
+  const wb = new Workbook()
+  wb.creator = 'paint-progress'
+  addTableSheet(wb, sheetName(i.sheetName), i)
+  return writeXlsx(wb)
+}
+
+/**
+ * Several tables in one workbook, a sheet each in the order given, each
+ * laid out and formatted as `buildVtTableXlsx` lays out its one. A sheet
+ * name already taken gets " (2)", " (3)" -- Excel refuses two alike.
+ */
+export async function buildVtWorkbookXlsx<T extends unknown[]>(sheets: { [K in keyof T]: VtSheet<T[K]> }): Promise<Blob> {
+  const { Workbook } = await import('exceljs')
+  const wb = new Workbook()
+  wb.creator = 'paint-progress'
+  const taken = new Set<string>()
+  for (const sheet of sheets as unknown as ReadonlyArray<VtSheet<unknown>>) {
+    const base = sheetName(sheet.sheetName)
+    let name = base
+    for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${base.slice(0, 31 - ` (${n})`.length)} (${n})`
+    taken.add(name.toLowerCase())
+    addTableSheet(wb, name, sheet)
+  }
+  return writeXlsx(wb)
 }
 
 /** `<Section>_<yyyymmdd>.xlsx` (spec §17): ASCII, sorted by date in a folder. */
