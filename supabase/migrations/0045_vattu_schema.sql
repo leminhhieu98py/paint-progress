@@ -49,7 +49,8 @@
 --   * people are `<role>_employee_id` or `<role>_profile_id`, never both,
 --     with a `<role>_name` snapshot (CR-4);
 --   * assets are never in the quantity ledger (B7, CR-2): an asset in stock or
---     in repair has a warehouse, an issued or disposed one has none.
+--     in repair has a warehouse, an issued or disposed one has none;
+--     an issued one may carry return_due_on, "Hạn trả" (R-MMTBDUE).
 -- Dates in the future, dates before the opening date and stock that would go
 -- negative are refused by the writing functions (vt_check_day,
 -- vt_assert_no_negative below), which hold the per-material advisory lock
@@ -520,6 +521,9 @@ create table vt_assets (
   holder_employee_id uuid references employees on delete set null,
   holder_profile_id  uuid,
   holder_name        text,
+  -- Hạn trả (R-MMTBDUE): when an issued asset is due back; from the DIM_MMTB
+  -- import (Ngày trả after today) or optionally set on issue.
+  return_due_on      date,
   project_id         uuid references projects on delete restrict,
   delivery_id        uuid references vt_deliveries on delete restrict,
   active             boolean not null default true,
