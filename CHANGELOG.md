@@ -117,6 +117,13 @@ columns on every project list, so it must not ship before `0044`.
   description; switching an account to Thủ kho removes its project
   memberships.
 
+### Known limitation
+
+- The preview of the history imports reads the employee list in one request,
+  which the server caps at 1 000 rows. Past 1 000 employees (retired ones
+  included) the preview may list a known person as new; the import itself
+  matches names on the server.
+
 ### Database
 
 - `0043_storekeeper_role.sql` — the `storekeeper` role, `is_storekeeper()`,
