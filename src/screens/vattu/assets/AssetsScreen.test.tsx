@@ -275,6 +275,8 @@ describe('AssetsScreen (VT-AST)', () => {
     await waitFor(() => expect(bodyRows()).toHaveLength(4))
     const facts = screen.getByTestId('key-facts')
     expect(facts).toHaveTextContent('1 trả tốt2 chờ sửa1 thanh lý')
+    // Mã quản lý leads, fixed at the left.
+    expect(codes()).toEqual(['MQL-05', 'MQL-04', 'MQL-03', 'MQL-01'])
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: 'Huỷ phiếu trả' }))
     const title = await screen.findByText('Huỷ phiếu trả MQL-04 ngày 03/12/2026?')
     const modal = title.closest('.ant-modal') as HTMLElement
