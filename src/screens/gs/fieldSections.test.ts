@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useFieldNarrowPhone } from './fieldSections'
+import { APP_BASE_PATH } from '../../config'
+import { FIELD_SECTIONS, VATTU_LINK, fieldSectionOf, useFieldNarrowPhone } from './fieldSections'
 
 const original = window.matchMedia
 afterEach(() => {
@@ -62,5 +63,13 @@ describe('useFieldNarrowPhone (MOB-02, RR-M4)', () => {
     expect(result.current).toBe(true)
     unmount()
     expect(list.removeListener).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('VATTU_LINK (VT-NAV-4)', () => {
+  it('points at /vat-tu, outside the project sections, so no project page reads it as its own', () => {
+    expect(VATTU_LINK).toEqual({ label: 'Vật tư', to: '/vat-tu' })
+    expect(FIELD_SECTIONS.map((s) => s.label)).not.toContain('Vật tư')
+    expect(fieldSectionOf(`${APP_BASE_PATH}/vat-tu`)).toBeUndefined()
   })
 })
