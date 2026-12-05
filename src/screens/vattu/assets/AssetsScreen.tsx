@@ -228,7 +228,8 @@ export function AssetsScreen() {
           {can('return') && a.status === 'repair' && (
             <IconAction verb="unhide" label="Sửa xong" onClick={() => setDialog({ kind: 'repair', asset: a })} />
           )}
-          {can('return') && (a.status === 'in_stock' || a.status === 'repair') && (
+          {/* R-DISPOSE: an asset in stock is disposed of by the admin only (0052). */}
+          {can('return') && (a.status === 'repair' || (a.status === 'in_stock' && isAdmin)) && (
             <IconAction verb="delete" label="Thanh lý" onClick={() => setDialog({ kind: 'dispose', asset: a })} />
           )}
           {isAdmin && a.status === 'in_stock' && (

@@ -89,8 +89,8 @@ export function RepairDoneDialog({ asset, warehouses, locations, today, onClose,
 }
 
 /**
- * Thanh lý (RET-2; a lost asset too, B28) of an asset in stock or waiting
- * for repair, on a day up to today (today by default), with an optional
+ * Thanh lý (RET-2; a lost asset too, B28) of an asset in stock (admin only,
+ * R-DISPOSE) or waiting for repair, on a day up to today (today by default), with an optional
  * note. A dialog with fields, so not the ConsequenceModal (whose
  * description is a paragraph); the consequence is said above the fields
  * and the confirm is the danger button.
