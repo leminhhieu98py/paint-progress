@@ -73,10 +73,10 @@ const INPUT: IssueInput = {
   requester: null,
   issuer: { employeeId: null, profileId: 'u1', name: 'Linh' },
   receiver: { employeeId: 'e2', profileId: null, name: 'Bình' },
-  usageLocationId: null, note: 'gấp',
+  usageLocationId: null, note: 'gấp', returnDueOn: '2026-12-31',
   lines: [
-    { materialId: 'm1', qty: 2, warehouseId: 'w1', locationId: null, batchId: 'b1', assetId: null, expiredConfirmed: true },
-    { materialId: null, qty: 1, warehouseId: null, locationId: null, batchId: null, assetId: 'a1', expiredConfirmed: false },
+    { materialId: 'm1', qty: 2, warehouseId: 'w1', locationId: null, batchId: 'b1', assetId: null, expiredConfirmed: true, returnDueOn: null },
+    { materialId: null, qty: 1, warehouseId: null, locationId: null, batchId: null, assetId: 'a1', expiredConfirmed: false, returnDueOn: '2027-01-15' },
   ],
 }
 const PAYLOAD = {
@@ -84,10 +84,10 @@ const PAYLOAD = {
   requester: null,
   issuer: { employee_id: null, profile_id: 'u1' },
   receiver: { employee_id: 'e2', profile_id: null },
-  usage_location_id: null, note: 'gấp',
+  usage_location_id: null, note: 'gấp', return_due_on: '2026-12-31',
   lines: [
-    { material_id: 'm1', qty: 2, warehouse_id: 'w1', location_id: null, batch_id: 'b1', asset_id: null, expired_confirmed: true },
-    { material_id: null, qty: 1, warehouse_id: null, location_id: null, batch_id: null, asset_id: 'a1', expired_confirmed: false },
+    { material_id: 'm1', qty: 2, warehouse_id: 'w1', location_id: null, batch_id: 'b1', asset_id: null, expired_confirmed: true, return_due_on: null },
+    { material_id: null, qty: 1, warehouse_id: null, location_id: null, batch_id: null, asset_id: 'a1', expired_confirmed: false, return_due_on: '2027-01-15' },
   ],
 }
 const RESULT = {
@@ -97,7 +97,7 @@ const RESULT = {
 const MAPPED_RESULT = { issueId: 'i1', lines: [{ lineId: 'x1', seq: 1, stockBefore: 10, stockAfter: 8, outsideBudget: false }] }
 
 describe('issue writes', () => {
-  it('createIssue sends IssuePayload with the people as ids only', async () => {
+  it('createIssue sends IssuePayload with the people as ids only and the Hạn trả (R-MMTBDUE)', async () => {
     rpc.mockResolvedValue({ data: RESULT, error: null })
     expect(await createIssue(INPUT)).toEqual(MAPPED_RESULT)
     expect(rpc).toHaveBeenCalledWith('vt_create_issue', { p: PAYLOAD })
