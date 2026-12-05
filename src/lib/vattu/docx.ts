@@ -4,10 +4,11 @@ import { VtFileError } from './xlsx'
 /**
  * Reads a purchase-request document (PDX-1, Q19) into paragraphs and tables
  * for `domain/vattu/imports/pdx.ts`. Two formats are read, both in the
- * browser: a .docx (a zip; `word/document.xml` via jszip, imported
- * dynamically) and Word XML -- a .doc or .xml that is really one flat XML
- * package (`pkg:package`), which is what Linh's sample is. A binary .doc of
- * Word 97-2003 cannot be read and says so.
+ * browser: a .docx (a zip read with jszip, imported dynamically) and Word
+ * XML -- a .doc or .xml that is really one flat XML package (`pkg:package`),
+ * which is what Linh's sample is. In both, the main document is the
+ * officeDocument target of `_rels/.rels` (else `word/document.xml`). A
+ * binary .doc of Word 97-2003 cannot be read and says so.
  */
 
 export type { DocContent }
@@ -16,6 +17,8 @@ export const PDX_MAX_BYTES = 10 * 1024 * 1024
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const PKG_NS = 'http://schemas.microsoft.com/office/2006/xmlPackage'
+const RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships'
+const DEFAULT_MAIN = 'word/document.xml'
 const UNREADABLE = 'Không đọc được file Word. Hãy chọn file .docx'
 
 /** Elements that only wrap content (content controls, custom XML, smart tags): their children count as the parent's. */
@@ -95,13 +98,30 @@ export function documentXmlToContent(xml: string): DocContent {
   return bodyContent(parseXml(xml).documentElement)
 }
 
-/** The `/word/document.xml` part of a flat Word XML package. */
+/**
+ * The main document's path in the package (no leading slash): the target of
+ * the officeDocument relationship in `_rels/.rels` (transitional or strict
+ * type), else `word/document.xml`.
+ */
+function mainPartName(rels: Element | null): string {
+  const rel = rels ? Array.from(rels.getElementsByTagNameNS(RELS_NS, 'Relationship'))
+    .find((r) => (r.getAttribute('Type') ?? '').endsWith('/officeDocument')) : undefined
+  const target = rel?.getAttribute('Target')?.replace(/^\/+/, '')
+  return target ? target : DEFAULT_MAIN
+}
+
+/** The root element of a flat Word XML package part (`pkg:name` with its leading slash). */
+function flatPart(doc: Document, name: string): Element | null {
+  const part = Array.from(doc.getElementsByTagNameNS(PKG_NS, 'part'))
+    .find((p) => p.getAttributeNS(PKG_NS, 'name') === `/${name}`)
+  const data = part ? Array.from(part.children).find((c) => c.namespaceURI === PKG_NS && c.localName === 'xmlData') : undefined
+  return data?.firstElementChild ?? null
+}
+
+/** The main document part of a flat Word XML package. */
 function flatPackageContent(xml: string): DocContent {
   const doc = parseXml(xml)
-  const part = Array.from(doc.getElementsByTagNameNS(PKG_NS, 'part'))
-    .find((p) => p.getAttributeNS(PKG_NS, 'name') === '/word/document.xml')
-  const data = part ? Array.from(part.children).find((c) => c.namespaceURI === PKG_NS && c.localName === 'xmlData') : undefined
-  return bodyContent(data?.firstElementChild ?? null)
+  return bodyContent(flatPart(doc, mainPartName(flatPart(doc, '_rels/.rels'))))
 }
 
 /**
@@ -119,7 +139,10 @@ export async function readRequestDocument(file: Blob): Promise<DocContent> {
     const JSZip = (await import('jszip')).default
     let xml: string
     try {
-      const entry = (await JSZip.loadAsync(bytes)).file('word/document.xml')
+      const zip = await JSZip.loadAsync(bytes)
+      const relsEntry = zip.file('_rels/.rels')
+      const rels = relsEntry ? parseXml(await relsEntry.async('string')).documentElement : null
+      const entry = zip.file(mainPartName(rels))
       if (!entry) throw new VtFileError(UNREADABLE)
       xml = await entry.async('string')
     } catch {

@@ -44,6 +44,19 @@ describe('readRequestDocument', () => {
     expect(fromDocx).toEqual(fromXml)
   })
 
+  it('finds the main document through _rels/.rels when it is not word/document.xml, in a .docx and in Word XML', async () => {
+    const fromXml = await readRequestDocument(new Blob([YCDX_XML]))
+    const rels = (target: string) => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="${target}"/>`
+      + '</Relationships>'
+    const zipped = await docx({ '_rels/.rels': rels('word/main.xml'), 'word/main.xml': documentXml(), 'word/document.xml': '<w:document' })
+    expect(await readRequestDocument(zipped)).toEqual(fromXml)
+    const flat = YCDX_XML
+      .replace('pkg:name="/word/document.xml"', 'pkg:name="/word/main.xml"')
+      .replace('<pkg:part ', `<pkg:part pkg:name="/_rels/.rels"><pkg:xmlData>${rels('/word/main.xml')}</pkg:xmlData></pkg:part><pkg:part `)
+    expect(await readRequestDocument(new Blob([flat]))).toEqual(fromXml)
+  })
+
   it('refuses a legacy binary .doc with the "save as .docx" message', async () => {
     const ole = new Blob([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0])])
     expect(await readError(ole)).toEqual(new VtFileError('File .doc kiểu cũ: mở bằng Word và lưu lại dạng .docx'))
