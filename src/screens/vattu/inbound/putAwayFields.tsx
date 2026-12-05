@@ -22,7 +22,7 @@ const toDay = (d: dayjs.Dayjs | null): DayKey | null => (d === null ? null : d.f
  * shown and locked (B16); for CCDC/MMTB a whole number of units and one Mã
  * quản lý each, which a prefix and a start number fill in.
  */
-export function StockInFields({ value, onChange, material, warehouses, locations, batches, today, dayLabel }: {
+export function StockInFields({ value, onChange, material, warehouses, locations, batches, today, dayLabel, maxUnits }: {
   value: StockInDraft
   onChange: (next: StockInDraft) => void
   material: Material
@@ -31,6 +31,8 @@ export function StockInFields({ value, onChange, material, warehouses, locations
   batches: readonly Batch[]
   today: DayKey
   dayLabel: string
+  /** CCDC/MMTB: the most units (and Mã quản lý inputs) this entry takes. */
+  maxUnits: number
 }) {
   return (
     <Form layout="vertical" component="div" style={{ minWidth: 0 }}>
@@ -57,7 +59,7 @@ export function StockInFields({ value, onChange, material, warehouses, locations
         />
       </Form.Item>
       {isAssetMaterial(material)
-        ? <AssetCodes value={value} onChange={onChange} unit={material.unit} />
+        ? <AssetCodes value={value} onChange={onChange} unit={material.unit} maxUnits={maxUnits} />
         : material.batchTracked
           ? <BatchParts value={value} onChange={onChange} material={material} batches={batches} />
           : (
@@ -151,14 +153,16 @@ function BatchParts({ value, onChange, material, batches }: {
 }
 
 /** CCDC/MMTB: a whole number of units, one Mã quản lý each (B34, CR-11). */
-function AssetCodes({ value, onChange, unit }: {
+function AssetCodes({ value, onChange, unit, maxUnits }: {
   value: StockInDraft
   onChange: (next: StockInDraft) => void
   unit: string
+  maxUnits: number
 }) {
   const [prefix, setPrefix] = useState('')
   const [start, setStart] = useState('1')
-  const n = value.count ?? 0
+  // Never more inputs than the entry may take, whatever was typed.
+  const n = Math.min(value.count ?? 0, maxUnits)
   const codes = resizeCodes(value.codes, n)
   return (
     <>
@@ -166,8 +170,9 @@ function AssetCodes({ value, onChange, unit }: {
         <VtQtyInput
           ariaLabel="Số lượng"
           integer
+          max={maxUnits}
           value={value.count}
-          onChange={(count) => onChange({ ...value, count, codes: resizeCodes(value.codes, count ?? 0) })}
+          onChange={(count) => onChange({ ...value, count, codes: resizeCodes(value.codes, Math.min(count ?? 0, maxUnits)) })}
         />
       </Form.Item>
       {n > 0 && (

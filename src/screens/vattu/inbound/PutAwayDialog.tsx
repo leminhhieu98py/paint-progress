@@ -1,6 +1,6 @@
 import { Alert, App, Button, Modal } from 'antd'
 import { useRef, useState } from 'react'
-import { modalProps } from '../../../components/modalChrome'
+import { modalProps, modalStyles } from '../../../components/modalChrome'
 import { useTypeScale } from '../../../components/typeScale'
 import { MISSING, formatDay, formatQty } from '../../../domain/vattu/format'
 import type { Asset, Batch, DayKey, Location, Material, PendingPutAway, Warehouse } from '../../../domain/vattu/types'
@@ -10,6 +10,9 @@ import { useFieldPhone } from '../../gs/fieldSections'
 import { MaterialImage } from '../components/MaterialImage'
 import { StockInFields } from './putAwayFields'
 import { emptyStockIn, stockInError, stockInPayload, stockInQty, type StockInDraft } from './putAwayForm'
+
+/** The viewport less the dialog's header, footer and margins. */
+const BODY_MAX_HEIGHT = 'calc(100dvh - 200px)'
 
 /**
  * Nhập kho of one delivery (STK-1): what arrived -- its image beside it
@@ -78,6 +81,8 @@ export function PutAwayDialog({
       onCancel={() => !saving && onClose()}
       width={phone ? '100%' : 560}
       {...modalProps}
+      // A long form (several batches, many Mã quản lý) scrolls inside the sheet: the footer's action stays in reach.
+      styles={{ ...modalStyles, body: { ...modalStyles.body, maxHeight: BODY_MAX_HEIGHT, overflowY: 'auto' } }}
       footer={(
         <>
           <Button disabled={saving} onClick={onClose}>Huỷ</Button>
@@ -108,6 +113,7 @@ export function PutAwayDialog({
         batches={batches}
         today={today}
         dayLabel="Ngày nhập kho"
+        maxUnits={Math.floor(pending.remaining)}
       />
       {error !== null && <Alert type="error" showIcon message={error} style={{ marginTop: space.lg }} />}
     </Modal>

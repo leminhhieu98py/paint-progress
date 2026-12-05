@@ -14,7 +14,7 @@ import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
 import { usePutAwayData } from './putAwayData'
 import { StockInFields } from './putAwayFields'
-import { emptyStockIn, stockInError, stockInPayload, stockInQty, type StockInDraft } from './putAwayForm'
+import { OTHER_IN_MAX_CODES, emptyStockIn, stockInError, stockInPayload, stockInQty, type StockInDraft } from './putAwayForm'
 import { RecentStockIn } from './putAwayRecent'
 import { noteOrNull } from './receiveForm'
 
@@ -128,6 +128,7 @@ export function OtherInScreen() {
                   batches={data.batches}
                   today={today}
                   dayLabel="Ngày nhập"
+                  maxUnits={OTHER_IN_MAX_CODES}
                 />
                 <Form layout="vertical" component="div">
                   <Form.Item label="Lý do" style={{ marginBottom: 0 }}>

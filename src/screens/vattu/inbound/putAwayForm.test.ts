@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { material } from '../../../domain/vattu/__fixtures__/context'
 import type { Asset, Batch } from '../../../domain/vattu/types'
 import {
-  emptyStockIn, existingBatch, generateCodes, newPart, resizeCodes, stockInError, stockInPayload, type StockInDraft,
+  OTHER_IN_MAX_CODES, emptyStockIn, existingBatch, generateCodes, newPart, resizeCodes, stockInError, stockInPayload, type StockInDraft,
 } from './putAwayForm'
 
 const PAINT = material('SON01', 'Lít', 'VTTH_SON')
@@ -72,6 +72,13 @@ describe('stockInError', () => {
     expect(stockInError(draft({ count: 2, codes: ['KH-002', 'kh-002'] }), DRILL, ctx)).toBe('Mã quản lý đã tồn tại: kh-002')
     expect(stockInError(draft({ count: 1, codes: ['kh-001'] }), DRILL, ctx)).toBe('Mã quản lý đã tồn tại: kh-001')
     expect(stockInError(draft({ count: 2, codes: ['KH-002', 'KH-003'] }), DRILL, ctx)).toBeNull()
+  })
+
+  it('caps one Nhập khác at 500 codes', () => {
+    const codes = generateCodes('X', '1', 501)
+    expect(stockInError(draft({ count: 501, codes }), DRILL, { ...ctx, max: null })).toBe('Tối đa 500 mã mỗi lần')
+    expect(stockInError(draft({ count: 500, codes: codes.slice(0, 500) }), DRILL, { ...ctx, max: null })).toBeNull()
+    expect(OTHER_IN_MAX_CODES).toBe(500)
   })
 })
 

@@ -36,6 +36,9 @@ export function emptyStockIn(day: DayKey, warehouseId: string | null): StockInDr
   return { day, warehouseId, locationId: null, parts: [newPart()], count: null, codes: [] }
 }
 
+/** The most Mã quản lý one Nhập khác registers (a put-away is bounded by its delivery). */
+export const OTHER_IN_MAX_CODES = 500
+
 export const isAssetMaterial = (m: Material) => ASSET_GROUPS.includes(m.grp)
 
 /**
@@ -77,6 +80,7 @@ export function stockInError(
   if (isAssetMaterial(m)) {
     if (d.count === null || d.count < 1) return 'Thiếu số lượng'
     if (o.max !== null && d.count > o.max) return over
+    if (o.max === null && d.count > OTHER_IN_MAX_CODES) return `Tối đa ${OTHER_IN_MAX_CODES} mã mỗi lần`
     const stored = new Set(o.assets.map((a) => codeKey(a.mgmtCode)))
     const seen = new Set<string>()
     for (const code of resizeCodes(d.codes, d.count)) {

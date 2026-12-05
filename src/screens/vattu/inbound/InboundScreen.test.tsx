@@ -198,6 +198,26 @@ describe('InboundScreen', () => {
     expect(api.putAway).not.toHaveBeenCalled()
   })
 
+  it('keeps the dialog\'s action in reach on a phone: the body scrolls, the footer stays', async () => {
+    renderScreen()
+    await pick(/SON01/)
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Thêm lô' }))
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Thêm lô' }))
+    expect(within(dialog()).getAllByRole('group')).toHaveLength(3)
+    const body = dialog().querySelector('.ant-modal-body') as HTMLElement
+    expect(body.style.maxHeight).toContain('100dvh')
+    expect(body.style.overflowY).toBe('auto')
+    const footer = dialog().querySelector('.ant-modal-footer') as HTMLElement
+    expect(body.contains(within(footer).getByRole('button', { name: 'Nhập kho' }))).toBe(false)
+  })
+
+  it('never offers more Mã quản lý than wait', async () => {
+    renderScreen()
+    await pick(/KHOAN/)
+    await userEvent.type(within(dialog()).getByRole('spinbutton', { name: 'Số lượng' }), '9')
+    expect(dialog().querySelectorAll('input[aria-label^="Mã quản lý"]').length).toBeLessThanOrEqual(3)
+  })
+
   it('shows a server refusal as it is said and keeps the dialog', async () => {
     api.putAway.mockRejectedValue(new Error('Ngày trước Ngày tồn đầu (01/12/2026)'))
     renderScreen()

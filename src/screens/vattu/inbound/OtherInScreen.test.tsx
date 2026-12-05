@@ -138,6 +138,13 @@ describe('OtherInScreen', () => {
     })))
   })
 
+  it('caps one Nhập khác at 500 Mã quản lý', async () => {
+    renderApp(<OtherInScreen />)
+    await chooseOption('Vật tư', 'MAYHAN · Máy hàn')
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Số lượng' }), '600')
+    expect(document.querySelectorAll('input[aria-label^="Mã quản lý"]').length).toBeLessThanOrEqual(500)
+  })
+
   it('shows a server refusal as it is said', async () => {
     api.otherIn.mockRejectedValue(new Error('Vật tư đã ngừng sử dụng'))
     renderApp(<OtherInScreen />)
