@@ -28,7 +28,7 @@ vi.mock('../vtMasters', () => ({
 const exportXlsx = vi.hoisted(() => vi.fn())
 vi.mock('../../../lib/vattu/export', async (original) => ({
   ...(await original<typeof import('../../../lib/vattu/export')>()),
-  buildVtTableXlsx: (i: unknown) => exportXlsx(i),
+  buildVtWorkbookXlsx: (sheets: unknown) => exportXlsx(sheets),
 }))
 vi.mock('../../../lib/projectReport', () => ({ downloadWorkbook: () => {} }))
 
@@ -148,18 +148,24 @@ describe('TraceScreen by code (TRC-1, AC-8)', () => {
     expect(await screen.findByRole('heading', { name: 'Nhật ký lô' })).toBeInTheDocument()
   })
 
-  it('exports the trace shown as one dated sheet', async () => {
+  it('exports the trace shown, a sheet per block', async () => {
     renderAt('/vat-tu/truy-xuat?code=VT001')
     await userEvent.click(await screen.findByRole('button', { name: 'Xuất Excel' }))
     await waitFor(() => expect(exportXlsx).toHaveBeenCalledTimes(1))
-    const arg = exportXlsx.mock.calls[0][0] as { title: string; rows: Array<{ kind: string }>; columns: Array<{ header: string }> }
-    expect(arg.title).toBe('Truy xuất VT001 · Sơn lót epoxy')
-    expect(arg.rows.map((r) => r.kind)).toEqual([
-      'Giao hàng', 'Cấp phát', 'Cấp phát', 'Cấp phát', 'Đề xuất', 'Giao hàng', 'Giao hàng', 'Đề xuất',
-    ])
-    expect(arg.columns.map((c) => c.header)).toEqual([
-      'Ngày', 'Nghiệp vụ', 'Dự án', 'Mã', 'Tên', 'ĐVT', 'Số lượng', 'Phiếu / Lô / Tài sản', 'Kho / Vị trí', 'Người', 'Chi tiết',
-    ])
+    const sheets = exportXlsx.mock.calls[0][0] as Array<{ sheetName: string; rows: unknown[] }>
+    expect(sheets.map((x) => x.sheetName)).toEqual(['Danh mục', 'Dự trù', 'Đề xuất', 'Giao hàng', 'Cấp phát', 'Hoàn trả', 'Tồn kho', 'Cảnh báo'])
+    expect(sheets.find((x) => x.sheetName === 'Cấp phát')?.rows).toHaveLength(3)
+  })
+
+  it.each([
+    ['/vat-tu/truy-xuat?project=DA002', 'Vật tư'],
+    ['/vat-tu/truy-xuat?batch=LOT-A&code=VT001', 'Nhật ký lô'],
+    ['/vat-tu/truy-xuat?asset=MM-0002', 'Lịch sử'],
+  ])('exports %s too', async (url, first) => {
+    renderAt(url)
+    await userEvent.click(await screen.findByRole('button', { name: 'Xuất Excel' }))
+    await waitFor(() => expect(exportXlsx).toHaveBeenCalledTimes(1))
+    expect((exportXlsx.mock.calls[0][0] as Array<{ sheetName: string }>)[0].sheetName).toBe(first)
   })
 
   it('says when the code is unknown', async () => {

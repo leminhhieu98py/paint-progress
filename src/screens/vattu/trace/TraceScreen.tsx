@@ -12,10 +12,9 @@ import { VtPage } from '../components/VtPage'
 import { useVtMasters } from '../vtMasters'
 import { MaterialTraceView } from './MaterialTraceView'
 import { AssetTraceView, BatchTraceView, ProjectTraceView } from './OtherTraceViews'
-import { exportLedger, traceLedger } from './traceExport'
+import { exportTrace } from './traceExport'
 import {
-  assetTrace, batchTrace, buildTraceIndex, materialTrace, projectLabel, projectTrace, type AssetTrace, type BatchTrace,
-  type MaterialTrace, type ProjectTrace, type TraceIndex,
+  assetTrace, batchTrace, buildTraceIndex, materialTrace, projectTrace, type TraceIndex, type TraceView,
 } from './traceModel'
 import {
   HIT_KIND_LABEL, hitHref, resolveTraceParams, traceTargets, type TraceHit, type TraceTarget,
@@ -98,20 +97,11 @@ export function TraceScreen() {
   else if ('hits' in resolved) body = <Hits hits={resolved.hits} />
   else if (view !== null) body = <TraceOf key={`${view.kind}|${targetId ?? ''}`} view={view} />
 
-  const exported = view === null || view.kind === 'batch' || view.kind === 'asset' ? null : view
-  const exportTrace = async () => {
-    if (exported === null) throw new Error('Chưa chọn truy xuất')
-    const title = exported.kind === 'material'
-      ? `Truy xuất ${exported.t.material.code} · ${exported.t.material.name}`
-      : `Truy xuất dự án ${projectLabel(exported.t.project) ?? ''}`
-    return exportLedger(title, traceLedger(exported.t))
-  }
-
   return (
     <VtPage
       title="Truy xuất"
       filters={phone ? undefined : search}
-      actions={exported === null ? undefined : <ExportButton section="TruyXuat" build={exportTrace} />}
+      actions={view === null ? undefined : <ExportButton section="TruyXuat" build={() => exportTrace(view)} />}
     >
       {phone && search}
       {body}
@@ -119,13 +109,7 @@ export function TraceScreen() {
   )
 }
 
-type View =
-  | { kind: 'material'; t: MaterialTrace }
-  | { kind: 'project'; t: ProjectTrace }
-  | { kind: 'batch'; t: BatchTrace }
-  | { kind: 'asset'; t: AssetTrace }
-
-function traceView(index: TraceIndex, target: TraceTarget): View {
+function traceView(index: TraceIndex, target: TraceTarget): TraceView {
   switch (target.kind) {
     case 'material': return { kind: 'material', t: materialTrace(index, target.id) }
     case 'project': return { kind: 'project', t: projectTrace(index, target.id) }
@@ -135,7 +119,7 @@ function traceView(index: TraceIndex, target: TraceTarget): View {
 }
 
 /** The trace the address names; keyed by it, so a new trace opens with its blocks unfolded and on page 1. */
-function TraceOf({ view }: { view: View }) {
+function TraceOf({ view }: { view: TraceView }) {
   switch (view.kind) {
     case 'material': return <MaterialTraceView t={view.t} />
     case 'project': return <ProjectTraceView t={view.t} />

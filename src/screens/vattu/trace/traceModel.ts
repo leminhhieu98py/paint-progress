@@ -633,3 +633,10 @@ export function assetTrace(ix: TraceIndex, assetId: string): AssetTrace {
     events,
   }
 }
+
+/** The trace an address names, built. */
+export type TraceView =
+  | { kind: 'material'; t: MaterialTrace }
+  | { kind: 'project'; t: ProjectTrace }
+  | { kind: 'batch'; t: BatchTrace }
+  | { kind: 'asset'; t: AssetTrace }
