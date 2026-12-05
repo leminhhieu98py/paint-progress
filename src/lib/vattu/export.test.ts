@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildVtTableXlsx, vtDayCell, vtExportFileName, VT_DATE_FMT, VT_MONEY_FMT, VT_QTY_FMT } from './export'
+import { buildVtTableXlsx, vtDayCell, vtExportFileName, VT_DATE_FMT, VT_DEC_FMT, VT_INT_FMT } from './export'
 
 interface Row { code: string; qty: number; price: number | null; day: string | null }
 
@@ -15,7 +15,7 @@ async function build() {
     columns: [
       { header: 'Mã', value: (r) => r.code, width: 18 },
       { header: 'Tồn', value: (r) => r.qty },
-      { header: 'Đơn giá', value: (r) => r.price, numFmt: VT_MONEY_FMT },
+      { header: 'Đơn giá', value: (r) => r.price },
       { header: 'Ngày', value: (r) => vtDayCell(r.day) },
     ],
     rows: ROWS,
@@ -42,15 +42,16 @@ describe('buildVtTableXlsx', () => {
     expect(ws.rowCount).toBe(4)
   })
 
-  it('formats numbers and dates the vi way, and leaves a missing value blank', async () => {
+  it('formats each number by its value (whole → #,##0, else #,##0.00), dates dd/mm/yyyy, a missing value blank', async () => {
     const ws = await build()
-    expect(ws.getCell('B3').numFmt).toBe(VT_QTY_FMT)
-    expect(ws.getCell('C3').numFmt).toBe(VT_MONEY_FMT)
+    expect(ws.getCell('B3').numFmt).toBe(VT_DEC_FMT)
+    expect(ws.getCell('B4').numFmt).toBe(VT_INT_FMT)
+    expect(ws.getCell('C3').numFmt).toBe(VT_INT_FMT)
     expect(ws.getCell('D3').numFmt).toBe(VT_DATE_FMT)
     expect(ws.getCell('A3').numFmt).toBeUndefined()
     expect(ws.getCell('C4').value).toBeNull()
     expect(ws.getCell('D4').value).toBeNull()
-    expect([VT_QTY_FMT, VT_MONEY_FMT, VT_DATE_FMT]).toEqual(['#,##0.##', '#,##0', 'dd/mm/yyyy'])
+    expect([VT_INT_FMT, VT_DEC_FMT, VT_DATE_FMT]).toEqual(['#,##0', '#,##0.00', 'dd/mm/yyyy'])
   })
 })
 

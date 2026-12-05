@@ -18,14 +18,14 @@ export interface VtExportColumn<T> {
   header: string
   value: (row: T) => string | number | Date | null
   width?: number
-  /** Defaults: VT_QTY_FMT for numbers, VT_DATE_FMT for dates. */
+  /** Defaults: per cell, VT_INT_FMT for a whole number, VT_DEC_FMT otherwise; VT_DATE_FMT for dates. */
   numFmt?: string
 }
 
-/** Quantities: thousands grouped, up to 2 decimals. */
-export const VT_QTY_FMT = '#,##0.##'
-/** Money (VND): thousands grouped, no decimals. */
-export const VT_MONEY_FMT = '#,##0'
+/** A whole number (quantity or money): thousands grouped. */
+export const VT_INT_FMT = '#,##0'
+/** A number with a fraction: thousands grouped, 2 decimals (`#,##0.##` would leave "5." on whole numbers). */
+export const VT_DEC_FMT = '#,##0.00'
 export const VT_DATE_FMT = 'dd/mm/yyyy'
 
 /** The header tint and rule of the app's other exports (employeesXlsx, reportXlsx). */
@@ -80,7 +80,7 @@ export async function buildVtTableXlsx<T>(i: { sheetName: string; title: string;
       cell.value = value
       cell.border = { top: THIN, left: THIN, bottom: THIN, right: THIN }
       if (c.numFmt !== undefined && value !== null) cell.numFmt = c.numFmt
-      else if (typeof value === 'number') cell.numFmt = VT_QTY_FMT
+      else if (typeof value === 'number') cell.numFmt = Number.isInteger(value) ? VT_INT_FMT : VT_DEC_FMT
       else if (value instanceof Date) cell.numFmt = VT_DATE_FMT
     })
   })
