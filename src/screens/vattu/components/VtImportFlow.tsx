@@ -14,6 +14,7 @@ import type { VtWorkbook } from '../../../domain/vattu/imports/types'
 import { MISSING } from '../../../domain/vattu/format'
 import { codeKey, similarProjects } from '../../../domain/vattu/text'
 import { palette, space } from '../../../theme'
+import { ImportErrorsButton } from './ImportErrorsButton'
 import type { VtImportOption, VtImportPreview, VtImportSpec } from './vtImport'
 import { VtImportPreviewModal } from './VtImportPreviewModal'
 
@@ -253,7 +254,10 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
         onCancel={close}
         width={640}
         {...modalProps}
-        footer={[<Button key="close" onClick={close}>Đóng</Button>]}
+        footer={[
+          ...(step?.kind === 'errors' ? [<ImportErrorsButton key="download" fileName={step.fileName} errors={step.errors} />] : []),
+          <Button key="close" onClick={close}>Đóng</Button>,
+        ]}
       >
         {step?.kind === 'errors' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: space.md }}>
@@ -269,7 +273,7 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
                   dataIndex: 'row',
                   align: 'center',
                   width: 90,
-                  render: (row: number | null) => (row === null ? MISSING : COUNT.format(row)),
+                  render: (row: number | null) => (row === null ? MISSING : String(row)),
                 },
                 { title: 'Lỗi', dataIndex: 'message' },
               ]}

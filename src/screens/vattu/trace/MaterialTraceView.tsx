@@ -54,7 +54,8 @@ export function MaterialTraceView({ t }: { t: MaterialTrace }) {
             <MaterialImage path={m.imagePath} version={m.updatedAt} size={phone ? 96 : 120} alt={`Hình ảnh ${m.code}`} />
             <div style={{ flex: '1 1 auto', minWidth: 0, width: phone ? '100%' : undefined }}>
               <TraceFacts items={[
-                { key: 'code', label: 'Mã', value: m.code },
+                // A code reads as one token: in the narrow first value column it broke as "003.010.006.02 / 5".
+                { key: 'code', label: 'Mã', value: <span style={{ whiteSpace: 'nowrap' }}>{m.code}</span> },
                 { key: 'name', label: 'Tên', value: m.name },
                 { key: 'spec', label: 'Quy cách', value: text(m.spec) },
                 { key: 'unit', label: 'ĐVT', value: m.unit },

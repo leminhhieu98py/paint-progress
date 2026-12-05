@@ -57,14 +57,22 @@ export function VtPage({ title, facts, actions, filters, filterSummary, filterCo
     <div style={PAGE}>
       <div style={{ padding: space.lg, display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }}>
         {(filters !== undefined || actions !== undefined) && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: space.md, minWidth: 0 }}>
-            <div style={{ flex: '1 1 auto', minWidth: 0 }}>
+          // Wraps: three actions beside the filter button overlapped it and ran 37px past a 390px phone.
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space.md, minWidth: 0 }}>
+            <div style={{ flex: filters !== undefined ? '1 1 160px' : '1 1 0', minWidth: 0 }}>
               {filters !== undefined && (
                 <FilterSheet count={filterCount} summary={filterSummary ?? 'Bộ lọc'}>{filters}</FilterSheet>
               )}
             </div>
             {actions !== undefined && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, flex: 'none' }}>{actions}</div>
+              <div
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: space.sm,
+                  flex: '0 1 auto', minWidth: 0, marginLeft: 'auto',
+                }}
+              >
+                {actions}
+              </div>
             )}
           </div>
         )}

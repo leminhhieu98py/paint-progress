@@ -20,6 +20,7 @@ import { useFieldPhone } from '../../gs/fieldSections'
 import { AlertTag } from '../components/AlertTag'
 import { ExportButton } from '../components/ExportButton'
 import { VtImportFlow } from '../components/VtImportFlow'
+import { VtLongText } from '../components/VtLongText'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
 import { VtTraceLink } from '../components/VtTraceLink'
@@ -152,7 +153,7 @@ export function BudgetScreen() {
       fixed: phone && !projectView ? 'left' : undefined,
       render: (_v, r) => <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink>,
     },
-    { title: 'Tên', key: 'name', render: (_v, r) => r.material.name },
+    { title: 'Tên', key: 'name', render: (_v, r) => <VtLongText text={r.material.name} /> },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => r.material.unit },
     {
       title: 'Dự trù',

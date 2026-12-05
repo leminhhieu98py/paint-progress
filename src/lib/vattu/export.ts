@@ -13,7 +13,7 @@ import type { DayKey } from '../../domain/vattu/types'
 export type VtExportSection =
   | 'TongQuan' | 'TruyXuat' | 'TonKho' | 'CapPhat' | 'TaiSan' | 'HoanTra' | 'NhapKho'
   | 'DeXuat' | 'Budget' | 'DuAn' | 'DanhMuc' | 'PhanTich' | 'NhatKy' | 'LichSuImport'
-  | 'TonDau' | 'KiemKe' | 'KhoViTri' | 'ViTriSuDung'
+  | 'TonDau' | 'KiemKe' | 'KhoViTri' | 'ViTriSuDung' | 'LoiImport'
 
 export interface VtExportColumn<T> {
   header: string
@@ -122,6 +122,26 @@ export async function buildVtWorkbookXlsx<T extends unknown[]>(sheets: { [K in k
     addTableSheet(wb, name, sheet)
   }
   return writeXlsx(wb)
+}
+
+/**
+ * The errors of a refused import, for whoever cleans the file: the Excel row
+ * as a plain number (no thousands mark, as Excel numbers its rows), a
+ * file-level error with a blank row.
+ */
+export function importErrorsSheet(
+  fileName: string,
+  errors: ReadonlyArray<{ row: number | null; message: string }>,
+): VtSheet<{ row: number | null; message: string }> {
+  return {
+    sheetName: 'Lỗi import',
+    title: `Lỗi import ${fileName}`,
+    columns: [
+      { header: 'Dòng', value: (e) => e.row, width: 10, numFmt: '0' },
+      { header: 'Lỗi', value: (e) => e.message, width: 80 },
+    ],
+    rows: [...errors],
+  }
 }
 
 /** `<Section>_<yyyymmdd>.xlsx` (spec §17): ASCII, sorted by date in a folder. */

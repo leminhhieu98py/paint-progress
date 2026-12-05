@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildVtTableXlsx, buildVtWorkbookXlsx, vtDayCell, vtExportFileName, VT_DATE_FMT, VT_DEC_FMT, VT_INT_FMT } from './export'
+import { buildVtTableXlsx, buildVtWorkbookXlsx, importErrorsSheet, vtDayCell, vtExportFileName, VT_DATE_FMT, VT_DEC_FMT, VT_INT_FMT } from './export'
 
 interface Row { code: string; qty: number; price: number | null; day: string | null }
 
@@ -79,5 +79,26 @@ describe('vtExportFileName', () => {
   it('is <Section>_<yyyymmdd>.xlsx', () => {
     expect(vtExportFileName('DanhMuc', '2026-12-05')).toBe('DanhMuc_20261205.xlsx')
     expect(vtExportFileName('LichSuImport', '2027-01-31')).toBe('LichSuImport_20270131.xlsx')
+  })
+})
+
+describe('importErrorsSheet', () => {
+  it('lists each error with its Excel row printed plain, a file-level error with a blank row', async () => {
+    const blob = await buildVtTableXlsx(importErrorsSheet('XDVTH.xlsx', [
+      { row: 2094, message: 'Thiếu Số lượng cấp phát' },
+      { row: null, message: 'Không tìm thấy sheet FACT_CapPhat' },
+    ]))
+    const { Workbook } = await import('exceljs')
+    const wb = new Workbook()
+    await wb.xlsx.load(await blob.arrayBuffer())
+    const ws = wb.worksheets[0]
+    expect(ws.name).toBe('Lỗi import')
+    expect(ws.getCell('A1').value).toBe('Lỗi import XDVTH.xlsx')
+    expect(ws.getRow(2).values).toEqual([undefined, 'Dòng', 'Lỗi'])
+    expect(ws.getCell('A3').value).toBe(2094)
+    expect(ws.getCell('A3').numFmt).toBe('0')
+    expect(ws.getCell('B3').value).toBe('Thiếu Số lượng cấp phát')
+    expect(ws.getCell('A4').value).toBeNull()
+    expect(vtExportFileName('LoiImport', '2026-12-05')).toBe('LoiImport_20261205.xlsx')
   })
 })

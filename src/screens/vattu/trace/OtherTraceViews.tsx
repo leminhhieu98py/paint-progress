@@ -5,6 +5,7 @@ import {
 import { EVENT_LABEL } from '../../../domain/vattu/assetEvents'
 import { PHASE_LABEL } from '../../../domain/vattu/phase'
 import type { AssetEventKind, MovementKind } from '../../../domain/vattu/types'
+import { VtLongText } from '../components/VtLongText'
 import { Block, Pad } from './MaterialTraceView'
 import { RETURN_BUCKET, type AssetTrace, type BatchTrace, type ProjectTrace } from './traceModel'
 import { requestsHref } from './traceSearch'
@@ -49,7 +50,7 @@ export function ProjectTraceView({ t }: { t: ProjectTrace }) {
           empty="Dự án chưa có vật tư"
           columns={[
             { title: 'Mã', key: 'code', render: (_, r) => materialLink(r.material) },
-            { title: 'Tên', key: 'name', render: (_, r) => text(r.material?.name) },
+            { title: 'Tên', key: 'name', render: (_, r) => <VtLongText text={r.material?.name} /> },
             { title: 'ĐVT', key: 'unit', render: (_, r) => text(r.material?.unit) },
             { title: 'Dự trù', key: 'budget', align: 'center', render: (_, r) => formatQty(r.calc.budget) },
             { title: 'Đã đề xuất', key: 'requested', align: 'center', render: (_, r) => formatQty(r.calc.requested) },

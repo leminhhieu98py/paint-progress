@@ -119,6 +119,14 @@ describe('PageHeader', () => {
     expect(title).toHaveStyle({ minHeight: '38px', display: 'flex', alignItems: 'center' })
     // The title block takes the row's free width, so the facts wrap as a
     // row inside it rather than one pill per line in a shrunk column.
-    expect(title.parentElement!.parentElement).toHaveStyle({ flex: '1 1 auto' })
+    expect(title.parentElement!.parentElement).toHaveStyle({ flex: '1 1 240px' })
+  })
+
+  it('drops the actions under the title instead of squeezing the title when they do not fit (768px)', () => {
+    render(<PageHeader title="Danh mục" facts={[{ value: 379, label: 'mã' }]} extra={<button type="button">Nhập Danh mục</button>} />)
+    const block = screen.getByRole('heading', { level: 1 }).parentElement!.parentElement!
+    // The block never shrinks under 240px before the row wraps, so the title keeps its words on a line.
+    expect(block).toHaveStyle({ flex: '1 1 240px', minWidth: '0' })
+    expect(block.parentElement).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
   })
 })

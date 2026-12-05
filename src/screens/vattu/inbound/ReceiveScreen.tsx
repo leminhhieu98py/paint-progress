@@ -250,7 +250,8 @@ function LineCard({ row, onPick }: { row: LineRow; onPick: () => void }) {
           {`Còn lại ${formatQty(row.remaining)} ${row.material?.unit ?? ''} · cần ${formatDay(row.line.needBy)}`}
         </span>
       </span>
-      {row.lateDays !== null && <StatusPill tone="danger">{formatLate(row.lateDays)}</StatusPill>}
+      {/* Its own width: beside a two-line name the pill wrapped to "trễ / 204 / ngày". */}
+      {row.lateDays !== null && <span style={{ flex: 'none' }}><StatusPill tone="danger">{formatLate(row.lateDays)}</StatusPill></span>}
     </button>
   )
 }

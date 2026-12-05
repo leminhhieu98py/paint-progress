@@ -6,6 +6,7 @@ import {
 import type { AssetStatus, Batch, Material, VtProject } from '../../../domain/vattu/types'
 import { formatDateTimeVN } from '../../../lib/format'
 import { AlertTag } from '../components/AlertTag'
+import { VtLongText } from '../components/VtLongText'
 import {
   projectLabel, type AlertRow, type AssetLine, type DeliveryRow, type IssueRow, type RequestRow, type ReturnBucket,
   type ReturnRow, type StockLine,
@@ -49,7 +50,7 @@ function materialColumns<T>(scope: ListScope, of: (r: T) => Material | null): Co
   if (!scope.material) return []
   return [
     { title: 'Mã', key: 'code', render: (_, r) => materialLink(of(r)) },
-    { title: 'Tên', key: 'name', render: (_, r) => text(of(r)?.name) },
+    { title: 'Tên', key: 'name', render: (_, r) => <VtLongText text={of(r)?.name} /> },
     { title: 'ĐVT', key: 'unit', render: (_, r) => text(of(r)?.unit) },
   ]
 }

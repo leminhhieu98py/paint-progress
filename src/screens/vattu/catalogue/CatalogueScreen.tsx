@@ -20,6 +20,7 @@ import { listAssets, listStock, saveMaterial } from '../../../lib/vattuApi'
 import { ExportButton } from '../components/ExportButton'
 import { MaterialImage } from '../components/MaterialImage'
 import { VtImportFlow } from '../components/VtImportFlow'
+import { VtLongText } from '../components/VtLongText'
 import { VtPage } from '../components/VtPage'
 import { VtTraceLink } from '../components/VtTraceLink'
 import { catalogueSpec, type CatalogueImportResult } from '../imports/catalogueImport'
@@ -134,7 +135,7 @@ export function CatalogueScreen() {
     },
     // The row opens the trace on a click; the code is its keyboard-reachable link (final review U9).
     { title: 'Mã', key: 'code', render: (_v, r) => <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink> },
-    { title: 'Tên', key: 'name', render: (_v, r) => r.material.name },
+    { title: 'Tên', key: 'name', render: (_v, r) => <VtLongText text={r.material.name} /> },
     {
       title: 'Nhóm',
       key: 'grp',

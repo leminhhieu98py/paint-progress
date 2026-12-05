@@ -418,3 +418,34 @@ export function matchEmployeeCode(code: string, people: readonly Person[]): Pers
   const found = findEmployeeCode(code, people)
   return found !== null && 'person' in found ? found.person : null
 }
+
+/**
+ * Issues for reading (import preview): one line per message, in the order
+ * the messages first appear, its rows sorted and runs folded into ranges
+ * (`Dòng 326–374: Đơn giá âm, bỏ qua`). Rows print plain, as Excel numbers
+ * them. A file-level issue (no row) keeps its message alone.
+ */
+export function groupIssues(issues: readonly ImportIssue[]): string[] {
+  const groups = new Map<string, { message: string; rows: number[] | null }>()
+  for (const issue of issues) {
+    const key = issue.row === null ? `\u0000${issue.message}` : issue.message
+    let group = groups.get(key)
+    if (group === undefined) {
+      group = { message: issue.message, rows: issue.row === null ? null : [] }
+      groups.set(key, group)
+    }
+    if (issue.row !== null) group.rows?.push(issue.row)
+  }
+  return [...groups.values()].map(({ message, rows }) => (rows === null ? message : `Dòng ${rowRanges(rows)}: ${message}`))
+}
+
+function rowRanges(rows: number[]): string {
+  const sorted = [...new Set(rows)].sort((a, b) => a - b)
+  const parts: string[] = []
+  for (let i = 0; i < sorted.length; i += 1) {
+    const start = sorted[i]
+    while (i + 1 < sorted.length && sorted[i + 1] === sorted[i] + 1) i += 1
+    parts.push(start === sorted[i] ? String(start) : `${start}–${sorted[i]}`)
+  }
+  return parts.join(', ')
+}

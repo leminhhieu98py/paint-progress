@@ -23,6 +23,7 @@ import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { ExportButton } from '../components/ExportButton'
 import { VtImportFlow } from '../components/VtImportFlow'
+import { VtLongText } from '../components/VtLongText'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
 import { VtTraceLink } from '../components/VtTraceLink'
@@ -203,7 +204,7 @@ export function IssuesScreen() {
       render: (_v, r) => (r.project === null ? text(r.projectLabel) : <VtTraceLink to={{ project: r.project.code }}>{r.projectLabel}</VtTraceLink>),
     },
     { title: 'Mã', key: 'code', render: (_v, r) => (r.code === null ? text(null) : <VtTraceLink to={{ code: r.code }}>{r.code}</VtTraceLink>) },
-    { title: 'Tên', key: 'name', render: (_v, r) => text(r.name) },
+    { title: 'Tên', key: 'name', render: (_v, r) => <VtLongText text={r.name} /> },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => text(r.unit) },
     { title: 'Số lượng', key: 'qty', align: 'center', render: (_v, r) => formatQty(r.line.qty) },
     { title: 'Lấy từ', key: 'place', render: (_v, r) => text(r.place) },

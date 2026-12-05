@@ -17,6 +17,7 @@ import { useFieldPhone } from '../../gs/fieldSections'
 import { AlertTag } from '../components/AlertTag'
 import { ExportButton } from '../components/ExportButton'
 import { MaterialImage } from '../components/MaterialImage'
+import { VtLongText } from '../components/VtLongText'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
 import { VtTraceLink } from '../components/VtTraceLink'
@@ -117,7 +118,7 @@ export function StockScreen() {
       title: 'Mã', key: 'code',
       render: (_v, r) => (r.material === null ? MISSING : <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink>),
     },
-    { title: 'Tên', key: 'name', render: (_v, r) => r.material?.name ?? NO_CODE_LABEL },
+    { title: 'Tên', key: 'name', render: (_v, r) => <VtLongText text={r.material?.name ?? NO_CODE_LABEL} /> },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => r.material?.unit ?? MISSING },
     { title: 'Tồn xưởng', key: 'stock', align: 'center', render: (_v, r) => formatQty(r.stock) },
     { title: 'Chờ sửa', key: 'repair', align: 'center', render: (_v, r) => (r.repair === 0 ? MISSING : formatQty(r.repair)) },
@@ -147,7 +148,7 @@ export function StockScreen() {
       render: (_v, r) => <VtTraceLink to={{ project: r.projectCode }}>{r.project}</VtTraceLink>,
     },
     { title: 'Mã', key: 'code', render: (_v, r) => <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink> },
-    { title: 'Tên', key: 'name', render: (_v, r) => r.material.name },
+    { title: 'Tên', key: 'name', render: (_v, r) => <VtLongText text={r.material.name} /> },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => r.material.unit },
     { title: 'Đã đề xuất', key: 'requested', align: 'center', render: (_v, r) => formatQty(r.requested) },
     { title: 'Đã cấp phát', key: 'issued', align: 'center', render: (_v, r) => formatQty(r.issued) },

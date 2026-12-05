@@ -5,10 +5,10 @@ import { modalProps } from '../../../components/modalChrome'
 import { StatusPill, type StatusTone } from '../../../components/StatusPill'
 import { tablePagination } from '../../../components/tablePagination'
 import { useTypeScale } from '../../../components/typeScale'
-import type { ImportIssue } from '../../../domain/vattu/imports/common'
-import { MISSING } from '../../../domain/vattu/format'
+import { groupIssues, type ImportIssue } from '../../../domain/vattu/imports/common'
 import { palette, space } from '../../../theme'
 import type { VtImportPreview } from './vtImport'
+import { VtLongText } from './VtLongText'
 
 type Line = VtImportPreview['lines'][number]
 
@@ -55,8 +55,10 @@ export function VtImportPreviewModal({
 }) {
   const type = useTypeScale()
   const dangers = preview?.dangers ?? []
-  const shownWarnings = warnings.slice(0, MAX_LISTED)
-  const moreWarnings = warnings.length - shownWarnings.length
+  // One line per message, its rows as ranges: 49 × "Đơn giá âm" is one line, not 49.
+  const warningLines = groupIssues(warnings)
+  const shownWarnings = warningLines.slice(0, MAX_LISTED)
+  const moreWarnings = warningLines.length - shownWarnings.length
 
   return (
     <Modal
@@ -93,10 +95,8 @@ export function VtImportPreviewModal({
               message={`${COUNT.format(warnings.length)} cảnh báo`}
               description={(
                 <ul style={{ margin: 0, paddingInlineStart: space.lg }}>
-                  {shownWarnings.map((w, i) => (
-                    <li key={i}>{w.row === null ? w.message : `Dòng ${COUNT.format(w.row)}: ${w.message}`}</li>
-                  ))}
-                  {moreWarnings > 0 && <li>{`và ${COUNT.format(moreWarnings)} cảnh báo khác`}</li>}
+                  {shownWarnings.map((line, i) => <li key={i}>{line}</li>)}
+                  {moreWarnings > 0 && <li>{`và ${COUNT.format(moreWarnings)} dòng cảnh báo khác`}</li>}
                 </ul>
               )}
             />
@@ -115,9 +115,9 @@ export function VtImportPreviewModal({
                   width: 110,
                   render: (change: Line['change']) => <StatusPill tone={CHANGE[change].tone}>{CHANGE[change].label}</StatusPill>,
                 },
-                { title: 'Dòng dữ liệu', dataIndex: 'label' },
-                { title: 'Cũ', dataIndex: 'from', align: 'center', render: (v: string | null) => v ?? MISSING },
-                { title: 'Mới', dataIndex: 'to', align: 'center', render: (v: string | null) => v ?? MISSING },
+                { title: 'Dòng dữ liệu', dataIndex: 'label', render: (v: string) => <VtLongText text={v} /> },
+                { title: 'Cũ', dataIndex: 'from', align: 'center', render: (v: string | null) => <VtLongText text={v} maxWidth={240} center /> },
+                { title: 'Mới', dataIndex: 'to', align: 'center', render: (v: string | null) => <VtLongText text={v} maxWidth={240} center /> },
               ]}
             />
           )}

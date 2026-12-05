@@ -11,6 +11,7 @@ import type { PdxParseResult } from '../../../domain/vattu/imports/types'
 import { MISSING, formatDay } from '../../../domain/vattu/format'
 import { saveRequest } from '../../../lib/vattuApi'
 import { palette, space } from '../../../theme'
+import { ImportErrorsButton } from '../components/ImportErrorsButton'
 import { VtImportPreviewModal } from '../components/VtImportPreviewModal'
 import { VtProjectSelect } from '../components/VtProjectSelect'
 import type { VtMasters } from '../vtMasters'
@@ -168,7 +169,10 @@ export function RequestUpload({ data, masters, isAdmin, block = false, onSaved }
         onCancel={close}
         width={640}
         {...modalProps}
-        footer={[<Button key="close" onClick={close}>Đóng</Button>]}
+        footer={[
+          ...(step?.kind === 'errors' ? [<ImportErrorsButton key="download" fileName={step.fileName} errors={step.errors} />] : []),
+          <Button key="close" onClick={close}>Đóng</Button>,
+        ]}
       >
         {step?.kind === 'errors' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: space.md }}>
@@ -183,7 +187,7 @@ export function RequestUpload({ data, masters, isAdmin, block = false, onSaved }
                   dataIndex: 'row',
                   align: 'center',
                   width: 90,
-                  render: (row: number | null) => (row === null ? MISSING : COUNT.format(row)),
+                  render: (row: number | null) => (row === null ? MISSING : String(row)),
                 },
                 { title: 'Lỗi', dataIndex: 'message' },
               ]}

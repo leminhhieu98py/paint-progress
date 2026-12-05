@@ -92,7 +92,10 @@ export function PageHeader({
           title then sits at one y whether the row carries 38px actions or
           none, and whether its facts are there or arrive with the data
           (R3-A, S2). Centring the row moved it by half of either. */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}>
+      {/* Wraps: when the actions leave the title too little room (a 768px
+          tablet), they drop under it instead of squeezing it to a letter a
+          line. On a wide screen nothing moves. */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
         {onBack !== undefined && (
           <button
             type="button"
@@ -117,7 +120,7 @@ export function PageHeader({
         )}
 
         {/* The row's free width, so the facts wrap as a row, not a pill a line (M1). */}
-        <div style={{ minWidth: 0, flex: '1 1 auto' }}>
+        <div style={{ minWidth: 0, flex: '1 1 240px' }}>
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 11, minHeight: 38 }}>
             {/* A control's height of its own: when the facts wrap, the first
                 line is no shorter than 38px, so the title does not rise (M1). */}

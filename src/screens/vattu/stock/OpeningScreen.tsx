@@ -17,6 +17,7 @@ import { cancelMovement, listBatches, listMovements } from '../../../lib/vattuAp
 import { matchesSearch } from '../../../lib/search'
 import { ExportButton } from '../components/ExportButton'
 import { VtImportFlow } from '../components/VtImportFlow'
+import { VtLongText } from '../components/VtLongText'
 import { VtPage } from '../components/VtPage'
 import { compareVt } from '../components/vtCompare'
 import { openingSpec } from '../imports/openingImport'
@@ -108,7 +109,7 @@ export function OpeningScreen() {
 
   const columns: ColumnsType<OpeningRow> = [
     { title: 'Mã', key: 'code', render: (_v, r) => r.material?.code ?? MISSING },
-    { title: 'Tên', key: 'name', render: (_v, r) => r.material?.name ?? MISSING },
+    { title: 'Tên', key: 'name', render: (_v, r) => <VtLongText text={r.material?.name} /> },
     { title: 'Kho / Vị trí', key: 'place', render: (_v, r) => r.place },
     { title: 'Lô', key: 'batch', render: (_v, r) => r.batch?.batchNo ?? MISSING },
     { title: 'NSX', key: 'mfg', align: 'center', render: (_v, r) => formatDay(r.batch?.mfgDate ?? null) },

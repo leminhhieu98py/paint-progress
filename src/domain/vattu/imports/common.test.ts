@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { person } from '../__fixtures__/context'
 import {
-  findEmployeeCode, findHeader, findPerson, matchEmployeeCode, matchPerson, parseGroup, parseVtQty, parseYesNo, refuseFuture,
+  findEmployeeCode, findHeader, findPerson, groupIssues, matchEmployeeCode, matchPerson, parseGroup, parseVtQty, parseYesNo, refuseFuture,
   type ImportIssue, type VtColumn,
 } from './common'
 
@@ -169,5 +169,40 @@ describe('refuseFuture', () => {
     expect(refuseFuture('2026-12-05', 'Ngày nhận', '2026-12-05', 5, errors)).toBe(true)
     expect(refuseFuture(null, 'Ngày nhận', '2026-12-05', 6, errors)).toBe(true)
     expect(errors).toEqual([{ row: 4, message: 'Ngày nhận: Không nhập được ngày trong tương lai (06/12/2026)' }])
+  })
+})
+
+describe('groupIssues', () => {
+  it('folds one message over consecutive rows into a range, rows printed plain', () => {
+    const issues: ImportIssue[] = [326, 327, 328, 1374].map((row) => ({ row, message: 'Đơn giá âm, bỏ qua' }))
+    expect(groupIssues(issues)).toEqual(['Dòng 326–328, 1374: Đơn giá âm, bỏ qua'])
+  })
+
+  it('keeps messages in the order they first appear and file-level issues as they are', () => {
+    const issues: ImportIssue[] = [
+      { row: 9, message: 'Mã A chưa có trong danh mục' },
+      { row: null, message: '93 dòng làm tròn 2 chữ số' },
+      { row: 8, message: 'đơn vị Cái khác danh mục (Viên)' },
+      { row: 7, message: 'Mã A chưa có trong danh mục' },
+      { row: 9, message: 'Mã A chưa có trong danh mục' },
+    ]
+    expect(groupIssues(issues)).toEqual([
+      'Dòng 7, 9: Mã A chưa có trong danh mục',
+      '93 dòng làm tròn 2 chữ số',
+      'Dòng 8: đơn vị Cái khác danh mục (Viên)',
+    ])
+  })
+
+  it('keeps a message raised with and without a row apart, and says a repeated file-level issue once', () => {
+    const issues: ImportIssue[] = [
+      { row: null, message: 'Thiếu cột Đơn giá' },
+      { row: 4, message: 'Thiếu cột Đơn giá' },
+      { row: null, message: 'Thiếu cột Đơn giá' },
+    ]
+    expect(groupIssues(issues)).toEqual(['Thiếu cột Đơn giá', 'Dòng 4: Thiếu cột Đơn giá'])
+  })
+
+  it('returns nothing for no issues', () => {
+    expect(groupIssues([])).toEqual([])
   })
 })

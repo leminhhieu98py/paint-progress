@@ -5,6 +5,7 @@ import dayjs from 'dayjs'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
+import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
@@ -20,6 +21,7 @@ import type { VtExportColumn } from '../../../lib/vattu/export'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { ExportButton } from '../components/ExportButton'
+import { VtLongText } from '../components/VtLongText'
 import { VtPage } from '../components/VtPage'
 import { VtProjectSelect } from '../components/VtProjectSelect'
 import { VtTraceLink } from '../components/VtTraceLink'
@@ -283,7 +285,7 @@ export function RequestsScreen() {
     {
       title: 'Tên',
       key: 'name',
-      render: lineCell((r) => text(r.material?.name ?? null), (g) => `${COUNT.format(g.rows.length)} dòng`),
+      render: lineCell((r) => <VtLongText text={r.material?.name} />, (g) => `${COUNT.format(g.rows.length)} dòng`),
     },
     { title: 'ĐVT', key: 'unit', render: lineCell((r) => text(r.material?.unit ?? null)) },
     { title: 'SL đề xuất', key: 'qty', align: 'center', render: lineCell((r) => formatQty(r.line.qty)) },
@@ -424,7 +426,7 @@ export function RequestsScreen() {
             onChange: (keys) => setSelectedKeys(keys.map(String)),
             getCheckboxProps: (r) => ({ disabled: !isGroup(r) && r.line.cancelled }),
           } : undefined}
-          locale={{ emptyText: rows.length === 0 ? 'Chưa có phiếu đề xuất' : 'Không có dòng phù hợp' }}
+          locale={{ emptyText: <EmptyState title={rows.length === 0 ? 'Chưa có phiếu đề xuất' : 'Không có dòng phù hợp'} /> }}
         />
       </SectionCard>
 

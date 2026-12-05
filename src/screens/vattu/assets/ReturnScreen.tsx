@@ -33,6 +33,15 @@ const COUNT = new Intl.NumberFormat('vi-VN')
 const LIST_LIMIT = 30
 /** A desktop gives the one-column form a reading width, not the whole content column. */
 const DESKTOP_WIDTH = 720
+const SPLIT = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: space.xl, minWidth: 0 } as const
+const FORM_COLUMN = {
+  display: 'flex', flexDirection: 'column', gap: space.xl, minWidth: 0,
+  flex: '1 1 360px', maxWidth: 520, position: 'sticky', top: space.xl,
+  // Taller than a laptop screen once "Hư hỏng" adds its fields: the column scrolls itself, so the button stays reachable.
+  maxHeight: `calc(100vh - ${2 * space.xl}px)`, overflowY: 'auto',
+} as const
+/** On a phone the wrappers make no box: the outer column stays the sticky bar's containing block, as before. */
+const PASS = { display: 'contents' } as const
 
 /**
  * Hoàn trả (VT-RET, RET-1), designed at 390 px first: pick the issued
@@ -178,107 +187,112 @@ export function ReturnScreen() {
 
   return (
     <VtPage title="Hoàn trả" facts={[{ value: COUNT.format(issuedRows.length), label: 'tài sản đang cấp' }]}>
-      <div style={{ ...column, maxWidth: phone ? undefined : DESKTOP_WIDTH }}>
+      <div style={column}>
         {loadError !== null && <Alert type="error" showIcon message={loadError} />}
-        {writer && m !== null && (
-          <SectionCard title="Tài sản đang cấp">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: space.md, minWidth: 0 }}>
-              <Input
-                aria-label="Tìm mã quản lý, tên"
-                placeholder="Mã quản lý, tên"
-                allowClear
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <VtProjectSelect projects={m.projects} value={projectId} onChange={setProjectId} mode="filter" ariaLabel="Lọc dự án" allowClear />
-              <Select<string>
-                aria-label="Lọc người giữ"
-                placeholder="Lọc người giữ"
-                {...searchSelectProps}
-                {...fullOptions}
-                style={{ width: '100%' }}
-                allowClear
-                value={holder}
-                onChange={(v) => setHolder(v ?? null)}
-                options={holderNames(issuedRows).map((n) => ({ value: n, label: n, title: n }))}
-              />
-              <MaterialSelect materials={assetMaterials} value={materialId} onChange={setMaterialId} mode="filter" ariaLabel="Lọc vật tư" allowClear />
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' }}>
-                <Checkbox
-                  checked={allPicked}
-                  indeterminate={somePicked && !allPicked}
-                  disabled={foundIds.length === 0}
-                  onChange={(e) => toggle(foundIds, e.target.checked)}
-                >
-                  {`Chọn tất cả ${COUNT.format(foundIds.length)} tài sản`}
-                </Checkbox>
-                {selected.length > 0 && (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: space.sm }}>
-                    <span style={type.bodyStrong}>{`Đã chọn ${COUNT.format(selected.length)} tài sản`}</span>
-                    <Button type="link" onClick={() => setSelectedIds(new Set())} style={{ paddingInline: 0 }}>Bỏ chọn</Button>
-                  </span>
-                )}
-              </div>
-              {found.length === 0 ? (
-                <EmptyState title={loading || masters.loading ? 'Đang tải' : 'Không có tài sản đang cấp phù hợp'} />
-              ) : (
-                <div role="list" aria-label="Tài sản đang cấp" style={{ display: 'flex', flexDirection: 'column', gap: space.sm }}>
-                  {found.slice(0, LIST_LIMIT).map((r) => (
-                    <div role="listitem" key={r.asset.id}>
-                      <AssetPick row={r} checked={selectedIds.has(r.asset.id)} onChange={(on) => toggle([r.asset.id], on)} />
+        {/* On a desktop the form stands beside the list, sticky, not under 30 cards (~3 000px down); a narrow window wraps it under. */}
+        <div style={phone ? PASS : SPLIT}>
+          <div style={phone ? PASS : { ...column, flex: '1 1 480px', maxWidth: DESKTOP_WIDTH }}>
+            {writer && m !== null && (
+              <SectionCard title="Tài sản đang cấp">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: space.md, minWidth: 0 }}>
+                  <Input
+                    aria-label="Tìm mã quản lý, tên"
+                    placeholder="Mã quản lý, tên"
+                    allowClear
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <VtProjectSelect projects={m.projects} value={projectId} onChange={setProjectId} mode="filter" ariaLabel="Lọc dự án" allowClear />
+                  <Select<string>
+                    aria-label="Lọc người giữ"
+                    placeholder="Lọc người giữ"
+                    {...searchSelectProps}
+                    {...fullOptions}
+                    style={{ width: '100%' }}
+                    allowClear
+                    value={holder}
+                    onChange={(v) => setHolder(v ?? null)}
+                    options={holderNames(issuedRows).map((n) => ({ value: n, label: n, title: n }))}
+                  />
+                  <MaterialSelect materials={assetMaterials} value={materialId} onChange={setMaterialId} mode="filter" ariaLabel="Lọc vật tư" allowClear />
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' }}>
+                    <Checkbox
+                      checked={allPicked}
+                      indeterminate={somePicked && !allPicked}
+                      disabled={foundIds.length === 0}
+                      onChange={(e) => toggle(foundIds, e.target.checked)}
+                    >
+                      {`Chọn tất cả ${COUNT.format(foundIds.length)} tài sản`}
+                    </Checkbox>
+                    {selected.length > 0 && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: space.sm }}>
+                        <span style={type.bodyStrong}>{`Đã chọn ${COUNT.format(selected.length)} tài sản`}</span>
+                        <Button type="link" onClick={() => setSelectedIds(new Set())} style={{ paddingInline: 0 }}>Bỏ chọn</Button>
+                      </span>
+                    )}
+                  </div>
+                  {found.length === 0 ? (
+                    <EmptyState title={loading || masters.loading ? 'Đang tải' : 'Không có tài sản đang cấp phù hợp'} />
+                  ) : (
+                    <div role="list" aria-label="Tài sản đang cấp" style={{ display: 'flex', flexDirection: 'column', gap: space.sm }}>
+                      {found.slice(0, LIST_LIMIT).map((r) => (
+                        <div role="listitem" key={r.asset.id}>
+                          <AssetPick row={r} checked={selectedIds.has(r.asset.id)} onChange={(on) => toggle([r.asset.id], on)} />
+                        </div>
+                      ))}
+                      {found.length > LIST_LIMIT && (
+                        <span style={{ ...type.caption, color: palette.textSecondary }}>
+                          {`và ${COUNT.format(found.length - LIST_LIMIT)} tài sản khác, lọc thêm để thấy`}
+                        </span>
+                      )}
                     </div>
-                  ))}
-                  {found.length > LIST_LIMIT && (
-                    <span style={{ ...type.caption, color: palette.textSecondary }}>
-                      {`và ${COUNT.format(found.length - LIST_LIMIT)} tài sản khác, lọc thêm để thấy`}
-                    </span>
                   )}
                 </div>
-              )}
-            </div>
-          </SectionCard>
-        )}
+              </SectionCard>
+            )}
+          </div>
 
-        {writer && m !== null && selected.length > 0 && (
-          <>
-            <SectionCard title="Hoàn trả">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg }}>
-                <ReturnFields
-                  value={shown}
-                  onChange={(d) => {
-                    setFormError(null)
-                    if (d.returner !== shown.returner) setReturner(d.returner)
-                    if (d.receiver !== shown.receiver) setReceiver(d.receiver)
-                    // The shown default project is not a pick: the draft keeps null until one is made.
-                    setDraft({ ...d, projectId: d.projectId === shown.projectId ? draft.projectId : d.projectId })
-                  }}
-                  count={selected.length}
-                  mixedProjects={new Set(selectedAssets.map((a) => a.projectId)).size > 1}
-                  people={people}
-                  projects={m.projects}
-                  warehouses={m.warehouses}
-                  locations={m.locations}
-                  today={today}
-                />
-                {formError !== null && !confirming && <Alert type="error" showIcon message={formError} />}
+          {writer && m !== null && selected.length > 0 && (
+            <div style={phone ? PASS : FORM_COLUMN}>
+              <SectionCard title="Hoàn trả">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg }}>
+                  <ReturnFields
+                    value={shown}
+                    onChange={(d) => {
+                      setFormError(null)
+                      if (d.returner !== shown.returner) setReturner(d.returner)
+                      if (d.receiver !== shown.receiver) setReceiver(d.receiver)
+                      // The shown default project is not a pick: the draft keeps null until one is made.
+                      setDraft({ ...d, projectId: d.projectId === shown.projectId ? draft.projectId : d.projectId })
+                    }}
+                    count={selected.length}
+                    mixedProjects={new Set(selectedAssets.map((a) => a.projectId)).size > 1}
+                    people={people}
+                    projects={m.projects}
+                    warehouses={m.warehouses}
+                    locations={m.locations}
+                    today={today}
+                  />
+                  {formError !== null && !confirming && <Alert type="error" showIcon message={formError} />}
+                </div>
+              </SectionCard>
+              {/* Outside the card, whose overflow clips: on a phone the bar sticks above the bottom bar, edge to edge (VtPage's gutter). */}
+              <div
+                style={phone ? {
+                  position: 'sticky',
+                  bottom: FIELD_TAB_BAR_SPACE,
+                  zIndex: 2,
+                  margin: `0 -${space.lg}px`,
+                  padding: `${space.md}px ${space.lg}px`,
+                  background: palette.bgContainer,
+                  borderTop: `1px solid ${palette.borderSplit}`,
+                } : undefined}
+              >
+                <Button type="primary" block loading={saving && !confirming} onClick={submit}>Ghi nhận hoàn trả</Button>
               </div>
-            </SectionCard>
-            {/* Outside the card, whose overflow clips: on a phone the bar sticks above the bottom bar, edge to edge (VtPage's gutter). */}
-            <div
-              style={phone ? {
-                position: 'sticky',
-                bottom: FIELD_TAB_BAR_SPACE,
-                zIndex: 2,
-                margin: `0 -${space.lg}px`,
-                padding: `${space.md}px ${space.lg}px`,
-                background: palette.bgContainer,
-                borderTop: `1px solid ${palette.borderSplit}`,
-              } : undefined}
-            >
-              <Button type="primary" block loading={saving && !confirming} onClick={submit}>Ghi nhận hoàn trả</Button>
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
       <ConsequenceModal
         open={confirming}
