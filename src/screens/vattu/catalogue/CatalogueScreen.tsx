@@ -15,7 +15,8 @@ import { vtToday } from '../../../domain/vattu/dates'
 import { formatMoney, formatQty, GROUP_LABEL, MISSING } from '../../../domain/vattu/format'
 import type { VtImportContext } from '../../../domain/vattu/imports/common'
 import { MATERIAL_GROUPS, type Material, type MaterialGroup } from '../../../domain/vattu/types'
-import { listStock, saveMaterial } from '../../../lib/vattuApi'
+import { stockByMaterial } from '../../../domain/vattu/calc'
+import { listAssets, listStock, saveMaterial } from '../../../lib/vattuApi'
 import { ExportButton } from '../components/ExportButton'
 import { MaterialImage } from '../components/MaterialImage'
 import { VtImportFlow } from '../components/VtImportFlow'
@@ -24,7 +25,7 @@ import { catalogueSpec, type CatalogueImportResult } from '../imports/catalogueI
 import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
 import {
-  CATALOGUE_EXPORT_COLUMNS, DEFAULT_FILTERS, filterCatalogue, STATUS_LABEL, stockByMaterial, type CatalogueRowView,
+  CATALOGUE_EXPORT_COLUMNS, DEFAULT_FILTERS, filterCatalogue, STATUS_LABEL, type CatalogueRowView,
   type StatusFilter,
 } from './catalogueRows'
 import { MaterialDialog } from './MaterialDialog'
@@ -65,8 +66,9 @@ export function CatalogueScreen() {
 
   useEffect(() => {
     let live = true
-    listStock().then(
-      (rows) => { if (live) setStock(stockByMaterial(rows)) },
+    // Tồn xưởng counts the in-stock assets of CCDC/MMTB too.
+    Promise.all([listStock(), listAssets()]).then(
+      ([rows, assets]) => { if (live) setStock(stockByMaterial(rows, assets)) },
       (e: unknown) => { if (live) setStockError((e as Error).message) },
     )
     return () => {
@@ -76,7 +78,7 @@ export function CatalogueScreen() {
 
   const materials = useMemo(() => masters.data?.materials ?? [], [masters.data])
   const rows = useMemo(
-    () => filterCatalogue(materials, stock ?? new Map(), { search: query, group, status }),
+    () => filterCatalogue(materials, stock, { search: query, group, status }),
     [materials, stock, query, group, status],
   )
   const pagination = useTablePagination(rows.length, `${query}|${group}|${status}`)
@@ -144,7 +146,7 @@ export function CatalogueScreen() {
     { title: 'Quy cách', key: 'spec', render: (_v, r) => r.material.spec ?? MISSING },
     { title: 'Đơn giá', key: 'price', align: 'center', render: (_v, r) => formatMoney(r.material.unitPrice) },
     { title: 'Tồn đầu', key: 'opening', align: 'center', render: (_v, r) => formatQty(r.material.openingQty) },
-    { title: 'Tồn xưởng', key: 'stock', align: 'center', render: (_v, r) => (stock === null ? MISSING : formatQty(r.stock)) },
+    { title: 'Tồn xưởng', key: 'stock', align: 'center', render: (_v, r) => formatQty(r.stock) },
     { title: 'Ngưỡng', key: 'threshold', align: 'center', render: (_v, r) => formatQty(r.material.warnThreshold) },
     {
       title: 'Batch',

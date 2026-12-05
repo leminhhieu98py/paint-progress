@@ -1,5 +1,5 @@
 import { GROUP_LABEL } from '../../../domain/vattu/format'
-import type { Material, MaterialGroup, StockRow } from '../../../domain/vattu/types'
+import type { Material, MaterialGroup } from '../../../domain/vattu/types'
 import type { VtExportColumn } from '../../../lib/vattu/export'
 import { matchesSearch } from '../../../lib/search'
 import { compareVt } from '../components/vtCompare'
@@ -17,23 +17,20 @@ export const DEFAULT_FILTERS: CatalogueFilters = { search: '', group: null, stat
 
 export const STATUS_LABEL = { active: 'Đang sử dụng', inactive: 'Ngừng sử dụng' } as const
 
-/** A row of the Danh mục table: the material and its workshop stock (Tồn xưởng). */
+/** A row of the Danh mục table: the material and its workshop stock (Tồn xưởng), null while it cannot be read. */
 export interface CatalogueRowView {
   material: Material
-  stock: number
+  stock: number | null
 }
 
-/** Σ quantity of every stock row, by material. */
-export function stockByMaterial(stock: readonly StockRow[]): Map<string, number> {
-  const out = new Map<string, number>()
-  for (const s of stock) out.set(s.materialId, (out.get(s.materialId) ?? 0) + s.qty)
-  return out
-}
-
-/** The table's rows under the filters, by code: search on code and name, tone-insensitive. */
+/**
+ * The table's rows under the filters, by code: search on code and name,
+ * tone-insensitive. `stock` is `calc.stockByMaterial` (quantities and
+ * in-stock assets); null when it could not be read.
+ */
 export function filterCatalogue(
   materials: readonly Material[],
-  stock: Map<string, number>,
+  stock: Map<string, number> | null,
   f: CatalogueFilters,
 ): CatalogueRowView[] {
   return materials
@@ -41,7 +38,7 @@ export function filterCatalogue(
       && (f.status === 'all' || m.active === (f.status === 'active'))
       && matchesSearch(`${m.code} ${m.name}`, f.search))
     .sort((a, b) => compareVt(a.code, b.code))
-    .map((material) => ({ material, stock: stock.get(material.id) ?? 0 }))
+    .map((material) => ({ material, stock: stock === null ? null : (stock.get(material.id) ?? 0) }))
 }
 
 const yesNo = (v: boolean) => (v ? 'Có' : 'Không')
