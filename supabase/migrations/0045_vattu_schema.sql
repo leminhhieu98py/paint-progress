@@ -339,6 +339,7 @@ create table vt_budget_lines (
   constraint vt_budget_lines_updated_by_fkey
     foreign key (updated_by) references profiles on delete set null
 );
+create index vt_budget_lines_material_id_idx on vt_budget_lines (material_id);
 
 -- One row per confirmed import. Append-only by system, admin-only read (B4).
 create table vt_import_log (
@@ -1085,6 +1086,9 @@ grant execute on function vt_material_in_use(uuid) to authenticated;
 
 -- number_key (vt_requests) is generated after BEFORE triggers run, so it is
 -- left out of the "did data change" comparison together with the stamps.
+-- An UPDATE with no caller (service_role, SQL, or the ON DELETE SET NULL
+-- cascade of an employee or profile delete) keeps the last real editor's
+-- updated_* stamps as they are: it neither stamps nobody nor copies OLD back.
 create or replace function vt_stamp()
 returns trigger
 language plpgsql
@@ -1108,7 +1112,8 @@ begin
       new.updated_by_name := uname;
       new.updated_at := now();
     end if;
-  elsif has_updated and (to_jsonb(new) - skip) is distinct from (to_jsonb(old) - skip) then
+  elsif has_updated and auth.uid() is not null
+        and (to_jsonb(new) - skip) is distinct from (to_jsonb(old) - skip) then
     select p.id, p.full_name into uid, uname from profiles p where p.id = auth.uid();
     new.updated_by := uid;
     new.updated_by_name := uname;
@@ -1879,7 +1884,8 @@ begin
   where schemaname = 'public' and indexname in (
     'vt_alert_recipients_email_key', 'vt_warehouses_name_key', 'vt_locations_name_key',
     'vt_locations_warehouse_id_id_key', 'vt_usage_locations_name_key', 'vt_materials_code_key',
-    'vt_budget_lines_project_id_material_id_key', 'vt_import_log_created_at_idx',
+    'vt_budget_lines_project_id_material_id_key', 'vt_budget_lines_material_id_idx',
+    'vt_import_log_created_at_idx',
     'vt_budget_history_project_material_idx', 'vt_requests_number_key', 'vt_requests_project_id_idx',
     'vt_request_lines_request_id_material_id_key', 'vt_request_lines_material_id_idx',
     'vt_deliveries_line_id_idx', 'vt_batches_no_key', 'vt_batches_material_id_id_key',
@@ -1890,8 +1896,8 @@ begin
     'vt_issue_lines_asset_id_idx', 'vt_returns_asset_id_idx', 'vt_returns_project_id_idx',
     'vt_asset_events_asset_created_at_idx', 'vt_audit_log_table_at_idx', 'vt_audit_log_at_idx',
     'vt_audit_log_actor_id_idx');
-  if n <> 35 then
-    raise exception '0045: % of the 35 vt_ indexes exist', n;
+  if n <> 36 then
+    raise exception '0045: % of the 36 vt_ indexes exist', n;
   end if;
 
   -- Triggers: stamp on 19 tables, audit on 16 (CR-15), projects_vt_audit.
