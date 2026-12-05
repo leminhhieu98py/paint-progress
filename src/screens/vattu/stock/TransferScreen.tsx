@@ -1,6 +1,6 @@
 import { Alert, App, Button, DatePicker, Form, Segmented, Select } from 'antd'
 import dayjs from 'dayjs'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
@@ -28,6 +28,7 @@ import { RECENT_DAYS } from '../inbound/putAwayData'
 import { placeLabel } from '../inbound/putAwayRows'
 import { useVtCan } from '../useVtCan'
 import { useVtMasters, type VtMasters } from '../vtMasters'
+import { useLoaded } from './useLoaded'
 
 const DESKTOP_WIDTH = 720
 const RECENT_LIMIT = 10
@@ -39,6 +40,13 @@ interface TransferData {
   batches: Batch[]
   assets: Asset[]
   movements: Movement[]
+}
+
+async function readTransferData(): Promise<TransferData> {
+  const [stock, batches, assets, movements] = await Promise.all([
+    listStock(), listBatches(), listAssets(), listMovements({ from: addDays(vtToday(), -RECENT_DAYS) }),
+  ])
+  return { stock, batches, assets, movements }
 }
 
 const samePlace = (a: { warehouseId: string | null; locationId: string | null }, b: WarehouseLocation) =>
@@ -61,9 +69,7 @@ export function TransferScreen() {
   const masters = useVtMasters()
   const m = masters.data
   const today = vtToday()
-  const [data, setData] = useState<TransferData | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const latest = useRef(0)
+  const { data, error: loadError, reload } = useLoaded(readTransferData)
   const [mode, setMode] = useState<Mode>('stock')
   const [materialId, setMaterialId] = useState<string | null>(null)
   const [pick, setPick] = useState<StockPick | null>(null)
@@ -74,27 +80,6 @@ export function TransferScreen() {
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const running = useRef(false)
-
-  const reload = useCallback(async () => {
-    const mine = ++latest.current
-    try {
-      const [stock, batches, assets, movements] = await Promise.all([
-        listStock(), listBatches(), listAssets(), listMovements({ from: addDays(vtToday(), -RECENT_DAYS) }),
-      ])
-      if (mine === latest.current) {
-        setData({ stock, batches, assets, movements })
-        setLoadError(null)
-      }
-    } catch (e) {
-      if (mine === latest.current) setLoadError((e as Error).message)
-    }
-  }, [])
-  useEffect(() => {
-    void reload()
-    return () => {
-      latest.current += 1
-    }
-  }, [reload])
 
   const stockMap = useMemo(() => (data === null ? new Map<string, number>() : stockByMaterial(data.stock, [])), [data])
   // Quantity materials holding stock; CCDC/MMTB move by Mã quản lý.

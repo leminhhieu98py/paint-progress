@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
 import { addDays, vtToday } from '../../../domain/vattu/dates'
 import type { Asset, Batch, Movement, PendingPutAway, Request } from '../../../domain/vattu/types'
 import { listAssets, listBatches, listMovements, listPendingPutAway, listRequests } from '../../../lib/vattuApi'
+import { useLoaded } from '../stock/useLoaded'
 
-/** How far back "Nhập kho gần đây" reads the ledger. */
+/** How far back the "gần đây" lists read the ledger. */
 export const RECENT_DAYS = 30
 
 export interface PutAwayData {
@@ -16,39 +16,19 @@ export interface PutAwayData {
   movements: Movement[]
 }
 
+async function readPutAwayData(): Promise<PutAwayData> {
+  const [pending, requests, batches, assets, movements] = await Promise.all([
+    listPendingPutAway(), listRequests(), listBatches(), listAssets(),
+    listMovements({ from: addDays(vtToday(), -RECENT_DAYS) }),
+  ])
+  return { pending, requests, batches, assets, movements }
+}
+
 /**
- * What the Nhập kho screen reads besides the masters: the deliveries
+ * What the Nhập kho screens read besides the masters: the deliveries
  * waiting, their requests, the stored batches (B16) and asset codes, and
- * the recent ledger. `reload` after a write; only the last read lands.
+ * the recent ledger. `reload` after a write.
  */
 export function usePutAwayData(): { data: PutAwayData | null; error: string | null; reload: () => Promise<void> } {
-  const [data, setData] = useState<PutAwayData | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const latest = useRef(0)
-
-  const reload = useCallback(async () => {
-    const mine = ++latest.current
-    try {
-      const [pending, requests, batches, assets, movements] = await Promise.all([
-        listPendingPutAway(), listRequests(), listBatches(), listAssets(),
-        listMovements({ from: addDays(vtToday(), -RECENT_DAYS) }),
-      ])
-      if (mine === latest.current) {
-        setData({ pending, requests, batches, assets, movements })
-        setError(null)
-      }
-    } catch (e) {
-      if (mine === latest.current) setError((e as Error).message)
-    }
-  }, [])
-
-  useEffect(() => {
-    void reload()
-    return () => {
-      // A read still in flight when the screen leaves never lands.
-      latest.current += 1
-    }
-  }, [reload])
-
-  return { data, error, reload }
+  return useLoaded(readPutAwayData)
 }

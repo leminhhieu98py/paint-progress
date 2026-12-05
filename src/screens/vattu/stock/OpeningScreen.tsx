@@ -1,7 +1,7 @@
 import { SearchOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Input, Select, Space, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
@@ -22,6 +22,7 @@ import { placeLabel } from '../inbound/putAwayRows'
 import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
 import { OpeningDialog } from './OpeningDialog'
+import { useLoaded } from './useLoaded'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
 const ALL = '__all__'
@@ -47,9 +48,6 @@ export function OpeningScreen() {
   const masters = useVtMasters()
   const m = masters.data
   const openingDate = m?.settings.openingDate ?? null
-  const [movements, setMovements] = useState<Movement[] | null>(null)
-  const [batches, setBatches] = useState<Batch[]>([])
-  const [loadError, setLoadError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [warehouseId, setWarehouseId] = useState<string | null>(null)
   const query = useDebouncedValue(search)
@@ -58,34 +56,18 @@ export function OpeningScreen() {
   const [cancelling, setCancelling] = useState<OpeningRow | null>(null)
   const [busy, setBusy] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
-  const latest = useRef(0)
 
-  const reload = useCallback(async () => {
-    const mine = ++latest.current
-    try {
-      const [list, stored] = await Promise.all([
-        openingDate === null ? Promise.resolve([]) : listMovements({ from: openingDate, to: openingDate }),
-        listBatches(),
-      ])
-      if (mine === latest.current) {
-        setMovements(list.filter((v) => v.kind === 'opening' && !v.cancelled))
-        setBatches(stored)
-        setLoadError(null)
-      }
-    } catch (e) {
-      if (mine === latest.current) setLoadError((e as Error).message)
-    }
+  // The opening rows carry Ngày tồn đầu: read again when it changes.
+  const read = useCallback(async () => {
+    const [list, batches] = await Promise.all([
+      openingDate === null ? Promise.resolve([]) : listMovements({ from: openingDate, to: openingDate }),
+      listBatches(),
+    ])
+    return { movements: list.filter((v) => v.kind === 'opening' && !v.cancelled), batches }
   }, [openingDate])
-
-  const ready = m !== null
-  useEffect(() => {
-    // Once the settings say which day the opening rows carry; again when that day changes.
-    if (!ready) return undefined
-    void reload()
-    return () => {
-      latest.current += 1
-    }
-  }, [ready, reload])
+  const { data, error: loadError, reload } = useLoaded(read)
+  const movements = data?.movements ?? null
+  const batches = useMemo(() => data?.batches ?? [], [data])
 
   const all = useMemo<OpeningRow[]>(() => (m === null || movements === null ? [] : movements.map((v) => ({
     movement: v,
