@@ -1322,11 +1322,13 @@ end $$;
 create or replace function _verify_nhan_luc_names() returns setof text language plpgsql as $$
 declare
   fns int; emp_trg boolean; prof_trg boolean; coded int; guarded int; grants_ok boolean;
-  account_clashes int; cross_clashes int;
+  account_clashes int; cross_clashes int; storekeeper int;
 begin
-  -- 46. 0037: one person, one row across GS/Visitor accounts and employees.
+  -- 46. 0037: one person, one row across GS/Visitor accounts and employees;
+  -- 0043 widens the accounts to GS/Visitor/Thủ kho (storekeeper).
   -- Both name checks are pinned definers raising PPDUP, both BEFORE row
-  -- triggers sit on the events the rule needs, and the data obeys the rule.
+  -- triggers sit on the events the rule needs, both name the storekeeper in
+  -- every role list, and the data obeys the rule.
   select count(*) into fns from pg_proc
    where pronamespace = 'public'::regnamespace
      and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
@@ -1335,6 +1337,11 @@ begin
    where pronamespace = 'public'::regnamespace
      and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
      and prosrc like '%PPDUP%';
+  select count(*) into storekeeper from pg_proc
+   where pronamespace = 'public'::regnamespace
+     and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
+     and prosrc like '%(''gs'', ''viewer'', ''storekeeper'')%'
+     and prosrc not like '%(''gs'', ''viewer'')%';
   -- I-1: anon and non-admin sessions never reach the lookup, and cannot insert
   -- where the grant already says no.
   select count(*) into guarded from pg_proc
@@ -1359,17 +1366,17 @@ begin
        and tgenabled = 'O'
        and pg_get_triggerdef(oid) like '%BEFORE INSERT OR UPDATE OF full_name, role, hidden ON %profiles FOR EACH ROW%');
   select count(*) into account_clashes from (
-    select 1 from profiles where role in ('gs', 'viewer')
+    select 1 from profiles where role in ('gs', 'viewer', 'storekeeper')
      group by lower(btrim(full_name)) having count(*) > 1) d;
   select count(*) into cross_clashes from employees e
     join profiles p on lower(btrim(p.full_name)) = lower(btrim(e.full_name))
-                   and p.role in ('gs', 'viewer') and not p.hidden;
+                   and p.role in ('gs', 'viewer', 'storekeeper') and not p.hidden;
   return next format(
-    '%s 0037 unique person names: pinned definers %s (need 2), raising PPDUP %s (need 2), lookup only for admin/service %s (need 2), insert grants narrowed %s, employees trigger %s, profiles trigger %s, account name clashes %s (need 0), employee/visible-account clashes %s (need 0)',
-    case when fns = 2 and coded = 2 and guarded = 2 and grants_ok and emp_trg and prof_trg
+    '%s 0037/0043 unique person names: pinned definers %s (need 2), raising PPDUP %s (need 2), covering storekeeper %s (need 2), lookup only for admin/service %s (need 2), insert grants narrowed %s, employees trigger %s, profiles trigger %s, account name clashes %s (need 0), employee/visible-account clashes %s (need 0)',
+    case when fns = 2 and coded = 2 and storekeeper = 2 and guarded = 2 and grants_ok and emp_trg and prof_trg
               and account_clashes = 0 and cross_clashes = 0
          then 'PASS' else 'FAIL' end,
-    fns, coded, guarded, grants_ok, emp_trg, prof_trg, account_clashes, cross_clashes);
+    fns, coded, storekeeper, guarded, grants_ok, emp_trg, prof_trg, account_clashes, cross_clashes);
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
