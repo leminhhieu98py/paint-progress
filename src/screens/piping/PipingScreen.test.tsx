@@ -31,7 +31,7 @@ vi.mock('../../lib/pipingApi', () => ({
 vi.mock('../../lib/projectReport', () => ({ downloadWorkbook: vi.fn() }))
 const listProjectNames = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/projectsApi', () => ({
-  listProjectNames: () => listProjectNames(),
+  listProjectNames: (o?: unknown) => listProjectNames(o),
 }))
 const authRole = vi.hoisted(() => ({ value: 'admin' as 'admin' | 'gs' | 'viewer' | 'storekeeper' }))
 vi.mock('../../auth/AuthProvider', () => ({
@@ -247,6 +247,43 @@ describe('PipingScreen admin: the page and its bar (spec §11)', () => {
     expect(await screen.findByText('mất mạng')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
     expect(await screen.findByTestId('reinstatement-panel')).toBeInTheDocument()
+  })
+})
+
+
+/**
+ * listProjectNames as the API answers it (R-INACTIVE): under `activeOnly` a
+ * Ngưng project is left out unless it is `includeId`. 'A cũ' sorts first by
+ * name, so a screen that defaulted to the raw first row would open it.
+ */
+const ALL_PROJECTS = [
+  { id: 'p0', name: 'A cũ', code: 'AC', active: false },
+  { id: 'p1', name: 'BlockB1_CPPTS', code: 'BB1', active: true },
+  { id: 'p2', name: 'Đại Hùng', code: 'DH', active: true },
+]
+const projectNamesAsApi = (o: { activeOnly?: boolean; includeId?: string } = {}) =>
+  Promise.resolve(o.activeOnly ? ALL_PROJECTS.filter((p) => p.active || p.id === o.includeId) : ALL_PROJECTS)
+
+describe('PipingScreen admin: Ngưng projects (R-INACTIVE)', () => {
+  beforeEach(() => {
+    listProjectNames.mockImplementation(projectNamesAsApi)
+  })
+
+  it('hides a Ngưng project and opens the first active one', async () => {
+    renderAdmin()
+    await waitFor(() => expect(api.getPipingSettings).toHaveBeenCalledWith('p1'))
+    expect(listProjectNames).toHaveBeenCalledWith(expect.objectContaining({ activeOnly: true }))
+
+    await userEvent.click(within(bar()).getByRole('combobox', { name: 'Dự án' }))
+    expect(await screen.findByTitle('Đại Hùng (DH)')).toBeInTheDocument()
+    expect(screen.queryByTitle('A cũ (AC)')).toBeNull()
+  })
+
+  it('keeps the linked Ngưng project, selected', async () => {
+    renderAdmin('/admin/piping?project=p0')
+    await waitFor(() => expect(api.getPipingSettings).toHaveBeenCalledWith('p0'))
+    expect(api.getPipingSettings).not.toHaveBeenCalledWith('p1')
+    expect(listProjectNames).toHaveBeenCalledWith({ activeOnly: true, includeId: 'p0' })
   })
 })
 
