@@ -2,7 +2,8 @@
 --
 -- Run by hand, as `postgres` via the Supabase CLI -- AFTER the three
 -- dashboard accounts exist (the bootstrap admin `linhdeptrai123`, the test
--- GS `rlstest-gs` and the test admin `rlstest-admin`). See
+-- GS `rlstest-gs` and the test admin `rlstest-admin`), and the Thủ kho
+-- `rlstest-storekeeper` of the Vật tư suite (precondition 9). See
 -- supabase/README.md and .env.test.local.example for the full, required run
 -- order.
 --
@@ -308,6 +309,16 @@ begin
     into n;
   return next format('%s no residue from an earlier admin/Edge Function run: %s found, expected 0',
                      case when n = 0 then 'PASS' else 'FAIL' end, n);
+
+  -- 9. The Thủ kho test account of tests/vattu.integration.test.ts (0043):
+  -- a storekeeper, active and not hidden, or every writer assertion of that
+  -- suite fails on its sign-in or on vt_is_writer() rather than on anything
+  -- real. Created on the Nhân lực screen like any Thủ kho; it needs no
+  -- project and no fixture row of its own.
+  select count(*) into n from profiles
+  where username = 'rlstest-storekeeper' and role = 'storekeeper' and active and not hidden;
+  return next format('%s rlstest-storekeeper profile exists with role=storekeeper, active and visible: %s found',
+                     case when n = 1 then 'PASS' else 'FAIL' end, n);
 end $$;
 
 select * from _verify_fixture_preconditions();
