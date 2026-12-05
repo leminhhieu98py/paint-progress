@@ -67,7 +67,7 @@ describe('defaultAnalyticsFilters', () => {
 })
 
 describe('managerOptions', () => {
-  it('splits Người phụ trách on / , ; (B40), distinct and sorted', () => {
+  it('splits Giám sát trưởng on / , ; (B40), distinct and sorted', () => {
     expect(managerOptions(PROJECTS)).toEqual(['An', 'Bình', 'Chi'])
   })
 })

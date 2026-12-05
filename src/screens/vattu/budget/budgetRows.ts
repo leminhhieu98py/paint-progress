@@ -237,7 +237,7 @@ export interface BudgetTotals {
   needToBuy: number
   /** Materials shown without a price, left out of the values (B38); 0 in `qty` mode. */
   unpriced: number
-  /** Vượt budget = ALR-2 (B36): distinct materials, and the project lines behind them (B39). */
+  /** Vượt Budget = ALR-2 (B36): distinct materials, and the project lines behind them (B39). */
   overBudget: { materials: number; lines: number }
   /** Tồn kho dưới ngưỡng (ALR-11): distinct materials. */
   belowThreshold: number

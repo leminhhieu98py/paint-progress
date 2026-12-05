@@ -253,6 +253,8 @@ describe('TraceScreen by project, batch, asset (TRC-2..4)', () => {
   it('shows the VT-CALC row per material of a project', async () => {
     renderAt('/vat-tu/truy-xuat?project=DA002')
     const calc = await findCard('Vật tư của dự án')
+    // One wording per concept (final review U8): the project's manager is its Giám sát trưởng.
+    expect(within(await findCard('Dự án')).getByText('Giám sát trưởng')).toBeInTheDocument()
     const headers = within(calc).getAllByRole('columnheader').map((h) => h.textContent)
     expect(headers).toEqual([
       'Mã', 'Tên', 'ĐVT', 'Dự trù', 'Đã đề xuất', '% đã đề xuất', 'Đã giao', 'Chưa giao', 'Đã cấp phát', 'Hoàn trả',

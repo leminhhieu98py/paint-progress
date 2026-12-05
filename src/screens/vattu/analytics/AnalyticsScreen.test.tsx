@@ -134,11 +134,11 @@ describe('AnalyticsScreen (VT-ANA-1)', () => {
     expect(screen.getAllByText('Lít').length).toBeGreaterThan(0)
   })
 
-  it('a project filter leaves Nhập khác out; Người phụ trách offers each person once (B40)', async () => {
+  it('a project filter leaves Nhập khác out; Giám sát trưởng offers each person once (B40)', async () => {
     renderApp(<AnalyticsScreen />)
     await waitFor(() => expect(points('chart-used')).toHaveLength(12))
-    expect(await optionTitles('Người phụ trách')).toEqual(['Tất cả người phụ trách', 'An', 'Bình', 'Chi'])
-    await chooseOption('Người phụ trách', 'Chi')
+    expect(await optionTitles('Giám sát trưởng')).toEqual(['Tất cả giám sát trưởng', 'An', 'Bình', 'Chi'])
+    await chooseOption('Giám sát trưởng', 'Chi')
     expect(seriesOf('chart-inbound')).toEqual(['Nhập kho'])
     expect(points('chart-used')[10]).toMatchObject({ used: 0, otherIn: null })
     expect(points('chart-used')[11]).toMatchObject({ used: 40 })

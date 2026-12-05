@@ -33,7 +33,7 @@ export function ProjectTraceView({ t }: { t: ProjectTrace }) {
           <TraceFacts items={[
             { key: 'code', label: 'Mã dự án', value: p.code },
             { key: 'name', label: 'Tên dự án', value: p.name },
-            { key: 'manager', label: 'GS phụ trách', value: text(p.manager) },
+            { key: 'manager', label: 'Giám sát trưởng', value: text(p.manager) },
             { key: 'start', label: 'Ngày bắt đầu', value: formatDay(p.startDate) },
             { key: 'end', label: 'Ngày kết thúc', value: formatDay(p.endDate) },
             { key: 'phase', label: 'Giai đoạn', value: p.phase === null ? MISSING : PHASE_LABEL[p.phase] },

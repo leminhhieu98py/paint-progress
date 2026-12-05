@@ -150,7 +150,7 @@ describe('budgetTotals', () => {
     expect(t.unpriced).toBe(1)
   })
 
-  it('counts Vượt budget (ALR-2) as distinct materials with their lines, and Dưới ngưỡng', () => {
+  it('counts Vượt Budget (ALR-2) as distinct materials with their lines, and Dưới ngưỡng', () => {
     const t = budgetTotals(rows({ view: 'project' }))
     expect(t.overBudget).toEqual({ materials: 1, lines: 1 })
     expect(t.belowThreshold).toBe(1)

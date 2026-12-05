@@ -10,7 +10,7 @@ import { searchSelectProps, useFullOptionsProps } from '../../../components/sear
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { vtToday } from '../../../domain/vattu/dates'
-import { formatPct, formatQty, GROUP_LABEL, MISSING } from '../../../domain/vattu/format'
+import { formatDay, formatPct, formatQty, GROUP_LABEL, MISSING } from '../../../domain/vattu/format'
 import type { VtImportContext } from '../../../domain/vattu/imports/common'
 import { PHASE_LABEL } from '../../../domain/vattu/phase'
 import { MATERIAL_GROUPS, type MaterialGroup, type ProjectPhase } from '../../../domain/vattu/types'
@@ -337,7 +337,7 @@ export function BudgetScreen() {
               const { buildVtTableXlsx } = await import('../../../lib/vattu/export')
               return buildVtTableXlsx({
                 sheetName: 'Budget',
-                title: `Budget - ${VIEW_LABEL[filters.view]}`,
+                title: `Budget - ${VIEW_LABEL[filters.view]}${rangeLabel(filters.from, filters.to)}`,
                 columns: budgetExportColumns(filters.view),
                 rows,
               })
@@ -372,4 +372,12 @@ export function BudgetScreen() {
       )}
     </VtPage>
   )
+}
+
+/** The time range an export's figures are of (final review M-4); nothing when there is none. */
+function rangeLabel(from: string | null, to: string | null): string {
+  if (from !== null && to !== null) return ` (${formatDay(from)} - ${formatDay(to)})`
+  if (from !== null) return ` (từ ${formatDay(from)})`
+  if (to !== null) return ` (đến ${formatDay(to)})`
+  return ''
 }

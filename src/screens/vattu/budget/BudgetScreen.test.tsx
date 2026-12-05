@@ -145,7 +145,7 @@ describe('BudgetScreen (VT-BUD)', () => {
     expect(within(bodyRows()[3]).getAllByRole('cell')[4]).toHaveTextContent('-')
   })
 
-  it('sums the strip over the rows shown, in VND without unpriced codes, with the Vượt budget and Dưới ngưỡng counts', async () => {
+  it('sums the strip over the rows shown, in VND without unpriced codes, with the Vượt Budget and Dưới ngưỡng counts', async () => {
     renderApp(<MemoryRouter><BudgetScreen /></MemoryRouter>)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     expect(card('Tổng budget')).toHaveTextContent('1.540')
@@ -153,7 +153,7 @@ describe('BudgetScreen (VT-BUD)', () => {
     expect(card('Đã đề xuất')).toHaveTextContent('1.300')
     expect(card('Đã cấp phát')).toHaveTextContent('1.100')
     expect(card('Nhu cầu mua thêm')).toHaveTextContent('240')
-    expect(within(card('Vượt budget')).getByTestId('stat-sub')).toHaveTextContent('1 dòng')
+    expect(within(card('Vượt Budget')).getByTestId('stat-sub')).toHaveTextContent('1 dòng')
     expect(card('Dưới ngưỡng')).toHaveTextContent('1')
     expect(screen.getByText('mã chưa có đơn giá')).toBeInTheDocument()
     await screen.findByTestId('top-chart')
@@ -287,6 +287,10 @@ describe('BudgetScreen (VT-BUD)', () => {
     expect(within(bodyRows()[1]).queryByText('Vượt Budget')).toBeNull()
     expect(within(bodyRows()[0]).getByText('Vượt Budget')).toBeInTheDocument()
     await waitFor(() => expect(api.listMonthlyFigures).toHaveBeenLastCalledWith('2026-11-01', '2026-11-30'))
+    // The export says which range its figures are of (final review M-4).
+    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
+    await waitFor(() => expect(buildXlsx).toHaveBeenCalledTimes(1))
+    expect((buildXlsx.mock.calls[0][0] as { title: string }).title).toBe('Budget - Toàn xưởng (01/11/2026 - 30/11/2026)')
   })
 
   it('exports the rows shown with the view columns', async () => {
