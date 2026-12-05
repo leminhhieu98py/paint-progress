@@ -145,6 +145,7 @@ export interface ReturnRowView {
   ret: Return
   asset: Asset | null
   material: Material | null
+  project: VtProject | null
   projectLabel: string | null
   place: string | null
 }
@@ -158,11 +159,13 @@ export function buildReturnRows(returns: readonly Return[], assets: readonly Ass
     .sort((a, b) => b.returnedOn.localeCompare(a.returnedOn) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
     .map((ret) => {
       const asset = byId.get(ret.assetId) ?? null
+      const project = ret.projectId === null ? null : (projects.get(ret.projectId) ?? null)
       return {
         ret,
         asset,
         material: asset?.materialId ? (materials.get(asset.materialId) ?? null) : null,
-        projectLabel: projectLabel(ret.projectId === null ? null : projects.get(ret.projectId)),
+        project,
+        projectLabel: projectLabel(project),
         place: placeLabel(m, ret.warehouseId, ret.locationId),
       }
     })

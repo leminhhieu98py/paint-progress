@@ -253,7 +253,10 @@ export function AssetsScreen() {
     },
     { title: 'Ngày trả', key: 'day', align: 'center', render: (_v, r) => formatDay(r.ret.returnedOn) },
     { title: 'Tên', key: 'name', render: (_v, r) => r.asset?.name ?? MISSING },
-    { title: 'Dự án', key: 'project', render: (_v, r) => r.projectLabel ?? MISSING },
+    {
+      title: 'Dự án', key: 'project',
+      render: (_v, r) => (r.project === null ? MISSING : <VtTraceLink to={{ project: r.project.code }}>{r.projectLabel}</VtTraceLink>),
+    },
     { title: 'Người trả', key: 'returner', render: (_v, r) => r.ret.returner?.name ?? MISSING },
     { title: 'Người tiếp nhận', key: 'receiver', render: (_v, r) => r.ret.receiver?.name ?? MISSING },
     {
