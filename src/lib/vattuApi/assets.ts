@@ -44,7 +44,7 @@ export async function listAssets(): Promise<Asset[]> {
       .from('vt_assets')
       .select(
         'id, mgmt_code, material_id, name, full_name, model, maker, unit, team, dept, remark, status, warehouse_id,'
-        + ` location_id, ${personColumns('holder')}, project_id, delivery_id, active, ${STAMP_COLUMNS}`,
+        + ` location_id, ${personColumns('holder')}, project_id, delivery_id, return_due_on, active, ${STAMP_COLUMNS}`,
       )
       .order('id', { ascending: true })
       .range(a, b),
@@ -67,6 +67,7 @@ export async function listAssets(): Promise<Asset[]> {
     holder: personFromRow(r, 'holder'),
     projectId: textOrNull(r.project_id),
     deliveryId: textOrNull(r.delivery_id),
+    returnDueOn: textOrNull(r.return_due_on),
     active: Boolean(r.active),
     ...stampsOf(r),
   }))

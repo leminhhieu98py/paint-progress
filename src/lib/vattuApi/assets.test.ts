@@ -23,7 +23,7 @@ const ASSET = {
   id: 'a1', mgmt_code: 'MQ-01', material_id: null, name: 'Máy mài', full_name: null, model: 'GWS', maker: 'Bosch',
   unit: 'Cái', team: null, dept: null, remark: null, status: 'issued', warehouse_id: null, location_id: null,
   holder_employee_id: 'e1', holder_profile_id: null, holder_name: 'MC01 - An', project_id: 'p1', delivery_id: null,
-  active: true, ...STAMPS,
+  return_due_on: '2027-03-31', active: true, ...STAMPS,
 }
 
 describe('reads', () => {
@@ -33,7 +33,8 @@ describe('reads', () => {
     expect(await listAssets()).toEqual([{
       id: 'a1', mgmtCode: 'MQ-01', materialId: null, name: 'Máy mài', fullName: null, model: 'GWS', maker: 'Bosch',
       unit: 'Cái', team: null, dept: null, remark: null, status: 'issued', warehouseId: null, locationId: null,
-      holder: { employeeId: 'e1', profileId: null, name: 'MC01 - An' }, projectId: 'p1', deliveryId: null, active: true,
+      holder: { employeeId: 'e1', profileId: null, name: 'MC01 - An' }, projectId: 'p1', deliveryId: null,
+      returnDueOn: '2027-03-31', active: true,
       ...MAPPED_STAMPS,
     }])
     expect(from).toHaveBeenCalledWith('vt_assets')

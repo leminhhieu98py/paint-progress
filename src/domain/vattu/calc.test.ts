@@ -26,7 +26,7 @@ const progress = (o: Partial<LineProgress> = {}): LineProgress => ({
 const asset = (o: Partial<Asset> = {}): Asset => ({
   ...STAMPS, id: 'a1', mgmtCode: 'MQ1', materialId: 'm1', name: 'Máy', fullName: null, model: null, maker: null,
   unit: null, team: null, dept: null, remark: null, status: 'in_stock', warehouseId: 'w1', locationId: null,
-  holder: null, projectId: null, deliveryId: null, active: true, ...o,
+  holder: null, projectId: null, deliveryId: null, returnDueOn: null, active: true, ...o,
 })
 
 const stock = (o: Partial<StockRow> = {}): StockRow => ({
