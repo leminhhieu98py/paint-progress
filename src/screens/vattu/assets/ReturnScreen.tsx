@@ -137,19 +137,24 @@ export function ReturnScreen() {
       // Without the picked project, each asset goes back on its own (the server's default).
       const ids = await createReturn(returnInput({ ...shown, projectId: draft.projectId }, selected.map((r) => r.asset.id)))
       const file = shown.condition === 'damaged' ? shown.file : null
-      let fileError: string | null = null
+      // Each return gets its own copy; one that fails does not stop the others.
+      const failed: string[] = []
+      let fileError = ''
       if (file !== null) {
-        try {
-          for (const id of ids) {
+        for (const [i, id] of ids.entries()) {
+          try {
             const path = repairFilePath(id, repairFileExt(file.type))
             await uploadVattuFile(path, file, file.type)
             await setReturnFile(id, path)
+          } catch (e) {
+            failed.push(selected[i]?.asset.mgmtCode ?? id)
+            fileError = (e as Error).message
           }
-        } catch (e) {
-          fileError = (e as Error).message
         }
       }
-      if (fileError !== null) message.warning(`Đã ghi nhận hoàn trả ${n} tài sản, chưa lưu được file: ${fileError}`)
+      if (failed.length > 0) {
+        message.warning(`Đã ghi nhận hoàn trả ${n} tài sản, chưa lưu được file của ${failed.join(', ')}: ${fileError}`)
+      }
       else message.success(disposing ? `Đã thanh lý ${n} tài sản` : `Đã ghi nhận hoàn trả ${n} tài sản`)
       // The day, the receiver and the place stay for the next assets of the same return.
       setConfirming(false)

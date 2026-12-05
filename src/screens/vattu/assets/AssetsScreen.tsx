@@ -1,5 +1,5 @@
 import { SearchOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Input, Select, Space, Table, Tabs } from 'antd'
+import { Alert, App, Button, Input, Select, Space, Table, Tabs, Upload } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -15,7 +15,7 @@ import { vtToday } from '../../../domain/vattu/dates'
 import { ASSET_STATUS_LABEL, CONDITION_LABEL, MISSING, formatDay } from '../../../domain/vattu/format'
 import type { VtImportContext } from '../../../domain/vattu/imports/common'
 import { ASSET_GROUPS, type Asset, type AssetStatus, type ReturnCondition } from '../../../domain/vattu/types'
-import { cancelReturn, deactivateAsset } from '../../../lib/vattuApi'
+import { cancelReturn, deactivateAsset, repairFilePath, setReturnFile, uploadVattuFile } from '../../../lib/vattuApi'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { ExportButton } from '../components/ExportButton'
 import { MaterialSelect } from '../components/MaterialSelect'
@@ -36,6 +36,7 @@ import {
   overdueText, returnExportColumns, returnFilterCount, returnSplit, statusCounts, type AssetFilters, type AssetQuick,
   type AssetRowView, type ReturnFilters, type ReturnRowView, type ReturnState,
 } from './assetRows'
+import { REPAIR_FILE_ACCEPT, repairFileError, repairFileExt } from './returnForm'
 import { useAssetData } from './useAssetData'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
@@ -141,6 +142,28 @@ export function AssetsScreen() {
     }
   }
 
+  /** Đính kèm phiếu sửa chữa (B43) of a Hư hỏng return recorded without its file. */
+  const attach = async (r: ReturnRowView, file: File) => {
+    const code = r.asset?.mgmtCode ?? ''
+    const invalid = repairFileError(file)
+    if (invalid !== null) {
+      message.error(invalid)
+      return
+    }
+    setBusy(true)
+    try {
+      const path = repairFilePath(r.ret.id, repairFileExt(file.type))
+      await uploadVattuFile(path, file, file.type)
+      await setReturnFile(r.ret.id, path)
+      message.success(`Đã đính kèm phiếu sửa chữa ${code}`)
+      void reload()
+    } catch (e) {
+      message.error(`Chưa lưu được file của ${code}: ${(e as Error).message}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const setA = (patch: Partial<AssetFilters>) => setAssetFilters((f) => ({ ...f, ...patch }))
   const setR = (patch: Partial<ReturnFilters>) => setReturnFilters((f) => ({ ...f, ...patch }))
   const width = (px: number) => (phone ? '100%' : px)
@@ -239,21 +262,43 @@ export function AssetsScreen() {
         return r.ret.repairFilePath === null ? MISSING : 'Có file'
       },
     },
-    ...(isAdmin ? [{
+    ...(can('return') ? [{
       title: 'Thao tác',
       key: 'actions',
       align: 'center' as const,
       fixed: 'right' as const,
-      render: (_v: unknown, r: ReturnRowView) => (r.ret.cancelled ? MISSING : (
-        <IconAction
-          verb="delete"
-          label="Huỷ phiếu trả"
-          onClick={() => {
-            setDialogError(null)
-            setDialog({ kind: 'cancelReturn', row: r })
-          }}
-        />
-      )),
+      render: (_v: unknown, r: ReturnRowView) => {
+        const attachable = r.ret.condition === 'damaged' && r.ret.repairFilePath === null
+        if (r.ret.cancelled || (!attachable && !isAdmin)) return MISSING
+        return (
+          <Space size={4}>
+            {attachable && (
+              <Upload
+                accept={REPAIR_FILE_ACCEPT}
+                showUploadList={false}
+                maxCount={1}
+                disabled={busy}
+                beforeUpload={(file) => {
+                  void attach(r, file)
+                  return false
+                }}
+              >
+                <IconAction verb="zoomIn" label="Đính kèm phiếu sửa chữa" disabled={busy} />
+              </Upload>
+            )}
+            {isAdmin && (
+              <IconAction
+                verb="delete"
+                label="Huỷ phiếu trả"
+                onClick={() => {
+                  setDialogError(null)
+                  setDialog({ kind: 'cancelReturn', row: r })
+                }}
+              />
+            )}
+          </Space>
+        )
+      },
     }] : []),
   ]
 

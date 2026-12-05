@@ -188,8 +188,26 @@ describe('ReturnScreen', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Số phiếu sửa chữa' }), 'SC-1')
     await userEvent.upload(document.querySelector('input[type=file]') as HTMLInputElement, new File(['p'], 'a.png', { type: 'image/png' }))
     await submit()
-    expect(await screen.findByText('Đã ghi nhận hoàn trả 1 tài sản, chưa lưu được file: Bạn không có quyền thực hiện thao tác này'))
+    expect(await screen.findByText('Đã ghi nhận hoàn trả 1 tài sản, chưa lưu được file của MQL-03: Bạn không có quyền thực hiện thao tác này'))
       .toBeInTheDocument()
+  })
+
+  it('names the assets whose repair file was not stored, the others kept', async () => {
+    api.uploadVattuFile.mockImplementation(async (path: string) => {
+      if (path.includes('MQL-02')) throw new Error('Mạng lỗi')
+    })
+    renderApp(<ReturnScreen />)
+    await pick('MQL-01')
+    await pick('MQL-02')
+    await chooseOption('Tình trạng', 'Hư hỏng – cần sửa chữa')
+    await chooseOption('Kho nhận', 'Kho A')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ghi chú hư hỏng' }), 'Gãy')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Số phiếu sửa chữa' }), 'SC-2')
+    await userEvent.upload(document.querySelector('input[type=file]') as HTMLInputElement, new File(['p'], 'a.pdf', { type: 'application/pdf' }))
+    await submit()
+    expect(await screen.findByText('Đã ghi nhận hoàn trả 2 tài sản, chưa lưu được file của MQL-02: Mạng lỗi')).toBeInTheDocument()
+    expect(api.setReturnFile).toHaveBeenCalledWith('r-a:MQL-01', 'repairs/r-a:MQL-01.pdf')
+    expect(api.setReturnFile).toHaveBeenCalledTimes(1)
   })
 
   it('shows the count on Thanh lý, asks to confirm, and sends no place', async () => {

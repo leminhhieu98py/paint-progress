@@ -21,9 +21,11 @@ const api = vi.hoisted(() => ({
   repairDone: vi.fn(),
   disposeAsset: vi.fn(),
   cancelReturn: vi.fn(),
+  uploadVattuFile: vi.fn(),
+  setReturnFile: vi.fn(),
   vattuSignedUrls: vi.fn(),
 }))
-vi.mock('../../../lib/vattuApi', () => api)
+vi.mock('../../../lib/vattuApi', () => ({ ...api, repairFilePath: (id: string, ext: string) => `repairs/${id}.${ext}` }))
 vi.mock('../imports/importContext', () => ({ importContext: async () => makeContext() }))
 const role = vi.hoisted(() => ({ value: 'admin' as Role }))
 vi.mock('../../../auth/AuthProvider', () => ({
@@ -59,6 +61,7 @@ const RETURNS = [
     damageNote: 'Gãy chổi than', repairSlipNo: 'SC-9', repairFilePath: 'repairs/r2.pdf', warehouseId: 'w:Kho B',
   }),
   ret('r3', 'a:MQL-05', '2026-12-04', 'disposed'),
+  ret('r4', 'a:MQL-01', '2026-11-25', 'damaged', { damageNote: 'Mẻ mũi', repairSlipNo: 'SC-4' }),
 ]
 
 function Where() {
@@ -135,8 +138,9 @@ describe('AssetsScreen (VT-AST)', () => {
     expect(screen.getAllByRole('button', { name: 'Lịch sử' })).toHaveLength(5)
     expect(screen.getByRole('button', { name: 'Xuất Excel' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: 'Phiếu trả' }))
-    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    await waitFor(() => expect(bodyRows()).toHaveLength(4))
     expect(screen.queryByRole('button', { name: 'Huỷ phiếu trả' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Đính kèm phiếu sửa chữa' })).toBeNull()
   })
 
   it('gives the Thủ kho the daily writes and the asset import, not the admin-only ones', async () => {
@@ -265,15 +269,46 @@ describe('AssetsScreen (VT-AST)', () => {
     renderScreen()
     await waitFor(() => expect(codes()).toHaveLength(5))
     await userEvent.click(screen.getByRole('tab', { name: 'Phiếu trả' }))
-    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    await waitFor(() => expect(bodyRows()).toHaveLength(4))
     const facts = screen.getByTestId('key-facts')
-    expect(facts).toHaveTextContent('1 trả tốt1 chờ sửa1 thanh lý')
+    expect(facts).toHaveTextContent('1 trả tốt2 chờ sửa1 thanh lý')
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: 'Huỷ phiếu trả' }))
     const title = await screen.findByText('Huỷ phiếu trả MQL-04 ngày 03/12/2026?')
     const modal = title.closest('.ant-modal') as HTMLElement
     await userEvent.click(within(modal).getByRole('button', { name: 'Huỷ phiếu trả' }))
     expect(await within(modal).findByText('Tài sản đã thay đổi sau lần trả này, không huỷ được')).toBeInTheDocument()
     expect(api.cancelReturn).toHaveBeenCalledWith('r2')
+  })
+
+  it('lets a writer attach the repair slip to a Hư hỏng return without one (M-1)', async () => {
+    role.value = 'storekeeper'
+    api.uploadVattuFile.mockResolvedValue(undefined)
+    api.setReturnFile.mockResolvedValue(undefined)
+    renderScreen()
+    await waitFor(() => expect(codes()).toHaveLength(5))
+    await userEvent.click(screen.getByRole('tab', { name: 'Phiếu trả' }))
+    await waitFor(() => expect(bodyRows()).toHaveLength(4))
+    // Only the damaged return without a file offers it.
+    expect(screen.getAllByRole('button', { name: 'Đính kèm phiếu sửa chữa' })).toHaveLength(1)
+    const row = bodyRows()[3]
+    const slip = new File(['%PDF'], 'sc4.pdf', { type: 'application/pdf' })
+    await userEvent.upload(row.querySelector('input[type=file]') as HTMLInputElement, slip)
+    await waitFor(() => expect(api.setReturnFile).toHaveBeenCalledWith('r4', 'repairs/r4.pdf'))
+    expect(api.uploadVattuFile).toHaveBeenCalledWith('repairs/r4.pdf', slip, 'application/pdf')
+    expect(await screen.findByText('Đã đính kèm phiếu sửa chữa MQL-01')).toBeInTheDocument()
+    expect(api.listReturns).toHaveBeenCalledTimes(2)
+  })
+
+  it('says which asset the repair slip could not be attached to', async () => {
+    role.value = 'storekeeper'
+    api.uploadVattuFile.mockRejectedValue(new Error('Mạng lỗi'))
+    renderScreen()
+    await waitFor(() => expect(codes()).toHaveLength(5))
+    await userEvent.click(screen.getByRole('tab', { name: 'Phiếu trả' }))
+    await waitFor(() => expect(bodyRows()).toHaveLength(4))
+    await userEvent.upload(bodyRows()[3].querySelector('input[type=file]') as HTMLInputElement, new File(['p'], 'a.png', { type: 'image/png' }))
+    expect(await screen.findByText('Chưa lưu được file của MQL-01: Mạng lỗi')).toBeInTheDocument()
+    expect(api.setReturnFile).not.toHaveBeenCalled()
   })
 
   it('opens Hoàn trả for a writer', async () => {
