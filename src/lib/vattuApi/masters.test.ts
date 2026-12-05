@@ -26,7 +26,7 @@ describe('listVtProjects', () => {
       { id: 'p1', code: 'BB1', name: 'Dự án BB1', manager: 'An/Bình', startDate: '2026-01-01', endDate: null, active: true, phase: 'ongoing' },
     ])
     expect(rpc).toHaveBeenCalledWith('vt_projects')
-    expect(b.order).toHaveBeenCalledWith('id', { ascending: true })
+    expect(b.order.mock.calls).toEqual([['code', { ascending: true }], ['id', { ascending: true }]])
     expect(b.range).toHaveBeenCalledWith(0, PIPING_PAGE - 1)
   })
 
@@ -40,14 +40,14 @@ describe('listVtProjects', () => {
 })
 
 describe('listPeople', () => {
-  it('reads vt_people() ordered by kind and id', async () => {
+  it('reads vt_people() ordered by name, kind and id', async () => {
     const b = builder({ data: [{ kind: 'employee', id: 'e1', name: 'An', role: null }, { kind: 'account', id: 'u1', name: 'Bình', role: 'storekeeper' }] })
     rpc.mockReturnValue(b)
     expect(await listPeople()).toEqual([
       { kind: 'employee', id: 'e1', name: 'An', role: null }, { kind: 'account', id: 'u1', name: 'Bình', role: 'storekeeper' },
     ])
     expect(rpc).toHaveBeenCalledWith('vt_people')
-    expect(b.order.mock.calls).toEqual([['kind', { ascending: true }], ['id', { ascending: true }]])
+    expect(b.order.mock.calls).toEqual([['name', { ascending: true }], ['kind', { ascending: true }], ['id', { ascending: true }]])
   })
 })
 

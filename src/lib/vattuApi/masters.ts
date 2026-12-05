@@ -9,10 +9,10 @@ import { callRpc, readAll, textOrNull } from './shared'
  * locations and usage locations of Cấu hình.
  */
 
-/** Every project with its Vật tư fields and phase (C1). */
+/** Every project with its Vật tư fields and phase (C1), by code (id breaks a tie). */
 export async function listVtProjects(): Promise<VtProject[]> {
   const rows = await readAll<Record<string, unknown>>((a, b) =>
-    supabase.rpc('vt_projects').order('id', { ascending: true }).range(a, b),
+    supabase.rpc('vt_projects').order('code', { ascending: true }).order('id', { ascending: true }).range(a, b),
   )
   return rows.map((r) => ({
     id: r.id as string,
@@ -26,11 +26,16 @@ export async function listVtProjects(): Promise<VtProject[]> {
   }))
 }
 
-/** Active employees and accounts, the options of every people field (B2/B3). */
+/** Active employees and accounts, the options of every people field (B2/B3), by name. */
 export async function listPeople(): Promise<Person[]> {
   const rows = await readAll<Record<string, unknown>>((a, b) =>
-    // (kind, id): the two sources are separate tables, so the id alone is not the key.
-    supabase.rpc('vt_people').order('kind', { ascending: true }).order('id', { ascending: true }).range(a, b),
+    // (kind, id) completes the key: the two sources are separate tables, so the id alone is not unique.
+    supabase
+      .rpc('vt_people')
+      .order('name', { ascending: true })
+      .order('kind', { ascending: true })
+      .order('id', { ascending: true })
+      .range(a, b),
   )
   return rows.map((r) => ({
     kind: r.kind as Person['kind'],

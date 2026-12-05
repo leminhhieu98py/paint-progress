@@ -5,6 +5,11 @@ import type { VtProject } from './types'
  * expression so a preview and the server agree on what "the same" means.
  * NFC first: a code typed on one keyboard and pasted from Word on another
  * can spell the same letter in two Unicode forms.
+ *
+ * The database keys are plain `lower(btrim())`: ASCII spaces trimmed, no
+ * NFC. So a client MUST send codes and request numbers to the RPCs already
+ * cleaned as `codeKey` cleans them (NFC, trimmed), or a value that matches
+ * here could miss there.
  */
 
 /** Material, project and asset codes: `lower(btrim(code))` (B13). */

@@ -7,6 +7,11 @@ import type { BudgetLine, Material, ProjectFigures } from './types'
  * if the draft were already issued: ALR-11, ALR-2, ALR-5, ALR-3, ALR-6, and
  * B6's "Ngoài budget". A line sees the lines above it of the same material
  * (cumulative), the order the RPC writes them in (B24).
+ *
+ * The figures and stock passed in MUST exclude the draft lines, since the
+ * draft is added here. "After save": reuse the pre-save context rather than
+ * re-reading. Admin edit of an issue: subtract that issue's old lines from
+ * `issued` and add them back to `stock` first.
  */
 
 export type IssueWarningKind =
