@@ -61,8 +61,8 @@ const fig = (projectId: string, materialId: string, over: Partial<ProjectFigures
   projectId, materialId, budget: null, requested: 0, delivered: 0, undelivered: 0, stored: 0, issued: 0, returned: 0,
   returnedGood: 0, returnedRepair: 0, returnedDisposed: 0, ...over,
 })
-const req = (id: string, projectId: string): Request => ({
-  ...STAMP, id, number: id, projectId, requestDate: '2026-11-01', approverName: null, note: null, sourceFile: null, historical: false,
+const req = (id: string, projectId: string, number = id): Request => ({
+  ...STAMP, id, number, projectId, requestDate: '2026-11-01', approverName: null, note: null, sourceFile: null, historical: false,
 })
 const rline = (id: string, requestId: string, materialId: string, qty: number, over: Partial<RequestLine> = {}): RequestLine => ({
   ...STAMP, id, requestId, materialId, seq: 1, qty, qtyOnHand: null, needBy: null, purchaseStatus: 'requested', closed: false,
@@ -96,13 +96,17 @@ beforeEach(() => {
     fig(P3.id, CHOI.id, { budget: 1, requested: 1, delivered: 1, issued: 1 }),
     fig(P4.id, CHOI.id, { budget: 2 }),
   ])
-  api.listRequests.mockResolvedValue([req('r1', P1.id), req('r2', P2.id), req('r3', P3.id)])
+  api.listRequests.mockResolvedValue([
+    req('r1', P1.id, '0001-2026-YCDX'), req('r2', P2.id), req('r3', P3.id), req('r4', P1.id, '0004-2026-YCDX'),
+  ])
   api.listRequestLines.mockResolvedValue([
     rline('l1', 'r1', SON.id, 5, { needBy: '2026-12-01' }),
     rline('l2', 'r1', CHOI.id, 2),
     rline('l3', 'r2', GANG.id, 4, { needBy: '2026-11-30' }),
     rline('l4', 'r2', SON.id, 1, { closed: true }),
     rline('l5', 'r3', CHOI.id, 3, { needBy: '2026-10-01' }),
+    // A second late line of the same material and project, on another request.
+    rline('l7', 'r4', SON.id, 2, { needBy: '2026-12-02' }),
   ])
   api.listLineProgress.mockResolvedValue([prog('l1', 1), prog('l2', 2), prog('l3', 0)])
   api.listStock.mockResolvedValue([stockRow(SON.id, 7, 'b1'), stockRow(CHOI.id, 0), stockRow(GANG.id, 3)])
@@ -126,8 +130,9 @@ describe('OverviewScreen (VT-DSH-1)', () => {
     expect(card('Vật tư dưới ngưỡng')).toHaveTextContent('1')
     // Active projects by default: P3's open late line is not counted.
     expect(card('Vật tư đang chờ mua')).toHaveTextContent('2')
-    expect(card('Vật tư đang chờ mua')).toHaveTextContent('2 dòng')
+    expect(card('Vật tư đang chờ mua')).toHaveTextContent('3 dòng')
     expect(card('Vật tư giao trễ')).toHaveTextContent('2')
+    expect(card('Vật tư giao trễ')).toHaveTextContent('3 dòng')
     expect(screen.getByText(COPYRIGHT)).toBeInTheDocument()
   })
 
@@ -156,16 +161,20 @@ describe('OverviewScreen (VT-DSH-1)', () => {
     const user = userEvent.setup()
     renderScreen()
     const panel = await screen.findByTestId('vt-alert-panel')
-    // Đỏ: P1 late + over request + over received, P2 late, the workshop's expired batch.
-    expect(within(panel).getByRole('button', { name: /Đỏ.*5 cảnh báo/ })).toBeInTheDocument()
+    // Đỏ: P1 two late lines + over request + over received, P2 late, the workshop's expired batch.
+    expect(within(panel).getByRole('button', { name: /Đỏ.*6 cảnh báo/ })).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: /Cam.*2 cảnh báo/ })).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: /Vàng.*1 cảnh báo/ })).toBeInTheDocument()
-    const p1 = within(panel).getByRole('button', { name: /Dự án 1 \(P1\).*3/ })
+    const p1 = within(panel).getByRole('button', { name: /Dự án 1 \(P1\).*4/ })
     expect(within(panel).getByRole('button', { name: /Toàn xưởng.*1/ })).toBeInTheDocument()
     await user.click(p1)
     const late = await within(panel).findByText(/Quá hạn giao hàng · trễ 4 ngày/)
     const item = late.closest('li') as HTMLElement
     expect(within(item).getByRole('link', { name: 'VT002 · Sơn lót' })).toHaveAttribute('href', expect.stringMatching(/\/vat-tu\/truy-xuat\?code=VT002$/))
+    // A line's alert names its request: the two late lines of VT002 are told apart.
+    expect(item).toHaveTextContent('Phiếu 0001-2026-YCDX')
+    const other = (await within(panel).findByText(/Quá hạn giao hàng · trễ 3 ngày/)).closest('li') as HTMLElement
+    expect(other).toHaveTextContent('Phiếu 0004-2026-YCDX')
     await user.click(within(panel).getByRole('button', { name: /Toàn xưởng.*1/ }))
     const batch = (await within(panel).findByText('Batch hết hạn')).closest('li') as HTMLElement
     expect(within(batch).getByRole('link', { name: 'VT002 · Sơn lót' })).toHaveAttribute('href', expect.stringMatching(/\?code=VT002&batch=L-01$/))
@@ -195,6 +204,10 @@ describe('OverviewScreen (VT-DSH-1)', () => {
     const arg = buildXlsx.mock.calls[0][0] as { title: string; rows: unknown[]; columns: Array<{ header: string }> }
     expect(arg.rows).toHaveLength(3)
     expect(arg.columns.map((c) => c.header)).toEqual(['Mã dự án', 'Tên dự án', 'Tổng budget', 'Đã đề xuất', 'Đã giao', 'Đã cấp phát', 'Còn lại', '% sử dụng'])
+    const pct = (arg.columns as unknown as Array<{ header: string; numFmt?: string; value: (r: unknown) => unknown }>).at(-1)
+    expect(pct?.numFmt).toBe('0.0%')
+    expect(pct?.value(arg.rows[0])).toBeCloseTo(0.875)
+    expect(pct?.value(arg.rows[1])).toBeNull()
     expect(download).toHaveBeenCalledWith(expect.any(Blob), 'TongQuan.xlsx')
   })
 

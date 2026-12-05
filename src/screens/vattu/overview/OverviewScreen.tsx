@@ -24,7 +24,7 @@ import { VtPage } from '../components/VtPage'
 import { useVtMasters } from '../vtMasters'
 import { AlertPanel } from './AlertPanel'
 import {
-  buildAlertInput, DEFAULT_OVERVIEW_FILTERS, groupAlerts, overviewStats, projectPasses, projectValueRows,
+  buildAlertInput, DEFAULT_OVERVIEW_FILTERS, groupAlerts, lineRequestNumbers, overviewStats, projectPasses, projectValueRows,
   projectValueTotals, traceUrl, type OverviewFilters, type ProjectStatusFilter, type ProjectValueRow,
 } from './overviewData'
 import { useOverviewData } from './useOverviewData'
@@ -50,7 +50,7 @@ const EXPORT_COLUMNS: VtExportColumn<ProjectValueRow>[] = [
   { header: 'Đã giao', value: (r) => r.delivered, width: 16 },
   { header: 'Đã cấp phát', value: (r) => r.issued, width: 16 },
   { header: 'Còn lại', value: (r) => (r.budget === 0 ? null : r.left), width: 16 },
-  { header: '% sử dụng', value: (r) => (r.pctUsed === null ? null : formatPct(r.pctUsed)) },
+  { header: '% sử dụng', value: (r) => r.pctUsed, numFmt: '0.0%' },
 ]
 
 /**
@@ -97,6 +97,7 @@ export function OverviewScreen() {
       projects,
       materials: new Map(m.materials.map((x) => [x.id, x])),
       batches: new Map(r.batches.map((b) => [b.id, b])),
+      lineRequests: lineRequestNumbers(r.lines, r.requests),
       warehouses: new Map(m.warehouses.map((w) => [w.id, w])),
     }
   }, [m, r, filters, today])
@@ -250,6 +251,7 @@ export function OverviewScreen() {
             batches={view.batches}
             projects={view.projects}
             warehouses={view.warehouses}
+            lineRequests={view.lineRequests}
           />
         </SectionCard>
       )}

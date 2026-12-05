@@ -31,17 +31,20 @@ function Header({ children, count }: { children: ReactNode; count: number }) {
  * The Cảnh báo panel of Tổng quan (VT-DSH-1, B42): one fold per severity
  * (đỏ, cam, vàng), inside one per project and the workshop's own last, each
  * with its count; an item names its alert (AlertTag, "trễ N ngày" for a late
- * line) and opens the trace of its material or batch. Active projects with a
+ * line, the request number of a line's alert) and opens the trace of its
+ * material or batch. Active projects with a
  * budget and no end date are listed once, in a fold of their own (C14).
  * Folds open on demand, so a long history renders only what is looked at.
  */
-export function AlertPanel({ groups, withoutEndDate, materials, batches, projects, warehouses }: {
+export function AlertPanel({ groups, withoutEndDate, materials, batches, projects, warehouses, lineRequests }: {
   groups: AlertGroup[]
   withoutEndDate: VtProject[]
   materials: Map<string, Material>
   batches: Map<string, Batch>
   projects: Map<string, VtProject>
   warehouses: Map<string, Warehouse>
+  /** A request line's request number (`lineRequestNumbers`). */
+  lineRequests: Map<string, string>
 }) {
   const type = useTypeScale()
   if (groups.length === 0 && withoutEndDate.length === 0) return <EmptyState title="Không có cảnh báo" />
@@ -52,10 +55,11 @@ export function AlertPanel({ groups, withoutEndDate, materials, batches, project
     const href = traceHref(a, materials, batches, projects)
     const project = a.projectId === null ? undefined : projects.get(a.projectId)
     const name = m !== undefined ? `${m.code} · ${m.name}` : project !== undefined ? projectLabel(project) : null
-    const where = b === undefined
-      ? null
-      : [`Lô ${b.batchNo}`, a.warehouseId === null ? null : warehouses.get(a.warehouseId)?.name, `HSD ${formatDay(b.expiryDate)}`]
+    const request = a.lineId === null ? undefined : lineRequests.get(a.lineId)
+    const where = b !== undefined
+      ? [`Lô ${b.batchNo}`, a.warehouseId === null ? null : warehouses.get(a.warehouseId)?.name, `HSD ${formatDay(b.expiryDate)}`]
         .filter((x) => x !== null && x !== undefined).join(' · ')
+      : request === undefined ? null : `Phiếu ${request}`
     return (
       <li key={`${a.kind}|${a.lineId ?? ''}|${a.materialId ?? ''}|${a.batchId ?? ''}|${a.warehouseId ?? ''}|${n}`}
         style={{ display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap', ...type.body }}

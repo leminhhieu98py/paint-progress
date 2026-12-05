@@ -298,6 +298,17 @@ export function groupAlerts(i: {
   return out
 }
 
+/** Each request line's request number, for the line alerts (ALR-1, ALR-9). */
+export function lineRequestNumbers(lines: readonly RequestLine[], requests: readonly Request[]): Map<string, string> {
+  const numbers = new Map(requests.map((r) => [r.id, r.number]))
+  const out = new Map<string, string>()
+  for (const l of lines) {
+    const n = numbers.get(l.requestId)
+    if (n !== undefined) out.set(l.id, n)
+  }
+  return out
+}
+
 /** The trace page with its query (contract §5.1). */
 export function traceUrl(query: Record<string, string>): string {
   return `${APP_BASE_PATH}/vat-tu/truy-xuat?${new URLSearchParams(query).toString()}`
