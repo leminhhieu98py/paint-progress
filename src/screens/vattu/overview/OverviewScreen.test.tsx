@@ -165,6 +165,11 @@ describe('OverviewScreen (VT-DSH-1)', () => {
     expect(within(panel).getByRole('button', { name: /Đỏ.*6 cảnh báo/ })).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: /Cam.*2 cảnh báo/ })).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: /Vàng.*1 cảnh báo/ })).toBeInTheDocument()
+    // Each severity counts its kinds (final review M-2).
+    const red = within(panel).getByRole('button', { name: /Đỏ.*6 cảnh báo/ })
+    expect([...red.querySelectorAll('[data-testid="alert-kind-count"]')].map((c) => c.textContent)).toEqual([
+      'Quá hạn giao hàng: 3', 'Vượt Budget: 1', 'Vượt số lượng mua: 1', 'Batch hết hạn: 1',
+    ])
     const p1 = within(panel).getByRole('button', { name: /Dự án 1 \(P1\).*4/ })
     expect(within(panel).getByRole('button', { name: /Toàn xưởng.*1/ })).toBeInTheDocument()
     await user.click(p1)
