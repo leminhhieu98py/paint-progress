@@ -35,6 +35,8 @@ vi.mock('../../../lib/vattuApi', () => ({
   ...api,
   materialImagePath: (id: string) => `materials/${id}.jpg`,
 }))
+const listEmployees = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/employeesApi', () => ({ listEmployees: (all: boolean) => listEmployees(all) }))
 const resize = vi.hoisted(() => vi.fn())
 vi.mock('../../../lib/vattu/image', () => ({ resizeToJpeg: (b: Blob) => resize(b) }))
 
@@ -303,6 +305,13 @@ describe('assetsSpec (AST-2, CR-8)', () => {
     expect(p.consequences).toEqual(['Thêm vào Nhân lực: MC004541 - Phạm Ngọc Trường'])
   })
 
+  it('creates "<code> - <name>" rather than taking an account when the employee namesake carries another code', async () => {
+    const ctx = makeContext({ people: [person('employee', 'MC1 - Nguyễn A'), person('account', 'Nguyễn A')] })
+    const p = await assetsSpec.preview([row('MC-9', { holderCode: 'MC2', holderName: 'Nguyễn A' })], ctx, null, {})
+    expect(p.lines[0].to).toBe('Đang cấp · MC2 - Nguyễn A')
+    expect(p.consequences).toEqual(['Thêm vào Nhân lực: MC2 - Nguyễn A'])
+  })
+
   it('commits the rows with the project map', async () => {
     api.listVtProjects.mockResolvedValue([project('BAL2')])
     api.importAssets.mockResolvedValue(RESULT)
@@ -323,5 +332,25 @@ describe('importContext', () => {
     expect(ctx).toMatchObject({ today: '2026-12-05', isAdmin: false, assets: ['asset'], requests: ['request'], batches: ['batch'] })
     expect(ctx.budgetLines).toBeUndefined()
     expect(api.listAssets).toHaveBeenCalledTimes(1)
+  })
+
+  it('matches the people of the asset and issue imports against every employee, retired ones included', async () => {
+    listEmployees.mockReset().mockResolvedValue([
+      { id: 'e1', fullName: 'Thợ A', active: true }, { id: 'e2', fullName: 'MC9 - Thợ Nghỉ', active: false },
+    ])
+    const masters = {
+      settings: makeContext().settings, materials: [], projects: [], warehouses: [], locations: [], usageLocations: [],
+      people: [person('employee', 'Thợ A'), person('account', 'Đoàn Linh')],
+    }
+    const ctx = await importContext(masters, true, ['issue_history'], '2026-12-05')
+    expect(listEmployees).toHaveBeenCalledWith(true)
+    expect(ctx.people).toEqual([
+      { kind: 'employee', id: 'e1', name: 'Thợ A', role: null },
+      { kind: 'employee', id: 'e2', name: 'MC9 - Thợ Nghỉ', role: null },
+      masters.people[1],
+    ])
+    listEmployees.mockClear()
+    expect((await importContext(masters, true, ['catalogue'], '2026-12-05')).people).toBe(masters.people)
+    expect(listEmployees).not.toHaveBeenCalled()
   })
 })

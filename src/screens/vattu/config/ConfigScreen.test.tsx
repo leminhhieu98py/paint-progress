@@ -42,6 +42,8 @@ const api = vi.hoisted(() => ({
   vattuSignedUrls: vi.fn(),
 }))
 vi.mock('../../../lib/vattuApi', () => api)
+const listEmployees = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/employeesApi', () => ({ listEmployees: (all: boolean) => listEmployees(all) }))
 
 const tab = (name: string) => userEvent.click(screen.getByRole('tab', { name }))
 const panel = () => document.querySelector('.ant-tabs-tabpane-active') as HTMLElement
@@ -62,6 +64,7 @@ beforeEach(() => {
   api.listAssets.mockResolvedValue([])
   api.listBatches.mockResolvedValue([])
   api.listRequests.mockResolvedValue([])
+  listEmployees.mockReset().mockResolvedValue([])
 })
 afterEach(() => restore())
 
@@ -181,6 +184,7 @@ describe('ConfigScreen (VT-CFG)', () => {
     expect(api.listRequests).toHaveBeenCalledTimes(1)
     expect(api.listBatches).toHaveBeenCalledTimes(1)
     expect(api.listBudgetLines).not.toHaveBeenCalled()
+    expect(listEmployees.mock.calls).toEqual([[true]])
   })
 
   it('lists the import log with what each import did', async () => {
