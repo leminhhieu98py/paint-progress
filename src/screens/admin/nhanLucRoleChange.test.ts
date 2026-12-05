@@ -35,7 +35,7 @@ describe('planRoleChange: Thủ kho (VT-ROLE-1, VT-ROLE-4)', () => {
     expect(confirmation.consequences).toEqual([
       'Nhập kho, cấp phát và nhận hoàn trả vật tư',
       'Không xem được tiến độ sơn và Piping nữa',
-      'Dự án đã gán được giữ lại, không dùng khi là Thủ kho',
+      'Gỡ khỏi các dự án đã gán',
     ])
     const text = JSON.stringify(confirmation)
     expect(text).not.toMatch(/thành GS|ghi được tiến độ ở các dự án|Visitor/)
@@ -69,9 +69,13 @@ describe('planRoleChange: Thủ kho (VT-ROLE-1, VT-ROLE-4)', () => {
     ])
   })
 
-  it('tells the admin a Thủ kho made an employee comes back as the same account', () => {
+  it('tells the admin a Thủ kho made an employee stops recording Vật tư and comes back as the same account', () => {
     const { confirmation } = planRoleChange(row('account:u-kho'), ROWS, PROJECTS, { role: 'employee' })
+    expect(confirmation.consequences).toContain('Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi vật tư')
+    expect(confirmation.consequences).not.toContain('Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ')
     expect(confirmation.consequences).toContain('Đổi lại thành GS, Visitor hoặc Thủ kho là mở lại đúng tài khoản này')
+    expect(planRoleChange(row('account:u-gs'), ROWS, PROJECTS, { role: 'employee' }).confirmation.consequences)
+      .toContain('Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ')
   })
 
   it('keeps the GS and Visitor texts as they were', () => {

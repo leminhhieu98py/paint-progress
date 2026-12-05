@@ -83,8 +83,8 @@ function ProjectList({ user }: { user: GsUser }) {
   // still holds from an assignment made before that -- printing those rows
   // told the admin the account was limited to them (QA F5).
   if (user.role === 'viewer') return <span style={projectTextStyle(user)}>Mọi dự án</span>
-  // A Thủ kho has no project (VT-ROLE-1); memberships kept from an earlier
-  // role are unused while it is one.
+  // A Thủ kho has no project (VT-ROLE-1, R-SKMEM): "-" whatever rows an
+  // account switched before R-SKMEM may still hold.
   if (user.role === 'storekeeper' || user.projects.length === 0) return NONE
   // A restricted membership says how much of the project it sees (item 1c);
   // the common case -- every work -- stays a bare name.
@@ -103,6 +103,11 @@ const projectsText = (user: GsUser) => (user.role === 'viewer'
   : user.role === 'storekeeper'
     ? 'Kho vật tư'
     : user.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án')
+
+/** What a lock stops at once: a Thủ kho records Vật tư, every other account progress. */
+const lockedOut = (user: GsUser | null) => (user?.role === 'storekeeper'
+  ? 'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi vật tư'
+  : 'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ')
 
 /**
  * Nhân lực (NL-01): the GS/Visitor accounts and the employees on one list.
@@ -581,7 +586,7 @@ export function NhanLucScreen() {
         // Each consequence its own item (RUL-01): member policies stop granting
         // on the spot (admin-users lockAccount), an open tablet included.
         consequences={[
-          'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ',
+          lockedOut(offTarget),
           'Dự án và công việc đã gán giữ nguyên cho lần mở khoá',
           'Lịch sử ghi nhận vẫn mang tên người này',
         ]}
@@ -614,7 +619,7 @@ export function NhanLucScreen() {
             : []
         }
         consequences={[
-          'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ',
+          lockedOut(hideTarget),
           'Lịch sử ghi nhận vẫn mang tên người này',
           'Tìm lại bằng Trạng thái «Đã ẩn»',
         ]}

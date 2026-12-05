@@ -949,7 +949,7 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')).toBeInTheDocument()
     // An employee may share a hidden account's name (A1): the error goes.
     await pick('Nhân viên')
-    await waitFor(() => expect(within(dialog).queryByText(/Đã có tài khoản GS\/Visitor tên "người ẩn"/)).toBeNull())
+    await waitFor(() => expect(within(dialog).queryByText(/Đã có tài khoản .* tên "Người Ẩn"/)).toBeNull())
   })
 
   it('refuses a login or a name an account already has', async () => {
@@ -1011,7 +1011,7 @@ describe('NhanLucScreen — Đổi phân quyền, from the Sửa dialog (NL-04, 
     expect(within(dialog).queryByRole('combobox', { name: 'Dự án' })).toBeNull()
     await next(dialog)
     expect(await screen.findByText('Đổi gs1 thành Thủ kho?')).toBeInTheDocument()
-    expect(screen.getByText('Dự án đã gán được giữ lại, không dùng khi là Thủ kho')).toBeInTheDocument()
+    expect(screen.getByText('Gỡ khỏi các dự án đã gán')).toBeInTheDocument()
     expect(screen.queryByText(/ghi được tiến độ ở các dự án này/)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Vẫn đổi' }))
     await waitFor(() => expect(changeRole).toHaveBeenCalledWith({ kind: 'account', id: 'u7', role: 'storekeeper' }))
@@ -1591,11 +1591,15 @@ describe('NhanLucScreen — a Thủ kho in the confirmations (VT-ROLE-1)', () =>
     let dialog = await dialogOf('Khoá tài khoản kho1?')
     expect(within(dialog).getByText('Kho vật tư')).toBeInTheDocument()
     expect(within(dialog).queryByText('chưa gán dự án')).toBeNull()
+    expect(within(dialog).getByText('Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi vật tư')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/ngừng ghi tiến độ/)).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Huỷ' }))
 
     await userEvent.click(within(rowOf('Kho Một')).getByRole('button', { name: 'Ẩn tài khoản' }))
     dialog = await dialogOf('Ẩn tài khoản kho1?')
     expect(within(dialog).getByText('Kho vật tư')).toBeInTheDocument()
+    expect(within(dialog).getByText('Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi vật tư')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/ngừng ghi tiến độ/)).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Huỷ' }))
 
     await userEvent.click(within(rowOf('Kho Một')).getByRole('button', { name: 'Sửa' }))

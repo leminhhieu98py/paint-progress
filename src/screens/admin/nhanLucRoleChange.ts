@@ -32,7 +32,8 @@ export interface RoleChangeValues {
  * password when a hidden account of the same name is re-opened, ruling A1)
  * and a project for a GS. GS/Visitor → Nhân viên locks and hides the account.
  * Visitor → GS names every project the account will write to. Thủ kho
- * (VT-ROLE-1) has its own branch: no project, memberships kept.
+ * (VT-ROLE-1) has its own branch: no project, every membership removed
+ * (R-SKMEM).
  */
 export function planRoleChange(
   row: StaffRow, rows: StaffRow[], projects: ProjectOption[], values: RoleChangeValues,
@@ -91,7 +92,9 @@ export function planRoleChange(
         items: [who],
         consequences: [
           // The same lock as Khoá: the change sets active = false (staff.ts).
-          'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ',
+          leavesStore
+            ? 'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi vật tư'
+            : 'Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ',
           'Lịch sử ghi nhận vẫn mang tên người này',
           'Một nhân viên đang làm cùng tên được thêm vào ô chọn của GS',
           'Đổi lại thành GS, Visitor hoặc Thủ kho là mở lại đúng tài khoản này',
@@ -116,8 +119,8 @@ export function planRoleChange(
       },
     }
   }
-  // Explicit, never the GS fall-through below (VT-ROLE-4): memberships are
-  // kept and unused while a Thủ kho, and none is added.
+  // Explicit, never the GS fall-through below (VT-ROLE-4): a Thủ kho holds no
+  // project, so the Edge Function removes every membership (R-SKMEM).
   if (role === 'storekeeper') {
     return {
       request,
@@ -129,7 +132,7 @@ export function planRoleChange(
         consequences: [
           'Nhập kho, cấp phát và nhận hoàn trả vật tư',
           'Không xem được tiến độ sơn và Piping nữa',
-          'Dự án đã gán được giữ lại, không dùng khi là Thủ kho',
+          'Gỡ khỏi các dự án đã gán',
         ],
       },
     }
