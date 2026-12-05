@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { person } from '../__fixtures__/context'
-import { findHeader, matchEmployeeCode, matchPerson, parseGroup, parseVtQty, parseYesNo, type VtColumn } from './common'
+import {
+  findEmployeeCode, findHeader, findPerson, matchEmployeeCode, matchPerson, parseGroup, parseVtQty, parseYesNo, refuseFuture,
+  type ImportIssue, type VtColumn,
+} from './common'
 
 const COLUMNS: Record<string, VtColumn> = {
   code: { label: 'Mã VTTB', aliases: ['Mã vật tư', 'Mã'], required: true },
@@ -102,5 +105,69 @@ describe('matchPerson', () => {
   it('finds an employee by its "Mã nhân viên" prefix', () => {
     expect(matchEmployeeCode('mc004541', people)?.id).toBe('e:MC004541 - Phạm Ngọc Trường')
     expect(matchEmployeeCode('MC000267', people)).toBeNull()
+  })
+})
+
+describe('findPerson (R-PERSONCODE)', () => {
+  it('does not take an employee kept under a different "<code> - " for a name that carries a code', () => {
+    const people = [person('employee', 'MC111 - Phạm Ngọc Trường')]
+    expect(findPerson('MC222 - Phạm Ngọc Trường', people)).toBeNull()
+    expect(findPerson('Phạm Ngọc Trường', people, 'MC222')).toBeNull()
+    expect(findPerson('MC111 - Phạm Ngọc Trường', people)).toEqual({ person: people[0] })
+    expect(findPerson('Phạm Ngọc Trường', people, 'mc111')).toEqual({ person: people[0] })
+    expect(findPerson('Phạm Ngọc Trường', people)).toEqual({ person: people[0] })
+  })
+
+  it('still takes an employee kept without a code for a name that carries one', () => {
+    const people = [person('employee', 'Phạm Ngọc Trường')]
+    expect(findPerson('MC222 - Phạm Ngọc Trường', people)).toEqual({ person: people[0] })
+    expect(findPerson('Phạm Ngọc Trường', people, 'MC222')).toEqual({ person: people[0] })
+  })
+
+  it('reports a name that matches more than one person, unless exactly one matches in full', () => {
+    const two = [person('employee', 'MC1 - Trần Văn A'), person('employee', 'MC2 - Trần Văn A')]
+    expect(findPerson('Trần Văn A', two)).toEqual({ ambiguous: true })
+    const exact = [person('employee', 'Trần Văn A'), person('employee', 'MC2 - Trần Văn A')]
+    expect(findPerson('trần văn a', exact)).toEqual({ person: exact[0] })
+    const twins = [person('employee', 'Trần Văn A'), { ...person('employee', 'Trần Văn A'), id: 'e:2' }]
+    expect(findPerson('Trần Văn A', twins)).toEqual({ ambiguous: true })
+  })
+
+  it('looks at accounts only when no employee matches', () => {
+    const people = [person('account', 'Lê B'), { ...person('account', 'Lê B'), id: 'a:2' }, person('employee', 'Lê B')]
+    expect(findPerson('Lê B', people)).toEqual({ person: people[2] })
+    expect(findPerson('Lê B', people.slice(0, 2))).toEqual({ ambiguous: true })
+  })
+
+  it('decides employee or account by the name first, then drops another code: no fallback to the account', () => {
+    const people = [person('employee', 'MC1 - Nguyễn A'), person('account', 'Nguyễn A')]
+    expect(findPerson('MC2 - Nguyễn A', people)).toBeNull()
+    expect(findPerson('Nguyễn A', people, 'MC2')).toBeNull()
+    expect(findPerson('Nguyễn A', [people[1]], 'MC2')).toEqual({ person: people[1] })
+  })
+})
+
+describe('findEmployeeCode', () => {
+  it('reports a "Mã nhân viên" that more than one employee carries', () => {
+    const people = [person('employee', 'MC1 - A'), person('employee', 'mc1 - B'), person('employee', 'MC2 - C')]
+    expect(findEmployeeCode('MC1', people)).toEqual({ ambiguous: true })
+    expect(findEmployeeCode('MC2', people)).toEqual({ person: people[2] })
+    expect(findEmployeeCode('MC3', people)).toBeNull()
+  })
+
+  it('with no name, takes the employee whose whole name is the code', () => {
+    const people = [person('employee', 'MC7'), person('employee', 'MC8 - D')]
+    expect(findEmployeeCode('mc7', people, null)).toEqual({ person: people[0] })
+    expect(findEmployeeCode('MC7', people, 'Tên')).toBeNull()
+  })
+})
+
+describe('refuseFuture', () => {
+  it('refuses a day after today with the server\'s words, and lets today and blanks through', () => {
+    const errors: ImportIssue[] = []
+    expect(refuseFuture('2026-12-06', 'Ngày nhận', '2026-12-05', 4, errors)).toBe(false)
+    expect(refuseFuture('2026-12-05', 'Ngày nhận', '2026-12-05', 5, errors)).toBe(true)
+    expect(refuseFuture(null, 'Ngày nhận', '2026-12-05', 6, errors)).toBe(true)
+    expect(errors).toEqual([{ row: 4, message: 'Ngày nhận: Không nhập được ngày trong tương lai (06/12/2026)' }])
   })
 })

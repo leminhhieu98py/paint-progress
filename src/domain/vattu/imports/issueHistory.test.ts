@@ -79,3 +79,25 @@ describe('previewPeople', () => {
     expect(p.toCreate).toEqual(['Phạm Văn Phi'])
   })
 })
+
+describe('parseIssueHistory dates and people', () => {
+  it('refuses an issue dated after today', () => {
+    const rows = [H, [...FACT_CAP_PHAT.rows[1]]]
+    rows[1][1] = '06/12/2026'
+    expect(parseIssueHistory(wb(rows), ctx).errors).toEqual([
+      { row: 2, message: 'Ngaycapphat: Không nhập được ngày trong tương lai (06/12/2026)' },
+    ])
+  })
+
+  it('refuses a name that matches more than one person, as the server does', () => {
+    const people = [person('employee', 'MC1 - Trần Thanh Sơn'), person('employee', 'MC2 - Trần Thanh Sơn')]
+    const r = parseIssueHistory(wb([H, FACT_CAP_PHAT.rows[1]]), { ...ctx, people })
+    expect(r.rows).toEqual([])
+    expect(r.errors).toEqual([{ row: 2, message: 'tên "Trần Thanh Sơn" khớp nhiều người' }])
+  })
+
+  it('previews a "<code> - Name" as new when the only namesake carries another code (R-PERSONCODE)', () => {
+    const people = [person('employee', 'MC1 - Trần Thanh Sơn')]
+    expect(previewPeople(['MC2 - Trần Thanh Sơn'], people).toCreate).toEqual(['MC2 - Trần Thanh Sơn'])
+  })
+})
