@@ -419,3 +419,55 @@ Never commit any of these values.
 - `0042_piping_column_kind.sql` — Piping Rv9: `piping_spool_columns.kind` (`'text'` / `'number'`, default `'text'`,
   named check `piping_spool_columns_kind_check`); existing columns become `'text'`. Apply before deploying the 2.2.0
   app: it selects `kind` on every Piping page.
+
+## Vật tư alert email (`vt-digest`)
+
+Every morning at 07:00 Vietnam time (00:00 UTC; pg_cron on Supabase runs in UTC) the job `vt-digest` (0049) calls
+`vt_digest_call()`, which POSTs to the `vt-digest` Edge Function with a shared secret. The function emails the
+active addresses of Cấu hình > Email cảnh báo through [Resend](https://resend.com): expired and expiring batches,
+then the count of every other alert. It sends nothing when the switch is off, nobody is listed or there is nothing
+to report. Until every step below is done it answers "not configured", Cấu hình shows **Chưa cấu hình**, and
+nothing else in the app changes (MAIL-2).
+
+Do every step once per environment (dev and prod each have their own key, secret and Vault entries; never reuse a
+prod value on dev). Never commit any of these values, and keep them out of chat and tickets.
+
+1. **Resend.** Create an account, add the company's sending domain under Domains and publish the DNS records it
+   lists until the domain shows *Verified*. Without a verified domain Resend refuses to send to anyone but the
+   account owner. Then API Keys → Create, permission *Sending access*, restricted to that domain.
+2. **Function secrets.** `VT_DIGEST_SECRET` is any long random string; it is checked against the Vault entry of
+   step 4, so keep it at hand until then. `VT_APP_URL` (optional) is the app's address; the email links to
+   `<VT_APP_URL>/vat-tu` and has no link without it. `ADMIN_APP_ORIGIN` is already set for `admin-users` and is
+   shared by every function.
+   ```bash
+   VT_DIGEST_SECRET="$(openssl rand -hex 32)"   # also needed in step 4; the CLI never shows it again
+   npx supabase secrets set --project-ref <ref> \
+     RESEND_API_KEY="<resend api key>" \
+     VT_DIGEST_FROM="Vật tư <canh-bao@your-verified-domain.vn>" \
+     VT_DIGEST_SECRET="$VT_DIGEST_SECRET" \
+     VT_APP_URL="https://<deployed-domain>"
+   npx supabase secrets list --project-ref <ref>   # names and digests only, never the values
+   ```
+3. **Deploy.** `npx supabase functions deploy vt-digest --no-verify-jwt --project-ref <ref>`.
+   `--no-verify-jwt` matches `[functions.vt-digest] verify_jwt = false` in `config.toml`: pg_cron has no user
+   JWT, so the function checks every call itself (the secret header, or an active admin's JWT; else 403).
+4. **Vault** (Dashboard → SQL editor), with the same secret as step 2:
+   ```sql
+   select vault.create_secret('https://<ref>.supabase.co/functions/v1/vt-digest', 'vt_digest_url');
+   select vault.create_secret('<VT_DIGEST_SECRET>', 'vt_digest_secret');
+   ```
+   To rotate: set a new `VT_DIGEST_SECRET` (step 2), then
+   `select vault.update_secret((select id from vault.secrets where name = 'vt_digest_secret'), '<new>');`.
+5. **pg_cron and pg_net.** 0049 enables both. If `db push` printed `0049: pg_cron not enabled` or
+   `pg_net not enabled`, enable them under Database → Extensions, then run section 3 of
+   `0049_vattu_digest_cron.sql` (the `do $$ … cron.schedule …` block) in the SQL editor. Check with
+   `select jobname, schedule, command, active from cron.job where jobname = 'vt-digest';`
+   (one row, `0 0 * * *`, `select public.vt_digest_call()`).
+6. **Test.**
+   - Cấu hình > Email cảnh báo shows **Đã cấu hình** (else the (?) names the missing secrets). Add an address and
+     press **Gửi thử**: it sends now, whatever the switch says and even with no alert ("Không có cảnh báo").
+   - The scheduled path: `select public.vt_digest_call();` in the SQL editor sends exactly what 07:00 would (it
+     respects the switch and the "nothing to report" rule). Its answer lands in
+     `select status_code, content from net._http_response order by created desc limit 5;` — 200 with
+     `{"sent":true,…}` or the reason it did not send; 403 means the Vault secret and `VT_DIGEST_SECRET` differ.
+   - Function logs: Dashboard → Edge Functions → `vt-digest` → Logs.

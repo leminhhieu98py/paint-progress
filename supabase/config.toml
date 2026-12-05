@@ -411,6 +411,13 @@ deno_version = 2
 [functions.admin-users]
 verify_jwt = true
 
+# vt-digest (Vật tư morning alert email) is called by pg_cron through pg_net,
+# which has no user JWT, so the gateway check is off. The function checks
+# every call itself: the shared secret header (x-vt-digest-secret =
+# VT_DIGEST_SECRET) or the JWT of an active admin, else 403 (spec B44).
+[functions.vt-digest]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
