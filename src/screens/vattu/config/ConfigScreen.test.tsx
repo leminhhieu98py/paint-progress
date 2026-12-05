@@ -7,7 +7,7 @@ import { addDays, vtToday } from '../../../domain/vattu/dates'
 import type { AuditEntry, ImportLogEntry, Location, Settings, UsageLocation } from '../../../domain/vattu/types'
 import { COPYRIGHT } from '../../../test/copy'
 import { renderApp } from '../../../test/renderApp'
-import { chooseOption } from '../../../test/select'
+import { chooseOption, optionTitles } from '../../../test/select'
 import { setViewport } from '../../../test/viewport'
 import { ConfigScreen } from './ConfigScreen'
 
@@ -237,17 +237,24 @@ describe('ConfigScreen (VT-CFG)', () => {
       id: 'a1', tableName: 'vt_materials', rowId: 'm1', op: 'UPDATE', oldRow: { name: 'Sơn', unit_price: null, updated_at: 'x' },
       newRow: { name: 'Sơn lót', unit_price: 12000, updated_at: 'y' }, actorId: 'a:Đoàn Linh', actorName: 'Đoàn Linh', at: '2026-12-05T01:00:00Z',
     }
-    api.listAuditLog.mockResolvedValue([entry])
+    const moved: AuditEntry = {
+      id: 'a2', tableName: 'vt_movements', rowId: 'mv1', op: 'UPDATE', oldRow: { warehouse_id: 'w:KXDVTH', cancelled: false },
+      newRow: { warehouse_id: 'w:Kho CAM 1', cancelled: true }, actorId: 'p-old', actorName: 'Thủ kho cũ', at: '2026-12-04T01:00:00Z',
+    }
+    api.listAuditLog.mockResolvedValue([entry, moved])
     renderApp(<ConfigScreen />)
     await tab('Nhật ký thay đổi')
     const today = vtToday()
     await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledWith({ from: addDays(today, -29), to: today }))
     expect(await within(panel()).findByText('Tên: Sơn → Sơn lót; Đơn giá: - → 12.000')).toBeInTheDocument()
+    expect(within(panel()).getByText('Kho: KXDVTH → Kho CAM 1; Đã huỷ: Không → Có')).toBeInTheDocument()
     await chooseOption('Bảng', 'Danh mục', panel())
     await waitFor(() => expect(api.listAuditLog).toHaveBeenLastCalledWith({ table: 'vt_materials', from: addDays(today, -29), to: today }))
     await chooseOption('Người thay đổi', 'Đoàn Linh', panel())
     await waitFor(() => expect(api.listAuditLog).toHaveBeenLastCalledWith({
       table: 'vt_materials', actorId: 'a:Đoàn Linh', from: addDays(today, -29), to: today,
     }))
+    // A person no longer among the accounts is still offered, from the log.
+    expect(await optionTitles('Người thay đổi', panel())).toEqual(['Tất cả người', 'Đoàn Linh', 'Thủ kho cũ'])
   })
 })

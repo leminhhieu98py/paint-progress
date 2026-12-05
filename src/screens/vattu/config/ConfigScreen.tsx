@@ -1,5 +1,5 @@
 import { Tabs } from 'antd'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
 import { reorder, saveUsageLocation } from '../../../lib/vattuApi'
 import { VtPage } from '../components/VtPage'
@@ -23,6 +23,18 @@ export function ConfigScreen() {
   const masters = useVtMasters()
   const [importVersion, setImportVersion] = useState(0)
   const data = masters.data
+  // The audit log says a linked row by its code or name.
+  const names = useMemo(() => {
+    const out = new Map<string, string>()
+    if (data === null) return out
+    for (const m of data.materials) out.set(m.id, m.code)
+    for (const p of data.projects) out.set(p.id, `${p.name} (${p.code})`)
+    for (const w of data.warehouses) out.set(w.id, w.name)
+    for (const l of data.locations) out.set(l.id, l.name)
+    for (const u of data.usageLocations) out.set(u.id, u.name)
+    for (const p of data.people) out.set(p.id, p.name)
+    return out
+  }, [data])
 
   if (!can('config')) {
     return <VtPage title="Cấu hình"><EmptyState title="Chỉ admin xem được Cấu hình" /></VtPage>
@@ -84,7 +96,7 @@ export function ConfigScreen() {
             ),
           },
           { key: 'import-log', label: 'Lịch sử import', children: <ImportLogSection version={importVersion} /> },
-          { key: 'audit', label: 'Nhật ký thay đổi', children: <AuditLogSection people={data.people} /> },
+          { key: 'audit', label: 'Nhật ký thay đổi', children: <AuditLogSection people={data.people} names={names} /> },
         ]}
       />
     </VtPage>

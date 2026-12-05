@@ -20,15 +20,22 @@ const OP_LABEL = { INSERT: 'Thêm', UPDATE: 'Sửa' } as const
 /**
  * Nhật ký thay đổi (VT-AUD): every insert and update of the Vật tư tables,
  * newest first, filtered on the server by table, person and days (the last
- * 30 days at first); each filter applies as it changes.
+ * 30 days at first); each filter applies as it changes. The people to
+ * filter by are the accounts and whoever the log has shown (a locked or
+ * removed account included); linked rows are said by `names`.
  */
-export function AuditLogSection({ people }: { people: readonly Person[] }) {
+export function AuditLogSection({ people, names }: {
+  people: readonly Person[]
+  /** A linked row's code or name, by id (materials, projects, places, people). */
+  names: ReadonlyMap<string, string>
+}) {
   const today = vtToday()
   const [table, setTable] = useState<string | null>(null)
   const [actorId, setActorId] = useState<string | null>(null)
   const [range, setRange] = useState<{ from: DayKey; to: DayKey } | null>({ from: addDays(today, -29), to: today })
   const [result, setResult] = useState<{ key: string; rows: AuditEntry[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [seenActors, setSeenActors] = useState<ReadonlyMap<string, string>>(new Map())
   const key = `${table}|${actorId}|${range?.from}|${range?.to}`
   const rows = result?.key === key ? result.rows : null
   const pagination = useTablePagination(rows?.length ?? 0, key)
@@ -44,6 +51,11 @@ export function AuditLogSection({ people }: { people: readonly Person[] }) {
         if (!live) return
         setError(null)
         setResult({ key, rows: list })
+        setSeenActors((seen) => {
+          const next = new Map(seen)
+          for (const r of list) if (r.actorId !== null && !next.has(r.actorId)) next.set(r.actorId, r.actorName ?? r.actorId)
+          return next.size === seen.size ? seen : next
+        })
       },
       (e: unknown) => { if (live) setError((e as Error).message) },
     )
@@ -52,10 +64,11 @@ export function AuditLogSection({ people }: { people: readonly Person[] }) {
     }
   }, [key, table, actorId, range])
 
-  const accounts = useMemo(
-    () => people.filter((p) => p.kind === 'account').sort((a, b) => compareVt(a.name, b.name)),
-    [people],
-  )
+  const actors = useMemo(() => {
+    const all = new Map(seenActors)
+    for (const p of people) if (p.kind === 'account') all.set(p.id, p.name)
+    return [...all].map(([id, name]) => ({ id, name })).sort((a, b) => compareVt(a.name, b.name))
+  }, [people, seenActors])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space.md }}>
@@ -73,7 +86,7 @@ export function AuditLogSection({ people }: { people: readonly Person[] }) {
           {...searchSelectProps}
           value={actorId ?? ALL}
           onChange={(v) => setActorId(v === ALL ? null : v)}
-          options={[{ value: ALL, label: 'Tất cả người' }, ...accounts.map((p) => ({ value: p.id, label: p.name }))]}
+          options={[{ value: ALL, label: 'Tất cả người' }, ...actors.map((p) => ({ value: p.id, label: p.name }))]}
           style={{ width: 200 }}
         />
         <DatePicker.RangePicker
@@ -98,7 +111,7 @@ export function AuditLogSection({ people }: { people: readonly Person[] }) {
                   { header: 'Bảng', value: (r) => TABLE_LABEL.get(r.tableName) ?? r.tableName, width: 18 },
                   { header: 'Thao tác', value: (r) => OP_LABEL[r.op] },
                   { header: 'Người', value: (r) => r.actorName, width: 24 },
-                  { header: 'Thay đổi', value: (r) => auditChangeText(r), width: 60 },
+                  { header: 'Thay đổi', value: (r) => auditChangeText(r, names), width: 60 },
                 ],
               })
             }}
@@ -125,7 +138,7 @@ export function AuditLogSection({ people }: { people: readonly Person[] }) {
                 render: (op: AuditEntry['op']) => <StatusPill tone={op === 'INSERT' ? 'ok' : 'info'}>{OP_LABEL[op]}</StatusPill>,
               },
               { title: 'Người', dataIndex: 'actorName', render: (v: string | null) => v ?? MISSING },
-              { title: 'Thay đổi', key: 'change', render: (_v, r) => <span style={{ whiteSpace: 'normal' }}>{auditChangeText(r)}</span> },
+              { title: 'Thay đổi', key: 'change', render: (_v, r) => <span style={{ whiteSpace: 'normal' }}>{auditChangeText(r, names)}</span> },
             ]}
           />
         )}
