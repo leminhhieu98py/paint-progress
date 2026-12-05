@@ -26,7 +26,8 @@ import type { AssetImportRow, VtWorkbook } from './types'
  * Tài sản import (AST-2, C11, CR-8, CR-10): Linh's DIM_MMTB register. A
  * "Dự án" naming a warehouse (KXDVTH…) puts the asset in stock there; any
  * other value is a project code (unknown ones go to the "Mã dự án lạ" step).
- * A filled "Ngày trả" means returned to stock; otherwise the asset is issued
+ * A "Ngày trả" up to today means returned to stock; one after today is the
+ * return due date of a still-issued asset (R-MMTBDUE). Otherwise the asset is issued
  * to "Mã nhân viên" / "Tên người nhận" -- which the server matches, or (admin
  * only) creates. A storekeeper cannot create people, so for one the holder of
  * an issued asset must already exist. Existing Mã quản lý are skipped.
@@ -94,7 +95,9 @@ export function parseAssets(wb: VtWorkbook, ctx: VtImportContext): VtParseResult
     const code = nfcText(at(index.code))
     const m = code === null ? null : checkMaterial(code, null, materials, row, errors)
     const receivedOn = readDay(at(index.receivedOn), C.receivedOn.label, row, errors)
-    const returnedOn = readDay(at(index.returnedOn), C.returnedOn.label, row, errors)
+    const returnDay = readDay(at(index.returnedOn), C.returnedOn.label, row, errors)
+    const returnedOn = returnDay && returnDay > ctx.today ? null : returnDay
+    const returnDueOn = returnDay && returnDay > ctx.today ? returnDay : null
     const projectText = nfcText(at(index.project))
     const kx = projectText === null ? undefined : warehouses.get(codeKey(projectText))
     const place = nfcText(at(index.place))
@@ -130,6 +133,7 @@ export function parseAssets(wb: VtWorkbook, ctx: VtImportContext): VtParseResult
       kxWarehouseId: kx?.id ?? null,
       receivedOn,
       returnedOn,
+      returnDueOn,
       holderCode,
       holderName,
       placeWarehouseId: place === null ? null : (warehouses.get(codeKey(place))?.id ?? null),

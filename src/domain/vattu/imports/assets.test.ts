@@ -16,7 +16,7 @@ const ctx = makeContext({
 function asset(mgmtCode: string): Asset {
   return {
     id: `a:${mgmtCode}`, mgmtCode, materialId: null, name: 'x', fullName: null, model: null, maker: null, unit: null, team: null, dept: null,
-    remark: null, status: 'in_stock', warehouseId: 'w:KXDVTH', locationId: null, holder: null, projectId: null, deliveryId: null, active: true,
+    remark: null, status: 'in_stock', warehouseId: 'w:KXDVTH', locationId: null, holder: null, projectId: null, deliveryId: null, returnDueOn: null, active: true,
     createdAt: '', createdByName: null, updatedAt: '', updatedByName: null,
   }
 }
@@ -41,7 +41,8 @@ describe('parseAssets', () => {
       projectCode: null,
       kxWarehouseId: 'w:KXDVTH',
       receivedOn: '2026-03-03',
-      returnedOn: '2027-03-31',
+      returnedOn: null,
+      returnDueOn: '2027-03-31',
       holderCode: 'MC004541',
       holderName: 'Phạm Ngọc Trường',
       placeWarehouseId: null,
@@ -51,15 +52,23 @@ describe('parseAssets', () => {
 
   it('leaves a returned asset\'s place to the KXDVTH fallback unless it names a warehouse', () => {
     const r = parseAssets(wb(), ctx)
-    expect(r.rows[1]).toMatchObject({ mgmtCode: 'MC-05-1-024', returnedOn: '2027-03-31', placeWarehouseId: null })
+    expect(r.rows[4]).toMatchObject({ mgmtCode: 'MC-05-5-2758', returnedOn: '2026-08-31', returnDueOn: null, placeWarehouseId: null })
     const rows = DIM_MMTB.rows.map((x) => [...x])
-    rows[2][24] = 'kho cam 1'
-    expect(parseAssets(wb(rows), ctx).rows[1].placeWarehouseId).toBe('w:Kho CAM 1')
+    rows[5][24] = 'kho cam 1'
+    expect(parseAssets(wb(rows), ctx).rows[4].placeWarehouseId).toBe('w:Kho CAM 1')
+  })
+
+  it('reads a Ngày trả after today as a due date: the asset stays issued (R-MMTBDUE); today counts as returned', () => {
+    const r = parseAssets(wb(), ctx)
+    expect(r.rows[1]).toMatchObject({ mgmtCode: 'MC-05-1-024', returnedOn: null, returnDueOn: '2027-03-31' })
+    const rows = DIM_MMTB.rows.map((x) => [...x])
+    rows[2][16] = '05/12/2026'
+    expect(parseAssets(wb(rows), ctx).rows[1]).toMatchObject({ returnedOn: '2026-12-05', returnDueOn: null })
   })
 
   it('keeps the holder code and name of an issued asset, a blank Mã VTTB as no material, and a receipt time as its day', () => {
     const r = parseAssets(wb(), ctx)
-    expect(r.rows[2]).toMatchObject({ mgmtCode: 'MC-03-02-0098', materialId: null, returnedOn: null, holderCode: 'MC004541', holderName: 'Phạm Ngọc Trường' })
+    expect(r.rows[2]).toMatchObject({ mgmtCode: 'MC-03-02-0098', materialId: null, returnedOn: null, returnDueOn: null, holderCode: 'MC004541', holderName: 'Phạm Ngọc Trường' })
     expect(r.rows[3]).toMatchObject({ materialId: null, receivedOn: '2026-06-29' })
   })
 
@@ -90,7 +99,9 @@ describe('parseAssets', () => {
 
   it('for a storekeeper, an issued asset\'s holder must already be in Nhân lực (CR-8)', () => {
     const keeper = { ...ctx, isAdmin: false }
-    expect(parseAssets(wb(), keeper).errors).toEqual([{ row: 4, message: 'người Phạm Ngọc Trường chưa có trong Nhân lực' }])
+    const missing = 'người Phạm Ngọc Trường chưa có trong Nhân lực'
+    // Rows 3, 5 and 7 carry a future Ngày trả: still issued, so their holder counts too.
+    expect(parseAssets(wb(), keeper).errors).toEqual([3, 4, 5, 7].map((row) => ({ row, message: missing })))
     const byCode = { ...keeper, people: [person('employee', 'MC004541 - P. N. Trường')] }
     expect(parseAssets(wb(), byCode).errors).toEqual([])
     const byName = { ...keeper, people: [person('account', 'Phạm Ngọc Trường')] }

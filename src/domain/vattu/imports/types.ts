@@ -139,7 +139,10 @@ export interface AssetImportRow {
   /** "Dự án" naming a warehouse (KX…): the asset is in stock there. */
   kxWarehouseId: string | null
   receivedOn: DayKey | null
+  /** "Ngày trả" up to today: returned to stock. */
   returnedOn: DayKey | null
+  /** "Ngày trả" after today: a due date, the asset stays issued (R-MMTBDUE). */
+  returnDueOn: DayKey | null
   holderCode: string | null
   holderName: string | null
   /** "Vị trí sử dụng/lưu kho" naming a warehouse; null = the server's KXDVTH fallback. */

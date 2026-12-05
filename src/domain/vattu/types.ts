@@ -207,6 +207,8 @@ export interface Asset extends Stamped {
   holder: PersonRef | null
   projectId: string | null
   deliveryId: string | null
+  /** "Hạn trả" of an issued asset from the DIM_MMTB import (R-MMTBDUE). */
+  returnDueOn: DayKey | null
   active: boolean
 }
 
