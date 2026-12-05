@@ -151,35 +151,38 @@ export function ReceiveScreen() {
         )}
 
         {writer && selected !== null && m !== null && (
-          <SectionCard title="Giao hàng">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg }}>
-              <DeliveryFields
-                value={shownDraft}
-                onChange={(d) => {
-                  setFormError(null)
-                  setDraft(d)
-                }}
-                warehouses={m.warehouses}
-                integer={integer}
-                unit={selected.material?.unit ?? ''}
-                today={today}
-              />
-              {formError !== null && <Alert type="error" showIcon message={formError} />}
-              <div
-                style={phone ? {
-                  position: 'sticky',
-                  bottom: FIELD_TAB_BAR_SPACE,
-                  zIndex: 2,
-                  margin: `0 -${space.xl}px`,
-                  padding: `${space.md}px ${space.xl}px`,
-                  background: palette.bgContainer,
-                  borderTop: `1px solid ${palette.borderSplit}`,
-                } : undefined}
-              >
-                <Button type="primary" block loading={saving} onClick={() => void submit()}>Ghi nhận giao hàng</Button>
+          <>
+            <SectionCard title="Giao hàng">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg }}>
+                <DeliveryFields
+                  value={shownDraft}
+                  onChange={(d) => {
+                    setFormError(null)
+                    setDraft(d)
+                  }}
+                  warehouses={m.warehouses}
+                  integer={integer}
+                  unit={selected.material?.unit ?? ''}
+                  today={today}
+                />
+                {formError !== null && <Alert type="error" showIcon message={formError} />}
               </div>
+            </SectionCard>
+            {/* Outside the card, whose overflow clips: on a phone the bar sticks above the bottom bar, edge to edge (VtPage's gutter). */}
+            <div
+              style={phone ? {
+                position: 'sticky',
+                bottom: FIELD_TAB_BAR_SPACE,
+                zIndex: 2,
+                margin: `0 -${space.lg}px`,
+                padding: `${space.md}px ${space.lg}px`,
+                background: palette.bgContainer,
+                borderTop: `1px solid ${palette.borderSplit}`,
+              } : undefined}
+            >
+              <Button type="primary" block loading={saving} onClick={() => void submit()}>Ghi nhận giao hàng</Button>
             </div>
-          </SectionCard>
+          </>
         )}
 
         <SectionCard title="Giao hàng gần đây">
@@ -220,7 +223,6 @@ function LineCard({ row, onPick }: { row: LineRow; onPick: () => void }) {
   return (
     <button
       type="button"
-      aria-label={`${code} · ${name} · ${row.request.number}`}
       onClick={onPick}
       style={{
         width: '100%',

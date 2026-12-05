@@ -100,6 +100,10 @@ describe.each([['phone', 390], ['desktop', 1280]] as const)('ReceiveScreen on a 
     await pickLine(/VT01/)
     const action = screen.getByRole('button', { name: 'Ghi nhận giao hàng' }).parentElement as HTMLElement
     expect(action.style.position).toBe(width < 768 ? 'sticky' : '')
+    // Sticky only sticks when nothing between the bar and the window clips it.
+    for (let el = action.parentElement; el !== null; el = el.parentElement) {
+      expect(el.style.overflow).not.toBe('hidden')
+    }
     expectOneHeight(document.body)
   })
 })
