@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { material, project, SETTINGS } from '../../../domain/vattu/__fixtures__/context'
 import type { BudgetLine, ProjectFigures } from '../../../domain/vattu/types'
+import type { MonthlyFigures } from '../../../lib/vattuApi'
 import {
-  budgetAlerts, budgetTotals, buildBudgetRows, DEFAULT_BUDGET_FILTERS, topUsed, trendMonths, trendPoints,
+  budgetAlerts, budgetTotals, buildBudgetRows, DEFAULT_BUDGET_FILTERS, topUsed, trendPoints, trendRange,
   type BudgetFilters,
 } from './budgetRows'
 
@@ -98,6 +99,44 @@ describe('buildBudgetRows', () => {
   })
 })
 
+describe('per-pair formulas (§4 per project and material)', () => {
+  // The reviewer's example: P1 B=10 R=15, P2 B=10 R=0, P3 no line R=5.
+  const P3 = project('P3', { name: 'Dự án 3' })
+  const PAIRS = [
+    fig('p:P1', 'm:VT002', { budget: 10, requested: 15 }),
+    fig('p:P2', 'm:VT002', { budget: 10, requested: 0 }),
+    fig('p:P3', 'm:VT002', { requested: 5 }),
+  ]
+  const build = (view: BudgetFilters['view']) => buildBudgetRows({
+    filters: { ...DEFAULT_BUDGET_FILTERS, view },
+    figures: PAIRS,
+    lines: [],
+    materials: MATERIALS,
+    projects: [...PROJECTS, P3],
+    stock: STOCK,
+    alerts: [],
+  })
+
+  it('sums Nhu cầu mua thêm and Budget còn lại over the pairs in Toàn xưởng', () => {
+    const [son] = build('workshop')
+    expect(son.calc.needToBuy).toBe(10)
+    // P3 has no budget line: it is left out of Budget còn lại.
+    expect(son.calc.budgetLeft).toBe(5)
+    expect(son.calc.budget).toBe(20)
+    expect(son.calc.requested).toBe(20)
+    expect(son.calc.pctRequested).toBeCloseTo(1)
+  })
+
+  it('totals the strip the same in both views', () => {
+    for (const view of ['workshop', 'project'] as const) {
+      const t = budgetTotals(build(view))
+      expect(t.mode).toBe('qty')
+      expect(t.needToBuy).toBe(10)
+      expect(t.budgetLeft).toBe(5)
+    }
+  })
+})
+
 describe('budgetTotals', () => {
   it('totals values and leaves unpriced materials out, counted (B38)', () => {
     const t = budgetTotals(rows())
@@ -141,28 +180,32 @@ describe('topUsed', () => {
   })
 })
 
-describe('trendMonths and trendPoints', () => {
-  it('takes the 12 months to today without a range, and clips a range to its days', () => {
-    const all = trendMonths(null, null, '2026-12-05')
-    expect(all).toHaveLength(12)
-    expect(all[0]).toEqual({ month: '2026-01', from: '2026-01-01', to: '2026-01-31' })
-    expect(all[11]).toEqual({ month: '2026-12', from: '2026-12-01', to: '2026-12-05' })
-    expect(trendMonths('2026-02-10', '2026-03-15', '2026-12-05')).toEqual([
-      { month: '2026-02', from: '2026-02-10', to: '2026-02-28' },
-      { month: '2026-03', from: '2026-03-01', to: '2026-03-15' },
-    ])
+describe('trendRange and trendPoints', () => {
+  it('takes the 12 months to today without a range, and a range as it is', () => {
+    expect(trendRange(null, null, '2026-12-05')).toEqual({
+      from: '2026-01-01', to: '2026-12-05',
+      months: ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'],
+    })
+    expect(trendRange('2026-02-10', '2026-03-15', '2026-12-05')).toEqual({ from: '2026-02-10', to: '2026-03-15', months: ['2026-02', '2026-03'] })
+    expect(trendRange(null, '2025-03-15', '2026-12-05').from).toBe('2024-04-01')
   })
 
-  it('sums the net use and the requests of the shown pairs per month', () => {
+  it('sums the net use and the requests of the shown pairs per month, months without data at 0', () => {
     const shown = rows({ view: 'project', projectId: 'p:P1' })
+    const month = (m: string, projectId: string, materialId: string, over: Partial<MonthlyFigures>): MonthlyFigures => ({
+      month: `${m}-01`, projectId, materialId, requested: 0, delivered: 0, putAway: 0, issued: 0, returned: 0, returnedGood: 0, ...over,
+    })
     const points = trendPoints(
       [
-        { month: '2026-11', figures: [fig('p:P1', 'm:VT002', { issued: 3, returnedGood: 1, requested: 2 }), fig('p:P2', 'm:VT002', { issued: 50 })] },
-        { month: '2026-12', figures: [fig('p:P1', 'm:VT001', { requested: 4 })] },
+        month('2026-11', 'p:P1', 'm:VT002', { issued: 3, returnedGood: 1, requested: 2 }),
+        month('2026-11', 'p:P2', 'm:VT002', { issued: 50 }),
+        month('2026-12', 'p:P1', 'm:VT001', { requested: 4 }),
       ],
+      ['2026-10', '2026-11', '2026-12'],
       shown,
     )
     expect(points).toEqual([
+      { month: '2026-10', used: 0, requested: 0 },
       { month: '2026-11', used: 200, requested: 200 },
       { month: '2026-12', used: 0, requested: 40 },
     ])

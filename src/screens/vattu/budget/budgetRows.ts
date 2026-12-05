@@ -1,11 +1,12 @@
 import { computeVtAlerts, VT_ALERT_META, type VtAlert, type VtAlertKind } from '../../../domain/vattu/alerts'
 import { calcRow, netUsed, sumFigures, type CalcRow } from '../../../domain/vattu/calc'
-import { addDays, monthKeys } from '../../../domain/vattu/dates'
-import { formatMoney, GROUP_LABEL } from '../../../domain/vattu/format'
+import { monthKey, monthKeys } from '../../../domain/vattu/dates'
+import { GROUP_LABEL } from '../../../domain/vattu/format'
 import type {
   BudgetLine, DayKey, Material, MaterialGroup, ProjectFigures, ProjectPhase, Settings, VtProject,
 } from '../../../domain/vattu/types'
 import type { VtExportColumn } from '../../../lib/vattu/export'
+import type { MonthlyFigures } from '../../../lib/vattuApi'
 import { matchesSearch } from '../../../lib/search'
 import { compareVt } from '../components/vtCompare'
 
@@ -100,6 +101,23 @@ export function budgetAlerts(i: {
   return i.stock === null ? alerts.filter((a) => a.kind !== 'below_threshold') : alerts
 }
 
+/**
+ * A Toàn xưởng row's §4 figures: each project-and-material pair computed on
+ * its own, then summed -- Nhu cầu mua thêm is Σ max(B − R, 0) and Budget còn
+ * lại sums only the pairs with a budget line, so one project's surplus never
+ * hides another's need. The percentages are of the summed quantities.
+ */
+function sumCalc(figures: Figures, pairs: readonly CalcRow[]): CalcRow {
+  const total = calcRow(figures)
+  const budgeted = pairs.filter((c) => c.budgetLeft !== null)
+  return {
+    ...total,
+    budgetLeft: budgeted.length === 0 ? null : round2(budgeted.reduce((s, c) => s + (c.budgetLeft ?? 0), 0)),
+    projectStock: round2(pairs.reduce((s, c) => s + c.projectStock, 0)),
+    needToBuy: round2(pairs.reduce((s, c) => s + c.needToBuy, 0)),
+  }
+}
+
 function push<T>(map: Map<string, T[]>, key: string, item: T): void {
   const list = map.get(key)
   if (list) list.push(item)
@@ -177,7 +195,7 @@ export function buildBudgetRows(i: {
         project: null,
         material: materials.get(materialId) as Material,
         figures,
-        calc: calcRow(figures),
+        calc: sumCalc(figures, list.map((x) => calcRow(x))),
         line: null,
         workshopStock: i.stock === null ? null : (i.stock.get(materialId) ?? 0),
         alerts: [...pairs.flatMap((k) => pairAlerts.get(k) ?? []), ...own],
@@ -225,7 +243,10 @@ export interface BudgetTotals {
   belowThreshold: number
 }
 
-/** The dashboard strip's figures (BUD-2) over the rows shown. */
+/**
+ * The dashboard strip's figures (BUD-2) over the rows shown. A Toàn xưởng
+ * row already sums its pairs (`sumCalc`), so both views total the same.
+ */
 export function budgetTotals(rows: readonly BudgetRow[]): BudgetTotals {
   const mode = measureMode(rows)
   const sum = (pick: (r: BudgetRow) => number) => round2(rows.reduce((s, r) => s + measure(pick(r), r.material, mode), 0))
@@ -287,26 +308,18 @@ export function topUsed(rows: readonly BudgetRow[], n = 10): TopItem[] {
     .slice(0, n)
 }
 
-/** One month of the trends: its key and the days of the time filter it covers. */
-export interface TrendMonth {
-  month: string
+/** What the trends read: a day range and its months (`YYYY-MM`). */
+export interface TrendRange {
   from: DayKey
   to: DayKey
-}
-
-/** The last day of `YYYY-MM`. */
-function monthEnd(month: string): DayKey {
-  const [y, m] = month.split('-').map(Number)
-  const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
-  return addDays(next, -1)
+  months: string[]
 }
 
 /**
- * The months the trends show: those of the time filter, its first and last
- * clipped to its days; without an end, up to today; without a start, the
- * twelve months up to the end.
+ * The trends' range: the time filter's; without an end, up to today;
+ * without a start, from the first day of the twelfth month back from the end.
  */
-export function trendMonths(from: DayKey | null, to: DayKey | null, today: DayKey): TrendMonth[] {
+export function trendRange(from: DayKey | null, to: DayKey | null, today: DayKey): TrendRange {
   const end = to ?? today
   let start = from
   if (start === null) {
@@ -314,11 +327,7 @@ export function trendMonths(from: DayKey | null, to: DayKey | null, today: DayKe
     const back = y * 12 + (m - 1) - 11
     start = `${Math.floor(back / 12)}-${String((back % 12) + 1).padStart(2, '0')}-01`
   }
-  return monthKeys(start, end).map((month) => {
-    const first = `${month}-01`
-    const last = monthEnd(month)
-    return { month, from: first < start ? start : first, to: last > end ? end : last }
-  })
+  return { from: start, to: end, months: monthKeys(start, end) }
 }
 
 /** One month of "Trend sử dụng" (net, C9) and "Trend nhu cầu mua" (requested by request date). */
@@ -329,23 +338,25 @@ export interface TrendPoint {
 }
 
 /**
- * The trends of the rows shown: each month's figures summed over the
- * project-and-material pairs behind those rows, measured like the strip.
+ * The trends of the rows shown: the monthly figures (`vt_monthly_figures`)
+ * of the project-and-material pairs behind those rows, measured like the
+ * strip, one point per month of the range (0 when nothing happened).
  */
-export function trendPoints(months: ReadonlyArray<{ month: string; figures: ProjectFigures[] }>, rows: readonly BudgetRow[]): TrendPoint[] {
+export function trendPoints(monthly: readonly MonthlyFigures[], months: readonly string[], rows: readonly BudgetRow[]): TrendPoint[] {
   const mode = measureMode(rows)
   const keep = new Set(rows.flatMap((r) => r.pairs))
   const materials = new Map(rows.map((r) => [r.material.id, r.material]))
-  return months.map(({ month, figures }) => {
-    let used = 0
-    let requested = 0
-    for (const x of figures) {
-      const m = materials.get(x.materialId)
-      if (m === undefined || !keep.has(pairKey(x.projectId, x.materialId))) continue
-      used += measure(netUsed(x), m, mode)
-      requested += measure(x.requested, m, mode)
-    }
-    return { month, used: round2(used), requested: round2(requested) }
+  const sums = new Map(months.map((m) => [m, { used: 0, requested: 0 }]))
+  for (const x of monthly) {
+    const m = materials.get(x.materialId)
+    const sum = sums.get(monthKey(x.month))
+    if (m === undefined || sum === undefined || !keep.has(pairKey(x.projectId, x.materialId))) continue
+    sum.used += measure(x.issued - x.returnedGood, m, mode)
+    sum.requested += measure(x.requested, m, mode)
+  }
+  return months.map((month) => {
+    const sum = sums.get(month) ?? { used: 0, requested: 0 }
+    return { month, used: round2(sum.used), requested: round2(sum.requested) }
   })
 }
 
@@ -382,16 +393,3 @@ export function budgetExportColumns(view: BudgetView): VtExportColumn<BudgetRow>
   ]
 }
 
-const SHORT = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
-
-/**
- * A value short enough for a stat card (owner 2026-09-30: shortened to fit,
- * never shrunk): "1,23 tỷ", "456,7 triệu"; under a million in full. The card
- * says the whole figure on its line below.
- */
-export function shortMoney(n: number): string {
-  const abs = Math.abs(n)
-  if (abs >= 1e9) return `${SHORT.format(Math.round(n / 1e7) / 100)} tỷ`
-  if (abs >= 1e6) return `${SHORT.format(Math.round(n / 1e5) / 10)} triệu`
-  return formatMoney(n)
-}
