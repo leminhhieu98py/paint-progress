@@ -41,6 +41,7 @@ describe('parseOpening', () => {
       ['S1', 'Kho GG', null, 'L02', '02/01/2027', '01/01/2027', 1],
       ['S1', 'Kho GG', null, 'L03', null, '01/01/2027', 1],
       ['S1', 'Kho CAM 1', null, 'L03', null, '01/02/2027', 1],
+      ['S1', 'Kho CAM 1', 'Kệ A', 'L03', '01/06/2026', '01/01/2027', 1],
     ]), ctx)
     expect(r.rows).toEqual([])
     expect(r.errors).toEqual([
@@ -49,6 +50,7 @@ describe('parseOpening', () => {
       { row: 4, message: 'Batch l01 đã có NSX/HSD khác (NSX 01/01/2026, HSD 01/01/2027)' },
       { row: 5, message: 'NSX phải trước HSD' },
       { row: 7, message: 'Batch L03 có NSX/HSD khác ở dòng 6' },
+      { row: 8, message: 'Batch L03 có NSX/HSD khác ở dòng 6' },
     ])
   })
 

@@ -65,6 +65,10 @@ describe('parseRequestDocument (AC-5)', () => {
     expect(parseRequestDocument(doc, makeContext({ materials: MATERIALS, projects: [project('LDV')] })).suggestedProjectId).toBeNull()
     const two = makeContext({ materials: MATERIALS, projects: [project('BB1_CPPTS'), project('bb1_x')] })
     expect(parseRequestDocument(doc, two).suggestedProjectId).toBeNull()
+    const inactive = makeContext({ materials: MATERIALS, projects: [project('BB1_CPPTS'), project('BB1_OLD', { active: false })] })
+    expect(parseRequestDocument(doc, inactive).suggestedProjectId).toBe('p:BB1_CPPTS')
+    const onlyInactive = makeContext({ materials: MATERIALS, projects: [project('BB1_CPPTS', { active: false })] })
+    expect(parseRequestDocument(doc, onlyInactive).suggestedProjectId).toBeNull()
   })
 
   it('refuses a repeated code, an unknown code and a unit that differs from the catalogue, writing nothing', () => {

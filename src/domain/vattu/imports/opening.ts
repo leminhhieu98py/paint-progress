@@ -45,7 +45,7 @@ const C = OPENING_COLUMNS
  * The batch of a stock row (contract §3 "Batch jsonb"): required with HSD for
  * a batch-tracked material, refused for any other; an existing batch keeps
  * its dates (a blank NSX accepts the stored one); within the file one batch
- * has one pair of dates. `undefined` = the row is in error.
+ * has one pair of dates (a blank NSX on one row and a date on another differ). `undefined` = the row is in error.
  */
 export function readBatch(
   m: Material,
@@ -77,7 +77,7 @@ export function readBatch(
     return undefined
   }
   const first = inFile.get(key)
-  if (first && (first.expiryDate !== expiryDate || (mfgDate !== null && first.mfgDate !== null && mfgDate !== first.mfgDate))) {
+  if (first && (first.expiryDate !== expiryDate || mfgDate !== first.mfgDate)) {
     errors.push({ row, message: `Batch ${batchNo} có NSX/HSD khác ở dòng ${first.row}` })
     return undefined
   }

@@ -85,11 +85,15 @@ export function parseCatalogue(wb: VtWorkbook, ctx: VtImportContext): VtParseRes
     const unit = nfcText(at(index.unit))
     if (unit === null) errors.push({ row, message: `Thiếu ${C.unit.label}` })
 
+    // R-NEGPRICE: Linh's sheet has negative prices (a dragged fill series); they read as no price.
     let unitPrice: number | null = null
     const price = parseNumberCell(at(index.unitPrice))
     if (price !== null && 'error' in price) errors.push({ row, message: `${C.unitPrice.label}: ${price.error}` })
-    else if (price !== null && price.value < 0) errors.push({ row, message: `${C.unitPrice.label} phải ≥ 0` })
-    else if (price !== null) unitPrice = price.value
+    else if (price !== null && price.value < 0) warnings.push({ row, message: 'Đơn giá âm, bỏ qua' })
+    else if (price !== null) {
+      unitPrice = Math.round(price.value * 100) / 100
+      if (unitPrice !== price.value) rounding.add(row)
+    }
     const warnThreshold = readQty(at(index.warnThreshold), C.warnThreshold.label, row, errors, rounding, false)
 
     const opening = parseNumberCell(at(index.opening))

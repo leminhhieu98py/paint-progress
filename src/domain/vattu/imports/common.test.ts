@@ -43,6 +43,13 @@ describe('parseVtQty', () => {
     expect(parseVtQty('1,234,567')).toEqual({ value: 1234567, rounded: false })
   })
 
+  it('needs a non-zero lead group and one separator for thousands: "0,500" and "0.500" are a half', () => {
+    expect(parseVtQty('0,500')).toEqual({ value: 0.5, rounded: false })
+    expect(parseVtQty('0.500')).toEqual({ value: 0.5, rounded: false })
+    expect(parseVtQty('1.234,500')).toEqual({ value: 1234.5, rounded: false })
+    expect(parseVtQty('1,234.5')).toEqual({ value: 1234.5, rounded: false })
+  })
+
   it('reads anything else as parseNumberCell does, rounded to 2 decimals', () => {
     expect(parseVtQty('1,5')).toEqual({ value: 1.5, rounded: false })
     expect(parseVtQty(41.25333333333333)).toEqual({ value: 41.25, rounded: true })

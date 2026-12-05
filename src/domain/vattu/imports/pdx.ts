@@ -70,12 +70,12 @@ function findDate(doc: DocContent): DayKey | null {
   return null
 }
 
-/** The one project whose code starts with the token after "YCDX-" (BB1 → BB1_CPPTS), else null (Q21). */
+/** The one active project whose code starts with the token after "YCDX-" (BB1 → BB1_CPPTS), else null (Q21). */
 function suggestProject(number: string, ctx: VtImportContext): string | null {
   const m = /YCDX-([\p{L}\p{N}_]+)/iu.exec(number)
   if (!m) return null
   const token = codeKey(m[1])
-  const hits = ctx.projects.filter((p) => codeKey(p.code).startsWith(token))
+  const hits = ctx.projects.filter((p) => p.active && codeKey(p.code).startsWith(token))
   return hits.length === 1 ? hits[0].id : null
 }
 

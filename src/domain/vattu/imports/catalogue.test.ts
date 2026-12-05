@@ -65,11 +65,26 @@ describe('parseCatalogue', () => {
     expect(ok.rows.map((x) => [x.spec, x.active, x.batchTracked])).toEqual([['10 cái/hộp', false, true], [null, true, false]])
   })
 
-  it('refuses missing fields, a bad group, a negative price and a repeated code, writing nothing', () => {
+  it('rounds Đơn giá to 2 decimals and reads a negative one as no price, with a warning (R-NEGPRICE)', () => {
+    const rows = [
+      ['Phân loại', 'Mã VTTB', 'Tên TTTB', 'Đơn vị', 'Đơn giá'],
+      ['VTTH', 'A1', 'A', 'Cái', 1203040.456],
+      ['VTTH', 'A2', 'B', 'Cái', -225361],
+    ]
+    const r = parseCatalogue(wb([], rows), makeContext())
+    expect(r.errors).toEqual([])
+    expect(r.rows.map((x) => x.unitPrice)).toEqual([1203040.46, null])
+    expect(r.warnings).toEqual([{ row: 3, message: 'Đơn giá âm, bỏ qua' }])
+    expect(r.notes).toEqual(['1 dòng làm tròn 2 chữ số'])
+    const stored = material('A2', 'Cái', 'VTTH', { name: 'B', unitPrice: 5000 })
+    expect(diffCatalogue(r.rows, [stored]).unchanged.map((x) => x.code)).toEqual(['A2'])
+  })
+
+  it('refuses missing fields, a bad group and a repeated code, writing nothing', () => {
     const rows = [
       ['Phân loại', 'Mã VTTB', 'Tên TTTB', 'Đơn vị', 'Đơn giá'],
       ['VTTH', 'A1', 'A', 'Cái', 10],
-      ['Sơn', 'A2', null, 'Cái', -1],
+      ['Sơn', 'A2', null, 'Cái', 1],
       ['VTTH', 'a1 ', 'A again', null],
     ]
     const r = parseCatalogue(wb([], rows), makeContext())
@@ -77,7 +92,6 @@ describe('parseCatalogue', () => {
     expect(r.errors).toEqual([
       { row: 3, message: 'Phân loại không hợp lệ: "Sơn"' },
       { row: 3, message: 'Thiếu Tên TTTB' },
-      { row: 3, message: 'Đơn giá phải ≥ 0' },
       { row: 4, message: 'Thiếu Đơn vị' },
       { row: 4, message: 'Mã a1 lặp ở dòng 2, 4' },
     ])

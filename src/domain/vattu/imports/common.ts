@@ -166,13 +166,14 @@ export function finishResult<P>(
 /**
  * A quantity (PDX-2): "1,540" and "1.540" are thousands -- the sample request
  * has "1,540" m of hose, which `parseDecimalText` would read as the vi
- * decimal 1.54. Anything else is `parseNumberCell`. Rounded to 2 decimals,
+ * decimal 1.54. Only with a non-zero lead group and one separator throughout:
+ * "0,500" is half a unit. Anything else is `parseNumberCell`. Rounded to 2 decimals,
  * as the server keeps it; `rounded` says the value changed. Blank is null.
  */
 export function parseVtQty(v: CellValue): { value: number; rounded: boolean } | { error: string } | null {
   let value: number
   const text = typeof v === 'string' ? v.replace(/\s+/g, '') : null
-  if (text !== null && (/^\d{1,3}(,\d{3})+$/.test(text) || /^\d{1,3}(\.\d{3})+$/.test(text))) {
+  if (text !== null && (/^[1-9]\d{0,2}(,\d{3})+$/.test(text) || /^[1-9]\d{0,2}(\.\d{3})+$/.test(text))) {
     value = Number(text.replace(/[.,]/g, ''))
   } else {
     const parsed = parseNumberCell(v)

@@ -33,12 +33,15 @@ export function defaultMapping(codes: string[], projects: VtProject[]): ProjectM
 /**
  * The `projects` map a history RPC takes: one entry per unknown code, its
  * chosen project, or null = create. A choice naming a project that is not in
- * `projects` (deleted since) falls back to null rather than sending a bad id.
+ * `projects` (deleted since) throws: creating an old project instead would
+ * be a silent change of the user's answer.
  */
 export function buildProjectMap(codes: string[], mapping: ProjectMapping, projects: VtProject[]): ProjectMapEntry[] {
   const ids = new Set(projects.map((p) => p.id))
   return unknownCodes(codes, projects).map((code) => {
     const choice = mapping[codeKey(code)]
-    return { code, projectId: choice && 'projectId' in choice && ids.has(choice.projectId) ? choice.projectId : null }
+    if (!choice || !('projectId' in choice)) return { code, projectId: null }
+    if (!ids.has(choice.projectId)) throw new Error(`Dự án đã chọn cho mã ${code} không còn, hãy chọn lại`)
+    return { code, projectId: choice.projectId }
   })
 }

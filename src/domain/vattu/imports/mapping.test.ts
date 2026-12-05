@@ -27,7 +27,8 @@ describe('buildProjectMap', () => {
     ])
   })
 
-  it('never sends a project that is not in the list', () => {
-    expect(buildProjectMap(['FEM1'], { fem1: { projectId: 'p:gone' } }, PROJECTS)).toEqual([{ code: 'FEM1', projectId: null }])
+  it('refuses a chosen project that no longer exists instead of creating one', () => {
+    expect(() => buildProjectMap(['FEM1'], { fem1: { projectId: 'p:gone' } }, PROJECTS))
+      .toThrow('Dự án đã chọn cho mã FEM1 không còn, hãy chọn lại')
   })
 })
