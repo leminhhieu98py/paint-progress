@@ -2,7 +2,7 @@ import {
   ArrowLeftOutlined, EllipsisOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
 } from '@ant-design/icons'
 import { Button, ConfigProvider, Drawer, Layout, Menu, Spin, Tooltip } from 'antd'
-import { Suspense, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { Suspense, useMemo, useState, type CSSProperties } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth, type Role } from '../../auth/AuthProvider'
 import { roleHome } from '../../auth/roleHome'
@@ -56,44 +56,45 @@ export function VatTuLayout() {
   const { profile } = useAuth()
   const role: Role = profile?.role ?? 'viewer'
   const { pathname } = useLocation()
-  const section = vtSectionOf(pathname)
+  // A section the role cannot see is no section: its address shows the not-found page.
+  const section = vtSectionsFor(role).find((s) => s.key === vtSectionOf(pathname)?.key)
   const [pageTitle, setPageTitle] = useState<string | null>(null)
   const shell = useMemo(() => ({ setTitle: setPageTitle }), [])
   const back = backLinkOf(role)
 
-  const content = (
-    <VtShellContext.Provider value={shell}>
-      <Suspense fallback={pageFallback}>
-        <Outlet />
-      </Suspense>
-    </VtShellContext.Provider>
-  )
-
-  if (phone) {
-    return (
-      <ConfigProvider theme={fieldTheme}>
-        <TypeScaleProvider value={fieldType}>
-          <PhoneShell role={role} section={section} title={pageTitle ?? section?.label ?? 'Vật tư'} back={back}>
-            {content}
-          </PhoneShell>
-        </TypeScaleProvider>
-      </ConfigProvider>
-    )
-  }
+  /*
+    One tree on both sides of 768 px: only the frame around the page
+    changes, and the page -- the content, always the second child -- stays
+    mounted, so a form half filled in survives a rotated tablet, and the
+    first desktop paint (antd reads the breakpoint after mounting) does not
+    mount the page twice.
+  */
   return (
-    <ConfigProvider theme={adminTheme}>
-      <TypeScaleProvider value={type}>
-        <DesktopShell role={role} section={section} back={back}>{content}</DesktopShell>
+    <ConfigProvider theme={phone ? fieldTheme : adminTheme}>
+      <TypeScaleProvider value={phone ? fieldType : type}>
+        <Layout hasSider={!phone} style={{ minHeight: '100vh', paddingBottom: phone ? FIELD_TAB_BAR_SPACE : undefined }}>
+          {phone
+            ? <VtTopBar title={pageTitle ?? section?.label ?? 'Vật tư'} back={back} />
+            : <VtSider role={role} section={section} back={back} />}
+          <Layout.Content style={{ minWidth: 0, background: palette.bgApp, display: 'flex', flexDirection: 'column' }}>
+            <VtShellContext.Provider value={shell}>
+              <Suspense fallback={pageFallback}>
+                <Outlet />
+              </Suspense>
+            </VtShellContext.Provider>
+          </Layout.Content>
+          {phone && <VtTabBar role={role} section={section} />}
+        </Layout>
       </TypeScaleProvider>
     </ConfigProvider>
   )
 }
 
-function DesktopShell({ role, section, back, children }: {
+/** The desktop's left rail: the way back, the sections, the account and Đăng xuất. */
+function VtSider({ role, section, back }: {
   role: Role
   section: VtSection | undefined
   back: { label: string; to: string } | null
-  children: ReactNode
 }) {
   const { profile, signOut } = useAuth()
   const navigate = useNavigate()
@@ -101,7 +102,7 @@ function DesktopShell({ role, section, back, children }: {
   const [confirmingOut, setConfirmingOut] = useState(false)
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
+    <>
       <Layout.Sider
         theme="light"
         width={OPEN_WIDTH}
@@ -223,10 +224,6 @@ function DesktopShell({ role, section, back, children }: {
         </div>
       </Layout.Sider>
 
-      <Layout.Content style={{ minWidth: 0, background: palette.bgApp, display: 'flex', flexDirection: 'column' }}>
-        {children}
-      </Layout.Content>
-
       <ConsequenceModal
         open={confirmingOut}
         tag="Xác nhận"
@@ -238,7 +235,7 @@ function DesktopShell({ role, section, back, children }: {
         onCancel={() => setConfirmingOut(false)}
         onOk={() => void signOut().then(() => navigate(LOGIN_PATH, { replace: true }))}
       />
-    </Layout>
+    </>
   )
 }
 
@@ -264,13 +261,48 @@ function tabStyle(active: boolean): CSSProperties {
   }
 }
 
-function PhoneShell({ role, section, title, back, children }: {
-  role: Role
-  section: VtSection | undefined
-  title: string
-  back: { label: string; to: string } | null
-  children: ReactNode
-}) {
+/** The phone's top bar: the way back, the page's title, the account. */
+function VtTopBar({ title, back }: { title: string; back: { label: string; to: string } | null }) {
+  return (
+    <Layout.Header
+      style={{
+        background: palette.bgContainer,
+        borderBottom: `1px solid ${palette.borderCard}`,
+        display: 'flex',
+        flexWrap: 'nowrap',
+        alignItems: 'center',
+        gap: space.sm,
+        paddingInline: space.md,
+        height: TOP_BAR_HEIGHT,
+        lineHeight: 'normal',
+        overflow: 'hidden',
+      }}
+    >
+      {back !== null && (
+        <Link
+          to={back.to}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: space.xs,
+            flex: 'none',
+            ...fieldType.body,
+            color: palette.accent,
+            textDecoration: 'none',
+          }}
+        >
+          <ArrowLeftOutlined aria-hidden />
+          {back.label}
+        </Link>
+      )}
+      <h1 style={{ ...type.pageTitle, ...ellipsis, margin: 0, minWidth: 0, color: palette.text }}>{title}</h1>
+      <FieldAccountTrigger consequences={[]} />
+    </Layout.Header>
+  )
+}
+
+/** The phone's bottom bar of the role's daily sections, and the "Thêm" sheet of the rest (VT-NAV-3). */
+function VtTabBar({ role, section }: { role: Role; section: VtSection | undefined }) {
   const [moreOpen, setMoreOpen] = useState(false)
   const tabs = vtPhoneTabs(role)
   const inBar = tabs.filter((t): t is VtSection => t !== 'more')
@@ -278,46 +310,7 @@ function PhoneShell({ role, section, title, back, children }: {
   const onRest = section !== undefined && rest.some((s) => s.key === section.key)
 
   return (
-    <Layout style={{ minHeight: '100vh', paddingBottom: FIELD_TAB_BAR_SPACE }}>
-      <Layout.Header
-        style={{
-          background: palette.bgContainer,
-          borderBottom: `1px solid ${palette.borderCard}`,
-          display: 'flex',
-          flexWrap: 'nowrap',
-          alignItems: 'center',
-          gap: space.sm,
-          paddingInline: space.md,
-          height: TOP_BAR_HEIGHT,
-          lineHeight: 'normal',
-          overflow: 'hidden',
-        }}
-      >
-        {back !== null && (
-          <Link
-            to={back.to}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: space.xs,
-              flex: 'none',
-              ...fieldType.body,
-              color: palette.accent,
-              textDecoration: 'none',
-            }}
-          >
-            <ArrowLeftOutlined aria-hidden />
-            {back.label}
-          </Link>
-        )}
-        <h1 style={{ ...type.pageTitle, ...ellipsis, margin: 0, minWidth: 0, color: palette.text }}>{title}</h1>
-        <FieldAccountTrigger consequences={[]} />
-      </Layout.Header>
-
-      <Layout.Content style={{ minWidth: 0, background: palette.bgApp, display: 'flex', flexDirection: 'column' }}>
-        {children}
-      </Layout.Content>
-
+    <>
       <nav
         aria-label="Điều hướng"
         style={{
@@ -405,6 +398,6 @@ function PhoneShell({ role, section, title, back, children }: {
           })}
         </nav>
       </Drawer>
-    </Layout>
+    </>
   )
 }

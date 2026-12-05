@@ -1,6 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App as AntApp } from 'antd'
+import { useEffect, useState } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../auth/AuthProvider'
@@ -8,6 +9,7 @@ import { APP_BASE_PATH } from '../../config'
 import { COPYRIGHT } from '../../test/copy'
 import { setViewport } from '../../test/viewport'
 import { VatTuApp } from './VatTuApp'
+import { VatTuLayout } from './VatTuLayout'
 
 const signOut = vi.hoisted(() => vi.fn())
 const role = vi.hoisted(() => ({ value: 'admin' as Role }))
@@ -206,5 +208,104 @@ describe('VatTuApp gates', () => {
     role.value = r
     renderAt(path)
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+  })
+})
+
+/**
+ * A viewport whose width can change after mounting: antd's breakpoint
+ * observer listens to each media query once, so the listeners are kept and
+ * told when the answer flips. Returns the resize.
+ */
+function liveViewport(width: number): (next: number) => void {
+  const original = window.matchMedia
+  let current = width
+  const lists: Array<{ query: string; listeners: Set<(e: { matches: boolean }) => void> }> = []
+  const matches = (query: string) => {
+    const min = /min-width:\s*([\d.]+)px/.exec(query)
+    const max = /max-width:\s*([\d.]+)px/.exec(query)
+    return (!min || current >= Number(min[1])) && (!max || current <= Number(max[1]))
+  }
+  window.matchMedia = ((query: string) => {
+    const entry = { query, listeners: new Set<(e: { matches: boolean }) => void>() }
+    lists.push(entry)
+    return {
+      get matches() { return matches(query) },
+      media: query,
+      onchange: null,
+      addListener: (l: (e: { matches: boolean }) => void) => entry.listeners.add(l),
+      removeListener: (l: (e: { matches: boolean }) => void) => entry.listeners.delete(l),
+      addEventListener: (_: string, l: (e: { matches: boolean }) => void) => entry.listeners.add(l),
+      removeEventListener: (_: string, l: (e: { matches: boolean }) => void) => entry.listeners.delete(l),
+      dispatchEvent: () => false,
+    }
+  }) as unknown as typeof window.matchMedia
+  restore = () => {
+    window.matchMedia = original
+  }
+  return (next) => {
+    current = next
+    for (const { query, listeners } of lists) for (const l of listeners) l({ matches: matches(query) })
+  }
+}
+
+describe('VatTuLayout across the 768 px breakpoint', () => {
+  const mounts = vi.fn()
+  /** A page with state of its own, counting its mounts. */
+  function Probe() {
+    const [text, setText] = useState('')
+    useEffect(() => {
+      mounts()
+    }, [])
+    return <input aria-label="Ghi chú" value={text} onChange={(e) => setText(e.target.value)} />
+  }
+  const renderProbe = () => render(
+    <AntApp>
+      <MemoryRouter initialEntries={[`${VT}/ton-kho`]}>
+        <Routes>
+          <Route path={VT} element={<VatTuLayout />}>
+            <Route path="ton-kho" element={<Probe />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </AntApp>,
+  )
+
+  beforeEach(() => mounts.mockReset())
+
+  it('keeps the page and what was typed in it when the window crosses 768 px', async () => {
+    const resize = liveViewport(390)
+    renderProbe()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ghi chú' }), 'lô B12')
+    expect(screen.getByRole('navigation', { name: 'Điều hướng' })).toBeInTheDocument()
+    act(() => resize(1280))
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Điều hướng' })).toBeNull())
+    expect(screen.getAllByRole('menuitem').length).toBeGreaterThan(0)
+    expect(screen.getByRole('textbox', { name: 'Ghi chú' })).toHaveValue('lô B12')
+    expect(mounts).toHaveBeenCalledOnce()
+  })
+
+  it('mounts the page once on a desktop', async () => {
+    restore = setViewport(1280)
+    renderProbe()
+    expect(await screen.findByRole('textbox', { name: 'Ghi chú' })).toBeInTheDocument()
+    expect(mounts).toHaveBeenCalledOnce()
+  })
+})
+
+describe('VatTuLayout on a refused route', () => {
+  it('titles a phone\'s top bar neutrally, not with a section the role cannot see', async () => {
+    restore = setViewport(390)
+    role.value = 'gs'
+    renderAt('/cau-hinh')
+    expect(await screen.findByText('Về trang chính')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Không tìm thấy trang$/)
+  })
+
+  it('marks no menu item for a section the role cannot see', async () => {
+    restore = setViewport(1280)
+    role.value = 'storekeeper'
+    renderAt('/cau-hinh')
+    expect(await screen.findByText('Không tìm thấy trang')).toBeInTheDocument()
+    for (const item of screen.getAllByRole('menuitem')) expect(item).not.toHaveClass('ant-menu-item-selected')
   })
 })
