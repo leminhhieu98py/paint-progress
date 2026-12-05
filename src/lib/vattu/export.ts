@@ -13,6 +13,7 @@ import type { DayKey } from '../../domain/vattu/types'
 export type VtExportSection =
   | 'TongQuan' | 'TruyXuat' | 'TonKho' | 'CapPhat' | 'TaiSan' | 'HoanTra' | 'NhapKho'
   | 'DeXuat' | 'Budget' | 'DuAn' | 'DanhMuc' | 'PhanTich' | 'NhatKy' | 'LichSuImport'
+  | 'TonDau' | 'KiemKe' | 'KhoViTri' | 'ViTriSuDung'
 
 export interface VtExportColumn<T> {
   header: string

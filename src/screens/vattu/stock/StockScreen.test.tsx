@@ -34,11 +34,14 @@ vi.mock('../vtMasters', () => ({
   useVtMasters: () => ({ data: vt.masters, loading: false, error: null, reload: async () => {} }),
 }))
 const buildXlsx = vi.hoisted(() => vi.fn())
-vi.mock('../../../lib/vattu/export', () => ({
+const buildBook = vi.hoisted(() => vi.fn())
+const download = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/vattu/export', async (original) => ({
+  ...(await original<typeof import('../../../lib/vattu/export')>()),
   buildVtTableXlsx: (i: unknown) => buildXlsx(i),
-  vtExportFileName: (s: string) => `${s}.xlsx`,
+  buildVtWorkbookXlsx: (i: unknown) => buildBook(i),
 }))
-vi.mock('../../../lib/projectReport', () => ({ downloadWorkbook: () => {} }))
+vi.mock('../../../lib/projectReport', () => ({ downloadWorkbook: (_b: Blob, name: string) => download(name) }))
 
 const MATERIALS = [
   material('SON01', 'Lít', 'VTTH_SON', { name: 'Sơn lót epoxy', imagePath: 'materials/m-son.jpg', unitPrice: 100000, warnThreshold: 20 }),
@@ -94,6 +97,8 @@ beforeEach(() => {
   ])
   api.adjustStock.mockResolvedValue('adj1')
   buildXlsx.mockReset().mockResolvedValue(new Blob(['x']))
+  buildBook.mockReset().mockResolvedValue(new Blob(['x']))
+  download.mockReset()
 })
 afterEach(() => {
   restore()
@@ -111,7 +116,7 @@ describe('StockScreen on a desktop (STK-6)', () => {
     expect(within(paint).getByText('1.200.000')).toBeInTheDocument()
     expect(within(bolt).getAllByRole('cell')[9]).toHaveTextContent('20')
     expect(within(bolt).getByRole('link', { name: 'VT01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?code=VT01')
-    expect(screen.getByText('mã còn tồn')).toBeInTheDocument()
+    expect(screen.getByText('mã có tồn')).toBeInTheDocument()
     expect(screen.getByText('1.200.000 đ')).toBeInTheDocument()
     expect(screen.getByText('mã chưa có đơn giá')).toBeInTheDocument()
     expect(screen.getByText(COPYRIGHT)).toBeInTheDocument()
@@ -153,23 +158,55 @@ describe('StockScreen on a desktop (STK-6)', () => {
     expect(cells[0]).toEqual(['Lạc Đà Vàng (LDV)', 'KHOAN', 'Máy khoan', 'Cái', '2', '2', '1', '1'])
     expect(within(bodyRows()[0]).getByRole('link', { name: 'Lạc Đà Vàng (LDV)' })).toHaveAttribute('href', '/vat-tu/truy-xuat?project=LDV')
     expect(cells[1].at(-1)).toBe('28')
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent)
+    expect(headers.at(-1)).toBe('Tồn kho (dự án)')
   })
 
-  it('exports the filtered table', async () => {
+  it('exports the filtered table with its detail sheet kho → vị trí → lô and assets (final review M-4)', async () => {
     renderScreen()
     await waitFor(() => expect(codes()).toHaveLength(3))
     await chooseOption('Nhóm', 'CCDC')
     await waitFor(() => expect(codes()).toEqual(['KHOAN']))
     await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
+    await waitFor(() => expect(buildBook).toHaveBeenCalled())
+    const [main, detail] = buildBook.mock.calls[0][0] as Array<{
+      sheetName: string
+      rows: Array<{ material: { code: string } | null }>
+      columns: Array<{ header: string }>
+    }>
+    expect(main.sheetName).toBe('Tồn kho')
+    expect(main.rows.map((r) => r.material?.code)).toEqual(['KHOAN'])
+    expect(detail.sheetName).toBe('Chi tiết')
+    expect(detail.columns.map((c) => c.header)).toContain('Lô / Tài sản')
+    expect(detail.rows.length).toBeGreaterThan(0)
+    expect(detail.rows.every((r) => r.material?.code === 'KHOAN')).toBe(true)
+    expect(download).toHaveBeenCalledWith('TonKho_20261205.xlsx')
+  })
+
+  it('exports the Kiểm kê rows shown as KiemKe_<date> (final review I-2)', async () => {
+    renderScreen()
+    await chooseOption('Chế độ xem', 'Kiểm kê')
+    await screen.findByRole('spinbutton', { name: 'Số đếm VT01 Kho B' })
+    await chooseOption('Kho', 'Kho B')
+    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
     await waitFor(() => expect(buildXlsx).toHaveBeenCalled())
-    const { rows } = buildXlsx.mock.calls[0][0] as { rows: Array<{ material: { code: string } }> }
-    expect(rows.map((r) => r.material.code)).toEqual(['KHOAN'])
+    const { rows, columns } = buildXlsx.mock.calls[0][0] as {
+      rows: Array<{ material: { code: string }; warehouseId: string }>
+      columns: Array<{ header: string }>
+    }
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((r) => r.warehouseId === 'w:Kho B')).toBe(true)
+    expect(columns.map((c) => c.header)).toContain('Tồn sổ sách')
+    expect(download).toHaveBeenCalledWith('KiemKe_20261205.xlsx')
   })
 
   it('lets the admin count a stock row (STK-4)', async () => {
     renderScreen()
     await chooseOption('Chế độ xem', 'Kiểm kê')
     const input = await screen.findByRole('spinbutton', { name: 'Số đếm VT01 Kho B' })
+    // Codes and batches open their trace (final review U9).
+    expect(within(input.closest('tr') as HTMLElement).getByRole('link', { name: 'VT01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?code=VT01')
+    expect(screen.getByRole('link', { name: 'L-01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?batch=L-01&code=SON01')
     await userEvent.type(input, '27')
     expect(screen.getByText('-3')).toBeInTheDocument()
     await userEvent.click(screen.getAllByRole('button', { name: 'Lưu kiểm kê' })[2])
@@ -237,6 +274,7 @@ describe('StockScreen on a phone: Kiểm tra tồn', () => {
     const card = await screen.findByRole('listitem', { name: 'SON01 · Sơn lót epoxy' })
     expect(within(card).getByRole('img', { name: 'Sơn lót epoxy' })).toHaveAttribute('src', expect.stringContaining('materials/m-son.jpg'))
     expect(within(card).getByText('Tồn xưởng 12 Lít')).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: 'SON01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?code=SON01')
     expect(within(card).getByText('Kho A / Kệ 1')).toBeInTheDocument()
     expect(within(card).getByText('Kho B')).toBeInTheDocument()
     expect(within(card).getByText('Lô L-01 · HSD 01/12/2026 · 2 Lít')).toBeInTheDocument()

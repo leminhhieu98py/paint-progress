@@ -71,7 +71,7 @@ function ChartCard({ title, info, facts, state, children }: {
 
 /**
  * Phân tích (VT-ANA-1): monthly trends and tops over the filters --
- * khoảng thời gian (the last 12 months by default), dự án, người phụ trách
+ * khoảng thời gian (the last 12 months by default), dự án, giám sát trưởng
  * (B40), trạng thái dự án, giai đoạn (C1), nhóm, mã vật tư. The months come
  * from one read of the monthly figures (R-MONTHLY): Trend sử dụng toàn
  * xưởng (net, C9), Sử dụng theo dự án (top 5 + Khác), Trend nhập kho
@@ -189,12 +189,12 @@ export function AnalyticsScreen() {
             />
           </div>
           <Select<string>
-            aria-label="Người phụ trách"
+            aria-label="Giám sát trưởng"
             {...searchSelectProps}
             {...fullOptions}
             value={filters.manager ?? ALL}
             onChange={(v) => setFilter({ manager: v === ALL ? null : v })}
-            options={[{ value: ALL, label: 'Tất cả người phụ trách' }, ...managers.map((x) => ({ value: x, label: x }))]}
+            options={[{ value: ALL, label: 'Tất cả giám sát trưởng' }, ...managers.map((x) => ({ value: x, label: x }))]}
             style={{ width: w(200) }}
           />
           <Select<ProjectStatusFilter>

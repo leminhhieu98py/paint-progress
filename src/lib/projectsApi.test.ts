@@ -180,36 +180,38 @@ describe('listProjectCards', () => {
     const b = builder({
       data: [
         { id: 'p1', name: 'BlockB1_CPPTS', code: 'BB1', active: true, decks: [{ id: 'd1' }, { id: 'd2' }] },
-        { id: 'p2', name: 'Đại Hùng', code: 'DH', active: true, decks: [] },
+        { id: 'p2', name: 'Đại Hùng', code: 'DH', active: true, decks: [{ id: 'd3' }] },
       ],
     })
     from.mockImplementationOnce(() => b)
 
     await expect(listProjectCards()).resolves.toEqual([
       { id: 'p1', name: 'BlockB1_CPPTS', code: 'BB1', deckCount: 2 },
-      { id: 'p2', name: 'Đại Hùng', code: 'DH', deckCount: 0 },
+      { id: 'p2', name: 'Đại Hùng', code: 'DH', deckCount: 1 },
     ])
     expect(from).toHaveBeenCalledWith('projects')
     expect(b.select).toHaveBeenCalledWith('id, name, code, active, decks(id)')
     expect(b.order).toHaveBeenCalledWith('name')
   })
 
-  it('hides a Ngưng project with no decks, keeps a Ngưng project that has decks (§21)', async () => {
-    // A Vật tư-only old project (created Ngưng by a history import) has no
-    // paint data to show; a paint project set to Ngưng still has its decks.
+  it('hides every project with no decks, Ngưng or not; keeps a Ngưng project that has decks (§21)', async () => {
+    // A Vật tư-only project (created by a history import or in Dự án, any
+    // status) has no paint data to show; a paint project set to Ngưng still
+    // has its decks (final review I-1).
     from.mockImplementationOnce(() =>
       builder({
         data: [
           { id: 'p1', name: 'BB', code: 'BB', active: false, decks: [] },
           { id: 'p2', name: 'BlockB1_CPPTS', code: 'BB1', active: false, decks: [{ id: 'd1' }] },
           { id: 'p3', name: 'Đại Hùng', code: 'DH', active: true, decks: [] },
+          { id: 'p4', name: 'Formosa', code: 'FM1', active: true, decks: [{ id: 'd2' }] },
         ],
       }),
     )
 
     const cards = await listProjectCards()
 
-    expect(cards.map((c) => c.id)).toEqual(['p2', 'p3'])
+    expect(cards.map((c) => c.id)).toEqual(['p2', 'p4'])
   })
 
   it('throws when the read fails', async () => {

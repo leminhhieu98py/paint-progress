@@ -2,6 +2,7 @@ import { Tabs } from 'antd'
 import { useMemo, useState } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
 import { reorder, saveUsageLocation } from '../../../lib/vattuApi'
+import { ExportButton } from '../components/ExportButton'
 import { VtPage } from '../components/VtPage'
 import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
@@ -11,6 +12,7 @@ import { HistoryImportSection } from './HistoryImportSection'
 import { ImportLogSection } from './ImportLogSection'
 import { NamedListSection } from './NamedListSection'
 import { PlacesSection } from './PlacesSection'
+import { USAGE_EXPORT_COLUMNS, usageExportRows } from './placesExport'
 import { SettingsSection } from './SettingsSection'
 
 /**
@@ -79,6 +81,19 @@ export function ConfigScreen() {
                 save={saveUsageLocation}
                 reorder={(ids) => reorder('usage_location', ids)}
                 onChanged={masters.reload}
+                extra={(
+                  <ExportButton
+                    section="ViTriSuDung"
+                    disabled={data.usageLocations.length === 0}
+                    build={async () => {
+                      const { buildVtTableXlsx } = await import('../../../lib/vattu/export')
+                      return buildVtTableXlsx({
+                        sheetName: 'Vị trí sử dụng', title: 'Vị trí sử dụng', columns: USAGE_EXPORT_COLUMNS,
+                        rows: usageExportRows(data.usageLocations),
+                      })
+                    }}
+                  />
+                )}
               />
             ),
           },

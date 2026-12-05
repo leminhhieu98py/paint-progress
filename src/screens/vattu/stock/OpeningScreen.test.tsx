@@ -27,6 +27,13 @@ const vt = vi.hoisted(() => ({ masters: null as VtMasters | null, reload: vi.fn(
 vi.mock('../vtMasters', () => ({
   useVtMasters: () => ({ data: vt.masters, loading: false, error: null, reload: vt.reload }),
 }))
+const buildXlsx = vi.hoisted(() => vi.fn())
+const download = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/vattu/export', async (original) => ({
+  ...(await original<typeof import('../../../lib/vattu/export')>()),
+  buildVtTableXlsx: (i: unknown) => buildXlsx(i),
+}))
+vi.mock('../../../lib/projectReport', () => ({ downloadWorkbook: (_b: Blob, name: string) => download(name) }))
 
 const MATERIALS = [
   material('SON01', 'Lít', 'VTTH_SON', { name: 'Sơn lót epoxy' }),
@@ -57,6 +64,8 @@ beforeEach(() => {
   api.listBatches.mockResolvedValue([batch('b1', 'm:SON01', 'L-01', '2027-01-01', '2026-01-01')])
   api.saveOpening.mockResolvedValue('o9')
   api.cancelMovement.mockResolvedValue(undefined)
+  buildXlsx.mockReset().mockResolvedValue(new Blob(['x']))
+  download.mockReset()
 })
 afterEach(() => restore())
 
@@ -142,10 +151,30 @@ describe('OpeningScreen (STK-3)', () => {
     expect(api.listMovements).not.toHaveBeenCalled()
   })
 
+  it('exports the rows the filters show as TonDau_<date> (final review I-2)', async () => {
+    renderApp(<OpeningScreen />)
+    await waitFor(() => expect(bodyRows()).toHaveLength(2))
+    await chooseOption('Kho', 'Kho B')
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
+    await waitFor(() => expect(buildXlsx).toHaveBeenCalledTimes(1))
+    const arg = buildXlsx.mock.calls[0][0] as {
+      rows: unknown[]
+      columns: Array<{ header: string; value: (r: unknown) => unknown }>
+    }
+    expect(arg.columns.map((c) => c.header)).toEqual(['Mã VTTB', 'Tên TTTB', 'Kho / Vị trí', 'Lô', 'NSX', 'HSD', 'Số lượng', 'Đơn vị'])
+    expect(arg.rows).toHaveLength(1)
+    expect(arg.columns.map((c) => c.value(arg.rows[0]))).toEqual([
+      'SON01', 'Sơn lót epoxy', 'Kho B', 'L-01', new Date('2026-01-01T00:00:00.000Z'), new Date('2027-01-01T00:00:00.000Z'), 4, 'Lít',
+    ])
+    expect(download).toHaveBeenCalledWith(expect.stringMatching(/^TonDau_\d{8}\.xlsx$/))
+  })
+
   it.each(['storekeeper', 'gs', 'viewer'] as const)('gives a %s no write control', async (r) => {
     role.value = r
     renderApp(<OpeningScreen />)
     await waitFor(() => expect(bodyRows()).toHaveLength(2))
+    expect(screen.getByRole('button', { name: 'Xuất Excel' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Thêm tồn đầu' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Nhập Tồn đầu/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Sửa số lượng' })).toBeNull()

@@ -6,8 +6,10 @@ import { searchSelectProps } from '../../../components/searchSelect'
 import type { Location, Warehouse } from '../../../domain/vattu/types'
 import { reorder, saveLocation, saveWarehouse } from '../../../lib/vattuApi'
 import { space } from '../../../theme'
+import { ExportButton } from '../components/ExportButton'
 import { compareVt } from '../components/vtCompare'
 import { NamedListSection } from './NamedListSection'
+import { PLACE_EXPORT_COLUMNS, placeExportRows } from './placesExport'
 
 const RULES = [
   { id: 'order', text: 'Kéo hàng để đổi thứ tự trong các ô chọn.' },
@@ -36,6 +38,19 @@ export function PlacesSection({ warehouses, locations, onChanged }: {
           save={saveWarehouse}
           reorder={(ids) => reorder('warehouse', ids)}
           onChanged={onChanged}
+          extra={(
+            <ExportButton
+              section="KhoViTri"
+              disabled={warehouses.length === 0}
+              build={async () => {
+                const { buildVtTableXlsx } = await import('../../../lib/vattu/export')
+                return buildVtTableXlsx({
+                  sheetName: 'Kho & vị trí', title: 'Kho & vị trí', columns: PLACE_EXPORT_COLUMNS,
+                  rows: placeExportRows(warehouses, locations),
+                })
+              }}
+            />
+          )}
         />
       </SectionCard>
       <SectionCard

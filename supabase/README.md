@@ -446,9 +446,9 @@ Never commit any of these values.
   named check `piping_spool_columns_kind_check`); existing columns become `'text'`. Apply before deploying the 2.2.0
   app: it selects `kind` on every Piping page.
 
-The Vật tư module (3.0.0, spec `2026-12-05-vattu`) is nine migrations, `0043`–`0051`, applied to dev on 2026-12-05 and
+The Vật tư module (3.0.0, spec `2026-12-05-vattu`) is ten migrations, `0043`–`0052`, applied to dev on 2026-12-05 and
 not yet to production. Deploy order, each step safe for what is already deployed: `0043` → redeploy the Edge Function
-`admin-users` → `0044`–`0051` → deploy `vt-digest` with its secrets and Vault entries (optional, see
+`admin-users` → `0044`–`0052` → deploy `vt-digest` with its secrets and Vault entries (optional, see
 [Vật tư alert email](#vật-tư-alert-email-vt-digest)) → the 3.0.0 app. Every one of them ends in a self-verifying
 `do $$ ... $$` block (shape, grants, caller checks; `0045`–`0048` also run a rolled-back probe of every function), and
 `verify_schema.sql` rows 47–51 re-check the same on demand. The owner-run cases are `tests/vattu.integration.test.ts`
@@ -492,6 +492,10 @@ not yet to production. Deploy order, each step safe for what is already deployed
   and material for the trends.
 - `0051_vattu_keep_name.sql` — `vt_keep_person` and `vt_write_issue` (both internal) re-created so an admin edit of
   an issue keeps a person stored as a name only.
+- `0052_vattu_hardening.sql` — `vt_lock_materials` locks only known materials and refuses more than 2 000 ids,
+  `vt_check_place` reads the warehouse and location `FOR SHARE` (now volatile), `vt_dispose_asset` leaves an asset
+  in stock to the admin (a Thủ kho disposes only of one in repair), `vt_set_return_file` refuses a cancelled return.
+  Same signatures and grants; a rolled-back probe verifies each.
 
 `0045` also creates the private storage bucket `vattu` (10 MB; JPEG, PNG, WebP, PDF) as part of `db push`, like
 `drawings`: nothing to create by hand. Five policies on `storage.objects`, all scoped to `bucket_id = 'vattu'`:

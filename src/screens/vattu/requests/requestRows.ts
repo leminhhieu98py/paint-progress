@@ -8,8 +8,8 @@ import { compareVt } from '../components/vtCompare'
 /**
  * The rows of the Đề xuất mua table (PDX-4): one per request line, with its
  * request, project, material, the derived status (C6), what is delivered and
- * still to come, how late it is (ALR-1), where it was received (Vị trí lưu
- * kho, C4) and put away (Kho đã nhập). Pure, so the table, its filters and
+ * still to come, how late it is (ALR-1), where it was received (Kho nhận,
+ * C4) and put away (Vị trí lưu kho). Pure, so the table, its filters and
  * the export read the same numbers.
  */
 

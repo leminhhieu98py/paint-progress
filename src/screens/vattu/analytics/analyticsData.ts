@@ -28,7 +28,7 @@ export interface AnalyticsFilters {
   projectId: string | null
   group: MaterialGroup | null
   materialId: string | null
-  /** One person of the projects' Người phụ trách (B40). */
+  /** One person of the projects' Giám sát trưởng (B40). */
   manager: string | null
   status: ProjectStatusFilter
   phase: ProjectPhase | null
@@ -40,7 +40,7 @@ export function defaultAnalyticsFilters(today: DayKey): AnalyticsFilters {
   return { from, to, projectId: null, group: null, materialId: null, manager: null, status: 'all', phase: null }
 }
 
-/** The people named in the projects' Người phụ trách, split (B40), distinct, in Vietnamese order. */
+/** The people named in the projects' Giám sát trưởng, split (B40), distinct, in Vietnamese order. */
 export function managerOptions(projects: readonly VtProject[]): string[] {
   return [...new Set(projects.flatMap((p) => splitManagers(p.manager)))].sort(compareVt)
 }

@@ -20,6 +20,7 @@ import { useFieldPhone } from '../../gs/fieldSections'
 import { ExportButton } from '../components/ExportButton'
 import { VtImportFlow } from '../components/VtImportFlow'
 import { VtPage } from '../components/VtPage'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { projectsSpec } from '../imports/projectsImport'
 import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
@@ -130,7 +131,9 @@ export function VtProjectsScreen() {
       title: 'Dự án',
       key: 'project',
       fixed: phone ? 'left' : undefined,
-      render: (_v, r) => <NameWithCode name={r.project.name} code={r.project.code} />,
+      render: (_v, r) => (
+        <VtTraceLink to={{ project: r.project.code }}><NameWithCode name={r.project.name} code={r.project.code} /></VtTraceLink>
+      ),
     },
     { title: 'Giám sát trưởng', key: 'manager', render: (_v, r) => r.project.manager ?? MISSING },
     { title: 'Ngày bắt đầu', key: 'start', align: 'center', render: (_v, r) => formatDay(r.project.startDate) },

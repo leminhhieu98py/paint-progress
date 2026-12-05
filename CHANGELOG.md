@@ -17,10 +17,10 @@ and the purchase request through receiving, the warehouse, issues to the
 projects and returns, to the trace of any code, batch, asset or project. It
 replaces her `XDVTH_Quản lý vật tư.xlsx` workbook, whose sheets import as
 history. A new role, **Thủ kho** (storekeeper), runs the warehouse; every other
-account reads everything and changes nothing. **Nine database migrations,
-`0043` to `0051`, and two Edge Functions.** Deploy in this order, each step
+account reads everything and changes nothing. **Ten database migrations,
+`0043` to `0052`, and two Edge Functions.** Deploy in this order, each step
 safe for the app already deployed: `0043` → redeploy `admin-users` (it creates
-and switches Thủ kho accounts) → `0044`–`0051` → deploy `vt-digest` and set its
+and switches Thủ kho accounts) → `0044`–`0052` → deploy `vt-digest` and set its
 secrets and Vault entries (optional; without them the email reports "Chưa cấu
 hình" and nothing else changes) → the app. The 3.0.0 app reads the new project
 columns on every project list, so it must not ship before `0044`.
@@ -148,6 +148,10 @@ columns on every project list, so it must not ship before `0044`.
 - `0050_vattu_monthly_figures.sql` — the monthly figures behind the trends.
 - `0051_vattu_keep_name.sql` — an admin edit keeps a name-only person on an
   issue.
+- `0052_vattu_hardening.sql` — material locks only for known materials (at
+  most 2 000 per call), warehouse and location read under a share lock, a Thủ
+  kho disposes only of an asset in repair, no repair slip on a cancelled
+  return.
 
 ### Operational
 

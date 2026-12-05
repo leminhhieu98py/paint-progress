@@ -1,5 +1,5 @@
 import { Button, App, Input, Space, Table } from 'antd'
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { IconAction } from '../../../components/IconAction'
 import { StatusPill } from '../../../components/StatusPill'
@@ -21,7 +21,7 @@ export interface NamedItem {
  * The server's refusals are shown as they are (B27: a place with stock or
  * assets cannot stop).
  */
-export function NamedListSection({ noun, items, save, reorder, onChanged }: {
+export function NamedListSection({ noun, items, save, reorder, onChanged, extra }: {
   /** "kho", "vị trí", "vị trí sử dụng": in labels and messages. */
   noun: string
   items: readonly NamedItem[]
@@ -29,6 +29,8 @@ export function NamedListSection({ noun, items, save, reorder, onChanged }: {
   reorder: (ids: string[]) => Promise<unknown>
   /** Reads the lists again after a write. */
   onChanged: () => Promise<unknown>
+  /** At the end of the add row: the list's export. */
+  extra?: ReactNode
 }) {
   const { message } = App.useApp()
   const sorted = [...items].sort((a, b) => a.sort - b.sort || compareVt(a.name, b.name))
@@ -117,6 +119,7 @@ export function NamedListSection({ noun, items, save, reorder, onChanged }: {
           style={{ maxWidth: 320 }}
         />
         <Button type="primary" disabled={name.trim() === '' || busy} onClick={() => void add()}>{`Thêm ${noun}`}</Button>
+        {extra !== undefined && <div style={{ marginLeft: 'auto' }}>{extra}</div>}
       </div>
       <Table<NamedItem>
         rowKey="id"

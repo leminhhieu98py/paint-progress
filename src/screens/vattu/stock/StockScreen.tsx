@@ -28,8 +28,9 @@ import { StockLookup } from './StockLookup'
 import { useStockData } from './stockData'
 import {
   DEFAULT_STOCK_FILTERS, NO_CODE_LABEL, PROJECT_STOCK_EXPORT_COLUMNS, STOCK_EXPORT_COLUMNS, buildCountRows,
-  buildProjectStockRows, buildStockRows, filterCountRows, filterProjectStockRows, filterStockRows, stockFacts,
-  stockFilterCount, type ProjectStockRow, type StockAlertFilter, type StockMaterialRow, type StockView,
+  buildProjectStockRows, buildStockRows, countExportColumns, filterCountRows, filterProjectStockRows, filterStockRows,
+  stockDetailExportColumns, stockDetailLines, stockFacts, stockFilterCount, type ProjectStockRow, type StockAlertFilter,
+  type StockMaterialRow, type StockView,
 } from './stockRows'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
@@ -151,7 +152,7 @@ export function StockScreen() {
     { title: 'Đã đề xuất', key: 'requested', align: 'center', render: (_v, r) => formatQty(r.requested) },
     { title: 'Đã cấp phát', key: 'issued', align: 'center', render: (_v, r) => formatQty(r.issued) },
     { title: 'Hoàn trả', key: 'returned', align: 'center', render: (_v, r) => formatQty(r.returned) },
-    { title: 'Tồn theo dự án', key: 'projectStock', align: 'center', render: (_v, r) => formatQty(r.projectStock) },
+    { title: 'Tồn kho (dự án)', key: 'projectStock', align: 'center', render: (_v, r) => formatQty(r.projectStock) },
   ]
 
   const warehouseFilter = (
@@ -238,10 +239,26 @@ export function StockScreen() {
       section="TonKho"
       disabled={view === 'material' ? rows.length === 0 : projectRows.length === 0}
       build={async () => {
-        const { buildVtTableXlsx } = await import('../../../lib/vattu/export')
+        const { buildVtTableXlsx, buildVtWorkbookXlsx, vtDayCell } = await import('../../../lib/vattu/export')
+        // Theo vật tư adds the rows opened up: kho → vị trí → lô and the assets (final review M-4).
         return view === 'material'
-          ? buildVtTableXlsx({ sheetName: 'Tồn kho', title: 'Tồn kho theo vật tư', columns: STOCK_EXPORT_COLUMNS, rows })
-          : buildVtTableXlsx({ sheetName: 'Tồn theo dự án', title: 'Tồn kho theo dự án', columns: PROJECT_STOCK_EXPORT_COLUMNS, rows: projectRows })
+          ? buildVtWorkbookXlsx([
+            { sheetName: 'Tồn kho', title: 'Tồn kho theo vật tư', columns: STOCK_EXPORT_COLUMNS, rows },
+            {
+              sheetName: 'Chi tiết', title: 'Tồn kho theo kho, vị trí, lô',
+              columns: stockDetailExportColumns(vtDayCell), rows: stockDetailLines(rows),
+            },
+          ])
+          : buildVtTableXlsx({ sheetName: 'Tồn kho (dự án)', title: 'Tồn kho theo dự án', columns: PROJECT_STOCK_EXPORT_COLUMNS, rows: projectRows })
+      }}
+    />
+  ) : view === 'count' ? (
+    <ExportButton
+      section="KiemKe"
+      disabled={countRows.length === 0}
+      build={async () => {
+        const { buildVtTableXlsx, vtDayCell } = await import('../../../lib/vattu/export')
+        return buildVtTableXlsx({ sheetName: 'Kiểm kê', title: 'Kiểm kê', columns: countExportColumns(vtDayCell), rows: countRows })
       }}
     />
   ) : null
@@ -252,7 +269,7 @@ export function StockScreen() {
     <VtPage
       title="Tồn kho"
       facts={[
-        { value: COUNT.format(facts.codes), label: 'mã còn tồn' },
+        { value: COUNT.format(facts.codes), label: 'mã có tồn' },
         { prefix: 'giá trị', value: `${formatMoney(facts.value)} đ` },
         facts.unpriced > 0 ? { value: COUNT.format(facts.unpriced), label: 'mã chưa có đơn giá', tone: 'warning' as const } : null,
       ].filter((f) => f !== null)}

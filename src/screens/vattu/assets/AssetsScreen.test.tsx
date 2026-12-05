@@ -162,7 +162,9 @@ describe('AssetsScreen (VT-AST)', () => {
     expect(screen.getByRole('button', { name: 'Thêm tài sản' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /Nhập Tài sản/ })).toBeInTheDocument()
     expect(within(rowOf('MQL-04')).getByRole('button', { name: 'Sửa xong' })).toBeInTheDocument()
-    expect(within(rowOf('MQL-03')).getByRole('button', { name: 'Thanh lý' })).toBeInTheDocument()
+    // R-DISPOSE: the Thủ kho disposes of an asset in repair, never of one in stock.
+    expect(within(rowOf('MQL-04')).getByRole('button', { name: 'Thanh lý' })).toBeInTheDocument()
+    expect(within(rowOf('MQL-03')).queryByRole('button', { name: 'Thanh lý' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Huỷ đăng ký' })).toBeNull()
     await userEvent.click(screen.getByRole('tab', { name: 'Phiếu trả' }))
     expect(screen.queryByRole('button', { name: 'Huỷ phiếu trả' })).toBeNull()
@@ -250,6 +252,8 @@ describe('AssetsScreen (VT-AST)', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: 'Thanh lý' }))
     await waitFor(() => expect(api.disposeAsset).toHaveBeenCalledWith({ assetId: 'a:MQL-04', on: '2026-12-05', note: 'Mất' }))
     expect(await screen.findByText('Đã thanh lý tài sản MQL-04')).toBeInTheDocument()
+    // The admin disposes of an asset in stock too (R-DISPOSE).
+    expect(within(rowOf('MQL-03')).getByRole('button', { name: 'Thanh lý' })).toBeInTheDocument()
   })
 
   it('lets the admin undo a registration, the refusal said in the dialog (CR-11)', async () => {
@@ -289,6 +293,8 @@ describe('AssetsScreen (VT-AST)', () => {
     expect(facts).toHaveTextContent('1 trả tốt2 chờ sửa1 thanh lý')
     // Mã quản lý leads, fixed at the left.
     expect(codes()).toEqual(['MQL-05', 'MQL-04', 'MQL-03', 'MQL-01'])
+    // The project of a return opens its trace (final review I-3).
+    expect(within(bodyRows()[2]).getByRole('link', { name: 'Lạc Đà Vàng (LDV)' })).toHaveAttribute('href', '/vat-tu/truy-xuat?project=LDV')
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: 'Huỷ phiếu trả' }))
     const title = await screen.findByText('Huỷ phiếu trả MQL-04 ngày 03/12/2026?')
     const modal = title.closest('.ant-modal') as HTMLElement

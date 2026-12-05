@@ -115,8 +115,9 @@ export interface ProjectCard {
  * needs the aggregate switch PostgREST ships off, and `listProjects` pulls
  * every stage, bay and state of every project for a page of cards.
  *
- * A Ngưng project with no deck has nothing for a viewer to open and is left
- * out (§21 R-INACTIVE); a Ngưng project that has decks stays.
+ * A project with no deck has nothing for a viewer to open and is left out,
+ * whatever its status (§21 R-INACTIVE, final review I-1: Vật tư creates
+ * projects with no paint data); a Ngưng project that has decks stays.
  */
 export async function listProjectCards(): Promise<ProjectCard[]> {
   const { data, error } = await supabase
@@ -127,7 +128,7 @@ export async function listProjectCards(): Promise<ProjectCard[]> {
   return (data ?? []).flatMap((row) => {
     const r = row as unknown as Record<string, unknown>
     const deckCount = ((r.decks ?? []) as unknown[]).length
-    if (r.active === false && deckCount === 0) return []
+    if (deckCount === 0) return []
     return [{
       id: r.id as string,
       name: r.name as string,

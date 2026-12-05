@@ -11,9 +11,11 @@ import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { vtToday } from '../../../domain/vattu/dates'
 import { MISSING, formatDay, formatQty } from '../../../domain/vattu/format'
 import type { VtImportContext } from '../../../domain/vattu/imports/common'
-import type { Batch, Material, Movement } from '../../../domain/vattu/types'
+import type { Batch, DayKey, Material, Movement } from '../../../domain/vattu/types'
+import type { VtExportColumn } from '../../../lib/vattu/export'
 import { cancelMovement, listBatches, listMovements } from '../../../lib/vattuApi'
 import { matchesSearch } from '../../../lib/search'
+import { ExportButton } from '../components/ExportButton'
 import { VtImportFlow } from '../components/VtImportFlow'
 import { VtPage } from '../components/VtPage'
 import { compareVt } from '../components/vtCompare'
@@ -165,12 +167,15 @@ export function OpeningScreen() {
           />
         </>
       )}
-      actions={writer && openingDate !== null ? (
+      actions={(
         <>
-          {importCtx !== null && <VtImportFlow spec={openingSpec} ctx={importCtx} primary={false} onDone={() => void changed()} />}
-          <Button type="primary" onClick={() => setEditing(null)}>Thêm tồn đầu</Button>
+          {writer && openingDate !== null && importCtx !== null && (
+            <VtImportFlow spec={openingSpec} ctx={importCtx} primary={false} onDone={() => void changed()} />
+          )}
+          <ExportButton section="TonDau" disabled={rows.length === 0} build={() => exportRows(rows)} />
+          {writer && openingDate !== null && <Button type="primary" onClick={() => setEditing(null)}>Thêm tồn đầu</Button>}
         </>
-      ) : undefined}
+      )}
     >
       {writer && m !== null && openingDate === null && (
         <Alert type="warning" showIcon message="Chưa đặt Ngày tồn đầu ở Cấu hình" />
@@ -219,4 +224,21 @@ export function OpeningScreen() {
       />
     </VtPage>
   )
+}
+
+/** The rows the filters show (final review I-2), as TonDau_<date>.xlsx. */
+async function exportRows(rows: OpeningRow[]): Promise<Blob> {
+  const { buildVtTableXlsx, vtDayCell } = await import('../../../lib/vattu/export')
+  const day = (d: DayKey | null) => vtDayCell(d)
+  const columns: VtExportColumn<OpeningRow>[] = [
+    { header: 'Mã VTTB', value: (r) => r.material?.code ?? null, width: 18 },
+    { header: 'Tên TTTB', value: (r) => r.material?.name ?? null, width: 40 },
+    { header: 'Kho / Vị trí', value: (r) => r.place, width: 24 },
+    { header: 'Lô', value: (r) => r.batch?.batchNo ?? null, width: 16 },
+    { header: 'NSX', value: (r) => day(r.batch?.mfgDate ?? null) },
+    { header: 'HSD', value: (r) => day(r.batch?.expiryDate ?? null) },
+    { header: 'Số lượng', value: (r) => r.movement.qty },
+    { header: 'Đơn vị', value: (r) => r.material?.unit ?? null },
+  ]
+  return buildVtTableXlsx({ sheetName: 'Tồn đầu', title: 'Tồn đầu', columns, rows })
 }

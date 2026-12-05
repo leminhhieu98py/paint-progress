@@ -16,6 +16,7 @@ import { formatDay, formatQty, GROUP_LABEL, MISSING } from '../../../domain/vatt
 import type { VtImportContext } from '../../../domain/vattu/imports/common'
 import type { IssueHistoryIssue } from '../../../domain/vattu/imports/types'
 import { MATERIAL_GROUPS, type Issue, type MaterialGroup } from '../../../domain/vattu/types'
+import { formatDateTimeVN } from '../../../lib/format'
 import { cancelIssue, type VtImportResult } from '../../../lib/vattuApi'
 import type { VtExportColumn } from '../../../lib/vattu/export'
 import { space } from '../../../theme'
@@ -225,6 +226,9 @@ export function IssuesScreen() {
     })),
     { title: 'Vị trí sử dụng', key: 'usage', render: (_v, r) => text(r.issue.usageLocationName) },
     { title: 'Ghi chú', key: 'note', render: (_v, r) => text(r.issue.note) },
+    // Who recorded the issue and when (final review M-1).
+    { title: 'Người ghi', key: 'createdBy', render: (_v, r) => text(r.issue.createdByName) },
+    { title: 'Ghi lúc', key: 'createdAt', align: 'center', render: (_v, r) => formatDateTimeVN(r.issue.createdAt) || MISSING },
     {
       title: 'Trạng thái',
       key: 'status',
@@ -362,6 +366,8 @@ async function exportTable(rows: IssueRow[]): Promise<Blob> {
     { header: 'Người nhận', value: (r) => r.issue.receiver?.name ?? null, width: 22 },
     { header: 'Vị trí sử dụng', value: (r) => r.issue.usageLocationName, width: 20 },
     { header: 'Ghi chú', value: (r) => r.issue.note, width: 30 },
+    { header: 'Người ghi', value: (r) => r.issue.createdByName, width: 22 },
+    { header: 'Ghi lúc', value: (r) => formatDateTimeVN(r.issue.createdAt) || null, width: 18 },
     { header: 'Trạng thái', value: status, width: 24 },
     { header: 'Lý do huỷ', value: (r) => r.issue.cancelReason, width: 30 },
   ]

@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { material, project, SETTINGS } from '../../../domain/vattu/__fixtures__/context'
@@ -88,10 +89,12 @@ afterEach(() => restore())
 
 describe('VtProjectsScreen (VT-PRJ)', () => {
   it('lists the active projects by code with phase, status, values, % used and late lines, and the copyright', async () => {
-    renderApp(<VtProjectsScreen />)
+    renderApp(<MemoryRouter><VtProjectsScreen /></MemoryRouter>)
     await waitFor(() => expect(codes()).toEqual(['BB1', 'FM1']))
     const fm = bodyRows()[1]
     expect(within(fm).getByText('Nguyễn Văn A/Trần B')).toBeInTheDocument()
+    // The name opens the project's trace (final review I-3).
+    expect(within(fm).getByRole('link', { name: /\(FM1\)$/ })).toHaveAttribute('href', '/vat-tu/truy-xuat?project=FM1')
     expect(within(fm).getByText('01/11/2026')).toBeInTheDocument()
     expect(within(fm).getByText('Đang thi công')).toBeInTheDocument()
     expect(within(fm).getByText('Đang hoạt động')).toBeInTheDocument()
@@ -109,7 +112,7 @@ describe('VtProjectsScreen (VT-PRJ)', () => {
   it('gives read-only roles no write control (AC-2)', async () => {
     for (const r of ['gs', 'viewer', 'storekeeper'] as Role[]) {
       role.value = r
-      const { unmount } = renderApp(<VtProjectsScreen />)
+      const { unmount } = renderApp(<MemoryRouter><VtProjectsScreen /></MemoryRouter>)
       await waitFor(() => expect(codes()).toHaveLength(2))
       expect(screen.queryByRole('button', { name: 'Thêm dự án' })).toBeNull()
       expect(screen.queryByRole('button', { name: /Nhập Dự án/ })).toBeNull()
@@ -122,7 +125,7 @@ describe('VtProjectsScreen (VT-PRJ)', () => {
   })
 
   it('filters by status, phase, Giám sát trưởng and code or name, as they change', async () => {
-    renderApp(<VtProjectsScreen />)
+    renderApp(<MemoryRouter><VtProjectsScreen /></MemoryRouter>)
     await waitFor(() => expect(codes()).toEqual(['BB1', 'FM1']))
     await chooseOption('Trạng thái', 'Tất cả trạng thái')
     expect(codes()).toEqual(['BB1', 'FM1', 'OLD'])
@@ -139,7 +142,7 @@ describe('VtProjectsScreen (VT-PRJ)', () => {
 
   it('lets the admin add a project: required name and code, unique code, then the wrapper and a reload', async () => {
     api.createVtProject.mockResolvedValue('p:new')
-    renderApp(<VtProjectsScreen />)
+    renderApp(<MemoryRouter><VtProjectsScreen /></MemoryRouter>)
     await waitFor(() => expect(codes()).toHaveLength(2))
     await userEvent.click(screen.getByRole('button', { name: 'Thêm dự án' }))
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Thêm dự án' }))
@@ -162,7 +165,7 @@ describe('VtProjectsScreen (VT-PRJ)', () => {
 
   it('lets the admin edit Giám sát trưởng and status, keeping name, code and dates', async () => {
     api.updateVtProject.mockResolvedValue(undefined)
-    renderApp(<VtProjectsScreen />)
+    renderApp(<MemoryRouter><VtProjectsScreen /></MemoryRouter>)
     await waitFor(() => expect(codes()).toEqual(['BB1', 'FM1']))
     await userEvent.click(within(bodyRows()[1]).getByRole('button', { name: 'Sửa dự án' }))
     expect(within(dialog()).getByText('Sửa dự án Formosa 1 (FM1)')).toBeInTheDocument()
@@ -180,7 +183,7 @@ describe('VtProjectsScreen (VT-PRJ)', () => {
 
   it('shows the server message as it is and keeps the dialog open', async () => {
     api.updateVtProject.mockRejectedValue(new Error('Chỉ admin được thực hiện thao tác này'))
-    renderApp(<VtProjectsScreen />)
+    renderApp(<MemoryRouter><VtProjectsScreen /></MemoryRouter>)
     await waitFor(() => expect(codes()).toHaveLength(2))
     await userEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'Sửa dự án' }))
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Lưu' }))
@@ -188,7 +191,7 @@ describe('VtProjectsScreen (VT-PRJ)', () => {
   })
 
   it('exports the rows the filters show', async () => {
-    renderApp(<VtProjectsScreen />)
+    renderApp(<MemoryRouter><VtProjectsScreen /></MemoryRouter>)
     await waitFor(() => expect(codes()).toEqual(['BB1', 'FM1']))
     await chooseOption('Giai đoạn', 'Đang thi công')
     await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))

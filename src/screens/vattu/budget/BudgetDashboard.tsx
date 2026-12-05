@@ -69,7 +69,7 @@ function useMonthlyFigures(from: DayKey, to: DayKey) {
  * The Budget dashboard strip (VT-BUD-2) over the rows the table shows: value
  * cards -- Tổng budget, Budget còn lại, Đã đề xuất, Đã giao, Chưa giao, Đã
  * cấp phát, Tồn kho (dự án) (R − I + T, may be negative), Nhu cầu mua thêm
- * -- and the counts Vượt budget (ALR-2,
+ * -- and the counts Vượt Budget (ALR-2,
  * B36: distinct materials, their lines beneath, B39) and Dưới ngưỡng; then
  * Top vật tư sử dụng nhiều (net, C9), Trend sử dụng (net) and Trend nhu cầu
  * mua (requested by request month). Values in VND leave unpriced materials
@@ -111,7 +111,7 @@ export function BudgetDashboard({ rows, from, to, today }: {
         <StatCard
           label={(
             <span>
-              Vượt budget
+              Vượt Budget
               <InfoTip text="Số mã có số lượng đã cấp phát vượt số lượng đã đề xuất của dự án" />
             </span>
           )}

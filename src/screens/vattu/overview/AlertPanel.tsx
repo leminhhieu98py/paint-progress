@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { EmptyState } from '../../../components/EmptyState'
 import { StatusPill, type StatusTone } from '../../../components/StatusPill'
 import { useTypeScale } from '../../../components/typeScale'
-import type { VtAlert, VtAlertSeverity } from '../../../domain/vattu/alerts'
+import { alertCounts, VT_ALERT_META, type VtAlert, type VtAlertKind, type VtAlertSeverity } from '../../../domain/vattu/alerts'
 import { formatDay } from '../../../domain/vattu/format'
 import type { Batch, Material, VtProject, Warehouse } from '../../../domain/vattu/types'
 import { palette, space } from '../../../theme'
@@ -16,15 +16,32 @@ const TONE: Record<VtAlertSeverity, StatusTone> = { red: 'danger', orange: 'warn
 const projectLabel = (p: VtProject) => `${p.name} (${p.code})`
 const LIST = { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: space.sm } as const
 
-/** A header: what the group is, and how many alerts it holds. */
-function Header({ children, count }: { children: ReactNode; count: number }) {
+/** A header: what the group is, how many alerts it holds and, for a severity, how many of each kind. */
+function Header({ children, count, kinds = [] }: {
+  children: ReactNode
+  count: number
+  kinds?: Array<{ kind: VtAlertKind; count: number }>
+}) {
   const type = useTypeScale()
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
       {children}
       <span style={{ ...type.caption, color: palette.textTertiary }}>{`${COUNT.format(count)} cảnh báo`}</span>
+      {kinds.map((k) => (
+        <span key={k.kind} data-testid="alert-kind-count">
+          <StatusPill tone="slate">{`${VT_ALERT_META[k.kind].title}: ${COUNT.format(k.count)}`}</StatusPill>
+        </span>
+      ))}
     </span>
   )
+}
+
+/** The kinds of a severity's alerts with their counts (alertCounts), in rule order (final review M-2). */
+function kindCounts(g: AlertGroup): Array<{ kind: VtAlertKind; count: number }> {
+  const counts = alertCounts(g.projects.flatMap((p) => p.alerts))
+  return (Object.keys(VT_ALERT_META) as VtAlertKind[])
+    .filter((kind) => counts[kind].alerts > 0)
+    .map((kind) => ({ kind, count: counts[kind].alerts }))
 }
 
 /**
@@ -74,7 +91,7 @@ export function AlertPanel({ groups, withoutEndDate, materials, batches, project
   const items: Array<{ key: string; label: ReactNode; children: ReactNode }> = groups.map((g) => ({
     key: g.severity,
     label: (
-      <Header count={g.count}>
+      <Header count={g.count} kinds={kindCounts(g)}>
         <StatusPill tone={TONE[g.severity]}>{SEVERITY_LABEL[g.severity]}</StatusPill>
       </Header>
     ),
