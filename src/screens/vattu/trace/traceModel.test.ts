@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DA001, DA002, DA003, DATA, MASTERS, MM01, TODAY, VT001 } from './traceFixtures'
+import { DA001, DA002, DA003, DATA, HIS01, MASTERS, MM01, TODAY, VT001 } from './traceFixtures'
 import { assetTrace, batchTrace, buildTraceIndex, materialTrace, projectTrace } from './traceModel'
 
 const ix = buildTraceIndex(DATA, MASTERS, TODAY)
@@ -200,6 +200,36 @@ describe('AC-8: every question of request §16 is answered by the trace', () => 
     expect(Object.fromEntries(byProject)).toEqual({
       DA001: [['2026-11-02', 120]], DA002: [['2026-11-10', 30]], DA003: [['2026-11-15', 20]],
     })
+  })
+})
+
+describe('history and edits (M-1)', () => {
+  const h = materialTrace(ix, HIS01.id)
+
+  it('shows imported history like live rows: the closed phiếu, its delivery, an issue without a stock row', () => {
+    expect(h.requests.rows.map((r) => [r.request.number, r.line.historical, r.status, r.lateDays])).toEqual([
+      ['0050-2025-YCDX-DA001', true, 'Đã nhận đủ', null],
+    ])
+    expect(h.deliveries.rows.map((r) => [r.delivery.deliveredOn, r.delivery.historical, r.warehouse, r.short, r.lateDays, r.putAway])).toEqual([
+      ['2025-06-10', true, 'Kho A', 0, null, []],
+    ])
+    const hist = h.issues.rows.find((r) => r.issue.historical)
+    expect([hist?.line.qty, hist?.place, hist?.issuer, hist?.usageLocation]).toEqual([8, null, null, null])
+  })
+
+  it('shows an edited issue by its replacement line only', () => {
+    expect(h.issues.rows.map((r) => [r.issue.id, r.line.id, r.line.qty])).toEqual([['i:e', 'il:e1', 5], ['i:h', 'il:h', 8]])
+    expect(h.issues.total).toBe(13)
+    expect(batchTrace(ix, 'b:H').issues.map((r) => r.line.id)).toEqual(['il:e1'])
+  })
+
+  it('raises ALR-5 Vượt dự trù and ALR-6 Toàn xưởng vượt dự kiến', () => {
+    expect(h.alerts.map((a) => [a.alert.kind, a.project?.code ?? null, a.alert.value])).toEqual([
+      ['over_request', 'DA001', 1],
+      ['over_received', 'DA001', 1],
+      ['over_budget', 'DA001', 3],
+      ['workshop_over', null, 3],
+    ])
   })
 })
 

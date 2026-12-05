@@ -16,6 +16,10 @@ import type { TraceData, TraceMasters } from './traceModel'
  * without any request -- to DA003; stock 180 under its threshold 250.
  * MM01 (MMTB): one phiếu of 4 for DA001, delivered and registered as
  * MM-0001..0004, all issued, three returned: Tốt, Hư hỏng, Thanh lý.
+ * HIS01 (BHLĐ): history imported for DA001 (a closed historical phiếu, its
+ * delivery and an issue without a stock row), then an issue an admin edited
+ * (3 → 5); 13 issued over a budget of 10 trips ALR-5 and ALR-6. Its batch
+ * shares the number LOT-A with VT001's.
  */
 
 export const TODAY = '2026-12-05'
@@ -43,6 +47,7 @@ export const VT001 = material('VT001', 'Sơn lót epoxy', {
   warnThreshold: 250, batchTracked: true,
 })
 export const MM01 = material('MM01', 'Máy mài cầm tay', { grp: 'MMTB', warnThreshold: 2, unitPrice: 1500000 })
+export const HIS01 = material('HIS01', 'Găng tay vải', { grp: 'BHLD', unit: 'Đôi', batchTracked: true })
 
 export const DA001 = project('DA001', 'Dự án Một', '2027-06-30')
 export const DA002 = project('DA002', 'Dự án Hai', '2026-12-20')
@@ -56,7 +61,7 @@ const BLOCK_B1: UsageLocation = { id: 'u:B1', name: 'Block B1', active: true, so
 
 export const MASTERS: TraceMasters = {
   settings: SETTINGS,
-  materials: [VT001, MM01],
+  materials: [VT001, MM01, HIS01],
   projects: [DA001, DA002, DA003],
   warehouses: [KHO_A, KHO_B],
   locations: [KE_1, KE_2],
@@ -85,8 +90,8 @@ const progress = (lineId: string, delivered: number, putAway: number): LineProgr
   lineId, delivered, lastDeliveredOn: null, deliveryCount: 1, putAway, places: null,
 })
 
-const batch = (id: string, batchNo: string, expiryDate: string): Batch => ({
-  id, materialId: VT001.id, batchNo, mfgDate: '2026-09-01', expiryDate,
+const batch = (id: string, batchNo: string, expiryDate: string, materialId = VT001.id): Batch => ({
+  id, materialId, batchNo, mfgDate: '2026-09-01', expiryDate,
 })
 
 const movement = (id: string, kind: Movement['kind'], qty: number, occurredOn: string, at: Partial<Movement>): Movement => ({
@@ -140,11 +145,13 @@ export const DATA: TraceData = {
     budget(DA001.id, MM01.id, 4), budget(DA002.id, MM01.id, 2),
     // A removed line is no budget (B6).
     budget(DA003.id, MM01.id, 9, '2026-11-01T00:00:00Z'),
+    budget(DA001.id, HIS01.id, 10),
   ],
   requests: [
     req('r:1', '0100-2026-YCDX-DA001', DA001.id, '2026-10-01', 'Trần Duyệt'),
     req('r:2', '0101-2026-YCDX-DA002', DA002.id, '2026-11-01', 'Lê Duyệt'),
     req('r:3', '0102-2026-YCDX-DA001', DA001.id, '2026-10-05', 'Trần Duyệt'),
+    { ...req('r:h', '0050-2025-YCDX-DA001', DA001.id, '2025-06-01', 'Trần Duyệt'), historical: true },
   ],
   lines: [
     line('rl:1', 'r:1', VT001.id, 300, { needBy: '2026-10-20', ycxkNo: 'YCXK-01', purchaseStatus: 'shipping' }),
@@ -152,8 +159,9 @@ export const DATA: TraceData = {
     line('rl:3', 'r:3', MM01.id, 4, { needBy: '2026-10-15', ycxkNo: 'YCXK-02' }),
     // A cancelled line counts nowhere.
     line('rl:9', 'r:2', MM01.id, 7, { needBy: '2026-11-20', cancelled: true }),
+    line('rl:h', 'r:h', HIS01.id, 12, { historical: true, closed: true }),
   ],
-  progress: [progress('rl:1', 300, 300), progress('rl:2', 50, 50), progress('rl:3', 4, 4)],
+  progress: [progress('rl:1', 300, 300), progress('rl:2', 50, 50), progress('rl:3', 4, 4), progress('rl:h', 12, 0)],
   deliveries: [
     delivery('d:1', 'rl:1', '2026-10-18', 200, KHO_A.id),
     delivery('d:2', 'rl:1', '2026-10-25', 100, KHO_A.id),
@@ -161,6 +169,8 @@ export const DATA: TraceData = {
     delivery('d:4', 'rl:3', '2026-10-14', 4, KHO_A.id),
     // A delivery replaced by an edit (B17) is history, not a delivery.
     delivery('d:0', 'rl:2', '2026-11-24', 60, KHO_B.id, { cancelled: true, replacedBy: 'd:3' }),
+    // History: the FACT_Request "Vị trí lưu trữ" fills Kho nhận; never put away.
+    delivery('d:h', 'rl:h', '2025-06-10', 12, KHO_A.id, { historical: true }),
   ],
   figures: [
     figures(DA001.id, VT001.id, { budget: 500, requested: 300, delivered: 300, stored: 300, issued: 120 }),
@@ -171,8 +181,9 @@ export const DATA: TraceData = {
       returnedDisposed: 1,
     }),
     figures(DA002.id, MM01.id, { budget: 2 }),
+    figures(DA001.id, HIS01.id, { budget: 10, requested: 12, delivered: 12, issued: 13 }),
   ],
-  batches: [batch('b:A', 'LOT-A', '2027-09-01'), batch('b:B', 'LOT-B', '2026-12-20')],
+  batches: [batch('b:A', 'LOT-A', '2027-09-01'), batch('b:B', 'LOT-B', '2026-12-20'), batch('b:H', 'LOT-A', '2027-01-31', HIS01.id)],
   stock: [stock(KHO_A.id, KE_1.id, 'b:A', 80), stock(KHO_A.id, KE_2.id, 'b:B', 70), stock(KHO_B.id, null, 'b:A', 30)],
   movements: [
     movement('mv:1', 'putaway', 200, '2026-10-18', { locationId: KE_1.id, batchId: 'b:A', deliveryId: 'd:1', projectId: DA001.id }),
@@ -190,6 +201,9 @@ export const DATA: TraceData = {
     issue('i:3', DA003.id, '2026-11-15', 'Võ Đề Nghị', 'Đỗ Nhận'),
     issue('i:4', DA001.id, '2026-10-20', 'Nguyễn Đề Nghị', 'Phạm Nhận'),
     issue('i:9', DA003.id, '2026-11-16', 'Võ Đề Nghị', 'Đỗ Nhận', { cancelled: true, cancelReason: 'Nhập nhầm' }),
+    issue('i:h', DA001.id, '2025-06-15', 'Nguyễn Đề Nghị', 'Phạm Nhận', { historical: true, issuer: null, usageLocationId: null, usageLocationName: null }),
+    // An admin's edit: the header stays live, the old line is cancelled and replaced.
+    issue('i:e', DA001.id, '2026-11-20', 'Nguyễn Đề Nghị', 'Phạm Nhận', { editedAt: '2026-11-21T02:00:00Z', editedByName: 'Linh' }),
   ],
   issueLines: [
     issueLine('il:1', 'i:1', VT001.id, 120, { locationId: KE_1.id, batchId: 'b:A' }),
@@ -200,6 +214,9 @@ export const DATA: TraceData = {
     issueLine('il:6', 'i:4', MM01.id, 1, { assetId: 'a:3', locationId: KE_1.id, seq: 3 }),
     issueLine('il:7', 'i:4', MM01.id, 1, { assetId: 'a:4', locationId: KE_1.id, seq: 4 }),
     issueLine('il:9', 'i:9', VT001.id, 5, { warehouseId: KHO_B.id, batchId: 'b:A' }),
+    issueLine('il:h', 'i:h', HIS01.id, 8, { warehouseId: null, historical: true }),
+    issueLine('il:e0', 'i:e', HIS01.id, 3, { batchId: 'b:H', cancelled: true, replacedBy: 'il:e1' }),
+    issueLine('il:e1', 'i:e', HIS01.id, 5, { batchId: 'b:H' }),
   ],
   assets: [
     asset(1, 'issued', { holder: person('Phạm Nhận'), projectId: DA001.id }),

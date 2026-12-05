@@ -247,6 +247,14 @@ describe('TraceScreen by project, batch, asset (TRC-2..4)', () => {
     }
   })
 
+  it('lists both batches of a number two materials share', async () => {
+    renderAt('/vat-tu/truy-xuat?batch=LOT-A')
+    const hits = await findCard('Kết quả')
+    expect(within(hits).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual([
+      '/vat-tu/truy-xuat?batch=LOT-A&code=VT001', '/vat-tu/truy-xuat?batch=LOT-A&code=HIS01',
+    ])
+  })
+
   it('follows a batch from put-away to stock to issues and receivers', async () => {
     renderAt('/vat-tu/truy-xuat?batch=LOT-A&code=VT001')
     const ledger = await findCard('Nhật ký lô')

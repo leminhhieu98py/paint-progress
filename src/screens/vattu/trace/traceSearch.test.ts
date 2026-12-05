@@ -33,7 +33,9 @@ describe('searchTrace (TRC-5, C10)', () => {
 describe('pickHit', () => {
   it('opens the one exact match, or the one hit; a phiếu or YCXK only on an exact match', () => {
     expect(pickHit(searchTrace(targets, 'da001'), 'da001')?.code).toBe('DA001')
-    expect(pickHit(searchTrace(targets, 'lot-a'), 'lot-a')?.code).toBe('LOT-A')
+    expect(pickHit(searchTrace(targets, 'lot-b'), 'lot-b')?.code).toBe('LOT-B')
+    // LOT-A is a batch of two materials: listed, not guessed.
+    expect(pickHit(searchTrace(targets, 'lot-a'), 'lot-a')).toBeNull()
     expect(pickHit(searchTrace(targets, 'mm-000'), 'mm-000')).toBeNull()
     expect(pickHit(searchTrace(targets, '0102-2026'), '0102-2026')).toBeNull()
     expect(pickHit(searchTrace(targets, 'ycxk-01'), 'ycxk-01')?.kind).toBe('ycxk')
@@ -47,7 +49,8 @@ describe('links (contract §5.1)', () => {
     const hrefs = Object.fromEntries(targets.map((t) => [`${t.kind}:${t.code}`, hitHref(t)]))
     expect(hrefs['project:DA001']).toBe('/vat-tu/truy-xuat?project=DA001')
     expect(hrefs['asset:MM-0002']).toBe('/vat-tu/truy-xuat?asset=MM-0002')
-    expect(hrefs['batch:LOT-A']).toBe('/vat-tu/truy-xuat?batch=LOT-A&code=VT001')
+    expect(hitHref(targets.find((t) => t.id === 'b:A') as (typeof targets)[number])).toBe('/vat-tu/truy-xuat?batch=LOT-A&code=VT001')
+    expect(hitHref(targets.find((t) => t.id === 'b:H') as (typeof targets)[number])).toBe('/vat-tu/truy-xuat?batch=LOT-A&code=HIS01')
     expect(hrefs['request:0100-2026-YCDX-DA001']).toBe('/vat-tu/de-xuat?q=0100-2026-YCDX-DA001')
     expect(hrefs['ycxk:YCXK-01']).toBe('/vat-tu/de-xuat?q=YCXK-01')
   })
@@ -68,6 +71,11 @@ describe('resolveTraceParams', () => {
     expect(resolve('project=%20da001')).toEqual({ target: { kind: 'project', id: 'p:DA001' } })
     expect(resolve('asset=Mm-0002%20')).toEqual({ target: { kind: 'asset', id: 'a:2' } })
     expect(resolve('code=Mm01%20')).toEqual({ target: { kind: 'material', id: 'm:MM01' } })
+  })
+
+  it('lists the batches of one number shared by two materials when ?code= does not say which', () => {
+    expect(resolve('batch=LOT-A')).toMatchObject({ hits: [{ id: 'b:A', materialCode: 'VT001' }, { id: 'b:H', materialCode: 'HIS01' }] })
+    expect(resolve('batch=lot-a&code=his01')).toEqual({ target: { kind: 'batch', id: 'b:H' } })
   })
 
   it('says what was not found', () => {
