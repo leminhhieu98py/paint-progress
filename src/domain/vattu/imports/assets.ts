@@ -1,4 +1,5 @@
 import { codeKey } from '../text'
+import { ASSET_GROUPS } from '../types'
 import {
   addUnknownCode,
   cellAt,
@@ -8,11 +9,12 @@ import {
   findHeader,
   finishResult,
   indexBy,
-  matchEmployeeCode,
-  matchPerson,
+  findEmployeeCode,
+  findPerson,
   nfcText,
   noteFirst,
   readDay,
+  refuseFuture,
   TOO_MANY_ROWS,
   VT_MAX_IMPORT_ROWS,
   type ImportIssue,
@@ -94,19 +96,27 @@ export function parseAssets(wb: VtWorkbook, ctx: VtImportContext): VtParseResult
     if (name === null) errors.push({ row, message: `Thiếu ${C.name.label}` })
     const code = nfcText(at(index.code))
     const m = code === null ? null : checkMaterial(code, null, materials, row, errors)
+    if (m && !ASSET_GROUPS.includes(m.grp)) errors.push({ row, message: `${C.code.label} ${code} không phải CCDC/MMTB` })
     const receivedOn = readDay(at(index.receivedOn), C.receivedOn.label, row, errors)
+    refuseFuture(receivedOn, C.receivedOn.label, ctx.today, row, errors)
     const returnDay = readDay(at(index.returnedOn), C.returnedOn.label, row, errors)
     const returnedOn = returnDay && returnDay > ctx.today ? null : returnDay
     const returnDueOn = returnDay && returnDay > ctx.today ? returnDay : null
+    if (returnedOn && receivedOn && returnedOn < receivedOn) errors.push({ row, message: 'Ngày trả trước ngày nhận' })
     const projectText = nfcText(at(index.project))
     const kx = projectText === null ? undefined : warehouses.get(codeKey(projectText))
     const place = nfcText(at(index.place))
     const holderCode = nfcText(at(index.holderCode))
     const holderName = nfcText(at(index.holderName))
-    if (!ctx.isAdmin && !kx && returnedOn === null && (holderCode !== null || holderName !== null)) {
-      const holder = (holderCode === null ? null : matchEmployeeCode(holderCode, ctx.people))
-        ?? (holderName === null ? null : matchPerson(holderName, ctx.people))
-      if (holder === null) errors.push({ row, message: `người ${holderName ?? holderCode} chưa có trong Nhân lực` })
+    // An issued asset's holder, found as the server finds it: by Mã nhân viên, then by name (R-PERSONCODE).
+    if (!kx && returnedOn === null && (holderCode !== null || holderName !== null)) {
+      let holder = holderCode === null ? null : findEmployeeCode(holderCode, ctx.people)
+      if (holder !== null && 'ambiguous' in holder) errors.push({ row, message: `mã nhân viên ${holderCode} khớp nhiều người` })
+      else if (holder === null && holderName !== null) {
+        holder = findPerson(holderName, ctx.people, holderCode)
+        if (holder !== null && 'ambiguous' in holder) errors.push({ row, message: `tên "${holderName}" khớp nhiều người` })
+      }
+      if (holder === null && !ctx.isAdmin) errors.push({ row, message: `người ${holderName ?? holderCode} chưa có trong Nhân lực` })
     }
     if (mgmtCode !== null) {
       const first = noteFirst(seen, codeKey(mgmtCode), row)

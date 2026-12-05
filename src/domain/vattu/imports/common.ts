@@ -235,6 +235,16 @@ export function readDay(v: CellValue, label: string, row: number, errors: Import
 }
 
 /**
+ * History rows record what has happened: a day after `today` is refused with
+ * the server's words (`vt_check_day`). True when the day may stay (blank included).
+ */
+export function refuseFuture(day: DayKey | null | undefined, label: string, today: DayKey, row: number, errors: ImportIssue[]): boolean {
+  if (!day || day <= today) return true
+  errors.push({ row, message: `${label}: Không nhập được ngày trong tương lai (${formatDayText(day)})` })
+  return false
+}
+
+/**
  * A quantity under `label`: blank is null; text that is not a number, a
  * negative value, or (with `positive`) zero is an error. A value rounded to 2
  * decimals is counted in `rounding` for the "N dòng làm tròn 2 chữ số" note.
@@ -338,28 +348,64 @@ function nameAfterCode(name: string): string | null {
   return i === -1 ? null : name.slice(i + 3)
 }
 
-/**
- * A person of a history file (B2/B3): an employee whose name is `name`, or
- * whose name after " - " is (both ways round); else an account of that name;
- * else null (the import creates an employee). First match in list order.
- */
-export function matchPerson(name: string, people: readonly Person[]): Person | null {
-  const key = codeKey(name)
-  const after = nameAfterCode(name)
-  const afterKey = after === null ? null : codeKey(after)
-  const employees = people.filter((p) => p.kind === 'employee')
-  const exact = employees.find((p) => codeKey(p.name) === key)
-  if (exact) return exact
-  const byAfter = employees.find((p) => {
-    const own = nameAfterCode(p.name)
-    return (own !== null && codeKey(own) === key) || (afterKey !== null && codeKey(p.name) === afterKey)
-  })
-  if (byAfter) return byAfter
-  return people.find((p) => p.kind === 'account' && codeKey(p.name) === key) ?? null
+/** The "<code>" of a name kept as "<code> - Name", by `codeKey`; null when it has none. */
+function codeOfName(name: string): string | null {
+  const i = name.indexOf(' - ')
+  return i === -1 ? null : codeKey(name.slice(0, i))
 }
 
-/** The employee kept as "<code> - Name" (AST-2 "Mã nhân viên"), or null. */
-export function matchEmployeeCode(code: string, people: readonly Person[]): Person | null {
+/** The keys a name matches by, as the server's `vt_person_keys`: the whole name and the part after " - ". */
+function personKeys(name: string): string[] {
+  const after = nameAfterCode(name)
+  return [codeKey(name), ...(after === null ? [] : [codeKey(after)])].filter((k) => k !== '')
+}
+
+/** A person found for a name of a history file; `ambiguous` = more than one, which the server refuses. */
+export type PersonMatch = { person: Person } | { ambiguous: true } | null
+
+/**
+ * A person of a history file (B2/B3), as the server's `vt_import_person`
+ * finds one: employees whose name or part after " - " meets the name's
+ * (either way round); only when none does, accounts. When the input carries
+ * an employee code -- `code` (DIM_MMTB's "Mã nhân viên"), else the "<code>"
+ * of a name written "<code> - Name" -- a person kept under a DIFFERENT
+ * "<code> - " is someone else (R-PERSONCODE). Of several, the one whose
+ * whole name is the name wins; otherwise they are `ambiguous`. Null = nobody
+ * (the admin's import creates an employee).
+ */
+export function findPerson(name: string, people: readonly Person[], code: string | null = null): PersonMatch {
+  const keys = personKeys(name)
+  if (keys.length === 0) return null
+  const ownCode = code === null ? codeOfName(name) : codeKey(code)
+  const fits = (p: Person) => {
+    const other = codeOfName(p.name)
+    if (ownCode !== null && other !== null && other !== ownCode) return false
+    return personKeys(p.name).some((k) => keys.includes(k))
+  }
+  let found = people.filter((p) => p.kind === 'employee' && fits(p))
+  if (found.length === 0) found = people.filter((p) => p.kind === 'account' && fits(p))
+  if (found.length === 0) return null
+  const exact = found.filter((p) => codeKey(p.name) === codeKey(name))
+  if (exact.length > 1 || (exact.length === 0 && found.length > 1)) return { ambiguous: true }
+  return { person: exact[0] ?? found[0] }
+}
+
+/** `findPerson` without the ambiguity: the person, or null for nobody or more than one. */
+export function matchPerson(name: string, people: readonly Person[]): Person | null {
+  const found = findPerson(name, people)
+  return found !== null && 'person' in found ? found.person : null
+}
+
+/** The employee kept as "<code> - Name" (AST-2 "Mã nhân viên"); `ambiguous` when more than one is. */
+export function findEmployeeCode(code: string, people: readonly Person[]): PersonMatch {
   const prefix = `${codeKey(code)} - `
-  return people.find((p) => p.kind === 'employee' && codeKey(p.name).startsWith(prefix)) ?? null
+  const found = people.filter((p) => p.kind === 'employee' && codeKey(p.name).startsWith(prefix))
+  if (found.length > 1) return { ambiguous: true }
+  return found.length === 1 ? { person: found[0] } : null
+}
+
+/** `findEmployeeCode` without the ambiguity: the employee, or null. */
+export function matchEmployeeCode(code: string, people: readonly Person[]): Person | null {
+  const found = findEmployeeCode(code, people)
+  return found !== null && 'person' in found ? found.person : null
 }

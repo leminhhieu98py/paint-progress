@@ -9,10 +9,11 @@ import {
   findHeader,
   finishResult,
   indexBy,
-  matchPerson,
+  findPerson,
   nfcText,
   readDay,
   readQty,
+  refuseFuture,
   roundingNote,
   textCell,
   TOO_MANY_ROWS,
@@ -70,6 +71,7 @@ export function parseIssueHistory(wb: VtWorkbook, ctx: VtImportContext): VtParse
     if (projectCode === null) errors.push({ row, message: `Thiếu ${C.project.label}` })
     const issuedOn = readDay(at(index.issuedOn), C.issuedOn.label, row, errors)
     if (issuedOn === null) errors.push({ row, message: `Thiếu ${C.issuedOn.label}` })
+    refuseFuture(issuedOn, C.issuedOn.label, ctx.today, row, errors)
     const code = nfcText(at(index.code))
     const unit = nfcText(at(index.unit))
     if (code === null) errors.push({ row, message: `Thiếu ${C.code.label}` })
@@ -78,12 +80,17 @@ export function parseIssueHistory(wb: VtWorkbook, ctx: VtImportContext): VtParse
     const qty = readQty(at(index.qty), C.qty.label, row, errors, rounding, true)
     if (qty === null) errors.push({ row, message: `Thiếu ${C.qty.label}` })
     if (textCell(at(index.returnedQty)) !== null) warnings.push({ row, message: 'Số lượng hoàn trả bị bỏ qua' })
-    if (errors.length > before || projectCode === null || !issuedOn || !m || unit === null || typeof qty !== 'number') continue
-
-    if (!known.has(codeKey(projectCode))) addUnknownCode(unknownProjectCodes, unknownSeen, projectCode)
     const requesterName = nfcText(at(index.requester))
     const issuerName = nfcText(at(index.issuer))
     const receiverName = nfcText(at(index.receiver))
+    // The server refuses a name it cannot tell apart; so does the file, once per name of the row.
+    for (const name of new Set([requesterName, issuerName, receiverName])) {
+      const found = name === null ? null : findPerson(name, ctx.people)
+      if (found !== null && 'ambiguous' in found) errors.push({ row, message: `tên "${name}" khớp nhiều người` })
+    }
+    if (errors.length > before || projectCode === null || !issuedOn || !m || unit === null || typeof qty !== 'number') continue
+
+    if (!known.has(codeKey(projectCode))) addUnknownCode(unknownProjectCodes, unknownSeen, projectCode)
     const key = [projectCode, issuedOn, requesterName ?? '', issuerName ?? '', receiverName ?? ''].map(codeKey).join('|')
     let issue = groups.get(key)
     if (!issue) {
@@ -107,10 +114,12 @@ export function previewPeople(names: string[], people: Person[]): PeoplePreview 
     const name = raw.normalize('NFC').trim()
     if (name === '' || seen.has(codeKey(name))) continue
     seen.add(codeKey(name))
-    const person = matchPerson(name, people)
-    if (person === null) out.toCreate.push(name)
-    else if (person.kind === 'employee') out.matched.push({ name, person })
-    else out.accounts.push({ name, person })
+    const found = findPerson(name, people)
+    // A name of several people never reaches a preview: the parser refuses its rows.
+    if (found !== null && 'ambiguous' in found) continue
+    if (found === null) out.toCreate.push(name)
+    else if (found.person.kind === 'employee') out.matched.push({ name, person: found.person })
+    else out.accounts.push({ name, person: found.person })
   }
   return out
 }

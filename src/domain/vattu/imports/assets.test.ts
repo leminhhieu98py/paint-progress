@@ -107,4 +107,36 @@ describe('parseAssets', () => {
     const byName = { ...keeper, people: [person('account', 'Phạm Ngọc Trường')] }
     expect(parseAssets(wb(), byName).errors).toEqual([])
   })
+
+  it('refuses a Ngày nhận after today and a Ngày trả before Ngày nhận', () => {
+    const rows = DIM_MMTB.rows.slice(0, 3).map((x) => [...x])
+    rows[1][15] = '06/12/2026'
+    rows[2][15] = '10/03/2026'
+    rows[2][16] = '01/03/2026'
+    expect(parseAssets(wb(rows), ctx).errors).toEqual([
+      { row: 2, message: 'Ngày nhận: Không nhập được ngày trong tương lai (06/12/2026)' },
+      { row: 3, message: 'Ngày trả trước ngày nhận' },
+    ])
+  })
+
+  it('refuses a Mã VTTB that is not CCDC or MMTB', () => {
+    const rows = DIM_MMTB.rows.slice(0, 2).map((x) => [...x])
+    rows[1][2] = '010.009.016'
+    const withVtth = { ...ctx, materials: [...MATERIALS, material('010.009.016', 'Cái', 'BHLD')] }
+    expect(parseAssets(wb(rows), withVtth).errors).toEqual([{ row: 2, message: 'Mã VTTB 010.009.016 không phải CCDC/MMTB' }])
+  })
+
+  it('refuses a holder code or name that matches more than one person', () => {
+    const rows = DIM_MMTB.rows.slice(0, 4).map((x) => [...x])
+    const byCode = { ...ctx, people: [person('employee', 'MC004541 - A'), person('employee', 'MC004541 - B')] }
+    expect(parseAssets(wb(rows), byCode).errors).toEqual([3, 4].map((row) => ({ row, message: 'mã nhân viên MC004541 khớp nhiều người' })))
+    const byName = { ...ctx, people: [person('employee', 'Phạm Ngọc Trường'), { ...person('employee', 'Phạm Ngọc Trường'), id: 'e:2' }] }
+    expect(parseAssets(wb(rows), byName).errors).toEqual([3, 4].map((row) => ({ row, message: 'tên "Phạm Ngọc Trường" khớp nhiều người' })))
+  })
+
+  it('for a storekeeper, a namesake kept under another Mã nhân viên is not the holder (R-PERSONCODE)', () => {
+    const rows = DIM_MMTB.rows.slice(0, 4).map((x) => [...x])
+    const keeper = { ...ctx, isAdmin: false, people: [person('employee', 'MC999 - Phạm Ngọc Trường')] }
+    expect(parseAssets(wb(rows), keeper).errors).toEqual([3, 4].map((row) => ({ row, message: 'người Phạm Ngọc Trường chưa có trong Nhân lực' })))
+  })
 })

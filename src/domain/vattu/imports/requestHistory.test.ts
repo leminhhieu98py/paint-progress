@@ -97,4 +97,22 @@ describe('parseRequestHistory', () => {
     expect(r.notes).toEqual(['1 phiếu đã có, bỏ qua'])
     expect(r.warnings).toContainEqual({ row: 2, message: `Phiếu ${N1210} có cùng số đầu với phiếu đã có 1210-2024-YCDX-BB1 (DVTH)` })
   })
+
+  it('refuses a request or delivery dated after today; a future Thời hạn cung cấp is fine', () => {
+    const rows = FACT_REQUEST.rows.slice(0, 3).map((x) => [...x])
+    rows[1][2] = '06/12/2026'
+    rows[2][2] = '06/12/2026'
+    rows[2][8] = '07/12/2026'
+    rows[2][7] = '31/12/2027'
+    const r = parseRequestHistory(wb(rows), ctx)
+    expect(r.rows).toEqual([])
+    expect(r.errors).toEqual([
+      { row: 2, message: 'Ngày lập phiếu đề xuất: Không nhập được ngày trong tương lai (06/12/2026)' },
+      { row: 3, message: 'Ngày lập phiếu đề xuất: Không nhập được ngày trong tương lai (06/12/2026)' },
+      { row: 3, message: 'Ngày giao hàng thực tế: Không nhập được ngày trong tương lai (07/12/2026)' },
+    ])
+    const fine = FACT_REQUEST.rows.slice(0, 2).map((x) => [...x])
+    fine[1][7] = '31/12/2027'
+    expect(parseRequestHistory(wb(fine), ctx).errors).toEqual([])
+  })
 })

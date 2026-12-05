@@ -12,6 +12,7 @@ import {
   nfcText,
   readDay,
   readQty,
+  refuseFuture,
   roundingNote,
   TOO_MANY_ROWS,
   VT_MAX_IMPORT_ROWS,
@@ -90,6 +91,7 @@ export function parseRequestHistory(wb: VtWorkbook, ctx: VtImportContext): VtPar
     if (projectCode === null) errors.push({ row, message: `Thiếu ${C.project.label}` })
     const requestDate = readDay(at(index.requestDate), C.requestDate.label, row, errors)
     if (requestDate === null) errors.push({ row, message: `Thiếu ${C.requestDate.label}` })
+    refuseFuture(requestDate, C.requestDate.label, ctx.today, row, errors)
     const code = nfcText(at(index.code))
     const unit = nfcText(at(index.unit))
     if (code === null) errors.push({ row, message: `Thiếu ${C.code.label}` })
@@ -99,6 +101,7 @@ export function parseRequestHistory(wb: VtWorkbook, ctx: VtImportContext): VtPar
     if (qty === null) errors.push({ row, message: `Thiếu ${C.qty.label}` })
     const needBy = readDay(at(index.needBy), C.needBy.label, row, errors)
     const deliveredOn = readDay(at(index.deliveredOn), C.deliveredOn.label, row, errors)
+    refuseFuture(deliveredOn, C.deliveredOn.label, ctx.today, row, errors)
     const deliveredQty = readQty(at(index.deliveredQty), C.deliveredQty.label, row, errors, rounding, false)
     if (deliveredOn && deliveredQty === null) errors.push({ row, message: `Thiếu ${C.deliveredQty.label}` })
     if (typeof deliveredQty === 'number' && deliveredQty > 0 && deliveredOn === null) {
