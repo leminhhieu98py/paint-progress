@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setViewport } from '../../../test/viewport'
 import { palette } from '../../../theme'
-import { formatChartValue, monthLabel, VtSeriesChart, VtTopChart } from './charts'
+import { formatChartValue, monthLabel } from './chartFormat'
+import { VtSeriesChart, VtTopChart } from './charts'
 
 /**
  * jsdom gives ResponsiveContainer no size, so the chart parts are stood in

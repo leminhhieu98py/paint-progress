@@ -1,10 +1,12 @@
 import { useMemo } from 'react'
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { formatMoney, formatQty } from '../../../domain/vattu/format'
 import { categoricalColor, palette } from '../../../theme'
 import {
   ACTIVE_BAR, ACTIVE_DOT, AXIS, axisTick, legendText, TOOLTIP_SEPARATOR, useLegendHighlight,
 } from '../../dashboard/chartKit'
+import { formatChartValue, monthLabel, type VtChartUnit } from './chartFormat'
+
+export type { VtChartUnit } from './chartFormat'
 
 /**
  * The Vật tư charts (spec §8 BUD-2, §14 ANA-1), shared by the Budget strip
@@ -16,18 +18,6 @@ import {
  * Screens' tests replace this module, since jsdom gives ResponsiveContainer
  * no size; only lazily loaded screens import it.
  */
-
-/** Values in VND unless one material is shown, then its quantities (R-UNITS). */
-export type VtChartUnit = 'value' | 'qty'
-
-export function formatChartValue(unit: VtChartUnit, n: number): string {
-  return unit === 'value' ? formatMoney(n) : formatQty(n)
-}
-
-/** `YYYY-MM` → `MM/YYYY`. */
-export function monthLabel(month: string): string {
-  return `${month.slice(5, 7)}/${month.slice(0, 4)}`
-}
 
 export interface VtSeries {
   key: string
@@ -46,7 +36,7 @@ export function VtSeriesChart({
   data, series, unit, kind = 'bar', categoryKey = 'month', categoryLabel = monthLabel, height = 280,
   testId = 'vt-series-chart',
 }: {
-  data: ReadonlyArray<Record<string, string | number | null>>
+  data: readonly object[]
   series: readonly VtSeries[]
   unit: VtChartUnit
   kind?: 'bar' | 'line'
@@ -59,7 +49,7 @@ export function VtSeriesChart({
   return (
     <div data-testid={testId} style={{ width: '100%', height: grown(height, series.length) }}>
       <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={data as Array<Record<string, string | number | null>>} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
+        <ComposedChart data={data as object[]} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={palette.borderSplit} vertical={false} />
           <XAxis dataKey={categoryKey} tickFormatter={(k: string) => categoryLabel(String(k))} tick={AXIS} />
           <YAxis tick={AXIS} width={unit === 'value' ? 88 : 56} tickFormatter={axisTick} />
