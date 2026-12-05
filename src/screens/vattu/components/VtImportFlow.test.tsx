@@ -151,6 +151,7 @@ describe('VtImportFlow', () => {
       rows: [{ row: 2, code: 'A' }],
       mode: null,
       mapping: {},
+      options: {},
       fileName: 'danhmuc.xlsx',
       summary: { sheet: 'DIM', rows: 1, warnings: 1 },
       workbook: WORKBOOK,
@@ -234,6 +235,36 @@ describe('VtImportFlow', () => {
     await waitFor(() => expect(spec.commit).toHaveBeenCalledWith(expect.objectContaining({
       rows: [{ row: 2, code: 'update' }], mode: 'update', summary: expect.objectContaining({ mode: 'update' }),
     })))
+  })
+
+  it('offers the spec\'s options as switches in the preview, and hands them to the write and the log', async () => {
+    const spec = specOf({
+      kind: 'request_history',
+      title: 'Lịch sử đề xuất',
+      options: [{ key: 'closeLines', label: 'Đóng các dòng lịch sử', defaultValue: true }],
+    })
+    renderFlow(spec)
+    await pick()
+    const dialog = await screen.findByRole('dialog')
+    const toggle = within(dialog).getByRole('switch', { name: 'Đóng các dòng lịch sử' })
+    expect(toggle).toBeChecked()
+    await userEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận import' }))
+    await waitFor(() => expect(spec.commit).toHaveBeenCalledWith(expect.objectContaining({
+      options: { closeLines: false },
+      summary: expect.objectContaining({ closeLines: false }),
+    })))
+  })
+
+  it('starts every file with the options at their defaults', async () => {
+    const spec = specOf({ options: [{ key: 'closeLines', label: 'Đóng các dòng lịch sử', defaultValue: true }] })
+    renderFlow(spec)
+    await pick()
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('switch', { name: 'Đóng các dòng lịch sử' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    await pick('lan2.xlsx')
+    await waitFor(() => expect(screen.getAllByRole('switch', { name: 'Đóng các dòng lịch sử' }).at(-1)).toBeChecked())
   })
 
   it('asks for XOÁ typed before an import that deletes, and imports once', async () => {

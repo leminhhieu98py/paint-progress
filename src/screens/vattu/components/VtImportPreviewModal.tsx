@@ -32,7 +32,7 @@ const MAX_LISTED = 200
  * Nothing is written until `onOk`.
  */
 export function VtImportPreviewModal({
-  open, title, fileName, preview, warnings, notes, modeSwitch, saving, error, switching, okText, onOk, onCancel,
+  open, title, fileName, preview, warnings, notes, controls, saving, error, switching, okText, onOk, onCancel,
 }: {
   open: boolean
   title: string
@@ -42,7 +42,8 @@ export function VtImportPreviewModal({
   warnings: ImportIssue[]
   /** The parser's notes and the preview's, together. */
   notes: string[]
-  modeSwitch?: ReactNode
+  /** The mode switch and the spec's option switches, above everything else. */
+  controls?: ReactNode
   saving: boolean
   error: string | null
   /** A mode is being computed: no confirm until its preview is in. */
@@ -72,7 +73,7 @@ export function VtImportPreviewModal({
     >
       {preview !== null && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: space.md }}>
-          {modeSwitch}
+          {controls}
           {error !== null && <Alert type="error" showIcon message={error} />}
           <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
             <span style={type.bodyStrong}>{fileName}</span>

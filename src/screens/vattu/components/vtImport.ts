@@ -5,6 +5,13 @@ import type {
 import type { VtWorkbook } from '../../../domain/vattu/imports/types'
 import type { VtTemplateKind } from '../../../lib/vattu/templates'
 
+/** A yes/no choice of an import, shown as a switch in its preview ("Đóng các dòng lịch sử", B31). */
+export interface VtImportOption {
+  key: string
+  label: string
+  defaultValue: boolean
+}
+
 /**
  * One Excel import of Vật tư (VT-XLS, contract §5.2), as `VtImportFlow`
  * runs it: the template of `kind`, the pure parser, the preview of what the
@@ -22,12 +29,15 @@ export interface VtImportSpec<P, R> {
   withImages?: boolean
   /** A mode switch offered with the file (budget: Plan | Update Plan); the first is the default. */
   modes?: ReadonlyArray<{ value: string; label: string }>
+  /** Switches offered in the preview, each at its default for every new file; their values go to the write and the log summary. */
+  options?: ReadonlyArray<VtImportOption>
   parse: (wb: VtWorkbook, ctx: VtImportContext, mode: string | null) => VtParseResult<P>
   preview: (rows: P[], ctx: VtImportContext, mode: string | null, mapping: ProjectMapping) => VtImportPreview | Promise<VtImportPreview>
   commit: (i: {
     rows: P[]
     mode: string | null
     mapping: ProjectMapping
+    options: Record<string, boolean>
     fileName: string
     summary: Record<string, unknown>
     workbook: VtWorkbook

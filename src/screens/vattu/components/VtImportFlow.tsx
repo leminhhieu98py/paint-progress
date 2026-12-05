@@ -1,5 +1,5 @@
 import { UploadOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Modal, Segmented, Select, Table, Upload } from 'antd'
+import { Alert, App, Button, Modal, Segmented, Select, Switch, Table, Upload } from 'antd'
 import { useRef, useState } from 'react'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { IconAction } from '../../../components/IconAction'
@@ -14,7 +14,7 @@ import type { VtWorkbook } from '../../../domain/vattu/imports/types'
 import { MISSING } from '../../../domain/vattu/format'
 import { codeKey, similarProjects } from '../../../domain/vattu/text'
 import { palette, space } from '../../../theme'
-import type { VtImportPreview, VtImportSpec } from './vtImport'
+import type { VtImportOption, VtImportPreview, VtImportSpec } from './vtImport'
 import { VtImportPreviewModal } from './VtImportPreviewModal'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
@@ -43,7 +43,8 @@ type Step<P> =
  *   where a similar code exists;
  * - then the preview of what the confirm changes, with the mode switch
  *   when the spec has modes (re-parsing the file in the mode picked).
- * A preview with dangers asks for XOÁ typed. The write is the spec's; the
+ * The spec's options are switches in the preview, back at their defaults
+ * for every file. A preview with dangers asks for XOÁ typed. The write is the spec's; the
  * success message carries the preview's counts.
  */
 export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
@@ -61,6 +62,7 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [arming, setArming] = useState(false)
   const [switching, setSwitching] = useState<string | null>(null)
+  const [optionValues, setOptionValues] = useState<Record<string, boolean>>(() => defaultsOf(spec.options))
   /** Set synchronously: a fast double click must not import twice. */
   const committing = useRef(false)
   /** Only the last evaluation lands: a slow preview of an earlier pick is dropped. */
@@ -121,6 +123,7 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
     evaluation.current += 1
     setSwitching(null)
     const mode = spec.modes?.[0]?.value ?? null
+    setOptionValues(defaultsOf(spec.options))
     try {
       const { readVtWorkbook } = await import('../../../lib/vattu/xlsx')
       const workbook = await readVtWorkbook(file, { images: spec.withImages === true })
@@ -169,12 +172,14 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
         rows: step.parsed.rows,
         mode: step.mode,
         mapping: step.mapping,
+        options: optionValues,
         fileName: step.fileName,
         summary: {
           sheet: step.parsed.sheetName,
           rows: step.parsed.rowCount,
           warnings,
           ...(spec.modes ? { mode: step.mode } : {}),
+          ...optionValues,
         },
         workbook: step.workbook,
       })
@@ -210,6 +215,17 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
       style={{ alignSelf: 'flex-start' }}
     />
   )
+  const optionSwitches = (spec.options ?? []).map((o) => (
+    <span key={o.key} style={{ display: 'inline-flex', alignItems: 'center', gap: space.sm, ...type.body }}>
+      <Switch
+        aria-label={o.label}
+        checked={optionValues[o.key] ?? o.defaultValue}
+        disabled={saving}
+        onChange={(on) => setOptionValues((v) => ({ ...v, [o.key]: on }))}
+      />
+      <span aria-hidden>{o.label}</span>
+    </span>
+  ))
   const dangers = step?.kind === 'preview' ? step.preview.dangers ?? [] : []
 
   return (
@@ -335,7 +351,12 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
         preview={step?.kind === 'preview' ? step.preview : null}
         warnings={step?.kind === 'preview' ? [...step.parsed.warnings, ...step.preview.warnings] : []}
         notes={step?.kind === 'preview' ? [...step.parsed.notes, ...step.preview.notes] : []}
-        modeSwitch={modeSwitch || undefined}
+        controls={(modeSwitch || optionSwitches.length > 0) && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: space.sm }}>
+            {modeSwitch}
+            {optionSwitches}
+          </div>
+        )}
         saving={saving}
         error={saveError}
         switching={switching !== null}
@@ -359,6 +380,10 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
       />
     </>
   )
+}
+
+function defaultsOf(options: ReadonlyArray<VtImportOption> | undefined): Record<string, boolean> {
+  return Object.fromEntries((options ?? []).map((o) => [o.key, o.defaultValue]))
 }
 
 /** The answers for the file's unknown codes only: a code of another mode's parse is not sent. */
