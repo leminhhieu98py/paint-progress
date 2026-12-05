@@ -20,6 +20,29 @@ export interface CatalogueImportResult extends VtImportResult {
 /** How many images are resized and uploaded at once. */
 const UPLOADS_AT_ONCE = 4
 
+/** How far the image uploads of a confirmed catalogue import are; null when none is running. */
+export interface ImageUploadProgress {
+  done: number
+  total: number
+}
+
+let progress: ImageUploadProgress | null = null
+const listeners = new Set<() => void>()
+
+function setProgress(next: ImageUploadProgress | null): void {
+  progress = next
+  for (const listener of listeners) listener()
+}
+
+/** The progress of the running image uploads, for `useSyncExternalStore` ("Đang tải ảnh N/M"). */
+export const imageUploadProgress = {
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
+  get: (): ImageUploadProgress | null => progress,
+}
+
 /** A changed field's value as the preview shows it. */
 function fieldText(field: string, v: FieldChange['from']): string {
   if (v === null) return MISSING
@@ -69,14 +92,16 @@ export const catalogueSpec: VtImportSpec<CatalogueRow, CatalogueImportResult> = 
     const failures: string[] = []
     const items: Array<{ code: string; materialId: string; path: string }> = []
     if (withImage.length > 0) {
-      const { resizeToJpeg } = await import('../../../lib/vattu/image')
-      const queue = [...withImage]
-      const work = async () => {
-        for (let r = queue.shift(); r !== undefined; r = queue.shift()) {
+      let done = 0
+      setProgress({ done, total: withImage.length })
+      try {
+        const { resizeToJpeg } = await import('../../../lib/vattu/image')
+        const queue = [...withImage]
+        const upload = async (r: CatalogueRow) => {
           const id = result.ids[codeKey(r.code)]
           if (id === undefined || r.image === null) {
             failures.push(`${r.code}: không tìm thấy mã sau khi import`)
-            continue
+            return
           }
           try {
             const jpeg = await resizeToJpeg(new Blob([new Uint8Array(r.image.data)], { type: `image/${r.image.extension}` }))
@@ -87,8 +112,17 @@ export const catalogueSpec: VtImportSpec<CatalogueRow, CatalogueImportResult> = 
             failures.push(`${r.code}: ${(e as Error).message}`)
           }
         }
+        const work = async () => {
+          for (let r = queue.shift(); r !== undefined; r = queue.shift()) {
+            await upload(r)
+            done += 1
+            setProgress({ done, total: withImage.length })
+          }
+        }
+        await Promise.all(Array.from({ length: Math.min(UPLOADS_AT_ONCE, withImage.length) }, work))
+      } finally {
+        setProgress(null)
       }
-      await Promise.all(Array.from({ length: Math.min(UPLOADS_AT_ONCE, withImage.length) }, work))
     }
     // File order, whatever order the uploads finished in.
     const order = new Map(withImage.map((r, i) => [r.code, i]))

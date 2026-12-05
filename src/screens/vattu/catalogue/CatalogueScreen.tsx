@@ -28,6 +28,7 @@ import {
   CATALOGUE_EXPORT_COLUMNS, DEFAULT_FILTERS, filterCatalogue, STATUS_LABEL, type CatalogueRowView,
   type StatusFilter,
 } from './catalogueRows'
+import { showImageFailures, useImageUploadProgress } from './catalogueImportReport'
 import { MaterialDialog } from './MaterialDialog'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
@@ -63,6 +64,7 @@ export function CatalogueScreen() {
   const [busy, setBusy] = useState(false)
   const [stopError, setStopError] = useState<string | null>(null)
   const query = useDebouncedValue(search)
+  useImageUploadProgress()
 
   useEffect(() => {
     let live = true
@@ -117,12 +119,7 @@ export function CatalogueScreen() {
   const imported = (r: CatalogueImportResult) => {
     void masters.reload()
     setStockVersion((v) => v + 1)
-    if (r.imageFailures.length > 0) {
-      modal.warning({
-        title: `${COUNT.format(r.imageFailures.length)} ảnh chưa lưu được`,
-        content: <ul style={{ margin: 0, paddingInlineStart: 20 }}>{r.imageFailures.map((f) => <li key={f}>{f}</li>)}</ul>,
-      })
-    }
+    showImageFailures(modal, r.imageFailures)
   }
 
   const columns: ColumnsType<CatalogueRowView> = [

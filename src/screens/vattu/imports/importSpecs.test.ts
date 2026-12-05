@@ -7,7 +7,7 @@ import type {
 import type { Batch, BudgetLine, Movement } from '../../../domain/vattu/types'
 import { assetsSpec } from './assetsImport'
 import { budgetSpec } from './budgetImport'
-import { catalogueSpec } from './catalogueImport'
+import { catalogueSpec, imageUploadProgress } from './catalogueImport'
 import { importContext } from './importContext'
 import { issueHistorySpec } from './issueHistoryImport'
 import { openingSpec } from './openingImport'
@@ -102,6 +102,18 @@ describe('catalogueSpec (CAT-3)', () => {
       { materialId: 'id-a', path: 'materials/id-a.jpg' }, { materialId: 'id-b', path: 'materials/id-b.jpg' },
     ])
     expect(r).toMatchObject({ logId: 'log-1', images: 2, imageFailures: [] })
+  })
+
+  it('reports the image uploads as they go, and nothing once done', async () => {
+    api.importMaterials.mockResolvedValue({ ...RESULT, ids: { a: 'id-a', b: 'id-b' } })
+    resize.mockResolvedValue(new Blob(['jpg']))
+    api.uploadVattuFile.mockResolvedValue(undefined)
+    api.setMaterialImages.mockResolvedValue(2)
+    const seen: unknown[] = []
+    const stop = imageUploadProgress.subscribe(() => seen.push(imageUploadProgress.get()))
+    await catalogueSpec.commit(commitArgs([catalogueRow('A', { image: image(2) }), catalogueRow('B', { image: image(3) })]))
+    stop()
+    expect(seen).toEqual([{ done: 0, total: 2 }, { done: 1, total: 2 }, { done: 2, total: 2 }, null])
   })
 
   it('reports an image that fails without failing the import', async () => {

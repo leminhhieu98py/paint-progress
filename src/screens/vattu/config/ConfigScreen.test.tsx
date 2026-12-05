@@ -40,8 +40,16 @@ const api = vi.hoisted(() => ({
   listBudgetLines: vi.fn(),
   listRequests: vi.fn(),
   vattuSignedUrls: vi.fn(),
+  importMaterials: vi.fn(),
+  uploadVattuFile: vi.fn(),
+  setMaterialImages: vi.fn(),
+  materialImagePath: vi.fn(),
 }))
 vi.mock('../../../lib/vattuApi', () => api)
+const readWorkbook = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/vattu/xlsx', () => ({ readVtWorkbook: (f: unknown, o: unknown) => readWorkbook(f, o) }))
+const resize = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/vattu/image', () => ({ resizeToJpeg: (b: Blob) => resize(b) }))
 const listEmployees = vi.hoisted(() => vi.fn())
 vi.mock('../../../lib/employeesApi', () => ({ listEmployees: (all: boolean) => listEmployees(all) }))
 
@@ -185,6 +193,28 @@ describe('ConfigScreen (VT-CFG)', () => {
     expect(api.listBatches).toHaveBeenCalledTimes(1)
     expect(api.listBudgetLines).not.toHaveBeenCalled()
     expect(listEmployees.mock.calls).toEqual([[true]])
+  })
+
+  it('says which catalogue images failed after a Danh mục import from Import lịch sử', async () => {
+    readWorkbook.mockResolvedValue({
+      sheets: [{ name: 'DIM_Vattu', rows: [['Phân loại', 'Mã VTTB', 'Tên TTTB', 'Đơn vị', 'Hình ảnh vật tư'], ['VTTH', 'VT9', 'Bút', 'Cái', null]] }],
+      images: [{ sheetName: 'DIM_Vattu', row: 2, col: 5, extension: 'png', data: new Uint8Array([1]) }],
+    })
+    api.importMaterials.mockResolvedValue({ logId: 'l1', summary: {}, ids: { vt9: 'id9' } })
+    resize.mockRejectedValue(new Error('Không đọc được ảnh'))
+    renderApp(<ConfigScreen />)
+    await tab('Import lịch sử')
+    await within(panel()).findByRole('button', { name: /Nhập Danh mục/ })
+    const inputs = panel().querySelectorAll<HTMLInputElement>('input[type="file"]')
+    await userEvent.upload(inputs[1], new File(['x'], 'DIM_Vattu.xlsx'))
+    const preview = await screen.findByRole('dialog', { name: 'Xem trước Danh mục' })
+    await userEvent.click(within(preview).getByRole('button', { name: 'Xác nhận import' }))
+    await waitFor(() => expect(document.querySelectorAll('.ant-modal-confirm-warning')).toHaveLength(1))
+    const warning = document.querySelector('.ant-modal-confirm-warning') as HTMLElement
+    expect(warning).toHaveTextContent('1 ảnh chưa lưu được')
+    expect(warning).toHaveTextContent('VT9: Không đọc được ảnh')
+    expect(api.setMaterialImages).not.toHaveBeenCalled()
+    expect(masters.reload).toHaveBeenCalled()
   })
 
   it('lists the import log with what each import did', async () => {

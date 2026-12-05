@@ -1,10 +1,11 @@
-import { Alert, Spin } from 'antd'
+import { Alert, App, Spin } from 'antd'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { InfoTip } from '../../../components/InfoTip'
 import { useTypeScale } from '../../../components/typeScale'
 import type { VtImportContext } from '../../../domain/vattu/imports/common'
 import type { VtTemplateKind } from '../../../lib/vattu/templates'
 import { palette, space } from '../../../theme'
+import { showImageFailures, useImageUploadProgress, type ModalApi } from '../catalogue/catalogueImportReport'
 import { VtImportFlow } from '../components/VtImportFlow'
 import type { VtImportSpec } from '../components/vtImport'
 import { assetsSpec } from '../imports/assetsImport'
@@ -21,22 +22,37 @@ interface HistoryImport {
   kind: VtTemplateKind
   title: string
   info: string
-  flow: (ctx: VtImportContext, onDone: () => void) => ReactNode
+  flow: (ctx: VtImportContext, onDone: () => void, modal: ModalApi) => ReactNode
 }
 
-function historyImport<P, R>(spec: VtImportSpec<P, R>, info: string): HistoryImport {
+/** `report` says what the import's result needs said beyond its counts (the catalogue's images that failed). */
+function historyImport<P, R>(spec: VtImportSpec<P, R>, info: string, report?: (r: R, modal: ModalApi) => void): HistoryImport {
   return {
     kind: spec.kind,
     title: spec.title,
     info,
-    flow: (ctx, onDone) => <VtImportFlow<P, R> spec={spec} ctx={ctx} primary={false} onDone={onDone} />,
+    flow: (ctx, onDone, modal) => (
+      <VtImportFlow<P, R>
+        spec={spec}
+        ctx={ctx}
+        primary={false}
+        onDone={(r) => {
+          report?.(r, modal)
+          onDone()
+        }}
+      />
+    ),
   }
 }
 
 /** The history imports, in the order Linh's workbook is loaded (spec §16). */
 const IMPORTS: HistoryImport[] = [
   historyImport(projectsSpec, 'Sheet DIM_DuAN: thêm dự án mới, cập nhật giám sát trưởng và ngày theo mã.'),
-  historyImport(catalogueSpec, 'Sheet DIM_Vattu: thêm hoặc cập nhật vật tư theo mã, kèm ảnh trong cột Hình ảnh vật tư.'),
+  historyImport(
+    catalogueSpec,
+    'Sheet DIM_Vattu: thêm hoặc cập nhật vật tư theo mã, kèm ảnh trong cột Hình ảnh vật tư.',
+    (r, modal) => showImageFailures(modal, r.imageFailures),
+  ),
   historyImport(assetsSpec, 'Sheet DIM_MMTB: thêm tài sản mới, bỏ qua Mã quản lý đã có.'),
   historyImport(requestHistorySpec, 'Sheet FACT_Request: thêm phiếu đề xuất cũ cùng các lần giao, bỏ qua phiếu đã có.'),
   historyImport(issueHistorySpec, 'Sheet FACT_CapPhat: thêm phiếu cấp phát cũ, bỏ qua phiếu đã có.'),
@@ -55,6 +71,8 @@ export function HistoryImportSection({ masters, onImported }: {
   onImported: () => Promise<unknown>
 }) {
   const type = useTypeScale()
+  const { modal } = App.useApp()
+  useImageUploadProgress()
   const [ctx, setCtx] = useState<{ base: VtMasters; value: VtImportContext } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -82,7 +100,7 @@ export function HistoryImportSection({ masters, onImported }: {
           <InfoTip text={info} />
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: space.sm }}>
-          {flow(ctx.value, () => void onImported())}
+          {flow(ctx.value, () => void onImported(), modal)}
         </span>
       </div>
     </Fragment>
