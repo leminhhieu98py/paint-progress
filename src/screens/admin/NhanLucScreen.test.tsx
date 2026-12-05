@@ -62,7 +62,7 @@ vi.mock('../../lib/projectReport', () => ({
 }))
 
 vi.mock('../../lib/projectsApi', () => ({
-  listProjectNames: () => listProjectNames(),
+  listProjectNames: (o?: unknown) => listProjectNames(o),
 }))
 
 vi.mock('../../lib/worksApi', () => ({
@@ -1589,6 +1589,15 @@ describe('NhanLucScreen — Ngưng projects in the GS assignment (R-INACTIVE)', 
       account({ id: 'u7', username: 'gs1', fullName: 'GS Một', role: 'gs', projects: [member('p1', 'BB1'), member('p3', 'BB3 cũ')] }),
       account({ id: 'u8', username: 'gs3', fullName: 'GS Ba', role: 'gs', projects: [member('p1', 'BB1')] }),
     ])
+  })
+
+  it('reads every project, Ngưng included, so no membership can drop out of the list', async () => {
+    renderScreen()
+    await screen.findByText('gs1')
+    await waitFor(() => expect(listProjectNames).toHaveBeenCalled())
+    for (const [options] of listProjectNames.mock.calls) {
+      expect((options as { activeOnly?: boolean } | undefined)?.activeOnly).toBeFalsy()
+    }
   })
 
   it('offers no Ngưng project to a new GS', async () => {

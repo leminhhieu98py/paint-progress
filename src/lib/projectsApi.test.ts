@@ -401,6 +401,40 @@ describe('deleteProject', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
+  it('keeps the generic error for a 23503 that names no vt_ table', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{ image_path: 'p1/d1.png' }] }))
+    from.mockImplementationOnce(() =>
+      builder({
+        error: {
+          code: '23503',
+          message: 'update or delete on table "projects" violates foreign key constraint "other_project_id_fkey" on table "other"',
+        },
+      }),
+    )
+
+    await expect(deleteProject('p1')).rejects.toThrow(
+      'update or delete on table "projects" violates foreign key constraint "other_project_id_fkey" on table "other"',
+    )
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('reads the vt_ table from details when the message does not name it', async () => {
+    from.mockImplementationOnce(() => builder({ data: [] }))
+    from.mockImplementationOnce(() =>
+      builder({
+        error: {
+          code: '23503',
+          message: 'violates foreign key constraint',
+          details: 'Key (id)=(p1) is still referenced from table "vt_issues".',
+        },
+      }),
+    )
+
+    await expect(deleteProject('p1')).rejects.toThrow(
+      'Dự án đã có dữ liệu vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án.',
+    )
+  })
+
   it('never touches storage when the project delete is refused', async () => {
     from.mockImplementationOnce(() => builder({ data: [{ image_path: 'p1/d1.png' }] }))
     from.mockImplementationOnce(() => builder({ error: { message: 'permission denied' } }))

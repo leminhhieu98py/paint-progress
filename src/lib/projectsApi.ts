@@ -203,7 +203,11 @@ export async function deleteProject(
     .filter((p): p is string => p !== null)
 
   const { error } = await supabase.from('projects').delete().eq('id', projectId)
-  if (error) throw new Error(error.code === '23503' ? PROJECT_HAS_VATTU_MESSAGE : error.message)
+  if (error) {
+    // Only the vt_ tables restrict a project delete; any other 23503 keeps its own text.
+    const vattu = error.code === '23503' && `${error.message} ${error.details ?? ''}`.includes('vt_')
+    throw new Error(vattu ? PROJECT_HAS_VATTU_MESSAGE : error.message)
+  }
 
   if (paths.length === 0) return { drawingsRemoved: 0, drawingsTotal: 0 }
   const { error: storageError } = await supabase.storage.from(DRAWINGS_BUCKET).remove(paths)
