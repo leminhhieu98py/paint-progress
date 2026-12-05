@@ -409,8 +409,8 @@ $$;
 --   digest_enabled, opening_date, history_note. Changing opening_date (B29)
 --   is refused when a non-cancelled movement other than an opening one is
 --   dated before the new day, and moves every non-cancelled opening movement
---   to it. (contract choices) The day cannot be in the future, and cannot be
---   cleared while an opening movement exists.
+--   to it. A future day is allowed (go-live preparation). (contract choice)
+--   It cannot be cleared while an opening movement exists.
 create or replace function vt_save_settings(p jsonb)
 returns void
 language plpgsql
@@ -454,9 +454,6 @@ begin
 
   if p ? 'opening_date' then
     v_open := vt_json_day(p, 'opening_date', null);
-    if v_open is not null then
-      perform vt_check_day(v_open, null, false);
-    end if;
     if v_open is distinct from cur_open then
       if v_open is null then
         if exists (select 1 from vt_movements v where v.kind = 'opening' and not v.cancelled) then
@@ -1461,10 +1458,6 @@ begin
   if p is null or jsonb_typeof(p) <> 'object' then
     raise exception 'Dữ liệu không hợp lệ';
   end if;
-  perform 1 from vt_settings s where s.id = 1 and s.opening_date is not null;
-  if not found then
-    raise exception 'Chưa đặt Ngày tồn đầu ở Cấu hình';
-  end if;
   if p_id is not null then
     select v.material_id into v_mat from vt_movements v where v.id = p_id;
     if not found then
@@ -1474,6 +1467,12 @@ begin
     v_mat := vt_json_uuid(p, 'material_id', null);
   end if;
   perform vt_lock_materials(array[v_mat]);
+  -- Opening date stable until commit: vt_save_settings changes it FOR UPDATE.
+  perform 1 from vt_settings s where s.id = 1 for share;
+  perform 1 from vt_settings s where s.id = 1 and s.opening_date is not null;
+  if not found then
+    raise exception 'Chưa đặt Ngày tồn đầu ở Cấu hình';
+  end if;
 
   select o.o_id, o.o_outcome into v_id, v_outcome from vt_write_opening(p_id, p, null, false) as o;
   perform vt_assert_no_negative(array[v_mat], 'Không đủ tồn để huỷ');
@@ -1516,15 +1515,17 @@ begin
   if n_rows > 20000 then
     raise exception 'File vượt quá 20 000 dòng';
   end if;
+  select coalesce(array_agg(distinct btrim(e.j ->> 'material_id')::uuid), '{}'::uuid[]) into v_mats
+  from jsonb_array_elements(p_rows) as e(j)
+  where jsonb_typeof(e.j) = 'object'
+    and btrim(e.j ->> 'material_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  perform vt_lock_materials(v_mats);
+  -- Opening date stable until commit: vt_save_settings changes it FOR UPDATE.
+  perform 1 from vt_settings s where s.id = 1 for share;
   perform 1 from vt_settings s where s.id = 1 and s.opening_date is not null;
   if not found then
     raise exception 'Chưa đặt Ngày tồn đầu ở Cấu hình';
   end if;
-  select coalesce(array_agg(distinct (e.j ->> 'material_id')::uuid), '{}'::uuid[]) into v_mats
-  from jsonb_array_elements(p_rows) as e(j)
-  where jsonb_typeof(e.j) = 'object'
-    and (e.j ->> 'material_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
-  perform vt_lock_materials(v_mats);
 
   for r in
     select e.j, e.ord,
@@ -1571,7 +1572,8 @@ $$;
 --   movement of counted - the row's stock and returns its id; returns null
 --   and writes nothing when they match. (contract choice) CCDC / MMTB are
 --   counted as assets and refused here; a batch-tracked material needs its
---   batch, another none.
+--   batch, another none; a count above the stock is refused in an inactive
+--   warehouse or location.
 create or replace function vt_adjust_stock(p jsonb)
 returns uuid
 language plpgsql
@@ -1587,6 +1589,8 @@ declare
   v_day     date;
   v_diff    numeric;
   v_id      uuid;
+  v_wh_active  boolean;
+  v_loc_active boolean;
   m         vt_materials%rowtype;
 begin
   if not is_admin() then
@@ -1600,6 +1604,8 @@ begin
     raise exception 'Thiếu vật tư';
   end if;
   perform vt_lock_materials(array[v_mat]);
+  -- Opening date stable until commit: vt_save_settings changes it FOR UPDATE.
+  perform 1 from vt_settings s where s.id = 1 for share;
 
   select * into m from vt_materials mt where mt.id = v_mat;
   if not found then
@@ -1612,13 +1618,13 @@ begin
   if v_wh is null then
     raise exception 'Thiếu kho';
   end if;
-  perform 1 from vt_warehouses w where w.id = v_wh;
+  select w.active into v_wh_active from vt_warehouses w where w.id = v_wh;
   if not found then
     raise exception 'Không tìm thấy kho';
   end if;
   v_loc := vt_json_uuid(p, 'location_id', null);
   if v_loc is not null then
-    perform 1 from vt_locations l where l.id = v_loc and l.warehouse_id = v_wh;
+    select l.active into v_loc_active from vt_locations l where l.id = v_loc and l.warehouse_id = v_wh;
     if not found then
       raise exception 'Vị trí không thuộc kho';
     end if;
@@ -1644,6 +1650,13 @@ begin
   v_diff := v_counted - vt_stock_at(v_mat, v_wh, v_loc, v_batch);
   if v_diff = 0 then
     return null;
+  end if;
+  -- A count may empty a row in a deactivated place, never add to one (B27).
+  if v_diff > 0 and not v_wh_active then
+    raise exception 'Kho đã ngưng sử dụng';
+  end if;
+  if v_diff > 0 and v_loc is not null and not v_loc_active then
+    raise exception 'Vị trí đã ngưng sử dụng';
   end if;
   insert into vt_movements (kind, material_id, warehouse_id, location_id, batch_id, qty, occurred_on)
   values ('adjust', v_mat, v_wh, v_loc, v_batch, v_diff, v_day)
@@ -1700,6 +1713,8 @@ begin
     raise exception 'Không tìm thấy phát sinh kho';
   end if;
   perform vt_lock_materials(array[v_mat]);
+  -- Opening date stable until commit: vt_save_settings changes it FOR UPDATE.
+  perform 1 from vt_settings s where s.id = 1 for share;
 
   select * into mv from vt_movements v where v.id = p_movement for update;
   if mv.kind = 'issue' then
