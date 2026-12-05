@@ -93,7 +93,7 @@ export function AssetsScreen() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [busy, setBusy] = useState(false)
   const [dialogError, setDialogError] = useState<string | null>(null)
-  const [importCtx, setImportCtx] = useState<VtImportContext | null>(null)
+  const [importBase, setImportBase] = useState<VtImportContext | null>(null)
   const canImport = can('assetImport')
 
   const assetMaterials = useMemo(() => (m?.materials ?? []).filter((x) => ASSET_GROUPS.includes(x.grp)), [m])
@@ -107,18 +107,24 @@ export function AssetsScreen() {
   const returnPagination = useTablePagination(returnRows.length, JSON.stringify(rf))
   const fileUrls = useVtSignedUrls(view === 'returns' ? returnRows.map((r) => r.ret.repairFilePath) : [])
 
-  // The import parses against what is stored now: read again after every write.
+  // The import (a desk job, not on phones) parses names against every employee, retired ones too, read
+  // once here -- the extras `importContext` reads for a name-matching import -- and against the assets this
+  // screen holds, which stay current after each write without another read.
   useEffect(() => {
-    if (!canImport || m === null || data === null) return
+    if (!canImport || phone || m === null) return
     let live = true
-    importContext(m, isAdmin, ['assets']).then(
-      (ctx) => { if (live) setImportCtx(ctx) },
-      () => { if (live) setImportCtx(null) },
+    importContext(m, isAdmin, ['issue_history']).then(
+      (ctx) => { if (live) setImportBase(ctx) },
+      () => { if (live) setImportBase(null) },
     )
     return () => {
       live = false
     }
-  }, [canImport, m, data, isAdmin])
+  }, [canImport, phone, m, isAdmin])
+  const importCtx = useMemo<VtImportContext | null>(
+    () => (importBase === null || data === null ? null : { ...importBase, today, assets: data.assets }),
+    [importBase, data, today],
+  )
 
   const done = () => {
     setDialog(null)

@@ -26,7 +26,15 @@ const api = vi.hoisted(() => ({
   vattuSignedUrls: vi.fn(),
 }))
 vi.mock('../../../lib/vattuApi', () => ({ ...api, repairFilePath: (id: string, ext: string) => `repairs/${id}.${ext}` }))
-vi.mock('../imports/importContext', () => ({ importContext: async () => makeContext() }))
+const importContext = vi.hoisted(() => vi.fn())
+vi.mock('../imports/importContext', () => ({ importContext: (...a: unknown[]) => importContext(...a) }))
+const importFlow = vi.hoisted(() => ({ ctx: null as unknown }))
+vi.mock('../components/VtImportFlow', () => ({
+  VtImportFlow: ({ ctx }: { ctx: unknown }) => {
+    importFlow.ctx = ctx
+    return <button type="button">Nhập Tài sản</button>
+  },
+}))
 const role = vi.hoisted(() => ({ value: 'admin' as Role }))
 vi.mock('../../../auth/AuthProvider', () => ({
   useAuth: () => ({ profile: { id: 'u1', username: 'linh', fullName: 'Linh', role: role.value, active: true } }),
@@ -106,6 +114,8 @@ beforeEach(() => {
   api.listReturns.mockResolvedValue(RETURNS)
   api.vattuSignedUrls.mockImplementation(async (paths: string[]) => new Map(paths.map((p) => [p, `https://s.test/${p}`])))
   buildXlsx.mockReset().mockResolvedValue(new Blob(['x']))
+  importContext.mockReset().mockImplementation(async () => makeContext({ people: [] }))
+  importFlow.ctx = null
 })
 afterEach(() => {
   restore()
@@ -314,6 +324,33 @@ describe('AssetsScreen (VT-AST)', () => {
     await userEvent.upload(bodyRows()[3].querySelector('input[type=file]') as HTMLInputElement, new File(['p'], 'a.png', { type: 'image/png' }))
     expect(await screen.findByText('Chưa lưu được file của MQL-01: Mạng lỗi')).toBeInTheDocument()
     expect(api.setReturnFile).not.toHaveBeenCalled()
+  })
+
+  it('reads the import context once, not after each write, with the assets the screen holds (M-4)', async () => {
+    role.value = 'storekeeper'
+    api.saveAsset.mockResolvedValue('a:MQL-01')
+    renderScreen()
+    await screen.findByRole('button', { name: 'Nhập Tài sản' })
+    expect(importContext).toHaveBeenCalledTimes(1)
+    // The names the server matches (every employee), not the assets: those are the screen's own.
+    expect(importContext.mock.calls[0][1]).toBe(false)
+    expect(importContext.mock.calls[0][2]).not.toContain('assets')
+    expect((importFlow.ctx as { assets: unknown[]; isAdmin: boolean }).assets).toHaveLength(ASSETS.length)
+    await userEvent.click(within(rowOf('MQL-01')).getByRole('button', { name: 'Sửa tài sản' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalledTimes(2))
+    expect(importContext).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads no import context on a phone, where the import is not offered', async () => {
+    restore()
+    restore = setViewport(390)
+    role.value = 'storekeeper'
+    renderScreen()
+    await screen.findByRole('button', { name: 'Hoàn trả' })
+    await waitFor(() => expect(api.listAssets).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Nhập Tài sản' })).toBeNull()
+    expect(importContext).not.toHaveBeenCalled()
   })
 
   it('opens Hoàn trả for a writer', async () => {
