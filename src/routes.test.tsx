@@ -95,6 +95,10 @@ vi.mock('./screens/gs/GsScreen', () => ({
 vi.mock('./screens/gs/ProjectPickerScreen', () => ({
   ProjectPickerScreen: () => <div>PROJECT PICKER</div>,
 }))
+// Vật tư (VT-ROLE-4): its own shell and routes; here only where it lands.
+vi.mock('./screens/vattu/VatTuApp', () => ({
+  VatTuApp: () => <div>VAT TU APP</div>,
+}))
 
 const fakeSession = { access_token: 'token', user: { id: 'user-1' } } as unknown as Session
 
@@ -211,7 +215,7 @@ describe('AppRoutes: landing at the base path by role', () => {
 })
 
 describe('AppRoutes: /login is the entry point', () => {
-  const asRole = (role: 'admin' | 'gs' | 'viewer') => maybeSingle.mockResolvedValue({
+  const asRole = (role: 'admin' | 'gs' | 'viewer' | 'storekeeper') => maybeSingle.mockResolvedValue({
     data: { id: 'user-1', username: 'u', full_name: 'U', role, active: true },
     error: null,
   })
@@ -405,6 +409,36 @@ describe('AppRoutes: /login is the entry point', () => {
       expect(second.container.innerHTML).toBe(gatedPage)
     },
   )
+
+  it.each(['index', 'login'] as const)('lands a signed-in Thủ kho at the %s route on Vật tư (VT-ROLE-4)', async (entry) => {
+    asRole('storekeeper')
+    renderAt(entry === 'index' ? APP_BASE_PATH || '/' : `${APP_BASE_PATH}/login`)
+    expect(await screen.findByText('VAT TU APP')).toBeInTheDocument()
+    expect(myFirstProjectId).not.toHaveBeenCalled()
+    expect(screen.queryByText('404')).toBeNull()
+  })
+
+  it.each(['admin', 'storekeeper', 'gs', 'viewer'] as const)('opens Vật tư for a %s (VT-ROLE-2)', async (role) => {
+    asRole(role)
+    renderAt(`${APP_BASE_PATH}/vat-tu`)
+    expect(await screen.findByText('VAT TU APP')).toBeInTheDocument()
+  })
+
+  it.each([
+    `${APP_BASE_PATH}/admin/projects`,
+    `${APP_BASE_PATH}/admin/piping`,
+    `${APP_BASE_PATH}/gs`,
+    `${APP_BASE_PATH}/gs/x`,
+    `${APP_BASE_PATH}/gs/x/piping`,
+    `${APP_BASE_PATH}/zzz`,
+  ])('gives a Thủ kho at %s the not-found page with a way home to Vật tư (VT-ROLE-4)', async (path) => {
+    asRole('storekeeper')
+    renderAt(path)
+    expect(await screen.findByText('Không tìm thấy trang')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Về trang chính' })).toHaveAttribute('href', `${APP_BASE_PATH}/vat-tu`)
+    expect(screen.queryByText('ADMIN LAYOUT')).toBeNull()
+    expect(screen.queryByText(/PIPING|GS SCREEN|PROJECT PICKER/)).toBeNull()
+  })
 
   it('keeps the bare 404 for a deactivated account, which is not signed in for any purpose', async () => {
     maybeSingle.mockResolvedValue({

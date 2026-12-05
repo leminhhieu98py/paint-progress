@@ -33,7 +33,7 @@ const listProjectNames = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/projectsApi', () => ({
   listProjectNames: () => listProjectNames(),
 }))
-const authRole = vi.hoisted(() => ({ value: 'admin' as 'admin' | 'gs' | 'viewer' }))
+const authRole = vi.hoisted(() => ({ value: 'admin' as 'admin' | 'gs' | 'viewer' | 'storekeeper' }))
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({
     profile: { id: 'u1', username: 'u1', fullName: 'Nguyễn Văn A', role: authRole.value, active: true },
@@ -347,6 +347,15 @@ describe('PipingScreen field (gs, viewer): read the module, configure nothing', 
     expect(screen.getByRole('combobox', { name: 'Dự án' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Report' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Cấu hình/ })).toBeNull()
+  })
+
+  it('maps any role but gs to the read-only viewer, never to gs (VT-ROLE-4)', async () => {
+    // The route admits gs and viewer only; a Thủ kho never gets here, and if
+    // it ever did it would read, not write.
+    authRole.value = 'storekeeper'
+    renderField()
+    await screen.findByTestId('reinstatement-panel')
+    expect(props('reinstatement')).toMatchObject({ variant: 'gs', role: 'viewer' })
   })
 
   it.each([

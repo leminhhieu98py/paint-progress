@@ -65,6 +65,14 @@ describe('adminApi', () => {
     })
   })
 
+  it('sends no project for a Thủ kho (VT-ROLE-1)', async () => {
+    invoke.mockResolvedValue({ data: { userId: 'u3' }, error: null })
+    await createGsUser({ username: 'kho.a', fullName: 'Kho A', password: 'pw', role: 'storekeeper' })
+    expect(invoke).toHaveBeenCalledWith('admin-users', {
+      body: { action: 'create', username: 'kho.a', fullName: 'Kho A', password: 'pw', role: 'storekeeper' },
+    })
+  })
+
   it('surfaces a function-level error as a thrown Error, in Vietnamese when it came in English (M2)', async () => {
     invoke.mockResolvedValue({ data: null, error: { message: 'boom' } })
     await expect(revealPassword('u1')).rejects.toThrow('Máy chủ từ chối thao tác này. Thử lại sau.')
@@ -90,6 +98,9 @@ describe('adminApi', () => {
     await expect(changeRole({ kind: 'employee', id: 'e1', role: 'gs' })).rejects.toThrow('Cần mật khẩu cho tài khoản.')
     refuse('projectId is required for a GS account')
     await expect(changeRole({ kind: 'employee', id: 'e1', role: 'gs' })).rejects.toThrow('Tài khoản GS cần một dự án.')
+    refuse('This action is only available for GS, viewer and storekeeper accounts')
+    await expect(changeRole({ kind: 'account', id: 'u1', role: 'storekeeper' }))
+      .rejects.toThrow('Thao tác này chỉ dành cho tài khoản GS, Visitor và Thủ kho.')
     refuse('Too many password reveals in the last hour. Try again later.')
     await expect(revealPassword('u1')).rejects.toThrow('Đã xem mật khẩu quá nhiều lần trong một giờ qua. Thử lại sau.')
   })
@@ -247,7 +258,7 @@ describe('listGsUsers', () => {
     listReads([])
     await listGsUsers()
     const profiles = from.mock.results[0].value as { eq: ReturnType<typeof vi.fn>; in: ReturnType<typeof vi.fn> }
-    expect(profiles.in).toHaveBeenCalledWith('role', ['gs', 'viewer'])
+    expect(profiles.in).toHaveBeenCalledWith('role', ['gs', 'viewer', 'storekeeper'])
     expect(profiles.eq).toHaveBeenCalledWith('hidden', false)
 
     from.mockReset()
@@ -255,6 +266,16 @@ describe('listGsUsers', () => {
     await listGsUsers(true)
     const all = from.mock.results[0].value as { eq: ReturnType<typeof vi.fn> }
     expect(all.eq).not.toHaveBeenCalled()
+  })
+
+  it('lists a Thủ kho account too, with no project (VT-ROLE-1)', async () => {
+    listReads([
+      { id: 'u9', username: 'kho1', full_name: 'Thủ Kho Một', active: true, role: 'storekeeper', hidden: false, project_members: [], work_members: [] },
+    ])
+
+    await expect(listGsUsers()).resolves.toEqual([
+      { id: 'u9', username: 'kho1', fullName: 'Thủ Kho Một', active: true, role: 'storekeeper', hidden: false, projects: [] },
+    ])
   })
 
   it('yields an empty list for a GS with no membership, rather than throwing', async () => {

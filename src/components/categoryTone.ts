@@ -7,8 +7,8 @@ import type { StatusTone } from './StatusPill'
  */
 export const CATEGORY_TONE = {
   // Visitor is a role, not an absence: its own colour, never the grey of
-  // Đã ẩn, Đã nghỉ or Không (M15).
-  role: { 'Nhân viên': 'slate', GS: 'accent', Visitor: 'info' },
+  // Đã ẩn, Đã nghỉ or Không (M15). Thủ kho (VT-ROLE-1) likewise.
+  role: { 'Nhân viên': 'slate', GS: 'accent', Visitor: 'info', 'Thủ kho': 'warn' },
   accountStatus: { 'Đang dùng': 'ok', 'Đã khoá': 'warn', 'Đã ẩn': 'off' },
   // Nhân lực (NL-01): an employee's Trạng thái, in the same column as an account's.
   employeeStatus: { 'Đang làm': 'ok', 'Đã nghỉ': 'off' },

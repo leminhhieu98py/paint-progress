@@ -23,7 +23,7 @@ import { EnablePipingModal } from './EnablePipingModal'
 import { InsulationPanel } from './InsulationPanel'
 import { InsulationUnitProvider } from './insulationUnit'
 import { ManpowerPanel } from './ManpowerPanel'
-import type { PipingPanelProps, PipingRole } from './panelProps'
+import { fieldPipingRole, type PipingPanelProps, type PipingRole } from './panelProps'
 import { PipingConfigModal } from './PipingConfigModal'
 import { knownPipingEnabled, readPipingSettings } from './pipingEnabled'
 import { PipingExportAction } from './PipingExportAction'
@@ -287,7 +287,7 @@ function FieldPiping({ projectId }: { projectId: string | null }) {
   const data = usePipingSettings(projectId)
   const phone = useFieldPhone()
   const projectCode = useFieldProjectCode(projectId)
-  const role: PipingRole = profile?.role === 'viewer' ? 'viewer' : 'gs'
+  const role: PipingRole = fieldPipingRole(profile?.role)
   const todayKey = today()
   const panel: PipingPanelProps | null = projectId !== null && data.enabled !== null
     ? { projectId, settings: data.enabled, mode, variant: 'gs', role, todayKey, refreshKey: 0 }

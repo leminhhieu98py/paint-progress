@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { GsUser } from '../../lib/adminApi'
 import type { Employee } from '../../lib/employeesApi'
+import { CATEGORY_TONE } from '../../components/categoryTone'
 import {
-  DEFAULT_FILTERS, ROLE_DESCRIPTION, ROLE_LABEL, buildRows, countFacts, filterRows, isFiltered,
+  DEFAULT_FILTERS, ROLE_DESCRIPTION, ROLE_LABEL, ROLE_OPTIONS, buildRows, countFacts, filterRows, isFiltered,
   loginClash, nameClash, parkedAccountFor,
 } from './nhanLuc'
+import { ROLE_RADIOS } from './nhanLucForm'
 import { expectHelperText } from '../../test/copy'
 
 const account = (over: Partial<GsUser>): GsUser => ({
@@ -36,6 +38,14 @@ describe('buildRows (NL-01)', () => {
       [employee({ id: 'a', fullName: 'Ánh Nhân' })],
     )
     expect(rows.map((r) => r.role)).toEqual(['gs', 'viewer', 'employee'])
+  })
+
+  it('lists a Thủ kho after Visitor and before Nhân viên (VT-ROLE-1)', () => {
+    const rows = buildRows(
+      [account({ id: 'k', fullName: 'An Kho', role: 'storekeeper' }), account({ id: 'v', fullName: 'Zung Visitor', role: 'viewer' }), account({ id: 'g', fullName: 'Zung GS' })],
+      [employee({ id: 'a', fullName: 'Ánh Nhân' })],
+    )
+    expect(rows.map((r) => r.role)).toEqual(['gs', 'viewer', 'storekeeper', 'employee'])
   })
 
   it('gives each row its Phân quyền and its Trạng thái', () => {
@@ -106,7 +116,7 @@ describe('one person, one row (NL-02, 0037)', () => {
   // The name quoted is the one stored, as Hiện lại says it, not as typed (NL-10).
   it('refuses a new employee named like an employee or a visible account', () => {
     expect(nameClash(rows, ' ĐOÀN CÔNG LINH ', 'employee')).toBe('Đã có nhân viên tên "Đoàn Công Linh".')
-    expect(nameClash(rows, 'bích trần', 'employee')).toBe('Đã có tài khoản GS/Visitor tên "Bích Trần".')
+    expect(nameClash(rows, 'bích trần', 'employee')).toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "Bích Trần".')
     expect(nameClash(rows, 'Nguyễn Mới', 'employee')).toBeNull()
   })
 
@@ -117,7 +127,7 @@ describe('one person, one row (NL-02, 0037)', () => {
   it('refuses a new account named like any account, hidden included, or an employee', () => {
     expect(nameClash(rows, 'Trần thị Lan', 'account')).toBe('Đã có nhân viên tên "trần thị lan".')
     expect(nameClash(rows.filter((r) => r.kind === 'account'), 'Trần thị Lan', 'account'))
-      .toBe('Đã có tài khoản GS/Visitor tên "Trần Thị Lan" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
+      .toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "Trần Thị Lan" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
     expect(nameClash(rows, '  an nguyễn ', 'account'))
       .toBe('Đã có nhân viên tên "An Nguyễn" (đã nghỉ; chọn Trạng thái «Đã nghỉ» để thấy).')
   })
@@ -138,8 +148,20 @@ describe('one person, one row (NL-02, 0037)', () => {
 })
 
 describe('role texts', () => {
-  it('labels the three roles as the badge does', () => {
-    expect(ROLE_LABEL).toEqual({ employee: 'Nhân viên', gs: 'GS', viewer: 'Visitor' })
+  it('labels the four roles as the badge does', () => {
+    expect(ROLE_LABEL).toEqual({ employee: 'Nhân viên', gs: 'GS', viewer: 'Visitor', storekeeper: 'Thủ kho' })
+  })
+
+  it('gives Thủ kho its own badge tone, and offers it in the filter and the dialogs (VT-ROLE-1)', () => {
+    expect(CATEGORY_TONE.role['Thủ kho']).toBe('warn')
+    expect(ROLE_OPTIONS.map((o) => o.label)).toEqual(['Tất cả phân quyền', 'Nhân viên', 'GS', 'Visitor', 'Thủ kho'])
+    expect(ROLE_RADIOS).toEqual([
+      { value: 'employee', label: 'Nhân viên' },
+      { value: 'gs', label: 'GS' },
+      { value: 'viewer', label: 'Visitor' },
+      { value: 'storekeeper', label: 'Thủ kho' },
+    ])
+    expect(ROLE_DESCRIPTION.storekeeper).toBe('Thủ kho đăng nhập để nhập kho, cấp phát và nhận hoàn trả vật tư.')
   })
 
   it('describes each role in one sentence, the same wherever it is shown', () => {
