@@ -232,9 +232,12 @@ describe('AssetsScreen (VT-AST)', () => {
     await waitFor(() => expect(api.repairDone).toHaveBeenCalledWith({ assetId: 'a:MQL-04', warehouseId: 'w:Kho A', locationId: null, on: '2026-12-05' }))
     expect(await screen.findByText('Tài sản MQL-04 đã sửa xong')).toBeInTheDocument()
     await userEvent.click(within(rowOf('MQL-04')).getByRole('button', { name: 'Thanh lý' }))
-    const confirm = await screen.findByText('Thanh lý tài sản MQL-04?')
-    await userEvent.click(within(confirm.closest('.ant-modal') as HTMLElement).getByRole('button', { name: 'Thanh lý' }))
-    await waitFor(() => expect(api.disposeAsset).toHaveBeenCalledWith({ assetId: 'a:MQL-04', on: '2026-12-05', note: null }))
+    const confirm = (await screen.findByText('Thanh lý tài sản MQL-04?')).closest('.ant-modal') as HTMLElement
+    expect(within(confirm).getByRole('textbox', { name: 'Ngày thanh lý' })).toHaveValue('05/12/2026')
+    await userEvent.type(within(confirm).getByRole('textbox', { name: 'Ghi chú' }), ' Mất ')
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Thanh lý' }))
+    await waitFor(() => expect(api.disposeAsset).toHaveBeenCalledWith({ assetId: 'a:MQL-04', on: '2026-12-05', note: 'Mất' }))
+    expect(await screen.findByText('Đã thanh lý tài sản MQL-04')).toBeInTheDocument()
   })
 
   it('lets the admin undo a registration, the refusal said in the dialog (CR-11)', async () => {

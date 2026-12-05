@@ -1,7 +1,7 @@
-import { Alert, App, Button, DatePicker, Form, Modal } from 'antd'
+import { Alert, App, Button, DatePicker, Form, Input, Modal } from 'antd'
 import dayjs from 'dayjs'
 import { useRef, useState } from 'react'
-import { ConsequenceModal } from '../../../components/ConsequenceModal'
+import { InfoTip } from '../../../components/InfoTip'
 import { modalProps } from '../../../components/modalChrome'
 import type { Asset, DayKey, Location, Warehouse } from '../../../domain/vattu/types'
 import { disposeAsset, repairDone } from '../../../lib/vattuApi'
@@ -90,7 +90,10 @@ export function RepairDoneDialog({ asset, warehouses, locations, today, onClose,
 
 /**
  * Thanh lý (RET-2; a lost asset too, B28) of an asset in stock or waiting
- * for repair, dated today.
+ * for repair, on a day up to today (today by default), with an optional
+ * note. A dialog with fields, so not the ConsequenceModal (whose
+ * description is a paragraph); the consequence is said above the fields
+ * and the confirm is the danger button.
  */
 export function DisposeDialog({ asset, today, onClose, onDone }: {
   asset: Asset
@@ -99,6 +102,8 @@ export function DisposeDialog({ asset, today, onClose, onDone }: {
   onDone: () => void
 }) {
   const { message } = App.useApp()
+  const [day, setDay] = useState<DayKey>(today)
+  const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
@@ -109,7 +114,7 @@ export function DisposeDialog({ asset, today, onClose, onDone }: {
     setSaving(true)
     setError(null)
     try {
-      await disposeAsset({ assetId: asset.id, on: today, note: null })
+      await disposeAsset({ assetId: asset.id, on: day, note: note.trim() === '' ? null : note.trim() })
       message.success(`Đã thanh lý tài sản ${asset.mgmtCode}`)
       onDone()
     } catch (e) {
@@ -121,17 +126,41 @@ export function DisposeDialog({ asset, today, onClose, onDone }: {
   }
 
   return (
-    <ConsequenceModal
+    <Modal
       open
-      tone="danger"
       title={`Thanh lý tài sản ${asset.mgmtCode}?`}
-      items={[{ label: `${asset.mgmtCode} · ${asset.name}` }]}
-      consequences={['Tài sản chuyển sang Đã thanh lý, không cấp phát lại được', 'Tài sản bị mất cũng ghi nhận là Thanh lý']}
-      okText="Thanh lý"
-      confirmLoading={saving}
-      error={error}
+      width={520}
       onCancel={() => !saving && onClose()}
-      onOk={() => void save()}
-    />
+      {...modalProps}
+      footer={[
+        <Button key="cancel" disabled={saving} onClick={onClose}>Huỷ</Button>,
+        <Button key="ok" type="primary" danger loading={saving} onClick={() => void save()}>Thanh lý</Button>,
+      ]}
+    >
+      <Form layout="vertical" component="div">
+        <Alert
+          type="warning"
+          showIcon
+          message={`${asset.mgmtCode} · ${asset.name}`}
+          description="Tài sản chuyển sang Đã thanh lý, không cấp phát lại được"
+          style={{ marginBottom: space.md }}
+        />
+        {error !== null && <Alert type="error" showIcon message={error} style={{ marginBottom: space.md }} />}
+        <Form.Item label="Ngày thanh lý">
+          <DayField label="Ngày thanh lý" value={day} onChange={setDay} today={today} />
+        </Form.Item>
+        <Form.Item
+          label={(
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: space.xs }}>
+              Ghi chú
+              <InfoTip text="Tài sản bị mất: ghi Mất." />
+            </span>
+          )}
+          style={{ marginBottom: 0 }}
+        >
+          <Input aria-label="Ghi chú" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+        </Form.Item>
+      </Form>
+    </Modal>
   )
 }
