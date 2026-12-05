@@ -1593,6 +1593,8 @@ describe('NhanLucScreen — a Thủ kho in the confirmations (VT-ROLE-1)', () =>
     expect(within(dialog).queryByText('chưa gán dự án')).toBeNull()
     expect(within(dialog).getByText('Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi vật tư')).toBeInTheDocument()
     expect(within(dialog).queryByText(/ngừng ghi tiến độ/)).toBeNull()
+    // A Thủ kho holds no project (R-SKMEM): nothing to keep for the unlock.
+    expect(within(dialog).queryByText('Dự án và công việc đã gán giữ nguyên cho lần mở khoá')).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Huỷ' }))
 
     await userEvent.click(within(rowOf('Kho Một')).getByRole('button', { name: 'Ẩn tài khoản' }))

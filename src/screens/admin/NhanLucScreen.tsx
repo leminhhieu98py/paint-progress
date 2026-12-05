@@ -587,7 +587,8 @@ export function NhanLucScreen() {
         // on the spot (admin-users lockAccount), an open tablet included.
         consequences={[
           lockedOut(offTarget),
-          'Dự án và công việc đã gán giữ nguyên cho lần mở khoá',
+          // A Thủ kho holds no project (R-SKMEM): nothing to keep.
+          ...(offTarget?.role === 'storekeeper' ? [] : ['Dự án và công việc đã gán giữ nguyên cho lần mở khoá']),
           'Lịch sử ghi nhận vẫn mang tên người này',
         ]}
         okText="Vẫn khoá"
