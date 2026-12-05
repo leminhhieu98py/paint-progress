@@ -1,5 +1,5 @@
 import { SearchOutlined } from '@ant-design/icons'
-import { App, Button, Input, Select, Space, Table } from 'antd'
+import { Alert, App, Button, Input, Select, Space, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -255,7 +255,7 @@ export function CatalogueScreen() {
         ? <EmptyState tone="error" title="Không tải được danh mục" description={masters.error.message} />
         : (
           <>
-            {stockError !== null && <EmptyState tone="error" title="Không tải được tồn kho" description={stockError} />}
+            {stockError !== null && <Alert type="error" showIcon message="Không tải được tồn kho" description={stockError} />}
             <Table<CatalogueRowView>
               rowKey={(r) => r.material.id}
               loading={masters.loading && masters.data === null}
