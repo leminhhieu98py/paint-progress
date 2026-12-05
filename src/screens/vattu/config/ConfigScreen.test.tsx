@@ -29,6 +29,8 @@ const api = vi.hoisted(() => ({
   saveSettings: vi.fn(),
   listAlertRecipients: vi.fn(),
   setAlertRecipients: vi.fn(),
+  getDigestStatus: vi.fn(),
+  sendDigest: vi.fn(),
   saveWarehouse: vi.fn(),
   saveLocation: vi.fn(),
   saveUsageLocation: vi.fn(),
@@ -67,6 +69,7 @@ beforeEach(() => {
   masters.reload.mockReset().mockResolvedValue(undefined)
   for (const f of Object.values(api)) f.mockReset().mockResolvedValue(undefined)
   api.listAlertRecipients.mockResolvedValue(['a@xdvth.vn'])
+  api.getDigestStatus.mockResolvedValue({ configured: true, missing: [], digestEnabled: false, recipients: 1 })
   api.listImportLog.mockResolvedValue([])
   api.listAuditLog.mockResolvedValue([])
   api.listAssets.mockResolvedValue([])
