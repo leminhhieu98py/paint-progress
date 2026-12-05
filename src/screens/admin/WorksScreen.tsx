@@ -105,9 +105,10 @@ export function WorksScreen() {
   useEffect(() => {
     void (async () => {
       try {
-        const rows = await listProjectNames()
-        setProjects(rows)
+        // Ngưng projects are left out but for the linked one (R-INACTIVE).
         const requested = searchParams.get('project')
+        const rows = await listProjectNames({ activeOnly: true, includeId: requested ?? undefined })
+        setProjects(rows)
         const wanted = rows.some((r) => r.id === requested) ? requested : null
         setProjectId((prev) => prev ?? wanted ?? rows[0]?.id ?? null)
       } catch (e) {

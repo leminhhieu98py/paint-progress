@@ -3,6 +3,7 @@ import {
   createProject,
   deleteProject,
   listProjectCards,
+  listProjectNames,
   listProjects,
   myFirstProjectId,
   updateProject,
@@ -93,12 +94,81 @@ describe('listProjects', () => {
     expect(row.progress).toBeCloseTo(0.2, 12)
   })
 
+  it('exposes the Vật tư fields of the project: status, Giám sát trưởng, dates', async () => {
+    const b = builder({
+      data: [{
+        id: 'p9', name: 'Trống', code: 'T', active: false, manager: 'Nguyễn Văn A',
+        start_date: '2026-01-05', end_date: null, works: [], decks: [],
+      }],
+    })
+    from.mockImplementationOnce(() => b)
+    const [row] = await listProjects()
+    expect(row).toMatchObject({ active: false, manager: 'Nguyễn Văn A', startDate: '2026-01-05', endDate: null })
+    expect((b.select as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatch(/^id, name, code, active, manager, start_date, end_date,/)
+  })
+
   it('reports zeroes for a project with no decks and no works at all', async () => {
     from.mockImplementationOnce(() =>
       builder({ data: [{ id: 'p9', name: 'Trống', code: 'T', works: [], decks: [] }] }),
     )
     const [row] = await listProjects()
     expect(row).toMatchObject({ deckCount: 0, cellCount: 0, decksWithDrawing: 0, progress: 0 })
+  })
+})
+
+describe('listProjectNames', () => {
+  const ROWS = [
+    { id: 'p1', name: 'Alpha', code: 'A', active: false },
+    { id: 'p2', name: 'BlockB1_CPPTS', code: 'BB1', active: true },
+    { id: 'p3', name: 'Đại Hùng', code: 'DH', active: false },
+    { id: 'p4', name: 'Rạng Đông', code: 'RD', active: true },
+  ]
+
+  it('returns every project, Ngưng included, when called without options', async () => {
+    // Field switch, PipingExportAction and Nhân lực rely on the full list.
+    const b = builder({ data: ROWS })
+    from.mockImplementationOnce(() => b)
+
+    await expect(listProjectNames()).resolves.toEqual(ROWS)
+    expect(from).toHaveBeenCalledWith('projects')
+    expect(b.select).toHaveBeenCalledWith('id, name, code, active')
+    expect(b.order).toHaveBeenCalledWith('name')
+  })
+
+  it('hides Ngưng projects with activeOnly (R-INACTIVE)', async () => {
+    from.mockImplementationOnce(() => builder({ data: ROWS }))
+
+    const rows = await listProjectNames({ activeOnly: true })
+
+    expect(rows.map((r) => r.id)).toEqual(['p2', 'p4'])
+  })
+
+  it('keeps the selected Ngưng project with activeOnly and includeId, in name order', async () => {
+    from.mockImplementationOnce(() => builder({ data: ROWS }))
+
+    const rows = await listProjectNames({ activeOnly: true, includeId: 'p3' })
+
+    expect(rows.map((r) => r.id)).toEqual(['p2', 'p3', 'p4'])
+  })
+
+  it('ignores an includeId that names no project', async () => {
+    from.mockImplementationOnce(() => builder({ data: ROWS }))
+
+    const rows = await listProjectNames({ activeOnly: true, includeId: 'gone' })
+
+    expect(rows.map((r) => r.id)).toEqual(['p2', 'p4'])
+  })
+
+  it('returns the same list as before when every project is active', async () => {
+    const all = ROWS.map((r) => ({ ...r, active: true }))
+    from.mockImplementationOnce(() => builder({ data: all }))
+
+    await expect(listProjectNames({ activeOnly: true })).resolves.toEqual(all)
+  })
+
+  it('throws when the read fails', async () => {
+    from.mockImplementationOnce(() => builder({ error: { message: 'network down' } }))
+    await expect(listProjectNames({ activeOnly: true })).rejects.toThrow('network down')
   })
 })
 
@@ -109,8 +179,8 @@ describe('listProjectCards', () => {
     // page of cards is the query the listProjectNames comment warns about.
     const b = builder({
       data: [
-        { id: 'p1', name: 'BlockB1_CPPTS', code: 'BB1', decks: [{ id: 'd1' }, { id: 'd2' }] },
-        { id: 'p2', name: 'Đại Hùng', code: 'DH', decks: [] },
+        { id: 'p1', name: 'BlockB1_CPPTS', code: 'BB1', active: true, decks: [{ id: 'd1' }, { id: 'd2' }] },
+        { id: 'p2', name: 'Đại Hùng', code: 'DH', active: true, decks: [] },
       ],
     })
     from.mockImplementationOnce(() => b)
@@ -120,8 +190,26 @@ describe('listProjectCards', () => {
       { id: 'p2', name: 'Đại Hùng', code: 'DH', deckCount: 0 },
     ])
     expect(from).toHaveBeenCalledWith('projects')
-    expect(b.select).toHaveBeenCalledWith('id, name, code, decks(id)')
+    expect(b.select).toHaveBeenCalledWith('id, name, code, active, decks(id)')
     expect(b.order).toHaveBeenCalledWith('name')
+  })
+
+  it('hides a Ngưng project with no decks, keeps a Ngưng project that has decks (§21)', async () => {
+    // A Vật tư-only old project (created Ngưng by a history import) has no
+    // paint data to show; a paint project set to Ngưng still has its decks.
+    from.mockImplementationOnce(() =>
+      builder({
+        data: [
+          { id: 'p1', name: 'BB', code: 'BB', active: false, decks: [] },
+          { id: 'p2', name: 'BlockB1_CPPTS', code: 'BB1', active: false, decks: [{ id: 'd1' }] },
+          { id: 'p3', name: 'Đại Hùng', code: 'DH', active: true, decks: [] },
+        ],
+      }),
+    )
+
+    const cards = await listProjectCards()
+
+    expect(cards.map((c) => c.id)).toEqual(['p2', 'p3'])
   })
 
   it('throws when the read fails', async () => {
@@ -294,6 +382,23 @@ describe('deleteProject', () => {
     const deleteOrder = (del.delete as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]
     expect(remove.mock.invocationCallOrder[0]).toBeGreaterThan(deleteOrder)
     expect(result).toEqual({ drawingsRemoved: 2, drawingsTotal: 2 })
+  })
+
+  it('explains a delete refused by Vật tư data (23503, PRJ-3) and touches no storage', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{ image_path: 'p1/d1.png' }] }))
+    from.mockImplementationOnce(() =>
+      builder({
+        error: {
+          code: '23503',
+          message: 'update or delete on table "projects" violates foreign key constraint "vt_budget_lines_project_id_fkey" on table "vt_budget_lines"',
+        },
+      }),
+    )
+
+    await expect(deleteProject('p1')).rejects.toThrow(
+      'Dự án đã có dữ liệu vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án.',
+    )
+    expect(remove).not.toHaveBeenCalled()
   })
 
   it('never touches storage when the project delete is refused', async () => {

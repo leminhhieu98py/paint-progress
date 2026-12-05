@@ -182,11 +182,15 @@ function AdminPiping() {
   const [configuring, setConfiguring] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
 
+  // Ngưng projects are left out but for the linked one (R-INACTIVE), so the
+  // first project below is always an active one. Read once, on mount.
   useEffect(() => {
-    listProjectNames()
+    listProjectNames({ activeOnly: true, includeId: searchParams.get('project') ?? undefined })
       .then(setProjects)
       .catch((e: Error) => setListError(e.message))
       .finally(() => setListSettled(true))
+    // Re-running when a choice rewrites ?project= would refetch for nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // As on KPI: `?project=` when it names a project, else the first one; derived, not copied.

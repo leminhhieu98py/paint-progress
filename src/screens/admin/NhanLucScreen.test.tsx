@@ -93,7 +93,7 @@ const EMPLOYEES = [
   { id: 'e1', fullName: 'Lê Văn A', active: true },
   { id: 'e2', fullName: 'Trần Thị B', active: false },
 ]
-const PROJECTS = [{ id: 'p1', name: 'BB1', code: 'BB1' }, { id: 'p2', name: 'BB2', code: 'BB2' }]
+const PROJECTS = [{ id: 'p1', name: 'BB1', code: 'BB1', active: true }, { id: 'p2', name: 'BB2', code: 'BB2', active: true }]
 
 const renderScreen = () => renderApp(<NhanLucScreen />)
 /** The table row of the person with this name. */
@@ -1577,6 +1577,47 @@ describe('NhanLucScreen — actions and dialogs (M7, M8, M9, NL-09)', () => {
     dialog = await dialogOf('Đổi mật khẩu cho gs2?')
     expect(within(dialog).getByText('Mọi dự án')).toBeInTheDocument()
     expect(consequenceItems(dialog)).toEqual(['Người dùng không nhận được thông báo nào', 'Anh tự giao mật khẩu mới, hiện ra ngay sau bước này'])
+  })
+})
+
+describe('NhanLucScreen — Ngưng projects in the GS assignment (R-INACTIVE)', () => {
+  const WITH_NGUNG = [...PROJECTS, { id: 'p3', name: 'BB3 cũ', code: 'BB3', active: false }]
+
+  beforeEach(() => {
+    listProjectNames.mockResolvedValue(WITH_NGUNG)
+    listGsUsers.mockResolvedValue([
+      account({ id: 'u7', username: 'gs1', fullName: 'GS Một', role: 'gs', projects: [member('p1', 'BB1'), member('p3', 'BB3 cũ')] }),
+      account({ id: 'u8', username: 'gs3', fullName: 'GS Ba', role: 'gs', projects: [member('p1', 'BB1')] }),
+    ])
+  })
+
+  it('offers no Ngưng project to a new GS', async () => {
+    renderScreen()
+    await screen.findByText('gs1')
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm nhân lực' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Thêm nhân lực' })
+    await userEvent.click(within(within(dialog).getByRole('radiogroup', { name: 'Phân quyền' })).getByLabelText('GS'))
+    expect(await optionTitles('Dự án', dialog)).toEqual(['BB1', 'BB2'])
+  })
+
+  it('keeps a Ngưng project in the matrix of a GS assigned to it, ticked, so it can be removed', async () => {
+    renderScreen()
+    await screen.findByText('gs1')
+    const dialog = await openEdit('GS Một')
+    expect(await within(dialog).findByRole('checkbox', { name: 'Thành viên BB3 cũ' })).toBeChecked()
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Thành viên BB3 cũ' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(setMemberships).toHaveBeenCalledWith('u7', [
+      { projectId: 'p1', allWorks: true, workIds: [] },
+    ]))
+  })
+
+  it('hides a Ngưng project from the matrix of a GS not assigned to it', async () => {
+    renderScreen()
+    await screen.findByText('gs3')
+    const dialog = await openEdit('GS Ba')
+    expect(await within(dialog).findByRole('checkbox', { name: 'Thành viên BB2' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('checkbox', { name: 'Thành viên BB3 cũ' })).toBeNull()
   })
 })
 

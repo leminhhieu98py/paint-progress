@@ -10,6 +10,7 @@ import { PageBody, PageHeader } from '../../components/PageHeader'
 import { SectionCard } from '../../components/SectionCard'
 import { modalProps } from '../../components/modalChrome'
 import { StatCard } from '../../components/StatCard'
+import { StatusPill } from '../../components/StatusPill'
 import { tablePagination } from '../../components/tablePagination'
 import { MISSING, formatAreaM2, formatPercent } from '../../lib/format'
 import { latestProgressEvent, type ProgressEvent } from '../../lib/progressApi'
@@ -17,7 +18,7 @@ import {
   createProject, deleteProject, listProjects, updateProject, type ProjectRow,
 } from '../../lib/projectsApi'
 import { APP_BASE_PATH } from '../../config'
-import { type } from '../../theme'
+import { space, type } from '../../theme'
 
 interface CreateValues {
   name: string
@@ -260,8 +261,17 @@ export function ProjectsScreen() {
                 title: 'Tên dự án',
                 dataIndex: 'name',
                 // "Name (CODE)" in one column, as the deck list (RLP-01): no
-                // initials avatar, which is for people only (AD8).
-                render: (_v, row) => <NameWithCode name={row.name} code={row.code} />,
+                // initials avatar, which is for people only (AD8). A Ngưng
+                // project says so beside it, read-only: its status is edited
+                // in Vật tư > Dự án (VT-PRJ-2).
+                render: (_v, row) => (
+                  <>
+                    <NameWithCode name={row.name} code={row.code} />
+                    {!row.active && (
+                      <span style={{ marginLeft: space.sm }}><StatusPill tone="off">Ngưng</StatusPill></span>
+                    )}
+                  </>
+                ),
               },
               { title: 'Số sàn', dataIndex: 'deckCount', width: 100, align: 'center' },
               {

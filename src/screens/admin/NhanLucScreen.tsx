@@ -128,7 +128,8 @@ export function NhanLucScreen() {
   const [employees, setEmployees] = useState<Employee[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const [projects, setProjects] = useState<ProjectOption[]>([])
+  /** Every project, Ngưng included: an account's own memberships may be Ngưng ones. */
+  const [projects, setProjects] = useState<Array<ProjectOption & { active: boolean }>>([])
   /** The project list has arrived: until then the Sửa dialog cannot show a GS's memberships (C1). */
   const [projectsReady, setProjectsReady] = useState(false)
   const [projectsFailed, setProjectsFailed] = useState(false)
@@ -172,7 +173,7 @@ export function NhanLucScreen() {
   useEffect(() => {
     void listProjectNames()
       .then((data) => {
-        setProjects(data.map((p) => ({ value: p.id, label: p.name })))
+        setProjects(data.map((p) => ({ value: p.id, label: p.name, active: p.active })))
         setProjectsReady(true)
       })
       // An empty Select with no explanation is the worst of both worlds.
@@ -181,6 +182,19 @@ export function NhanLucScreen() {
         setProjectsFailed(true)
       })
   }, [])
+
+  // R-INACTIVE: a Ngưng project is offered to no new assignment, but stays in
+  // the matrix of an account assigned to it, ticked, so it can be removed.
+  const activeProjects = useMemo(
+    () => projects.filter((p) => p.active).map(({ value, label }) => ({ value, label })),
+    [projects],
+  )
+  const editProjects = useMemo(() => {
+    const own = editTarget?.kind === 'account' ? editTarget.account.projects : []
+    return projects
+      .filter((p) => p.active || own.some((m) => m.id === p.value))
+      .map(({ value, label }) => ({ value, label }))
+  }, [projects, editTarget])
 
   const rows = useMemo(
     () => (accounts !== null && employees !== null ? buildRows(accounts, employees) : []),
@@ -641,7 +655,7 @@ export function NhanLucScreen() {
       <NhanLucCreateDialog
         open={createOpen}
         rows={rows}
-        projects={projects}
+        projects={activeProjects}
         projectsFailed={projectsFailed}
         onClose={() => setCreateOpen(false)}
         onCreated={(done) => {
@@ -655,7 +669,7 @@ export function NhanLucScreen() {
           key={editTarget.key}
           row={editTarget}
           rows={rows}
-          projects={projectsReady ? projects : null}
+          projects={projectsReady ? editProjects : null}
           projectsFailed={projectsFailed}
           onClose={() => setEditTarget(null)}
           onPartial={reload}
