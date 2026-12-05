@@ -16,6 +16,8 @@ export interface IssueLineInput {
   batchId: string | null
   assetId: string | null
   expiredConfirmed: boolean
+  /** An asset line's own Hạn trả (R-MMTBDUE); null takes the header's. */
+  returnDueOn: DayKey | null
 }
 
 export interface IssueInput {
@@ -26,6 +28,8 @@ export interface IssueInput {
   receiver: PersonRef | null
   usageLocationId: string | null
   note: string | null
+  /** Hạn trả of the issued assets (R-MMTBDUE); quantity lines ignore it. */
+  returnDueOn: DayKey | null
   lines: IssueLineInput[]
 }
 
@@ -107,6 +111,7 @@ function issuePayload(i: IssueInput): Record<string, unknown> {
     receiver: personJson(i.receiver),
     usage_location_id: i.usageLocationId,
     note: i.note,
+    return_due_on: i.returnDueOn,
     lines: i.lines.map((l) => ({
       material_id: l.materialId,
       qty: l.qty,
@@ -115,6 +120,7 @@ function issuePayload(i: IssueInput): Record<string, unknown> {
       batch_id: l.batchId,
       asset_id: l.assetId,
       expired_confirmed: l.expiredConfirmed,
+      return_due_on: l.returnDueOn,
     })),
   }
 }
