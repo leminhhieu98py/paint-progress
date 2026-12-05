@@ -79,10 +79,14 @@
 --   * projects gets one AFTER UPDATE trigger (projects_vt_audit). It fires
 --     only when manager / start_date / end_date / active change, which the
 --     2.2.x app never writes.
---   * Every vt_ foreign key onto projects and employees is ON DELETE
---     RESTRICT (history). Once a project has Vật tư rows it cannot be
---     deleted (23503; the Projects screen says so, T02), and an employee
---     named on an issue, return or asset cannot be deleted either.
+--   * Every vt_ foreign key onto projects is ON DELETE RESTRICT (history):
+--     once a project has Vật tư rows it cannot be deleted (23503; the
+--     Projects screen says so, T02).
+--   * Every vt_ foreign key onto employees is ON DELETE SET NULL (ruling
+--     R-EMPFK): the `<role>_name` snapshot keeps the person, and the
+--     admin-users employee -> account conversion, which deletes the
+--     employee row, keeps working for people named on an issue, return or
+--     asset.
 --   * storage gets the bucket `vattu` and five policies on storage.objects,
 --     all scoped to bucket_id = 'vattu'; the `drawings` policies are
 --     untouched.
@@ -512,7 +516,7 @@ create table vt_assets (
   status             text not null default 'in_stock',
   warehouse_id       uuid references vt_warehouses on delete restrict,
   location_id        uuid,
-  holder_employee_id uuid references employees on delete restrict,
+  holder_employee_id uuid references employees on delete set null,
   holder_profile_id  uuid,
   holder_name        text,
   project_id         uuid references projects on delete restrict,
@@ -549,9 +553,9 @@ create table vt_issues (
   id                    uuid primary key default gen_random_uuid(),
   project_id            uuid not null references projects on delete restrict,
   issued_on             date not null,
-  requester_employee_id uuid references employees on delete restrict,
-  issuer_employee_id    uuid references employees on delete restrict,
-  receiver_employee_id  uuid references employees on delete restrict,
+  requester_employee_id uuid references employees on delete set null,
+  issuer_employee_id    uuid references employees on delete set null,
+  receiver_employee_id  uuid references employees on delete set null,
   requester_profile_id  uuid,
   issuer_profile_id     uuid,
   receiver_profile_id   uuid,
@@ -711,10 +715,10 @@ create table vt_returns (
   issue_line_id        uuid references vt_issue_lines on delete restrict,
   project_id           uuid references projects on delete restrict,
   returned_on          date not null,
-  returner_employee_id uuid references employees on delete restrict,
+  returner_employee_id uuid references employees on delete set null,
   returner_profile_id  uuid,
   returner_name        text,
-  receiver_employee_id uuid references employees on delete restrict,
+  receiver_employee_id uuid references employees on delete set null,
   receiver_profile_id  uuid,
   receiver_name        text,
   condition            text not null,
@@ -1832,6 +1836,18 @@ begin
       'vt_assets_holder_profile_id_fkey', 'vt_audit_log_actor_id_fkey');
   if n <> 8 then
     raise exception '0045: % of the 8 named person/actor foreign keys exist with on delete set null', n;
+  end if;
+  -- R-EMPFK: the six employee references are on delete set null (the name
+  -- snapshot stays), so converting an employee into an account still works.
+  select count(*) into n from pg_constraint c join pg_class r on r.oid = c.conrelid
+  where c.contype = 'f' and c.confrelid = 'public.employees'::regclass
+    and r.relnamespace = 'public'::regnamespace and r.relname like 'vt\_%';
+  if n <> 6 or exists (
+    select 1 from pg_constraint c join pg_class r on r.oid = c.conrelid
+    where c.contype = 'f' and c.confrelid = 'public.employees'::regclass and c.confdeltype <> 'n'
+      and r.relnamespace = 'public'::regnamespace and r.relname like 'vt\_%'
+  ) then
+    raise exception '0045: % vt_ foreign keys onto employees; expected 6, all on delete set null', n;
   end if;
   -- Location of its own warehouse, batch of its own material (CR-5).
   select count(*) into n from pg_constraint
