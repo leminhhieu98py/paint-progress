@@ -8,6 +8,7 @@ import { MISSING, formatDay, formatQty } from '../../../domain/vattu/format'
 import type { DayKey } from '../../../domain/vattu/types'
 import { adjustStock } from '../../../lib/vattuApi'
 import { VtQtyInput } from '../components/VtQtyInput'
+import { VtTraceLink } from '../components/VtTraceLink'
 import type { CountRow } from './stockRows'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -62,10 +63,14 @@ export function CountView({ rows, resetKey, day, onSaved }: {
   }
 
   const columns: ColumnsType<CountRow> = [
-    { title: 'Mã', key: 'code', fixed: 'left', render: (_v, r) => r.material.code },
+    { title: 'Mã', key: 'code', fixed: 'left', render: (_v, r) => <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink> },
     { title: 'Tên', key: 'name', render: (_v, r) => r.material.name },
     { title: 'Kho / Vị trí', key: 'place', render: (_v, r) => r.place },
-    { title: 'Lô', key: 'batch', render: (_v, r) => r.batch?.batchNo ?? MISSING },
+    {
+      title: 'Lô', key: 'batch',
+      render: (_v, r) => (r.batch === undefined ? MISSING
+        : <VtTraceLink to={{ code: r.material.code, batch: r.batch.batchNo }}>{r.batch.batchNo}</VtTraceLink>),
+    },
     { title: 'HSD', key: 'expiry', align: 'center', render: (_v, r) => formatDay(r.batch?.expiryDate ?? null) },
     { title: 'Tồn sổ sách', key: 'qty', align: 'center', render: (_v, r) => `${formatQty(r.qty)} ${r.material.unit}` },
     {

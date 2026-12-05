@@ -6,6 +6,7 @@ import { useTypeScale } from '../../../components/typeScale'
 import { MISSING, formatDay, formatQty } from '../../../domain/vattu/format'
 import { palette, space } from '../../../theme'
 import { MaterialImage } from '../components/MaterialImage'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { DaysLeft } from './StockDetail'
 import { NO_CODE_LABEL, NO_LOCATION_LABEL, type StockMaterialRow } from './stockRows'
 
@@ -65,7 +66,9 @@ function LookupCard({ row }: { row: StockMaterialRow }) {
       <div style={{ display: 'flex', gap: space.md, alignItems: 'center', minWidth: 0 }}>
         <MaterialImage path={m?.imagePath ?? null} version={m?.updatedAt} size={64} alt={m?.name ?? ''} />
         <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          <span style={type.bodyStrong}>{m === null ? NO_CODE_LABEL : `${m.code} · ${m.name}`}</span>
+          <span style={type.bodyStrong}>
+            {m === null ? NO_CODE_LABEL : <><VtTraceLink to={{ code: m.code }}>{m.code}</VtTraceLink>{` · ${m.name}`}</>}
+          </span>
           <span style={type.body}>{`Tồn xưởng ${qty(row.stock)}`}</span>
           {row.repair > 0 && <span style={{ ...type.caption, color: palette.textSecondary }}>{`Chờ sửa ${qty(row.repair)}`}</span>}
         </div>

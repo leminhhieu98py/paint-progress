@@ -204,6 +204,9 @@ describe('StockScreen on a desktop (STK-6)', () => {
     renderScreen()
     await chooseOption('Chế độ xem', 'Kiểm kê')
     const input = await screen.findByRole('spinbutton', { name: 'Số đếm VT01 Kho B' })
+    // Codes and batches open their trace (final review U9).
+    expect(within(input.closest('tr') as HTMLElement).getByRole('link', { name: 'VT01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?code=VT01')
+    expect(screen.getByRole('link', { name: 'L-01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?batch=L-01&code=SON01')
     await userEvent.type(input, '27')
     expect(screen.getByText('-3')).toBeInTheDocument()
     await userEvent.click(screen.getAllByRole('button', { name: 'Lưu kiểm kê' })[2])
@@ -271,6 +274,7 @@ describe('StockScreen on a phone: Kiểm tra tồn', () => {
     const card = await screen.findByRole('listitem', { name: 'SON01 · Sơn lót epoxy' })
     expect(within(card).getByRole('img', { name: 'Sơn lót epoxy' })).toHaveAttribute('src', expect.stringContaining('materials/m-son.jpg'))
     expect(within(card).getByText('Tồn xưởng 12 Lít')).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: 'SON01' })).toHaveAttribute('href', '/vat-tu/truy-xuat?code=SON01')
     expect(within(card).getByText('Kho A / Kệ 1')).toBeInTheDocument()
     expect(within(card).getByText('Kho B')).toBeInTheDocument()
     expect(within(card).getByText('Lô L-01 · HSD 01/12/2026 · 2 Lít')).toBeInTheDocument()

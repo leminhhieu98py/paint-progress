@@ -146,6 +146,16 @@ describe('CatalogueScreen (VT-CAT)', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/vat-tu/truy-xuat?code=VT001')
   })
 
+  it('links the code to its trace, reachable by keyboard (final review U9)', async () => {
+    renderScreen()
+    await waitFor(() => expect(codes()).toHaveLength(3))
+    const link = within(bodyRows()[0]).getByRole('link', { name: 'VT001' })
+    expect(link).toHaveAttribute('href', '/vat-tu/truy-xuat?code=VT001')
+    link.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.getByTestId('where')).toHaveTextContent('/vat-tu/truy-xuat?code=VT001')
+  })
+
   it('exports the filtered rows', async () => {
     renderScreen()
     await waitFor(() => expect(codes()).toHaveLength(3))

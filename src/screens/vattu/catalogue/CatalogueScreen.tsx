@@ -21,6 +21,7 @@ import { ExportButton } from '../components/ExportButton'
 import { MaterialImage } from '../components/MaterialImage'
 import { VtImportFlow } from '../components/VtImportFlow'
 import { VtPage } from '../components/VtPage'
+import { VtTraceLink } from '../components/VtTraceLink'
 import { catalogueSpec, type CatalogueImportResult } from '../imports/catalogueImport'
 import { useVtCan } from '../useVtCan'
 import { useVtMasters } from '../vtMasters'
@@ -131,7 +132,8 @@ export function CatalogueScreen() {
       fixed: 'left',
       render: (_v, { material: m }) => <MaterialImage path={m.imagePath} version={m.updatedAt} size={40} alt="" />,
     },
-    { title: 'Mã', key: 'code', render: (_v, r) => r.material.code },
+    // The row opens the trace on a click; the code is its keyboard-reachable link (final review U9).
+    { title: 'Mã', key: 'code', render: (_v, r) => <VtTraceLink to={{ code: r.material.code }}>{r.material.code}</VtTraceLink> },
     { title: 'Tên', key: 'name', render: (_v, r) => r.material.name },
     {
       title: 'Nhóm',
