@@ -67,7 +67,11 @@ npx supabase db query --linked -f supabase/verify_schema.sql
 
 Every returned row must begin with `PASS` — 45 rows in a passing run against
 a project with `0001`–`0032` applied (measured 2026-09-07 on dev); row 46
-arrives with `0037` and reports `FAIL` until it is applied.
+arrives with `0037` and reports `FAIL` until it is applied. Rows 47–51 arrive
+with the Vật tư migrations `0043`–`0051` (storekeeper role, the project
+columns, RLS on every `vt_` table and view, the `vattu` bucket and its five
+policies, every `vt_` function pinned with the exact execute grants), all
+catalog-only; each reports `FAIL` until its migration is applied.
 
 The `0019` note check reports `FAIL` until that migration is applied, and the
 three note tests in `tests/rls.integration.test.ts` are `it.skip`ped for the
@@ -346,6 +350,27 @@ It is skipped, not failed, when unconfigured. Required run order, once:
 Set `RLS_TESTS_REQUIRED=1` to make the suite fail loudly instead of
 silently skipping when `.env.test.local` is absent.
 
+`tests/vattu.integration.test.ts` does the same for the Vật tư module
+(`0043`–`0051`) with all four roles: the admin fixture above, a Thủ kho
+fixture `rlstest-storekeeper` (create it on the Nhân lực screen, then set
+`RLS_TEST_STOREKEEPER_USERNAME` / `_PASSWORD`; `tests/rls-fixtures.sql`
+precondition 9 checks it), and a throwaway GS and Visitor it makes through
+`admin-users` (not `rlstest-gs`, which other suites flip mid-run while Vitest
+runs files in parallel). It checks that the GS, the Visitor and the Thủ kho read every
+`vt_` table, view and read function (each filtered to a row the run wrote, so
+an empty answer is a refusal) and none of `vt_alert_recipients`,
+`vt_import_log`, `vt_audit_log`; that the Thủ kho runs every writer function
+(request, delivery, put-away, Nhập khác, transfer, issue, return, repair,
+dispose, asset register and import) on scratch data and is refused all 27
+admin functions with 42501; that the GS and the Visitor are refused all 43
+write functions; that no client writes a `vt_` table directly; and that the
+`vattu` bucket is read by everyone and written per folder. It is skipped
+unless the storekeeper variables are set too. Its rows cannot be deleted by any
+session (no DELETE grant on `vt_` tables, by design): statement 3b of
+`tests/rls-teardown.sql` purges every row hanging off its `RLSV` keys, and its
+two storage objects (`materials/rlsv-test.jpg`, `repairs/rlsv-test.pdf`) keep
+fixed names that each run overwrites.
+
 ### Teardown is a separate step
 
 The admin and Edge Function suites write. Their `afterAll` hooks remove
@@ -379,7 +404,8 @@ See spec §12. In short:
    `profiles` row with `username = 'linhdeptrai123'`, `role = 'admin'`.
 3. Storage: nothing to do. `0009` creates the private `drawings` bucket as
    part of `db push` -- this step used to say "create the bucket by hand" and
-   was left behind when the insert moved into the migration.
+   was left behind when the insert moved into the migration. `0045` creates
+   the private `vattu` bucket the same way.
 4. Edge Functions → `admin-users` → Secrets: `CRED_ENC_KEY`.
    `SERVICE_ROLE_KEY` is injected by the platform as `SUPABASE_SERVICE_ROLE_KEY`.
 
@@ -419,6 +445,60 @@ Never commit any of these values.
 - `0042_piping_column_kind.sql` — Piping Rv9: `piping_spool_columns.kind` (`'text'` / `'number'`, default `'text'`,
   named check `piping_spool_columns_kind_check`); existing columns become `'text'`. Apply before deploying the 2.2.0
   app: it selects `kind` on every Piping page.
+
+The Vật tư module (3.0.0, spec `2026-12-05-vattu`) is nine migrations, `0043`–`0051`, applied to dev on 2026-12-05 and
+not yet to production. Deploy order, each step safe for what is already deployed: `0043` → redeploy the Edge Function
+`admin-users` → `0044`–`0051` → deploy `vt-digest` with its secrets and Vault entries (optional, see
+[Vật tư alert email](#vật-tư-alert-email-vt-digest)) → the 3.0.0 app. Every one of them ends in a self-verifying
+`do $$ ... $$` block (shape, grants, caller checks; `0045`–`0048` also run a rolled-back probe of every function), and
+`verify_schema.sql` rows 47–51 re-check the same on demand. The owner-run cases are `tests/vattu.integration.test.ts`
+(below).
+
+- `0043_storekeeper_role.sql` — a fourth role, `storekeeper` ("Thủ kho"): `profiles_role_check` admits it,
+  `is_storekeeper()` (the shape of `is_viewer()`), and `0037`'s two name triggers re-created with the storekeeper in
+  every role list (one person, one name). `my_projects()`, `my_works()` and `coworker_names()` are untouched, so a
+  storekeeper reads nothing of paint or Piping. Redeploy `admin-users` right after it: the function creates and
+  switches Thủ kho accounts (and removes the memberships of an account switched to Thủ kho); before `0043` that write
+  fails on the role check, which is why the migration goes first. `supabase/queries/nhan_luc_duplicates.sql` lists
+  Thủ kho accounts with the GS/Visitor ones.
+- `0044_projects_vattu_fields.sql` — `projects.manager` (Giám sát trưởng, text), `start_date`, `end_date` (checked in
+  order by `projects_vt_dates_check`) and `active` (default true: Đang hoạt động / Ngưng). A display filter, not an
+  access rule: no policy reads `active`. Changes no row. The 3.0.0 app selects `active` on every project list, so it
+  must not ship before this.
+- `0045_vattu_schema.sql` — the twenty `vt_` tables, the five `security_invoker` views (`vt_stock`,
+  `vt_material_list`, `vt_line_progress`, `vt_pending_putaway`, `vt_project_material`), the predicates `vt_can_read()`
+  (any ACTIVE admin, storekeeper, gs or viewer), `vt_is_admin()`, `vt_is_writer()` (admin or storekeeper), the
+  definer reads `vt_projects()` and `vt_people()`, internal helpers (per-material advisory locks, the no-negative-stock
+  assertion), the stamp and change-log triggers (`vt_audit_log`, plus `projects_vt_audit` on a change of one of the
+  four `0044` columns), the storage bucket and the seven warehouses of Linh's sheet. RLS: one SELECT policy per table,
+  `<table>_read` through `vt_can_read()` on seventeen, `<table>_admin_read` through `is_admin()` on
+  `vt_alert_recipients`, `vt_import_log` and `vt_audit_log` (B4); no client write grant anywhere (every write is a
+  definer function of `0046`–`0048`), nothing for `anon`. Every `vt_` foreign key onto `projects` is ON DELETE
+  RESTRICT, so a project with Vật tư rows cannot be deleted (23503; the Projects screen says so); onto `employees` it
+  is SET NULL (the `*_name` snapshot keeps the person).
+- `0046_vattu_master_rpcs.sql` — the 19 admin functions: settings, alert recipients, warehouses, locations, usage
+  places and their order, the catalogue (save, images, import), projects (create, edit, import), budget (import Plan
+  / Update Plan, edit a line), Tồn đầu (save, import), Kiểm kê, batch dates, cancelling a movement.
+- `0047_vattu_flow_rpcs.sql` — the daily flows: 15 functions for the admin or the Thủ kho (requests, their lines and
+  deliveries, put-away, Nhập khác, transfers of stock rows and assets, issues, returns, Sửa xong, Thanh lý, the asset
+  register) and 6 admin-only ones (edit or cancel a delivery or an issue, cancel a return, undo an asset
+  registration).
+- `0048_vattu_history_rpcs.sql` — the history imports: requests with deliveries and issues (admin), the asset
+  register (admin or Thủ kho; a Thủ kho creates neither employees nor old projects). History rows are `historical`
+  and never write `vt_movements`, and an import re-run of the same file adds nothing.
+- `0049_vattu_digest_cron.sql` — pg_cron and pg_net (guarded: a refusal is a NOTICE), `vt_digest_call()` (internal,
+  reads the Vault) and the job `vt-digest` at 00:00 UTC. Until the Vault entries exist the job does nothing.
+- `0050_vattu_monthly_figures.sql` — `vt_monthly_figures(from, to)`, security invoker: one row per month, project
+  and material for the trends.
+- `0051_vattu_keep_name.sql` — `vt_keep_person` and `vt_write_issue` (both internal) re-created so an admin edit of
+  an issue keeps a person stored as a name only.
+
+`0045` also creates the private storage bucket `vattu` (10 MB; JPEG, PNG, WebP, PDF) as part of `db push`, like
+`drawings`: nothing to create by hand. Five policies on `storage.objects`, all scoped to `bucket_id = 'vattu'`:
+`vattu_read` (any account `vt_can_read()` admits), `vattu_materials_insert` / `_update` (admin, `materials/<material
+id>.jpg`, the catalogue photos) and `vattu_repairs_insert` / `_update` (admin or Thủ kho, `repairs/<return
+id>.<ext>`, repair slips). No DELETE policy: a new photo overwrites the old one, nothing is removed. As `0010` notes,
+the policies are the only boundary on `storage.objects`.
 
 ## Vật tư alert email (`vt-digest`)
 
