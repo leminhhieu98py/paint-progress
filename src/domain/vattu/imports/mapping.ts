@@ -1,4 +1,5 @@
-import { codeKey, type VtProject } from './_contractTypes'
+import { codeKey } from '../text'
+import type { VtProject } from '../types'
 import type { ProjectMapping } from './common'
 import type { ProjectMapEntry } from './types'
 

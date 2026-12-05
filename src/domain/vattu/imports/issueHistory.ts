@@ -1,4 +1,5 @@
-import { codeKey, type Person } from './_contractTypes'
+import { codeKey } from '../text'
+import type { Person } from '../types'
 import {
   addUnknownCode,
   cellAt,

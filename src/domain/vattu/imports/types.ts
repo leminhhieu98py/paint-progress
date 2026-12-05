@@ -1,5 +1,6 @@
 import type { SheetRows } from '../../piping/imports'
-import type { DayKey, MaterialGroup, Person, RequestLine } from './_contractTypes'
+import type { BatchInput } from '../../../lib/vattuApi/stock'
+import type { DayKey, MaterialGroup, Person, RequestLine } from '../types'
 
 /**
  * The row shapes the Vật tư parsers hand to the import screens (contract §4.6).
@@ -65,11 +66,8 @@ export interface BudgetImportRow {
   note: string | null
 }
 
-export interface BatchInput {
-  batchNo: string
-  mfgDate: DayKey | null
-  expiryDate: DayKey
-}
+/** The batch of a stock row (`BatchJson`), as `lib/vattuApi/stock.ts` sends it. */
+export type { BatchInput } from '../../../lib/vattuApi/stock'
 
 export interface OpeningImportRow {
   row: number
@@ -201,7 +199,4 @@ export interface PeoplePreview {
 }
 
 /** One unknown project code as the history RPCs take it (contract §3.3); null project = "Tạo dự án cũ (Ngưng)". */
-export interface ProjectMapEntry {
-  code: string
-  projectId: string | null
-}
+export type { ProjectMapEntry } from '../../../lib/vattuApi/history'

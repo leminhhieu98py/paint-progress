@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DIM_MMTB } from '../__fixtures__/dimMmtb'
 import { makeContext, material, person, project, warehouse } from '../__fixtures__/context'
-import type { Asset } from './_contractTypes'
+import type { Asset } from '../types'
 import type { CellValue } from './common'
 import { parseAssets } from './assets'
 

@@ -1,4 +1,4 @@
-import type { Material, MaterialGroup, Person, Settings, VtProject, Warehouse } from '../imports/_contractTypes'
+import type { Material, MaterialGroup, Person, Settings, VtProject, Warehouse } from '../types'
 import type { VtImportContext } from '../imports/common'
 
 /** Builders for the parser tests: a stored catalogue, projects, warehouses and people. */

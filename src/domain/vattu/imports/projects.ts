@@ -1,4 +1,5 @@
-import { codeKey, type VtProject } from './_contractTypes'
+import { codeKey } from '../text'
+import type { VtProject } from '../types'
 import {
   cellAt,
   dataRows,

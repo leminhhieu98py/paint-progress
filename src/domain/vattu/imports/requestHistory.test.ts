@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FACT_REQUEST } from '../__fixtures__/factRequest'
 import { makeContext, material, project, warehouse } from '../__fixtures__/context'
-import type { Request } from './_contractTypes'
+import type { Request } from '../types'
 import type { CellValue } from './common'
 import { parseRequestHistory } from './requestHistory'
 

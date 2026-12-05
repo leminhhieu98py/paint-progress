@@ -3,7 +3,7 @@ import YCDX_XML from '../__fixtures__/ycdx2675.xml?raw'
 import { YCDX2675_CODES, YCDX2675_LINES } from '../__fixtures__/ycdx2675'
 import { makeContext, material, project } from '../__fixtures__/context'
 import { readRequestDocument } from '../../../lib/vattu/docx'
-import type { LineProgress, Request, RequestLine } from './_contractTypes'
+import type { LineProgress, Request, RequestLine } from '../types'
 import { diffRequest, parseRequestDocument } from './pdx'
 import type { DocContent, PdxParseResult } from './types'
 

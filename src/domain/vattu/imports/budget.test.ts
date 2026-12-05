@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FACT_BUDGET } from '../__fixtures__/factBudget'
 import { makeContext, material, project } from '../__fixtures__/context'
-import type { BudgetLine } from './_contractTypes'
+import type { BudgetLine } from '../types'
 import { diffBudget, parseBudget } from './budget'
 
 const wb = (rows = FACT_BUDGET.rows) => ({ sheets: [{ name: 'FACT_Budget', rows }], images: [] })

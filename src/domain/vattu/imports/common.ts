@@ -10,24 +10,8 @@ import {
   type ParseResult,
   type SheetRows,
 } from '../../piping/imports'
-import {
-  codeKey,
-  unitKey,
-  type Asset,
-  type Batch,
-  type BudgetLine,
-  type DayKey,
-  type Issue,
-  type Location,
-  type Material,
-  type MaterialGroup,
-  type Person,
-  type Request,
-  type Settings,
-  type StockRow,
-  type VtProject,
-  type Warehouse,
-} from './_contractTypes'
+import { codeKey, unitKey } from '../text'
+import type { Asset, Batch, BudgetLine, DayKey, Issue, Location, Material, MaterialGroup, Person, Request, Settings, StockRow, VtProject, Warehouse } from '../types'
 
 /**
  * Shared rules of the Vật tư imports (spec §17, contract §4.6).

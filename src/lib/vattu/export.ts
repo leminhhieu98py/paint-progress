@@ -1,4 +1,4 @@
-import type { DayKey } from '../../domain/vattu/imports/_contractTypes'
+import type { DayKey } from '../../domain/vattu/types'
 
 /**
  * The Excel export every Vật tư table has (spec §17): the rows the screen

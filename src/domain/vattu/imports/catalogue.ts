@@ -1,4 +1,5 @@
-import { codeKey, unitKey, type Material } from './_contractTypes'
+import { codeKey, unitKey } from '../text'
+import type { Material } from '../types'
 import {
   cellAt,
   dataRows,

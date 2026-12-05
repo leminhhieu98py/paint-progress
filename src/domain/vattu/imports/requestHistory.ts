@@ -1,4 +1,5 @@
-import { codeKey, requestNumberKey, requestPrefix, type DayKey } from './_contractTypes'
+import { codeKey, requestNumberKey, requestPrefix } from '../text'
+import type { DayKey } from '../types'
 import {
   addUnknownCode,
   cellAt,

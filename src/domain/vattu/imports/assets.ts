@@ -1,4 +1,4 @@
-import { codeKey } from './_contractTypes'
+import { codeKey } from '../text'
 import {
   addUnknownCode,
   cellAt,

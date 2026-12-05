@@ -1,13 +1,5 @@
-import {
-  codeKey,
-  requestNumberKey,
-  requestPrefix,
-  type DayKey,
-  type LineProgress,
-  type Material,
-  type Request,
-  type RequestLine,
-} from './_contractTypes'
+import { codeKey, requestNumberKey, requestPrefix } from '../text'
+import type { DayKey, LineProgress, Material, Request, RequestLine } from '../types'
 import {
   cellAt,
   checkMaterial,
