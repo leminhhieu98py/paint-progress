@@ -332,9 +332,8 @@ describe('AssetsScreen (VT-AST)', () => {
     renderScreen()
     await screen.findByRole('button', { name: 'Nhập Tài sản' })
     expect(importContext).toHaveBeenCalledTimes(1)
-    // The names the server matches (every employee), not the assets: those are the screen's own.
     expect(importContext.mock.calls[0][1]).toBe(false)
-    expect(importContext.mock.calls[0][2]).not.toContain('assets')
+    expect(importContext.mock.calls[0][2]).toEqual(['assets'])
     expect((importFlow.ctx as { assets: unknown[]; isAdmin: boolean }).assets).toHaveLength(ASSETS.length)
     await userEvent.click(within(rowOf('MQL-01')).getByRole('button', { name: 'Sửa tài sản' }))
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Lưu' }))

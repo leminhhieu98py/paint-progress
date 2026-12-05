@@ -107,13 +107,12 @@ export function AssetsScreen() {
   const returnPagination = useTablePagination(returnRows.length, JSON.stringify(rf))
   const fileUrls = useVtSignedUrls(view === 'returns' ? returnRows.map((r) => r.ret.repairFilePath) : [])
 
-  // The import (a desk job, not on phones) parses names against every employee, retired ones too, read
-  // once here -- the extras `importContext` reads for a name-matching import -- and against the assets this
-  // screen holds, which stay current after each write without another read.
+  // The import (a desk job, not on phones) parses against the context `importContext` reads for it, once,
+  // with the assets this screen holds swapped in, which stay current after each write without another read.
   useEffect(() => {
     if (!canImport || phone || m === null) return
     let live = true
-    importContext(m, isAdmin, ['issue_history']).then(
+    importContext(m, isAdmin, ['assets']).then(
       (ctx) => { if (live) setImportBase(ctx) },
       () => { if (live) setImportBase(null) },
     )
