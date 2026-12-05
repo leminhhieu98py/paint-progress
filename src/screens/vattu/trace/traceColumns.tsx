@@ -1,8 +1,7 @@
 import type { ColumnsType } from 'antd/es/table'
 import { StatusPill, type StatusTone } from '../../../components/StatusPill'
-import type { LineStatus } from '../../../domain/vattu/calc'
 import {
-  ASSET_STATUS_LABEL, CONDITION_LABEL, MISSING, formatDay, formatLate, formatQty,
+  ASSET_STATUS_LABEL, CONDITION_LABEL, LINE_STATUS_TONE, MISSING, formatDay, formatLate, formatQty,
 } from '../../../domain/vattu/format'
 import type { AssetStatus, Batch, Material, VtProject } from '../../../domain/vattu/types'
 import { AlertTag } from '../components/AlertTag'
@@ -23,19 +22,6 @@ import { TraceLink } from './TraceTable'
  */
 
 export const text = (v: string | null | undefined): string => v ?? MISSING
-
-/** The tone of a request line's status (C6), as Đề xuất mua shows it. */
-const LINE_STATUS_TONE: Record<LineStatus, StatusTone> = {
-  'Đã đề xuất': 'slate',
-  'Đang mua': 'info',
-  'Đang giao': 'accent',
-  'Nhận một phần': 'gold',
-  'Đã nhận đủ': 'ok',
-  'Đã nhập kho một phần': 'gold',
-  'Đã nhập kho': 'ok',
-  'Giao thiếu (đóng)': 'warn',
-  Huỷ: 'off',
-}
 
 export const ASSET_STATUS_TONE: Record<AssetStatus, StatusTone> = {
   in_stock: 'ok', issued: 'info', repair: 'warn', disposed: 'off',

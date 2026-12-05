@@ -12,7 +12,7 @@ import { useTablePagination } from '../../../components/tablePagination'
 import { useTypeScale } from '../../../components/typeScale'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { vtToday } from '../../../domain/vattu/dates'
-import { MISSING, PURCHASE_STATUS_LABEL, formatDay, formatQty } from '../../../domain/vattu/format'
+import { LINE_STATUS_TONE, MISSING, PURCHASE_STATUS_LABEL, formatDay, formatQty } from '../../../domain/vattu/format'
 import type { DayKey, PurchaseStatus, Request } from '../../../domain/vattu/types'
 import { cancelRequestLine, updateRequestLines } from '../../../lib/vattuApi'
 import type { VtExportColumn } from '../../../lib/vattu/export'
@@ -28,7 +28,7 @@ import { DeliveriesDialog } from './DeliveriesDialog'
 import { LineEditDialog, RequestEditDialog, YcxkDialog } from './LineDialogs'
 import { RequestUpload } from './RequestUpload'
 import {
-  LINE_STATUSES, LINE_STATUS_TONE, NO_FILTERS, buildLineRows, filterCount, filterLineRows, groupByRequest,
+  LINE_STATUSES, NO_FILTERS, buildLineRows, filterCount, filterLineRows, groupByRequest,
   projectLabel, type LineFilters, type LineRow, type RequestGroup,
 } from './requestRows'
 import { useRequestData } from './useRequestData'

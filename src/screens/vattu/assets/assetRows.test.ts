@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { material, project, warehouse } from '../../../domain/vattu/__fixtures__/context'
+import { sortEvents } from '../../../domain/vattu/assetEvents'
 import { vtDayCell } from '../../../lib/vattu/export'
 import { asset, event, issued, location, ret } from './assetFixtures'
 import {
   NO_ASSET_FILTERS, NO_RETURN_FILTERS, assetExportColumns, assetFilterCount, buildAssetRows,
-  buildReturnRows, filterAssets, filterReturns, holderNames, returnExportColumns, returnSplit, sortEvents, statusCounts,
+  buildReturnRows, filterAssets, filterReturns, holderNames, returnExportColumns, returnSplit, statusCounts,
 } from './assetRows'
 
 const TODAY = '2026-12-05'

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ASSET_STATUS_LABEL, CONDITION_LABEL, GROUP_LABEL, IMPORT_KIND_LABEL, MISSING, MOVEMENT_LABEL, PROJECT_STATUS_LABEL,
+  ASSET_STATUS_LABEL, CONDITION_LABEL, GROUP_LABEL, IMPORT_KIND_LABEL, LINE_STATUS_TONE, MISSING, MOVEMENT_LABEL,
+  PROJECT_STATUS_LABEL,
   PURCHASE_STATUS_LABEL, formatDay, formatLate, formatMoney, formatPct, formatQty,
 } from './format'
 
@@ -58,5 +59,13 @@ describe('labels', () => {
     })
     expect(Object.keys(IMPORT_KIND_LABEL)).toHaveLength(8)
     expect(IMPORT_KIND_LABEL.opening_stock).toBe('Tồn đầu')
+  })
+})
+
+describe('LINE_STATUS_TONE', () => {
+  it('gives every request line status a tone', () => {
+    expect(LINE_STATUS_TONE['Đã nhập kho']).toBe('ok')
+    expect(LINE_STATUS_TONE['Giao thiếu (đóng)']).toBe('warn')
+    expect(Object.keys(LINE_STATUS_TONE)).toHaveLength(9)
   })
 })

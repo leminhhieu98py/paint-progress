@@ -1,10 +1,11 @@
 import { computeVtAlerts, daysBetween, type VtAlert } from '../../../domain/vattu/alerts'
+import { sortEvents } from '../../../domain/vattu/assetEvents'
 import {
   calcRow, deliveryLateDays, lineLateDays, lineStatus, pendingDelivery, physicalStock, stockByMaterial,
   type CalcRow, type LineStatus,
 } from '../../../domain/vattu/calc'
 import type {
-  Asset, AssetEvent, AssetEventKind, AssetStatus, Batch, BudgetLine, DayKey, Delivery, Issue, IssueLine, LineProgress,
+  Asset, AssetEvent, AssetStatus, Batch, BudgetLine, DayKey, Delivery, Issue, IssueLine, LineProgress,
   Material, Movement, ProjectFigures, Request, RequestLine, Return, ReturnCondition, StockRow, VtProject,
 } from '../../../domain/vattu/types'
 import { compareVt } from '../components/vtCompare'
@@ -597,17 +598,6 @@ export function batchTrace(ix: TraceIndex, batchId: string): BatchTrace {
 // TRC-4 By asset
 // ---------------------------------------------------------------------------------------------------------------
 
-/**
- * The order of events one transaction writes -- they share their created_at
- * -- as they happened: a registration before its issue, a cancel before the
- * event that replaces it (an admin's edit cancels the old line, then issues
- * anew), a return before its Thanh lý. Newest first reverses it.
- */
-const KIND_RANK: Record<AssetEventKind, number> = {
-  register: 0, edit: 1, transfer: 2, issue_cancel: 3, issue: 4, return_cancel: 5, return: 6, dispose: 7, repair_done: 8,
-  deactivate: 9,
-}
-
 export interface EventRow {
   key: string
   event: AssetEvent
@@ -627,12 +617,7 @@ export interface AssetTrace {
 
 export function assetTrace(ix: TraceIndex, assetId: string): AssetTrace {
   const asset = ix.asset.get(assetId) as Asset
-  const events = ix.data.assetEvents
-    .filter((e) => e.assetId === assetId)
-    .sort((a, b) => desc(a.createdAt, b.createdAt)
-      || KIND_RANK[b.kind] - KIND_RANK[a.kind]
-      || desc(a.eventOn, b.eventOn)
-      || desc(a.id, b.id))
+  const events = sortEvents(ix.data.assetEvents.filter((e) => e.assetId === assetId))
     .map((e) => ({
       key: e.id,
       event: e,

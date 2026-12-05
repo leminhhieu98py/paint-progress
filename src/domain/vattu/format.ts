@@ -1,3 +1,5 @@
+import type { StatusTone } from '../../components/StatusPill'
+import type { LineStatus } from './calc'
 import type {
   AssetStatus, DayKey, ImportLogKind, MaterialGroup, MovementKind, PurchaseStatus, ReturnCondition,
 } from './types'
@@ -105,4 +107,17 @@ export const IMPORT_KIND_LABEL: Record<ImportLogKind, string> = {
   issue_history: 'Lịch sử cấp phát',
   asset_history: 'Tài sản',
   opening_stock: 'Tồn đầu',
+}
+
+/** The tone of a request line's status (C6), in Đề xuất mua and Truy xuất alike. A type-only import: no UI here. */
+export const LINE_STATUS_TONE: Record<LineStatus, StatusTone> = {
+  'Đã đề xuất': 'slate',
+  'Đang mua': 'info',
+  'Đang giao': 'accent',
+  'Nhận một phần': 'gold',
+  'Đã nhận đủ': 'ok',
+  'Đã nhập kho một phần': 'gold',
+  'Đã nhập kho': 'ok',
+  'Giao thiếu (đóng)': 'warn',
+  Huỷ: 'off',
 }

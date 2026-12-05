@@ -2,6 +2,7 @@ import { StatusPill, type StatusTone } from '../../../components/StatusPill'
 import {
   ASSET_STATUS_LABEL, CONDITION_LABEL, MISSING, MOVEMENT_LABEL, PROJECT_STATUS_LABEL, formatDay, formatPct, formatQty,
 } from '../../../domain/vattu/format'
+import { EVENT_LABEL } from '../../../domain/vattu/assetEvents'
 import { PHASE_LABEL } from '../../../domain/vattu/phase'
 import type { AssetEventKind, MovementKind } from '../../../domain/vattu/types'
 import { Block, Pad } from './MaterialTraceView'
@@ -158,19 +159,6 @@ export function BatchTraceView({ t }: { t: BatchTrace }) {
       )}
     </>
   )
-}
-
-const EVENT_LABEL: Record<AssetEventKind, string> = {
-  register: 'Đăng ký',
-  issue: 'Cấp phát',
-  return: 'Hoàn trả',
-  repair_done: 'Sửa xong',
-  dispose: 'Thanh lý',
-  transfer: 'Chuyển kho',
-  edit: 'Sửa thông tin',
-  issue_cancel: 'Huỷ cấp phát',
-  return_cancel: 'Huỷ phiếu trả',
-  deactivate: 'Huỷ đăng ký',
 }
 
 const EVENT_TONE: Record<AssetEventKind, StatusTone> = {
