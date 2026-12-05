@@ -3,6 +3,7 @@ import {
   AreaChartOutlined,
   BuildOutlined,
   FolderOpenOutlined,
+  InboxOutlined,
   LineChartOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
@@ -11,7 +12,7 @@ import {
   TeamOutlined,
 } from '@ant-design/icons'
 import { Button, Layout, Menu, Tooltip } from 'antd'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { APP_BASE_PATH, LOGIN_PATH } from '../../config'
 import { useAuth } from '../../auth/AuthProvider'
@@ -20,7 +21,8 @@ import { Copyright } from '../../components/Copyright'
 import { initialsOf } from '../../lib/initials'
 import { palette, space, type } from '../../theme'
 
-const items = [
+/** `to` for a destination outside /admin; the rest link to /admin/<key>. */
+const items: Array<{ key: string; label: string; icon: ReactNode; to?: string }> = [
   { key: 'projects', label: 'Dự án', icon: <FolderOpenOutlined /> },
   { key: 'works', label: 'Công việc', icon: <ApartmentOutlined /> },
   { key: 'decks', label: 'Sàn', icon: <BuildOutlined /> },
@@ -29,6 +31,8 @@ const items = [
   { key: 'kpi', label: 'KPI', icon: <AreaChartOutlined /> },
   // Piping spec §11: the per-project Piping module, after KPI.
   { key: 'piping', label: 'Piping', icon: <NodeIndexOutlined /> },
+  // VT-NAV-4: the Vật tư module, its own shell at /vat-tu, after Piping.
+  { key: 'vat-tu', label: 'Vật tư', icon: <InboxOutlined />, to: `${APP_BASE_PATH}/vat-tu` },
   // NL-01: accounts and employees are one list, Nhân lực.
   { key: 'users', label: 'Nhân lực', icon: <TeamOutlined /> },
 ]
@@ -123,7 +127,7 @@ export function AdminLayout() {
             items={items.map((i) => ({
               key: i.key,
               icon: i.icon,
-              label: <Link to={`${APP_BASE_PATH}/admin/${i.key}`}>{i.label}</Link>,
+              label: <Link to={i.to ?? `${APP_BASE_PATH}/admin/${i.key}`}>{i.label}</Link>,
             }))}
           />
 

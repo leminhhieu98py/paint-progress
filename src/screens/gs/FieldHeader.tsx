@@ -1,4 +1,4 @@
-import { AimOutlined, AppstoreOutlined, LineChartOutlined, NodeIndexOutlined } from '@ant-design/icons'
+import { AimOutlined, AppstoreOutlined, InboxOutlined, LineChartOutlined, NodeIndexOutlined } from '@ant-design/icons'
 import { Layout } from 'antd'
 import type { CSSProperties } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -7,7 +7,7 @@ import { fieldType, palette, space, type } from '../../theme'
 import { usePipingEnabled } from '../piping/pipingEnabled'
 import { FieldAccountTrigger } from './FieldAccountTrigger'
 import {
-  FIELD_SAFE_AREA_BOTTOM, FIELD_SECTIONS, FIELD_TAB_BAR_SPACE, PIPING_SECTION, fieldSectionOf, useFieldPhone,
+  FIELD_SAFE_AREA_BOTTOM, FIELD_SECTIONS, FIELD_TAB_BAR_SPACE, PIPING_SECTION, VATTU_LINK, fieldSectionOf, useFieldPhone,
   type FieldSection,
 } from './fieldSections'
 
@@ -39,6 +39,10 @@ const ellipsis: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', text
  * confirm as before. The project is not here: it is the first control of each
  * page's filter bar (GS-07).
  *
+ * After the tabs, a link out to Vật tư (VT-NAV-4), company-wide and never
+ * the page on screen here; a link only, so the header's import graph stays
+ * what it was.
+ *
  * On a phone (< 768) the top bar holds the page's name and the trigger,
  * folded to the avatar and named for who is signed in (the name, the login
  * and a viewer's `Visitor` are in its menu); the tabs move to a bar fixed to
@@ -54,46 +58,49 @@ export function FieldHeader({ projectId }: { projectId: string }) {
   const pipingOn = usePipingEnabled(projectId)
   const sections = FIELD_SECTIONS.filter((s) => s !== PIPING_SECTION || pipingOn)
 
-  const tabs = sections.map((s) => {
-    const active = s === current
-    const Icon = SECTION_ICONS[s.label]
-    return (
-      <Link
-        key={s.label}
-        to={`${base}${s.suffix}`}
-        aria-current={active ? 'page' : undefined}
-        style={phone
-          ? {
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 2,
-            textDecoration: 'none',
-            whiteSpace: 'nowrap',
-            // One weight under the icon: the colour and the top rule mark the page.
-            ...type.caption,
-            color: active ? palette.accent : palette.textSecondary,
-            borderTop: `2px solid ${active ? palette.accent : 'transparent'}`,
-          }
-          : {
-            display: 'flex',
-            alignItems: 'center',
-            paddingInline: space.md,
-            whiteSpace: 'nowrap',
-            textDecoration: 'none',
-            ...(active ? fieldType.bodyStrong : fieldType.body),
-            color: active ? palette.accent : palette.textSecondary,
-            borderBottom: `2px solid ${active ? palette.accent : 'transparent'}`,
-            borderTop: '2px solid transparent',
-          }}
-      >
-        {phone && <Icon aria-hidden style={{ fontSize: 20 }} />}
-        {s.label}
-      </Link>
-    )
-  })
+  const tabStyle = (active: boolean): CSSProperties => (phone
+      ? {
+        flex: 1,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 2,
+        textDecoration: 'none',
+        whiteSpace: 'nowrap',
+        // One weight under the icon: the colour and the top rule mark the page.
+        ...type.caption,
+        color: active ? palette.accent : palette.textSecondary,
+        borderTop: `2px solid ${active ? palette.accent : 'transparent'}`,
+      }
+      : {
+        display: 'flex',
+        alignItems: 'center',
+        paddingInline: space.md,
+        whiteSpace: 'nowrap',
+        textDecoration: 'none',
+        ...(active ? fieldType.bodyStrong : fieldType.body),
+        color: active ? palette.accent : palette.textSecondary,
+        borderBottom: `2px solid ${active ? palette.accent : 'transparent'}`,
+        borderTop: '2px solid transparent',
+      })
+
+  const tabs = [
+    ...sections.map((s) => {
+      const active = s === current
+      const Icon = SECTION_ICONS[s.label]
+      return (
+        <Link key={s.label} to={`${base}${s.suffix}`} aria-current={active ? 'page' : undefined} style={tabStyle(active)}>
+          {phone && <Icon aria-hidden style={{ fontSize: 20 }} />}
+          {s.label}
+        </Link>
+      )
+    }),
+    <Link key={VATTU_LINK.label} to={`${APP_BASE_PATH}${VATTU_LINK.to}`} style={tabStyle(false)}>
+      {phone && <InboxOutlined aria-hidden style={{ fontSize: 20 }} />}
+      {VATTU_LINK.label}
+    </Link>,
+  ]
 
   return (
     <>

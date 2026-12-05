@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -115,10 +117,10 @@ afterEach(() => {
 })
 
 describe('FieldHeader: navigation (GS-01)', () => {
-  it('holds Sàn, Năng suất and KPI as links of this project inside one nav landmark', () => {
+  it('holds Sàn, Năng suất and KPI as links of this project inside one nav landmark, then Vật tư', () => {
     renderAt('/gs/p1')
     const links = within(nav()).getAllByRole('link')
-    expect(links.map((l) => l.textContent)).toEqual(['Sàn', 'Năng suất', 'KPI'])
+    expect(links.map((l) => l.textContent)).toEqual(['Sàn', 'Năng suất', 'KPI', 'Vật tư'])
     expect(tab('Sàn')).toHaveAttribute('href', '/gs/p1')
     expect(tab('Năng suất')).toHaveAttribute('href', '/gs/p1/dashboard')
     expect(tab('KPI')).toHaveAttribute('href', '/gs/p1/kpi')
@@ -171,6 +173,36 @@ describe('FieldHeader: navigation (GS-01)', () => {
   })
 })
 
+describe('FieldHeader: the way to Vật tư (VT-NAV-4)', () => {
+  it.each(['gs', 'viewer'] as const)('links a %s to /vat-tu after the tabs, never as the page on screen', (role) => {
+    authRole.value = role
+    renderAt('/gs/p1/kpi')
+    const links = within(nav()).getAllByRole('link')
+    expect(links.at(-1)).toBe(tab('Vật tư'))
+    expect(tab('Vật tư')).toHaveAttribute('href', '/vat-tu')
+    expect(tab('Vật tư')).not.toHaveAttribute('aria-current')
+  })
+
+  it('makes Vật tư the last item of the phone\'s bottom bar, with its icon', () => {
+    setViewport(390)
+    renderAt('/gs/p1')
+    const links = within(nav()).getAllByRole('link')
+    expect(links.at(-1)).toHaveTextContent(/^Vật tư$/)
+    expect(links.at(-1)?.querySelector('svg')).not.toBeNull()
+  })
+
+  it('brings nothing into the header\'s import graph but the icon and the link constant (arch-brief §4.6)', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'FieldHeader.tsx'), 'utf8')
+    const imports = [...source.matchAll(/^import\s+([\s\S]*?)\s+from\s+'([^']+)'/gm)].map((m) => m[2])
+    expect(imports).toEqual([
+      '@ant-design/icons', 'antd', 'react', 'react-router-dom', '../../config', '../../theme',
+      '../piping/pipingEnabled', './FieldAccountTrigger', './fieldSections',
+    ])
+    expect(source).toMatch(/import \{[^}]*\bInboxOutlined\b[^}]*\} from '@ant-design\/icons'/)
+    expect(source).toMatch(/import \{[^}]*\bVATTU_LINK\b[^}]*\} from '\.\/fieldSections'/)
+  })
+})
+
 describe('FieldHeader: the Piping tab, only where Piping is on (piping spec §2, R-1)', () => {
   const settings = (enabled: boolean) => ({
     projectId: 'p1', enabled, weekStartDate: '2026-09-07', totalTestPacks: 100, lateThresholdDays: 7,
@@ -183,10 +215,10 @@ describe('FieldHeader: the Piping tab, only where Piping is on (piping spec §2,
   it('adds Piping after KPI once the project has it enabled, and not before', async () => {
     getPipingSettings.mockResolvedValue(settings(true))
     renderAt('/gs/p1')
-    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI'])
+    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Vật tư'])
     await settle()
     expect(within(nav()).getByRole('link', { name: 'Piping' })).toHaveAttribute('href', '/gs/p1/piping')
-    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Piping'])
+    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Piping', 'Vật tư'])
     expect(getPipingSettings).toHaveBeenCalledWith('p1')
   })
 
@@ -198,19 +230,19 @@ describe('FieldHeader: the Piping tab, only where Piping is on (piping spec §2,
     renderAt('/gs/p1')
     await settle()
     expect(getPipingSettings).toHaveBeenCalledWith('p1')
-    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI'])
+    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Vật tư'])
   })
 
   it('shows no Piping tab while the read is pending, and none when it fails', async () => {
     let fail: (e: Error) => void = () => {}
     getPipingSettings.mockReturnValue(new Promise((_resolve, reject) => { fail = reject }))
     renderAt('/gs/p1')
-    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI'])
+    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Vật tư'])
     await settle()
-    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI'])
+    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Vật tư'])
     fail(new Error('mạng'))
     await settle()
-    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI'])
+    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Vật tư'])
   })
 
   it('marks Piping as the page on its own route', async () => {
@@ -227,7 +259,7 @@ describe('FieldHeader: the Piping tab, only where Piping is on (piping spec §2,
     first.unmount()
     getPipingSettings.mockReturnValue(new Promise(() => {}))
     renderAt('/gs/p1/kpi')
-    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Piping'])
+    expect(labels()).toEqual(['Sàn', 'Năng suất', 'KPI', 'Piping', 'Vật tư'])
   })
 
   it('puts Piping in the phone\'s bottom bar too, and titles its page', async () => {
@@ -260,12 +292,14 @@ describe('FieldHeader: navigation and the account, nothing else (GS-06)', () => 
     renderAt('/gs/p1')
     const header = nav().closest('header') as HTMLElement
     const focusable = Array.from(header.querySelectorAll('a, button'))
-    expect(focusable.map((e) => e.textContent)).toEqual(['Sàn', 'Năng suất', 'KPI', expect.stringContaining('Nguyễn Văn A')])
+    expect(focusable.map((e) => e.textContent))
+      .toEqual(['Sàn', 'Năng suất', 'KPI', 'Vật tư', expect.stringContaining('Nguyễn Văn A')])
   })
 
-  it('reaches the account trigger from the keyboard, after the tabs', async () => {
+  it('reaches the account trigger from the keyboard, after the tabs and Vật tư', async () => {
     renderAt('/gs/p1')
     const user = userEvent.setup()
+    await user.tab()
     await user.tab()
     await user.tab()
     await user.tab()
@@ -377,7 +411,7 @@ describe('FieldHeader: a bottom tab bar on phones (GS-06)', () => {
     expect(within(header()).getByRole('button', { name: 'Nguyễn Văn A (gs1)' })).toBeInTheDocument()
   })
 
-  it('moves the three tabs to a bar fixed to the bottom, over the safe area', () => {
+  it('moves the three tabs and Vật tư to a bar fixed to the bottom, over the safe area', () => {
     setViewport(390)
     renderAt('/gs/p1/dashboard')
     expect(header().contains(nav())).toBe(false)
@@ -385,7 +419,7 @@ describe('FieldHeader: a bottom tab bar on phones (GS-06)', () => {
     expect(nav().style.height).toBe('calc(56px + env(safe-area-inset-bottom, 0px))')
     expect(nav().style.paddingBottom).toBe('calc(env(safe-area-inset-bottom, 0px))')
     const links = within(nav()).getAllByRole('link')
-    expect(links.map((l) => l.textContent)).toEqual(['Sàn', 'Năng suất', 'KPI'])
+    expect(links.map((l) => l.textContent)).toEqual(['Sàn', 'Năng suất', 'KPI', 'Vật tư'])
     // An icon above each label, drawn for the eye only: the label names the link.
     for (const l of links) expect(l.querySelector('[role="img"][aria-hidden="true"], svg')).not.toBeNull()
     expect(tab('Năng suất')).toHaveAttribute('aria-current', 'page')
