@@ -16,6 +16,7 @@ const CHANGE: Record<Line['change'], { label: string; tone: StatusTone }> = {
   added: { label: 'Thêm', tone: 'ok' },
   changed: { label: 'Sửa', tone: 'info' },
   removed: { label: 'Xoá', tone: 'warn' },
+  cancelled: { label: 'Huỷ', tone: 'warn' },
   skipped: { label: 'Bỏ qua', tone: 'off' },
 }
 

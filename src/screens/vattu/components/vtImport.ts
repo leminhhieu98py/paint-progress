@@ -50,7 +50,8 @@ export interface VtImportPreview {
   counts: Array<{ label: string; value: number; tone?: StatusTone }>
   lines: Array<{
     key: string
-    change: 'added' | 'changed' | 'removed' | 'skipped'
+    /** `cancelled`: a stored row the file no longer has, kept but cancelled (a request line, PDX-3). */
+    change: 'added' | 'changed' | 'removed' | 'cancelled' | 'skipped'
     label: string
     from: string | null
     to: string | null
