@@ -123,6 +123,17 @@ describe('TransferScreen', () => {
   })
   afterEach(() => restore())
 
+  it('picks the row whose batch expires first (FEFO)', async () => {
+    api.listStock.mockResolvedValue([
+      stockRow('m:SON01', 'w:Kho B', 3, { batchId: 'b2', firstInOn: '2026-11-01' }),
+      stockRow('m:SON01', 'w:Kho A', 6, { locationId: 'l:Kệ 1', batchId: 'b1', firstInOn: '2026-12-01' }),
+    ])
+    api.listBatches.mockResolvedValue([batch('b1', 'm:SON01', 'L-01', '2027-01-01'), batch('b2', 'm:SON01', 'L-02', '2027-08-01')])
+    renderApp(<TransferScreen />)
+    await chooseOption('Vật tư', 'SON01 · Sơn lót epoxy')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Lấy từ' }).closest('.ant-select')).toHaveTextContent('Kho A / Kệ 1 · Lô L-01'))
+  })
+
   it('offers only materials counted in quantity that hold stock', async () => {
     renderApp(<TransferScreen />)
     expect(await optionTitles('Vật tư')).toEqual(['SON01 · Sơn lót epoxy', 'VT01 · Bulong M12'])
