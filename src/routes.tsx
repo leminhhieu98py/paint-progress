@@ -68,6 +68,10 @@ const KpiScreen = lazy(() =>
 const PipingScreen = lazy(() =>
   import('./screens/piping/PipingScreen').then((m) => ({ default: m.PipingScreen })),
 )
+// Vật tư (VT-NAV): its own shell and nested routes, its own chunk, for every role.
+const VatTuApp = lazy(() =>
+  import('./screens/vattu/VatTuApp').then((m) => ({ default: m.VatTuApp })),
+)
 
 function LazySuspense({ children }: { children: ReactNode }) {
   return (
@@ -122,6 +126,11 @@ function RoleHome() {
   // there is only one to choose from.
   if (profile?.role === 'viewer') {
     return <Navigate to={`${APP_BASE_PATH}/gs`} replace />
+  }
+
+  // VT-ROLE-4: the Thủ kho works in Vật tư and nowhere else.
+  if (profile?.role === 'storekeeper') {
+    return <Navigate to={`${APP_BASE_PATH}/vat-tu`} replace />
   }
 
   if (fieldRole) {
@@ -385,6 +394,20 @@ export function AppRoutes() {
                   <PipingScreen variant="gs" />
                 </LazySuspense>
               </ConfigProvider>
+            </RequireRole>
+          }
+        />
+        {/*
+          Vật tư (VT-ROLE-2, VT-NAV): every active role reads it; the Thủ kho
+          lands here. VatTuApp owns its shell, theme and nested routes.
+        */}
+        <Route
+          path="vat-tu/*"
+          element={
+            <RequireRole roles={['admin', 'storekeeper', 'gs', 'viewer']}>
+              <LazySuspense>
+                <VatTuApp />
+              </LazySuspense>
             </RequireRole>
           }
         />

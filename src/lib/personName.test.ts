@@ -21,7 +21,7 @@ describe('duplicateNameMessage', () => {
 
   it('names an existing account for the 0037 check with detail account', () => {
     expect(duplicateNameMessage({ code: 'PPDUP', message: 'duplicate_person_name: x', details: 'account' }, 'Lê Văn A'))
-      .toBe('Đã có tài khoản GS/Visitor tên "Lê Văn A".')
+      .toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "Lê Văn A".')
   })
 
   it('names an existing employee for the 0037 check with detail employee', () => {
@@ -31,7 +31,7 @@ describe('duplicateNameMessage', () => {
 
   it('says when the account or employee holding the name is out of the default view', () => {
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'hidden_account' }, 'A'))
-      .toBe('Đã có tài khoản GS/Visitor tên "A" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
+      .toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "A" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'retired_employee' }, 'A'))
       .toBe('Đã có nhân viên tên "A" (đã nghỉ; chọn Trạng thái «Đã nghỉ» để thấy).')
   })
