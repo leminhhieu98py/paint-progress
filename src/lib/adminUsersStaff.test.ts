@@ -234,6 +234,11 @@ function makePorts(world: World, failing: Partial<Record<PortName, DbError>> = {
       if (!world.members.some((m) => m.userId === userId && m.projectId === projectId)) world.members.push({ userId, projectId })
       return null
     },
+    async removeMemberships(userId) {
+      const error = failOnce('removeMemberships')
+      if (!error) world.members = world.members.filter((m) => m.userId !== userId)
+      return error
+    },
     async insertEmployee(fullName, active) {
       const error = failOnce('insertEmployee')
       if (error) return { id: null, error }
@@ -587,25 +592,57 @@ describe('changeRole: Thủ kho (VT-ROLE-1)', () => {
     expect(world.employees.map((e) => e.id)).not.toContain('e-hai')
   })
 
-  it('re-opens a parked account as a Thủ kho, with no project', async () => {
+  it('re-opens a parked account as a Thủ kho, removed from every project it held (R-SKMEM)', async () => {
     const world = freshWorld()
+    world.members.push({ userId: 'u-parked', projectId: 'p2' })
     const { ports, calls } = makePorts(world)
     const out = await changeRole(ports, { kind: 'employee', id: 'e-lan', role: 'storekeeper', password: PW })
     expect(out).toEqual({ status: 200, body: { userId: 'u-parked', username: 'lan.cu', reactivated: true } })
     expect(world.accounts.find((a) => a.id === 'u-parked')).toMatchObject({ role: 'storekeeper', active: true, hidden: false })
     expect(calls).not.toContain('addMembership')
+    expect(world.members).toEqual(freshWorld().members)
+  })
+
+  it('parks the account again, its projects untouched, when the memberships cannot be removed (R-SKMEM)', async () => {
+    const world = freshWorld()
+    world.members.push({ userId: 'u-parked', projectId: 'p2' })
+    const { ports } = makePorts(world, { removeMemberships: { message: 'boom' } })
+    const out = await changeRole(ports, { kind: 'employee', id: 'e-lan', role: 'storekeeper', password: PW })
+    expect(out.status).toBe(500)
+    expect(world.accounts).toEqual(freshWorld().accounts)
+    expect(world.members).toContainEqual({ userId: 'u-parked', projectId: 'p2' })
+    expect(world.passwords.get('u-parked')).toBe('mat-khau-cu-12')
+    expect(world.employees.map((e) => e.fullName)).toContain('Trần Thị Lan')
   })
 
   it.each([
     ['a GS', 'u-gs'],
     ['a Visitor', 'u-view'],
-  ])('turns %s into a Thủ kho without a project and keeps the memberships', async (_who, id) => {
+  ])('turns %s into a Thủ kho without a project and removes it from every project (R-SKMEM)', async (_who, id) => {
     const world = freshWorld()
+    world.members.push({ userId: 'u-view', projectId: 'p2' })
     const { ports, calls } = makePorts(world)
     expect(await changeRole(ports, { kind: 'account', id, role: 'storekeeper' })).toEqual({ status: 200, body: { ok: true } })
     expect(world.accounts.find((a) => a.id === id)?.role).toBe('storekeeper')
-    expect(world.members).toEqual(freshWorld().members)
+    expect(world.members.filter((m) => m.userId === id)).toEqual([])
+    expect(world.members.filter((m) => m.userId !== id)).toHaveLength(1)
     expect(calls).not.toContain('addMembership')
+  })
+
+  it('puts the role back, projects untouched, when the memberships cannot be removed (R-SKMEM)', async () => {
+    const world = freshWorld()
+    const { ports } = makePorts(world, { removeMemberships: { message: 'boom' } })
+    const out = await changeRole(ports, { kind: 'account', id: 'u-gs', role: 'storekeeper' })
+    expect(out.status).toBe(500)
+    expect(world.accounts.find((a) => a.id === 'u-gs')?.role).toBe('gs')
+    expect(world.members).toEqual(freshWorld().members)
+  })
+
+  it('never removes memberships between GS and Visitor', async () => {
+    const { ports, calls } = makePorts(freshWorld())
+    await changeRole(ports, { kind: 'account', id: 'u-gs', role: 'viewer' })
+    await changeRole(ports, { kind: 'account', id: 'u-gs', role: 'gs', projectId: 'p1' })
+    expect(calls).not.toContain('removeMemberships')
   })
 
   it('turns a Thủ kho into a Visitor, or into a GS with a project', async () => {

@@ -281,6 +281,12 @@ function staffPorts(key: CryptoKey): StaffPorts {
         .upsert({ project_id: projectId, user_id: userId }, { onConflict: 'project_id,user_id', ignoreDuplicates: true })
       return error
     },
+    async removeMemberships(userId) {
+      // R-SKMEM: a Thủ kho holds no project. work_members rows left behind are
+      // inert without the project membership (my_works joins it, 0028).
+      const { error } = await admin.from('project_members').delete().eq('user_id', userId)
+      return error
+    },
     async insertEmployee(fullName, active) {
       const { data, error } = await admin
         .from('employees')

@@ -160,6 +160,8 @@ export interface StaffPorts {
   deleteCredential(userId: string): Promise<DbError | null>
   /** Adds the project unless the account is already in it (memberships kept). */
   addMembership(userId: string, projectId: string): Promise<DbError | null>
+  /** Removes every project membership of the account (a Thủ kho holds none, R-SKMEM). */
+  removeMemberships(userId: string): Promise<DbError | null>
   insertEmployee(fullName: string, active: boolean): Promise<{ id: string | null; error: DbError | null }>
   /** `deleted` false: the row was already gone (someone else converted it). */
   deleteEmployee(id: string): Promise<{ deleted: boolean; error: DbError | null }>
@@ -237,8 +239,12 @@ export function parseChangeRole(body: Record<string, unknown>): { ok: true; valu
  *   gs ↔ viewer           The role flips; memberships are kept (a viewer reads
  *                         every project anyway, 0034). Becoming a GS needs a
  *                         project, as creating one does.
- *   ↔ storekeeper         The same flip: memberships are kept (unused while a
- *                         Thủ kho), none is added (VT-ROLE-1).
+ *   → storekeeper         The role flips and every membership is removed: a
+ *                         Thủ kho has no project (VT-ROLE-1), and a row left
+ *                         in project_members would keep my_projects() granting
+ *                         it paint and Piping reads (R-SKMEM). Re-opening a
+ *                         parked account as a Thủ kho removes them too.
+ *   storekeeper →         As from any account: a GS needs a project.
  */
 export async function changeRole(ports: StaffPorts, input: ChangeRoleInput): Promise<Outcome> {
   if (input.kind === 'employee') {
@@ -395,6 +401,10 @@ async function reopenParked(
     const member = await ports.addMembership(parked.id, projectId)
     if (member) return undo(safeError('Không gán được dự án cho tài khoản', member.message))
   }
+  if (role === 'storekeeper') {
+    const removed = await ports.removeMemberships(parked.id)
+    if (removed) return undo(safeError('Không gỡ được tài khoản khỏi các dự án', removed.message))
+  }
   const unbanned = await ports.setBanned(parked.id, false)
   if (unbanned) return undo(safeError('Không mở khoá được tài khoản', unbanned.message))
   const active = await ports.updateProfile(parked.id, { active: true })
@@ -452,6 +462,17 @@ async function switchAccountRole(ports: StaffPorts, account: AccountRow, role: M
         return fail(500, 'Đổi phân quyền thất bại nửa chừng: tài khoản đã là GS nhưng chưa có dự án. Chi tiết đã được ghi vào log máy chủ.')
       }
       return fail(500, safeError('Không gán được dự án cho tài khoản', member.message))
+    }
+  }
+  // R-SKMEM: the role first, so a failed removal leaves the old role and every
+  // membership exactly as they were once the role is put back.
+  if (role === 'storekeeper') {
+    const removed = await ports.removeMemberships(account.id)
+    if (removed) {
+      if (await ports.updateProfile(account.id, { role: account.role })) {
+        return fail(500, 'Đổi phân quyền thất bại nửa chừng: tài khoản đã là Thủ kho nhưng chưa gỡ được khỏi các dự án. Chi tiết đã được ghi vào log máy chủ.')
+      }
+      return fail(500, safeError('Không gỡ được tài khoản khỏi các dự án', removed.message))
     }
   }
   return ok({ ok: true })
