@@ -31,11 +31,12 @@ describe('searchTrace (TRC-5, C10)', () => {
 })
 
 describe('pickHit', () => {
-  it('opens the one exact match, or the one hit, but never a phiếu (that opens Đề xuất mua)', () => {
+  it('opens the one exact match, or the one hit; a phiếu or YCXK only on an exact match', () => {
     expect(pickHit(searchTrace(targets, 'da001'), 'da001')?.code).toBe('DA001')
     expect(pickHit(searchTrace(targets, 'lot-a'), 'lot-a')?.code).toBe('LOT-A')
     expect(pickHit(searchTrace(targets, 'mm-000'), 'mm-000')).toBeNull()
     expect(pickHit(searchTrace(targets, '0102-2026'), '0102-2026')).toBeNull()
+    expect(pickHit(searchTrace(targets, 'ycxk-01'), 'ycxk-01')?.kind).toBe('ycxk')
   })
 })
 
@@ -80,6 +81,8 @@ describe('resolveTraceParams', () => {
     expect(resolve('q=VT001')).toEqual({ target: { kind: 'material', id: 'm:VT001' } })
     expect(resolve('q=mm-000')).toMatchObject({ hits: [{ code: 'MM-0001' }, { code: 'MM-0002' }, { code: 'MM-0003' }, { code: 'MM-0004' }] })
     expect(resolve('q=0100-2026')).toMatchObject({ hits: [{ kind: 'request' }] })
+    expect(resolve('q=0100-2026-ycdx-da001')).toEqual({ redirect: '/vat-tu/de-xuat?q=0100-2026-YCDX-DA001' })
+    expect(resolve('q=%20YCXK-02')).toEqual({ redirect: '/vat-tu/de-xuat?q=YCXK-02' })
     expect(resolve('q=khong-co')).toEqual({ hits: [] })
     expect(resolve('')).toBeNull()
   })

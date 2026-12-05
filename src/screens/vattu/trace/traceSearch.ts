@@ -116,15 +116,16 @@ export function searchTrace(targets: readonly TraceHit[], query: string): TraceH
 }
 
 /**
- * The trace a query opens by itself: its one exact match, else its one hit.
- * A phiếu or YCXK number is never opened from here -- it belongs to Đề xuất
- * mua, and leaving the page should be a click.
+ * What a query opens by itself: its one exact match, else its one hit. A
+ * phiếu or YCXK number opens Đề xuất mua, and only on an exact match -- a
+ * partial number lists its hits instead (ruling M-2).
  */
 export function pickHit(hits: readonly TraceHit[], query: string): TraceHit | null {
   const q = fold(query)
   const exact = hits.filter((h) => isExact(h, q))
-  const chosen = exact.length === 1 ? exact[0] : exact.length === 0 && hits.length === 1 ? hits[0] : null
-  return chosen !== null && chosen.kind !== 'request' && chosen.kind !== 'ycxk' ? chosen : null
+  if (exact.length === 1) return exact[0]
+  if (exact.length === 0 && hits.length === 1 && hits[0].kind !== 'request' && hits[0].kind !== 'ycxk') return hits[0]
+  return null
 }
 
 /** What a trace link names: `?code=`, `?project=`, `?batch=` (with the material's `code`), `?asset=`. */
@@ -156,8 +157,8 @@ export function hitHref(h: TraceHit): string {
 
 export interface TraceTarget { kind: TraceKind; id: string }
 
-/** What the address asks for: one trace, a list of hits to choose from, or what could not be found. */
-export type ResolvedTrace = { target: TraceTarget } | { hits: TraceHit[] } | { missing: string }
+/** What the address asks for: one trace, a list of hits, what could not be found, or Đề xuất mua for a phiếu. */
+export type ResolvedTrace = { target: TraceTarget } | { hits: TraceHit[] } | { missing: string } | { redirect: string }
 
 const MISSING: Record<TraceKind, string> = {
   material: 'Không tìm thấy mã vật tư',
@@ -169,7 +170,8 @@ const MISSING: Record<TraceKind, string> = {
 /**
  * The trace of the address: `?batch=` (narrowed by `?code=`, the batch's
  * material), else `?asset=`, `?project=`, `?code=`, each by its code in any
- * case or by id; else `?q=` searched. Null when nothing is asked.
+ * case or by id; else `?q=` searched, an exact phiếu or YCXK number sent on
+ * to Đề xuất mua. Null when nothing is asked.
  */
 export function resolveTraceParams(params: URLSearchParams, targets: readonly TraceHit[]): ResolvedTrace | null {
   const find = (kind: TraceKind, value: string, materialCode: string | null): ResolvedTrace => {
@@ -196,5 +198,7 @@ export function resolveTraceParams(params: URLSearchParams, targets: readonly Tr
   if (q === null) return null
   const hits = searchTrace(targets, q)
   const pick = pickHit(hits, q)
-  return pick === null ? { hits } : { target: { kind: pick.kind as TraceKind, id: pick.id } }
+  if (pick === null) return { hits }
+  if (pick.kind === 'request' || pick.kind === 'ycxk') return { redirect: hitHref(pick) }
+  return { target: { kind: pick.kind, id: pick.id } }
 }

@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import type { Role } from '../../../auth/AuthProvider'
+import { endSession } from '../../../lib/sessionCache'
 import { renderApp } from '../../../test/renderApp'
 import { setViewport } from '../../../test/viewport'
 import type { VtMasters } from '../vtMasters'
@@ -37,7 +38,7 @@ function Where() {
 }
 
 function renderAt(url: string) {
-  renderApp(
+  return renderApp(
     <MemoryRouter initialEntries={[url]}>
       <Routes>
         <Route path="/vat-tu/truy-xuat" element={<><TraceScreen /><Where /></>} />
@@ -57,6 +58,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-05T03:00:00Z'))
   restore = setViewport(1280)
+  endSession()
+  for (const fn of Object.values(api)) fn.mockReset()
   role.value = 'viewer'
   vt.masters = { ...MASTERS, people: [] }
   api.listRequests.mockResolvedValue(DATA.requests)
@@ -200,6 +203,29 @@ describe('TraceScreen search (TRC-5)', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('?q=YCXK-0'))
     await userEvent.click(within(hits).getByRole('link', { name: 'YCXK-01' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/vat-tu/de-xuat?q=YCXK-01')
+  })
+})
+
+describe('TraceScreen exact phiếu or YCXK (M-2)', () => {
+  it('goes straight to Đề xuất mua searched for the number', async () => {
+    renderAt('/vat-tu/truy-xuat?q=ycxk-01')
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/vat-tu/de-xuat?q=YCXK-01'))
+  })
+})
+
+describe('TraceScreen session cache (M-3)', () => {
+  it('shows the lists read before at once while it reads them again, and forgets them when the session ends', async () => {
+    const first = renderAt('/vat-tu/truy-xuat?code=VT001')
+    await screen.findByRole('heading', { name: '1. Danh mục' })
+    first.unmount()
+    for (const fn of Object.values(api)) fn.mockReturnValue(new Promise(() => {}))
+    const second = renderAt('/vat-tu/truy-xuat?code=VT001')
+    expect(screen.getByRole('heading', { name: '1. Danh mục' })).toBeInTheDocument()
+    expect(api.listRequests).toHaveBeenCalledTimes(2)
+    second.unmount()
+    act(() => endSession())
+    renderAt('/vat-tu/truy-xuat?code=VT001')
+    expect(screen.queryByRole('heading', { name: '1. Danh mục' })).toBeNull()
   })
 })
 

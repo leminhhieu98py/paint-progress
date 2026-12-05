@@ -1,6 +1,6 @@
 import { Alert, Input, Skeleton } from 'antd'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
@@ -69,7 +69,7 @@ export function TraceScreen() {
   const m = masters.data
   const index = useMemo(() => (m === null || data === null ? null : buildTraceIndex(data, m, today)), [m, data, today])
   const targets = useMemo(() => (index === null ? [] : traceTargets(index.data, index.masters)), [index])
-  const resolved = index === null ? null : resolveTraceParams(params, targets)
+  const resolved = useMemo(() => (index === null ? null : resolveTraceParams(params, targets)), [index, params, targets])
   const targetKind = resolved !== null && 'target' in resolved ? resolved.target.kind : null
   const targetId = resolved !== null && 'target' in resolved ? resolved.target.id : null
   const view = useMemo(
@@ -93,6 +93,7 @@ export function TraceScreen() {
   if (loadError !== null) body = <Alert type="error" showIcon message={loadError} />
   else if (index === null) body = <Skeleton active />
   else if (resolved === null) body = <EmptyState title="Nhập mã vật tư, lô, Mã quản lý, dự án hoặc số phiếu" />
+  else if ('redirect' in resolved) body = <Navigate to={resolved.redirect} replace />
   else if ('missing' in resolved) body = <EmptyState title={resolved.missing} />
   else if ('hits' in resolved) body = <Hits hits={resolved.hits} />
   else if (view !== null) body = <TraceOf key={`${view.kind}|${targetId ?? ''}`} view={view} />
