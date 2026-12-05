@@ -200,11 +200,11 @@ describe('VatTuApp gates', () => {
 
   it.each([
     ['storekeeper', '/ton-kho/chuyen', 'Chuyển kho'],
-    ['storekeeper', '/cap-phat/moi', 'Phiếu cấp phát'],
+    ['storekeeper', '/cap-phat/moi', 'Tạo phiếu cấp phát'],
     ['storekeeper', '/hoan-tra/tra', 'Hoàn trả'],
     ['storekeeper', '/nhap-kho/nhap-khac', 'Nhập khác'],
     ['admin', '/ton-kho/ton-dau', 'Tồn đầu'],
-    ['admin', '/cap-phat/i1/sua', 'Phiếu cấp phát'],
+    ['admin', '/cap-phat/i1/sua', 'Sửa phiếu cấp phát'],
     ['viewer', '/truy-xuat', 'Truy xuất'],
     ['gs', '/phan-tich', 'Phân tích'],
   ] as const)('opens %s at %s', async (r, path, title) => {
