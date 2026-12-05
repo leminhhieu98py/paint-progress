@@ -6,7 +6,7 @@ import {
   ASSET_STATUS_LABEL, GROUP_LABEL, MISSING, formatMoney, formatPct, formatQty,
 } from '../../../domain/vattu/format'
 import type { AssetStatus } from '../../../domain/vattu/types'
-import { space, type } from '../../../theme'
+import { palette, space, type } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { MaterialImage } from '../components/MaterialImage'
 import type { MaterialTrace } from './traceModel'
@@ -138,7 +138,12 @@ export function MaterialTraceView({ t }: { t: MaterialTrace }) {
         </Pad>
         <TraceTable rows={t.stock.rows} scope={m.id} empty="Hết tồn kho" columns={stockColumns(m)} />
         {t.stock.assetRows.length > 0 && (
-          <div style={{ marginTop: space.lg }}>
+          // A second table in the card: space and a hairline apart (RLP-01).
+          <div
+            role="group"
+            aria-label="Tài sản của mã"
+            style={{ marginTop: space.lg, paddingTop: space.lg, borderTop: `1px solid ${palette.borderSplit}` }}
+          >
             <TraceTable rows={t.stock.assetRows} scope={m.id} empty="Chưa có tài sản" columns={assetColumns()} />
           </div>
         )}

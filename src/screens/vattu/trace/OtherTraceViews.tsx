@@ -152,11 +152,9 @@ export function BatchTraceView({ t }: { t: BatchTrace }) {
       <Block title="Cấp phát" facts={[{ value: COUNT.format(t.issues.length), label: 'dòng' }]}>
         <TraceTable rows={t.issues} scope={b.id} empty="Chưa cấp phát" columns={issueColumns({ material: false, project: true })} />
       </Block>
-      {t.alerts.length > 0 && (
-        <Block title="Cảnh báo" facts={[{ value: COUNT.format(t.alerts.length), label: 'cảnh báo', tone: 'warning' }]}>
-          <TraceTable rows={t.alerts} scope={b.id} empty="Không có cảnh báo" columns={alertColumns({ material: false, project: false })} />
-        </Block>
-      )}
+      <Block title="Cảnh báo" facts={[t.alerts.length > 0 && { value: COUNT.format(t.alerts.length), label: 'cảnh báo', tone: 'warning' }]}>
+        <TraceTable rows={t.alerts} scope={b.id} empty="Không có cảnh báo" columns={alertColumns({ material: false, project: false })} />
+      </Block>
     </>
   )
 }

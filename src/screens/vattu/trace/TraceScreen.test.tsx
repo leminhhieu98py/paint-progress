@@ -136,6 +136,8 @@ describe('TraceScreen by code (TRC-1, AC-8)', () => {
     expect(within(returns).getByText('Thanh lý 1')).toBeInTheDocument()
     expect(within(rowWith(returns, 'MM-0003')).getByText('Hư hỏng – cần sửa chữa')).toBeInTheDocument()
     expect(within(card('7. Tồn hiện tại')).getByText('Đang cấp')).toBeInTheDocument()
+    const assets = within(card('7. Tồn hiện tại')).getByRole('group', { name: 'Tài sản của mã' })
+    expect(assets.style.borderTop).toMatch(/^1px solid/)
   })
 
   it('links a project, a batch and a phiếu to their own trace or list', async () => {
@@ -251,6 +253,7 @@ describe('TraceScreen by project, batch, asset (TRC-2..4)', () => {
     expect(within(rowWith(ledger, '18/10/2026')).getByText('0100-2026-YCDX-DA001')).toBeInTheDocument()
     expect(within(card('Tồn hiện tại')).getByText('Kho B')).toBeInTheDocument()
     expect(within(rowWith(card('Cấp phát'), '15/11/2026')).getByText('Đỗ Nhận')).toBeInTheDocument()
+    expect(within(card('Cảnh báo')).getByText('Không có cảnh báo')).toBeInTheDocument()
   })
 })
 
