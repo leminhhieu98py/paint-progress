@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import YCDX_XML from '../../../domain/vattu/__fixtures__/ycdx2675.xml?raw'
@@ -83,8 +84,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+function renderAt(url = '/vat-tu/de-xuat') {
+  renderApp(<MemoryRouter initialEntries={[url]}><RequestsScreen /></MemoryRouter>)
+}
+
 async function renderScreen() {
-  renderApp(<RequestsScreen />)
+  renderAt()
   await screen.findByRole('row', { name: /VT01/ })
 }
 
@@ -117,9 +122,16 @@ describe('RequestsScreen table (PDX-4)', () => {
     expect(rowOf('VT01')).toBeInTheDocument()
   })
 
+  it('opens searched for the phiếu or YCXK number in ?q= (a Truy xuất link)', async () => {
+    renderAt('/vat-tu/de-xuat?q=YC-1')
+    expect(await screen.findByRole('row', { name: /VT01/ })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Tìm mã, tên vật tư, số phiếu, YCXK' })).toHaveValue('YC-1')
+    expect(screen.queryByRole('row', { name: /SON02/ })).toBeNull()
+  })
+
   it('finds a material by name typed without tones', async () => {
     await renderScreen()
-    await userEvent.type(screen.getByRole('textbox', { name: 'Tìm mã, tên vật tư' }), 'son lot')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Tìm mã, tên vật tư, số phiếu, YCXK' }), 'son lot')
     await waitFor(() => expect(screen.queryByRole('row', { name: /VT01/ })).toBeNull())
     expect(rowOf('SON02')).toBeInTheDocument()
   })
@@ -223,7 +235,7 @@ describe('RequestsScreen upload (PDX-1..3, AC-5)', () => {
     const stored = request('r2', NUMBER, 'p:BB1_CPPTS', '2026-04-24')
     api.listRequests.mockResolvedValue([R1, stored])
     api.listRequestLines.mockResolvedValue([...LINES, line('s1', 'r2', 'm:VT01', 30, 3)])
-    renderApp(<RequestsScreen />)
+    renderAt()
     await screen.findAllByRole('row', { name: /VT01/ })
     await pick(sampleFile())
     const dialog = await screen.findByRole('dialog', { name: 'Xem trước phiếu đề xuất' })

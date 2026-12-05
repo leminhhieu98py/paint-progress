@@ -125,7 +125,9 @@ export function filterLineRows(rows: LineRow[], f: LineFilters): LineRow[] {
     && (!f.lateOnly || r.lateDays !== null)
     && (f.from === null || r.request.requestDate >= f.from)
     && (f.to === null || r.request.requestDate <= f.to)
-    && (f.search.trim() === '' || matchesSearch(`${r.material?.code ?? ''} ${r.material?.name ?? ''}`, f.search)))
+    && (f.search.trim() === '' || matchesSearch(
+      `${r.material?.code ?? ''} ${r.material?.name ?? ''} ${r.request.number} ${r.line.ycxkNo ?? ''}`, f.search,
+    )))
 }
 
 /** How many filters are off their defaults (the phone's `Bộ lọc` badge); a date range counts once. */

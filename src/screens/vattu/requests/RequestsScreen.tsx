@@ -3,6 +3,7 @@ import { Alert, App, Button, Checkbox, DatePicker, Dropdown, Input, Select, Spac
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
@@ -66,7 +67,9 @@ export function RequestsScreen() {
   const today = vtToday()
 
   const [filters, setFilters] = useState<LineFilters>(NO_FILTERS)
-  const [searchText, setSearchText] = useState('')
+  // A Truy xuất link opens the list searched for its phiếu or YCXK number (`?q=`).
+  const [searchParams] = useSearchParams()
+  const [searchText, setSearchText] = useState(() => searchParams.get('q') ?? '')
   const search = useDebouncedValue(searchText)
   const [grouped, setGrouped] = useState(false)
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
@@ -196,8 +199,8 @@ export function RequestsScreen() {
         options={LINE_STATUSES.map((s) => ({ value: s, label: s, title: s }))}
       />
       <Input
-        aria-label="Tìm mã, tên vật tư"
-        placeholder="Mã, tên vật tư"
+        aria-label="Tìm mã, tên vật tư, số phiếu, YCXK"
+        placeholder="Mã, tên, số phiếu, YCXK"
         allowClear
         style={{ width: w(200) }}
         value={searchText}

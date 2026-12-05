@@ -15,7 +15,7 @@ const data = {
   requests: [R1, R2],
   lines: [
     line('l1', 'r1', 'm:VT01', 1, 10, { needBy: '2026-11-30' }),
-    line('l2', 'r1', 'm:SON02', 2, 5, { needBy: '2026-12-10' }),
+    line('l2', 'r1', 'm:SON02', 2, 5, { needBy: '2026-12-10', ycxkNo: 'YCXK-77' }),
     line('l3', 'r2', 'm:VT01', 1, 4, { cancelled: true }),
   ],
   progress: [
@@ -86,6 +86,11 @@ describe('filterLineRows', () => {
   it('finds a code or a name typed without tones', () => {
     expect(keys({ search: 'son lot' })).toEqual(['l2'])
     expect(keys({ search: 'vt01' })).toEqual(['l3', 'l1'])
+  })
+
+  it('finds a phiếu number or a YCXK number (the Truy xuất links)', () => {
+    expect(keys({ search: '0100-2026-YCDX-LDV' })).toEqual(['l3'])
+    expect(keys({ search: 'ycxk-77' })).toEqual(['l2'])
   })
 
   it('narrows by the request date, both ends included', () => {
