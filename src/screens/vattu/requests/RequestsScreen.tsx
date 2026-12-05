@@ -236,20 +236,34 @@ export function RequestsScreen() {
   const lineCell = (render: (r: LineRow) => ReactNode, group?: (g: RequestGroup) => ReactNode) =>
     (_: unknown, r: TableRow) => (isGroup(r) ? group?.(r.group) ?? null : render(r))
   const text = (v: string | null) => v ?? MISSING
+  // A phiếu number searches this list for it (final review I-4): no navigation, so no loop with Truy xuất.
+  const numberCell = (number: string) => (
+    <Button
+      type="link"
+      size="small"
+      style={{ padding: 0, height: 'auto', whiteSpace: 'normal', textAlign: 'left' }}
+      onClick={(e) => {
+        e.stopPropagation()
+        setSearchText(number)
+      }}
+    >
+      {number}
+    </Button>
+  )
 
   const columns: ColumnsType<TableRow> = [
     {
       title: 'Số phiếu',
       key: 'number',
       fixed: phone ? 'left' : undefined,
-      render: lineCell((r) => r.request.number, (g) => g.request.number),
+      render: lineCell((r) => numberCell(r.request.number), (g) => numberCell(g.request.number)),
     },
     {
       title: 'Dự án',
       key: 'project',
       render: lineCell(
         (r) => (r.project === null ? text(null) : <VtTraceLink to={{ project: r.project.code }}>{projectLabel(r.project)}</VtTraceLink>),
-        (g) => text(projectLabel(g.project)),
+        (g) => (g.project === null ? text(null) : <VtTraceLink to={{ project: g.project.code }}>{projectLabel(g.project)}</VtTraceLink>),
       ),
     },
     {
@@ -299,8 +313,8 @@ export function RequestsScreen() {
       ),
     },
     { title: 'YCXK', key: 'ycxk', render: lineCell((r) => text(r.line.ycxkNo)) },
-    { title: 'Vị trí lưu kho', key: 'receive', render: lineCell((r) => text(r.receiveWarehouses)) },
-    { title: 'Kho đã nhập', key: 'places', render: lineCell((r) => text(r.places)) },
+    { title: 'Kho nhận', key: 'receive', render: lineCell((r) => text(r.receiveWarehouses)) },
+    { title: 'Vị trí lưu kho', key: 'places', render: lineCell((r) => text(r.places)) },
     { title: 'Ghi chú', key: 'note', render: lineCell((r) => text(r.line.note), (g) => text(g.request.note)) },
     {
       title: 'Thao tác',
@@ -481,8 +495,8 @@ async function exportTable(rows: LineRow[]): Promise<Blob> {
     { header: 'Trạng thái', value: (r) => r.status, width: 20 },
     { header: 'Trễ (ngày)', value: (r) => r.lateDays },
     { header: 'YCXK', value: (r) => r.line.ycxkNo },
-    { header: 'Vị trí lưu kho', value: (r) => r.receiveWarehouses, width: 24 },
-    { header: 'Kho đã nhập', value: (r) => r.places, width: 24 },
+    { header: 'Kho nhận', value: (r) => r.receiveWarehouses, width: 24 },
+    { header: 'Vị trí lưu kho', value: (r) => r.places, width: 24 },
     { header: 'Ghi chú', value: (r) => r.line.note, width: 30 },
   ]
   return buildVtTableXlsx({ sheetName: 'Đề xuất mua', title: 'Đề xuất mua', columns, rows })

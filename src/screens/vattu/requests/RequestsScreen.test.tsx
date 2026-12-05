@@ -99,7 +99,7 @@ describe('RequestsScreen table (PDX-4)', () => {
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent).filter((t) => t !== '')
     expect(headers).toEqual([
       'Số phiếu', 'Dự án', 'Ngày đề xuất', 'Người duyệt', 'Mã', 'Tên', 'ĐVT', 'SL đề xuất', 'Ngày cần hàng', 'Đã giao',
-      'Còn lại', 'Ngày giao gần nhất', 'Trạng thái', 'Trễ', 'YCXK', 'Vị trí lưu kho', 'Kho đã nhập', 'Ghi chú',
+      'Còn lại', 'Ngày giao gần nhất', 'Trạng thái', 'Trễ', 'YCXK', 'Kho nhận', 'Vị trí lưu kho', 'Ghi chú',
       'Thao tác',
     ])
     const l1 = rowOf('VT01')
@@ -113,6 +113,23 @@ describe('RequestsScreen table (PDX-4)', () => {
     const facts = screen.getByTestId('key-facts')
     expect(within(facts).getByText('3')).toBeInTheDocument()
     expect(within(facts).getByText('dòng trễ')).toBeInTheDocument()
+  })
+
+  it('a Số phiếu click searches this list for that phiếu, without leaving it (final review I-4)', async () => {
+    await renderScreen()
+    await userEvent.click(within(rowOf('VT01')).getByRole('button', { name: '0100-2026-YCDX-LDV' }))
+    expect(screen.getByRole('textbox', { name: 'Tìm mã, tên vật tư, số phiếu, YCXK' })).toHaveValue('0100-2026-YCDX-LDV')
+    expect(rowOf('SON02')).toBeInTheDocument()
+  })
+
+  it('links the project of a grouped phiếu to its trace (final review I-4)', async () => {
+    await renderScreen()
+    await chooseOption('Hiển thị', 'Nhóm theo phiếu')
+    const group = rowOf('3 dòng')
+    expect(within(group).getByRole('link', { name: 'Lạc Đà Vàng (LDV)' }))
+      .toHaveAttribute('href', '/vat-tu/truy-xuat?project=LDV')
+    await userEvent.click(within(group).getByRole('button', { name: '0100-2026-YCDX-LDV' }))
+    expect(screen.getByRole('textbox', { name: 'Tìm mã, tên vật tư, số phiếu, YCXK' })).toHaveValue('0100-2026-YCDX-LDV')
   })
 
   it('filters by status, late lines and code or name as they change', async () => {
@@ -168,6 +185,21 @@ describe('RequestsScreen table (PDX-4)', () => {
     expect(arg.rows.map((r) => r.key)).toEqual(['l2'])
     expect(arg.columns.map((c) => c.header)).toContain('Người duyệt')
     expect(arg.columns.map((c) => c.header)).not.toContain('Thao tác')
+  })
+
+  it('exports Kho nhận and Vị trí lưu kho under the names Truy xuất and Nhận hàng use (final review I-1)', async () => {
+    await renderScreen()
+    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
+    await waitFor(() => expect(exportXlsx).toHaveBeenCalledTimes(1))
+    const arg = exportXlsx.mock.calls[0][0] as {
+      rows: Array<{ key: string }>
+      columns: Array<{ header: string; value: (r: unknown) => unknown }>
+    }
+    const headers = arg.columns.map((c) => c.header)
+    expect(headers).not.toContain('Kho đã nhập')
+    const l1 = arg.rows.find((r) => r.key === 'l1')
+    expect(arg.columns.find((c) => c.header === 'Kho nhận')?.value(l1)).toBe('Kho A')
+    expect(arg.columns.find((c) => c.header === 'Vị trí lưu kho')?.value(l1)).toBe('Kho A / Kệ 1')
   })
 })
 
