@@ -83,6 +83,33 @@ describe('useVtSignedUrls', () => {
     expect(signed).toHaveBeenCalledTimes(2)
   })
 
+  it('asks once for a path the storage cannot sign, and wakes no one with nothing new', async () => {
+    signed.mockImplementation(async (paths: string[]) => urlsFor(paths.filter((p) => p !== 'materials/x.jpg')))
+    const missing = renderHook(() => useVtSignedUrls(['materials/x.jpg']))
+    await settle()
+    renderHook(() => useVtSignedUrls(['materials/y.jpg']))
+    await settle()
+    await settle()
+    expect(signed).toHaveBeenCalledTimes(2)
+    expect(signed.mock.calls.map((c) => c[0])).toEqual([['materials/x.jpg'], ['materials/y.jpg']])
+    expect(missing.result.current.size).toBe(0)
+  })
+
+  it('tries a path that failed again after 50 minutes, not before', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    signed.mockRejectedValueOnce(new Error('mạng'))
+    const first = renderHook(() => useVtSignedUrls(['materials/a.jpg']))
+    await settle()
+    first.unmount()
+    renderHook(() => useVtSignedUrls(['materials/a.jpg']))
+    await settle()
+    expect(signed).toHaveBeenCalledOnce()
+    vi.setSystemTime(Date.now() + 50 * 60 * 1000)
+    renderHook(() => useVtSignedUrls(['materials/a.jpg']))
+    await settle()
+    expect(signed).toHaveBeenCalledTimes(2)
+  })
+
   it('forgets every url when the session ends', async () => {
     const { result } = renderHook(() => useVtSignedUrls(['materials/a.jpg']))
     await settle()

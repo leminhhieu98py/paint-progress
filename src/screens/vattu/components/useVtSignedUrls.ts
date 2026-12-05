@@ -7,11 +7,15 @@ import { onSessionEnd } from '../../../lib/sessionCache'
  * for in one render -- a table's thumbnails, a select's options -- goes out
  * in ONE request (the API splits it per 100), the next microtask after the
  * effects that asked. A URL is kept for the session and signed again after
- * 50 minutes, before the hour it is valid for runs out.
+ * 50 minutes, before the hour it is valid for runs out. A path that could
+ * not be signed (no such object, a failed request) is not asked for again
+ * for as long, and only a change of the cache wakes the hooks.
  */
 const REFRESH_MS = 50 * 60 * 1000
 
 const cache = new Map<string, { url: string; at: number }>()
+/** Paths that came back without a URL, by when: skipped until REFRESH_MS has passed. */
+const failed = new Map<string, number>()
 const pending = new Set<string>()
 const inFlight = new Set<string>()
 let scheduled = false
@@ -28,6 +32,7 @@ function bump(): void {
 onSessionEnd(() => {
   generation += 1
   cache.clear()
+  failed.clear()
   pending.clear()
   inFlight.clear()
   bump()
@@ -49,11 +54,25 @@ function flush(): void {
     .then((urls) => {
       if (session !== generation) return
       const at = Date.now()
-      for (const [p, url] of urls) cache.set(p, { url, at })
-      bump()
+      let changed = false
+      for (const p of paths) {
+        const url = urls.get(p)
+        if (url === undefined) {
+          failed.set(p, at)
+        } else {
+          failed.delete(p)
+          cache.set(p, { url, at })
+          changed = true
+        }
+      }
+      if (changed) bump()
     })
-    // A failed signing leaves the placeholder; the next render that asks tries again.
-    .catch(() => {})
+    // A failed signing leaves the placeholder, and the paths rest until REFRESH_MS has passed.
+    .catch(() => {
+      if (session !== generation) return
+      const at = Date.now()
+      for (const p of paths) failed.set(p, at)
+    })
     .finally(() => {
       if (session === generation) for (const p of paths) inFlight.delete(p)
     })
@@ -64,6 +83,8 @@ function ensure(paths: string[]): void {
   const now = Date.now()
   for (const p of paths) {
     const hit = cache.get(p)
+    const failedAt = failed.get(p)
+    if (failedAt !== undefined && now - failedAt < REFRESH_MS) continue
     if ((hit === undefined || now - hit.at >= REFRESH_MS) && !inFlight.has(p)) pending.add(p)
   }
   if (pending.size > 0 && !scheduled) {
