@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   changeRole, duplicateNameMessage, parseChangeRole, personNameKey, safeError, validateCreate,
-  USERNAME_RULE,
+  MANAGED_ROLES, USERNAME_RULE,
   type AccountRow, type DbError, type EmployeeRow, type StaffPorts,
 } from '../../supabase/functions/admin-users/staff.ts'
 
@@ -36,6 +36,19 @@ describe('validateCreate (NL-05)', () => {
     expect(sent.ok && sent.value.projectId).toBeNull()
   })
 
+  it('manages the storekeeper (Thủ kho) beside GS and Visitor, never an admin (VT-ROLE-1)', () => {
+    expect([...MANAGED_ROLES]).toEqual(['gs', 'viewer', 'storekeeper'])
+  })
+
+  it('creates a Thủ kho without a project, and drops one that is sent (VT-ROLE-1)', () => {
+    expect(validateCreate({ ...base, role: 'storekeeper' })).toEqual({
+      ok: true,
+      value: { username: 'gs.hieu', fullName: 'Lê Trung Hiếu', password: base.password, role: 'storekeeper', projectId: null },
+    })
+    const sent = validateCreate({ ...base, role: 'storekeeper', projectId: 'p1' })
+    expect(sent.ok && sent.value.projectId).toBeNull()
+  })
+
   it('keeps the project of a GS, trims the name and folds the login', () => {
     expect(validateCreate({ ...base, role: 'gs', projectId: 'p1' })).toEqual({
       ok: true,
@@ -45,7 +58,7 @@ describe('validateCreate (NL-05)', () => {
 
   it('refuses a missing field, an unknown role and a login outside the pattern', () => {
     expect(validateCreate({ ...base, fullName: '  ', role: 'viewer' }).ok).toBe(false)
-    expect(validateCreate({ ...base, role: 'admin', projectId: 'p1' })).toEqual({ ok: false, error: 'role must be gs or viewer' })
+    expect(validateCreate({ ...base, role: 'admin', projectId: 'p1' })).toEqual({ ok: false, error: 'role must be gs, viewer or storekeeper' })
     expect(validateCreate({ ...base, username: 'a b', role: 'viewer' })).toEqual({ ok: false, error: USERNAME_RULE })
     expect(validateCreate({ ...base, username: 42, role: 'viewer' }).ok).toBe(false)
   })
@@ -57,13 +70,13 @@ describe('names', () => {
   })
 
   it('says which list holds a refused name', () => {
-    expect(duplicateNameMessage({ code: 'PPDUP', details: 'account' }, 'A')).toBe('Đã có tài khoản GS/Visitor tên "A".')
+    expect(duplicateNameMessage({ code: 'PPDUP', details: 'account' }, 'A')).toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "A".')
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'employee' }, 'A')).toBe('Đã có nhân viên tên "A".')
   })
 
   it('says when the holder of the name is hidden or retired', () => {
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'hidden_account' }, 'A'))
-      .toBe('Đã có tài khoản GS/Visitor tên "A" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
+      .toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "A" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'retired_employee' }, 'A'))
       .toBe('Đã có nhân viên tên "A" (đã nghỉ; chọn Trạng thái «Đã nghỉ» để thấy).')
   })
@@ -93,7 +106,15 @@ describe('parseChangeRole', () => {
   it('refuses an unknown kind, a missing id and an unknown role', () => {
     expect(parseChangeRole({ kind: 'admin', id: 'x', role: 'gs' }).ok).toBe(false)
     expect(parseChangeRole({ kind: 'account', role: 'gs' }).ok).toBe(false)
-    expect(parseChangeRole({ kind: 'account', id: 'x', role: 'admin' }).ok).toBe(false)
+    expect(parseChangeRole({ kind: 'account', id: 'x', role: 'admin' }))
+      .toEqual({ ok: false, error: 'role must be employee, gs, viewer or storekeeper' })
+  })
+
+  it('accepts the storekeeper role (VT-ROLE-1)', () => {
+    expect(parseChangeRole({ kind: 'account', id: 'u1', role: 'storekeeper' })).toEqual({
+      ok: true,
+      value: { kind: 'account', id: 'u1', role: 'storekeeper', username: '', password: '', projectId: '' },
+    })
   })
 })
 
@@ -130,7 +151,7 @@ function makePorts(world: World, failing: Partial<Record<PortName, DbError>> = {
   }
   /** 0037, as the two triggers enforce it. */
   const accountClash = (name: string, selfId: string | null, visibleOnly: boolean) =>
-    world.accounts.some((a) => a.id !== selfId && ['gs', 'viewer'].includes(a.role) && (!visibleOnly || !a.hidden) && key(a.fullName) === key(name))
+    world.accounts.some((a) => a.id !== selfId && ['gs', 'viewer', 'storekeeper'].includes(a.role) && (!visibleOnly || !a.hidden) && key(a.fullName) === key(name))
   const employeeClash = (name: string) => world.employees.some((e) => key(e.fullName) === key(name))
 
   // Reads hand out copies, as PostgREST does: a caller holding a row must not
@@ -195,7 +216,7 @@ function makePorts(world: World, failing: Partial<Record<PortName, DbError>> = {
       if (error) return error
       const current = world.accounts.find((a) => a.id === id)!
       const next = { ...current, ...patch }
-      if (('role' in patch || 'hidden' in patch) && ['gs', 'viewer'].includes(next.role)) {
+      if (('role' in patch || 'hidden' in patch) && ['gs', 'viewer', 'storekeeper'].includes(next.role)) {
         if (accountClash(next.fullName, id, false)) return { code: 'PPDUP', details: 'account' }
         if (!next.hidden && employeeClash(next.fullName)) return { code: 'PPDUP', details: 'employee' }
       }
@@ -508,7 +529,8 @@ describe('changeRole: GS/Visitor → employee (A1)', () => {
 
   it('refuses an admin and a missing account', async () => {
     const { ports } = makePorts(freshWorld())
-    expect((await changeRole(ports, { kind: 'account', id: 'u-admin', role: 'employee' })).status).toBe(403)
+    expect(await changeRole(ports, { kind: 'account', id: 'u-admin', role: 'employee' }))
+      .toEqual({ status: 403, body: { error: 'This action is only available for GS, viewer and storekeeper accounts' } })
     expect((await changeRole(ports, { kind: 'account', id: 'nope', role: 'employee' })).status).toBe(404)
   })
 })
@@ -549,5 +571,61 @@ describe('changeRole: GS ↔ Visitor', () => {
   it('refuses turning an employee into an employee', async () => {
     const { ports } = makePorts(freshWorld())
     expect((await changeRole(ports, { kind: 'employee', id: 'e-hai', role: 'employee' })).status).toBe(400)
+  })
+})
+
+describe('changeRole: Thủ kho (VT-ROLE-1)', () => {
+  it('makes an employee a Thủ kho with a login and no project', async () => {
+    const world = freshWorld()
+    const { ports, calls } = makePorts(world)
+    const out = await changeRole(ports, { kind: 'employee', id: 'e-hai', role: 'storekeeper', username: 'kho.hai', password: PW, projectId: 'p2' })
+    expect(out.status).toBe(200)
+    const made = world.accounts.find((a) => a.username === 'kho.hai')!
+    expect(made).toMatchObject({ fullName: 'MC005593 - Cao Minh Hải', role: 'storekeeper', active: true, hidden: false })
+    expect(world.credentials.get(made.id)).toBe(PW)
+    expect(calls).not.toContain('addMembership')
+    expect(world.employees.map((e) => e.id)).not.toContain('e-hai')
+  })
+
+  it('re-opens a parked account as a Thủ kho, with no project', async () => {
+    const world = freshWorld()
+    const { ports, calls } = makePorts(world)
+    const out = await changeRole(ports, { kind: 'employee', id: 'e-lan', role: 'storekeeper', password: PW })
+    expect(out).toEqual({ status: 200, body: { userId: 'u-parked', username: 'lan.cu', reactivated: true } })
+    expect(world.accounts.find((a) => a.id === 'u-parked')).toMatchObject({ role: 'storekeeper', active: true, hidden: false })
+    expect(calls).not.toContain('addMembership')
+  })
+
+  it.each([
+    ['a GS', 'u-gs'],
+    ['a Visitor', 'u-view'],
+  ])('turns %s into a Thủ kho without a project and keeps the memberships', async (_who, id) => {
+    const world = freshWorld()
+    const { ports, calls } = makePorts(world)
+    expect(await changeRole(ports, { kind: 'account', id, role: 'storekeeper' })).toEqual({ status: 200, body: { ok: true } })
+    expect(world.accounts.find((a) => a.id === id)?.role).toBe('storekeeper')
+    expect(world.members).toEqual(freshWorld().members)
+    expect(calls).not.toContain('addMembership')
+  })
+
+  it('turns a Thủ kho into a Visitor, or into a GS with a project', async () => {
+    const world = freshWorld()
+    world.accounts.push({ id: 'u-kho', username: 'kho.mot', fullName: 'Thủ Kho Một', role: 'storekeeper', active: true, hidden: false })
+    const { ports } = makePorts(world)
+    expect((await changeRole(ports, { kind: 'account', id: 'u-kho', role: 'gs' })).status).toBe(400)
+    expect(await changeRole(ports, { kind: 'account', id: 'u-kho', role: 'viewer' })).toEqual({ status: 200, body: { ok: true } })
+    expect(await changeRole(ports, { kind: 'account', id: 'u-kho', role: 'gs', projectId: 'p2' })).toEqual({ status: 200, body: { ok: true } })
+    expect(world.accounts.find((a) => a.id === 'u-kho')?.role).toBe('gs')
+    expect(world.members).toContainEqual({ userId: 'u-kho', projectId: 'p2' })
+  })
+
+  it('locks and hides a Thủ kho that becomes an employee', async () => {
+    const world = freshWorld()
+    world.accounts.push({ id: 'u-kho', username: 'kho.mot', fullName: 'Thủ Kho Một', role: 'storekeeper', active: true, hidden: false })
+    const { ports } = makePorts(world)
+    const out = await changeRole(ports, { kind: 'account', id: 'u-kho', role: 'employee' })
+    expect(out.status).toBe(200)
+    expect(world.accounts.find((a) => a.id === 'u-kho')).toMatchObject({ role: 'storekeeper', active: false, hidden: true })
+    expect(world.employees.find((e) => e.id === out.body.employeeId)).toMatchObject({ fullName: 'Thủ Kho Một', active: true })
   })
 })

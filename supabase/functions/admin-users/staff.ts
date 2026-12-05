@@ -9,8 +9,11 @@
  * from `src/`, and index.ts from Deno.
  */
 
-/** The roles `create` may hand out. An admin is never created here. */
-export const MANAGED_ROLES = ['gs', 'viewer'] as const
+/**
+ * The roles `create` may hand out. An admin is never created here. The
+ * storekeeper (Thủ kho, Vật tư 0043) signs in like a Visitor: no project.
+ */
+export const MANAGED_ROLES = ['gs', 'viewer', 'storekeeper'] as const
 export type ManagedRole = (typeof MANAGED_ROLES)[number]
 
 /**
@@ -68,8 +71,8 @@ export function duplicateNameMessage(error: DbError | null, name: string, employ
     // DETAIL: account | hidden_account | employee | retired_employee (0037).
     // The two out-of-view holders say how to find them on Nhân lực.
     switch (error.details) {
-      case 'account': return `Đã có tài khoản GS/Visitor tên "${name}".`
-      case 'hidden_account': return `Đã có tài khoản GS/Visitor tên "${name}" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).`
+      case 'account': return `Đã có tài khoản GS/Visitor/Thủ kho tên "${name}".`
+      case 'hidden_account': return `Đã có tài khoản GS/Visitor/Thủ kho tên "${name}" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).`
       case 'retired_employee': return `Đã có nhân viên tên "${name}" (đã nghỉ; chọn Trạng thái «Đã nghỉ» để thấy).`
       default: return `Đã có nhân viên tên "${name}".`
     }
@@ -85,7 +88,10 @@ export interface CreateInput {
   fullName: string
   password: string
   role: ManagedRole
-  /** Null for a Visitor: since 0034 a viewer reads every project (NL-05). */
+  /**
+   * Null for a Visitor: since 0034 a viewer reads every project (NL-05). Null
+   * for a Thủ kho too: it has no project membership (VT-ROLE-1).
+   */
   projectId: string | null
 }
 
@@ -93,7 +99,8 @@ export interface CreateInput {
  * The `create` body, checked. A GS needs a project -- without one it sees
  * nothing; a Visitor does not (NL-05), and a project sent for one is ignored
  * rather than written: `project_members` means nothing for a viewer since
- * 0034, and a row there told the admin the account was limited to it.
+ * 0034, and a row there told the admin the account was limited to it. A Thủ
+ * kho is the same: no project, one sent is dropped (VT-ROLE-1).
  * The role still defaults to gs: the app before Feedback Rv2 never sent one.
  */
 export function validateCreate(body: Record<string, unknown>): { ok: true; value: CreateInput } | { ok: false; error: string } {
@@ -105,7 +112,7 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
   if (!username || !fullName || !password) {
     return { ok: false, error: 'username, fullName, password are required' }
   }
-  if (!MANAGED_ROLES.includes(role)) return { ok: false, error: 'role must be gs or viewer' }
+  if (!MANAGED_ROLES.includes(role)) return { ok: false, error: 'role must be gs, viewer or storekeeper' }
   if (role === 'gs' && !projectId) return { ok: false, error: 'projectId is required for a GS account' }
   if (!USERNAME_PATTERN.test(username)) return { ok: false, error: USERNAME_RULE }
   return { ok: true, value: { username, fullName, password, role, projectId: role === 'gs' ? projectId : null } }
@@ -133,7 +140,7 @@ export interface EmployeeRow {
 export interface StaffPorts {
   readEmployee(id: string): Promise<{ row: EmployeeRow | null; error: DbError | null }>
   readAccount(id: string): Promise<{ row: AccountRow | null; error: DbError | null }>
-  /** Every hidden GS/Visitor account; a handful, matched by name here. */
+  /** Every hidden GS/Visitor/Thủ kho account; a handful, matched by name here. */
   listHiddenAccounts(): Promise<{ rows: AccountRow[]; error: DbError | null }>
   createAuthUser(username: string, password: string): Promise<{ userId: string | null; error: DbError | null }>
   deleteAuthUser(userId: string): Promise<DbError | null>
@@ -189,7 +196,7 @@ export function parseChangeRole(body: Record<string, unknown>): { ok: true; valu
   if (kind !== 'employee' && kind !== 'account') return { ok: false, error: 'kind must be employee or account' }
   if (!id) return { ok: false, error: 'id is required' }
   if (role !== 'employee' && !MANAGED_ROLES.includes(role as ManagedRole)) {
-    return { ok: false, error: 'role must be employee, gs or viewer' }
+    return { ok: false, error: 'role must be employee, gs, viewer or storekeeper' }
   }
   return {
     ok: true,
@@ -230,6 +237,8 @@ export function parseChangeRole(body: Record<string, unknown>): { ok: true; valu
  *   gs ↔ viewer           The role flips; memberships are kept (a viewer reads
  *                         every project anyway, 0034). Becoming a GS needs a
  *                         project, as creating one does.
+ *   ↔ storekeeper         The same flip: memberships are kept (unused while a
+ *                         Thủ kho), none is added (VT-ROLE-1).
  */
 export async function changeRole(ports: StaffPorts, input: ChangeRoleInput): Promise<Outcome> {
   if (input.kind === 'employee') {
@@ -240,7 +249,7 @@ export async function changeRole(ports: StaffPorts, input: ChangeRoleInput): Pro
   const { row: account, error: readError } = await ports.readAccount(input.id)
   if (readError) return fail(500, safeError('Không đọc được tài khoản', readError.message))
   if (!account) return fail(404, 'No such account')
-  if (account.role === 'admin') return fail(403, 'This action is only available for GS and viewer accounts')
+  if (account.role === 'admin') return fail(403, 'This action is only available for GS, viewer and storekeeper accounts')
 
   if (input.role === 'employee') return accountToEmployee(ports, account)
   return switchAccountRole(ports, account, input.role, input.projectId ?? '')
