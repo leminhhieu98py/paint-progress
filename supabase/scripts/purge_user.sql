@@ -1,4 +1,12 @@
--- Purge one GS / viewer account and everything it wrote.
+-- Purge one GS / viewer / storekeeper (Thủ kho) account and everything it
+-- wrote.
+--
+-- VẬT TƯ (0045-0051). What an account wrote in the Vật tư module is stock
+-- history (requests, deliveries, put-away, issues, returns) and is NOT
+-- deleted here: every vt_ foreign key onto profiles is ON DELETE SET NULL,
+-- so the profile delete below clears those ids and the rows keep the
+-- *_name snapshots. Each such update of a person id (an issue's issuer, an
+-- asset's holder, ...) adds a vt_audit_log row with no actor.
 --
 -- WHEN TO USE THIS. Almost never. The product rule is USR-R5: accounts are
 -- locked or hidden, never deleted, because cell_events.by and

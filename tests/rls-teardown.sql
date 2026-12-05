@@ -38,8 +38,8 @@
 -- one, so every assertion is combined into that single SELECT.
 --
 -- WARNING: this script deletes rows. It only ever matches the test suite's own
--- prefixes (`rlstest-ef-%` accounts, project codes RLSX / RLSY / RLSE), and
--- assertions 7-10 below check that the shared fixtures it must NOT touch --
+-- prefixes (`rlstest-ef-%` accounts, project codes RLSX / RLSY / RLSE, the
+-- Vật tư suite's `RLSV` keys in statement 3b), and assertions 7-10 below check that the shared fixtures it must NOT touch --
 -- RLSA, RLSD, rlstest-gs and its credential and log rows -- are still intact
 -- afterwards. It never references linhdeptrai123 or rlstest-gs in a DELETE.
 
@@ -59,6 +59,90 @@ delete from auth.users where email like 'rlstest-ef-%@app.local';
 -- inactive-admin test created and deleted; that test now flips rlstest-gs
 -- instead and creates no account, so nothing of its own reaches this step.)
 delete from profiles where username like 'rlstest-ef-%';
+
+-- 3b. The Vật tư suite's rows (tests/vattu.integration.test.ts, 0045-0051).
+-- No session can remove them: 0045 grants no DELETE on any vt_ table (§18,
+-- nothing is ever deleted in the app), so this is their only cleanup, every
+-- run. Everything hangs off the run-stamped keys that suite uses -- project,
+-- material and asset codes 'RLSV-…', warehouse and usage place names
+-- 'RLSV …', import file names 'rlsv-…' -- and every vt_ foreign key is
+-- RESTRICT, so children go before parents. Must run before statement 4:
+-- an RLSV project with vt_ rows cannot be deleted.
+--
+-- The change-log rows go last, by row id: a DELETE is not logged (vt_audit
+-- fires on INSERT and UPDATE), but the replaced_by clean-up below is, and the
+-- suite's own writes were. Its two storage objects are not touched here: they
+-- keep fixed names and every run overwrites them (deleting storage.objects
+-- rows by SQL would orphan the files).
+--
+-- A database without 0045 has nothing to purge, and the old suites still run
+-- this file there: the block returns before naming a vt_ table.
+do $$
+begin
+  if to_regclass('public.vt_materials') is null then
+    return;
+  end if;
+  create temp table _rlsv_rows (table_name text, id uuid) on commit drop;
+  insert into _rlsv_rows select 'projects', id from projects where code like 'RLSV-%';
+  insert into _rlsv_rows select 'vt_materials', id from vt_materials where code like 'RLSV-%';
+  insert into _rlsv_rows select 'vt_warehouses', id from vt_warehouses where name like 'RLSV %';
+  insert into _rlsv_rows select 'vt_locations', id from vt_locations
+    where warehouse_id in (select id from _rlsv_rows where table_name = 'vt_warehouses');
+  insert into _rlsv_rows select 'vt_usage_locations', id from vt_usage_locations where name like 'RLSV %';
+  insert into _rlsv_rows select 'vt_requests', id from vt_requests
+    where project_id in (select id from _rlsv_rows where table_name = 'projects');
+  insert into _rlsv_rows select 'vt_request_lines', id from vt_request_lines
+    where request_id in (select id from _rlsv_rows where table_name = 'vt_requests')
+       or material_id in (select id from _rlsv_rows where table_name = 'vt_materials');
+  insert into _rlsv_rows select 'vt_deliveries', id from vt_deliveries
+    where line_id in (select id from _rlsv_rows where table_name = 'vt_request_lines');
+  insert into _rlsv_rows select 'vt_batches', id from vt_batches
+    where material_id in (select id from _rlsv_rows where table_name = 'vt_materials');
+  insert into _rlsv_rows select 'vt_assets', id from vt_assets
+    where mgmt_code like 'RLSV-%'
+       or material_id in (select id from _rlsv_rows where table_name = 'vt_materials');
+  insert into _rlsv_rows select 'vt_issues', id from vt_issues
+    where project_id in (select id from _rlsv_rows where table_name = 'projects');
+  insert into _rlsv_rows select 'vt_issue_lines', id from vt_issue_lines
+    where issue_id in (select id from _rlsv_rows where table_name = 'vt_issues')
+       or material_id in (select id from _rlsv_rows where table_name = 'vt_materials')
+       or asset_id in (select id from _rlsv_rows where table_name = 'vt_assets');
+  insert into _rlsv_rows select 'vt_movements', id from vt_movements
+    where material_id in (select id from _rlsv_rows where table_name = 'vt_materials')
+       or warehouse_id in (select id from _rlsv_rows where table_name = 'vt_warehouses');
+  insert into _rlsv_rows select 'vt_returns', id from vt_returns
+    where asset_id in (select id from _rlsv_rows where table_name = 'vt_assets');
+  insert into _rlsv_rows select 'vt_budget_lines', id from vt_budget_lines
+    where project_id in (select id from _rlsv_rows where table_name = 'projects')
+       or material_id in (select id from _rlsv_rows where table_name = 'vt_materials');
+
+  update vt_issue_lines set replaced_by = null
+    where id in (select id from _rlsv_rows where table_name = 'vt_issue_lines') and replaced_by is not null;
+  update vt_deliveries set replaced_by = null
+    where id in (select id from _rlsv_rows where table_name = 'vt_deliveries') and replaced_by is not null;
+  delete from vt_asset_events
+    where asset_id in (select id from _rlsv_rows where table_name = 'vt_assets');
+  delete from vt_returns where id in (select id from _rlsv_rows where table_name = 'vt_returns');
+  delete from vt_movements where id in (select id from _rlsv_rows where table_name = 'vt_movements');
+  delete from vt_issue_lines where id in (select id from _rlsv_rows where table_name = 'vt_issue_lines');
+  delete from vt_issues where id in (select id from _rlsv_rows where table_name = 'vt_issues');
+  delete from vt_assets where id in (select id from _rlsv_rows where table_name = 'vt_assets');
+  delete from vt_deliveries where id in (select id from _rlsv_rows where table_name = 'vt_deliveries');
+  delete from vt_request_lines where id in (select id from _rlsv_rows where table_name = 'vt_request_lines');
+  delete from vt_requests where id in (select id from _rlsv_rows where table_name = 'vt_requests');
+  delete from vt_budget_history
+    where project_id in (select id from _rlsv_rows where table_name = 'projects')
+       or material_id in (select id from _rlsv_rows where table_name = 'vt_materials');
+  delete from vt_budget_lines where id in (select id from _rlsv_rows where table_name = 'vt_budget_lines');
+  delete from vt_batches where id in (select id from _rlsv_rows where table_name = 'vt_batches');
+  delete from vt_import_log where file_name like 'rlsv-%';
+  delete from vt_locations where id in (select id from _rlsv_rows where table_name = 'vt_locations');
+  delete from vt_warehouses where id in (select id from _rlsv_rows where table_name = 'vt_warehouses');
+  delete from vt_usage_locations where id in (select id from _rlsv_rows where table_name = 'vt_usage_locations');
+  delete from vt_materials where id in (select id from _rlsv_rows where table_name = 'vt_materials');
+  delete from projects where id in (select id from _rlsv_rows where table_name = 'projects');
+  delete from vt_audit_log a using _rlsv_rows r where a.table_name = r.table_name and a.row_id = r.id::text;
+end $$;
 
 -- 4. The scratch projects, in case a run was killed before afterAll. RLSP and
 -- RLSQ are the piping suite's (0038): every piping_* row it writes -- settings,
@@ -171,6 +255,22 @@ begin
 
   select count(*) into n from projects where code in ('RLSX', 'RLSY', 'RLSE', 'RLSW', 'RLSH', 'RLSN', 'RLSP', 'RLSQ');
   return next format('%s no scratch projects survive: %s found, expected 0',
+                     case when n = 0 then 'PASS' else 'FAIL' end, n);
+
+  -- Statement 3b. Dynamic so that a database without 0045 still reports PASS.
+  if to_regclass('public.vt_materials') is not null then
+    execute $q$
+      select (select count(*) from projects where code like 'RLSV-%')
+           + (select count(*) from vt_materials where code like 'RLSV-%')
+           + (select count(*) from vt_warehouses where name like 'RLSV %')
+           + (select count(*) from vt_usage_locations where name like 'RLSV %')
+           + (select count(*) from vt_assets where mgmt_code like 'RLSV-%')
+           + (select count(*) from vt_import_log where file_name like 'rlsv-%')
+    $q$ into n;
+  else
+    n := 0;
+  end if;
+  return next format('%s no Vật tư scratch rows survive: %s found, expected 0',
                      case when n = 0 then 'PASS' else 'FAIL' end, n);
 
   select count(*) into n from employees
