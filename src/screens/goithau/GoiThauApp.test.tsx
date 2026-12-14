@@ -142,7 +142,7 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
 
   it('opens the drawing editor for the admin only', async () => {
     const { unmount } = renderAt(`/${ID}/cau-hinh/ban-ve/dr-1`)
-    expect(await screen.findByText('Đang xây dựng', undefined, LAZY)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bản vẽ Mặt bằng tầng 1' }, LAZY)).toBeInTheDocument()
     unmount()
     role.value = 'contractor'
     renderAt(`/${ID}/cau-hinh/ban-ve/dr-1`)
