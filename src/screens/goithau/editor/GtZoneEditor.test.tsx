@@ -471,6 +471,28 @@ describe('GtZoneEditor (contract §6.6, GT-DRW-1..6, R-MERGE)', () => {
     expect(savedZone('S9')).toEqual(expect.objectContaining({ id: 'z-s4' }))
   })
 
+  it('keeps a typed code in its trimmed NFC form and checks duplicates on that form, as the server', async () => {
+    renderEditor()
+    const input = await screen.findByRole('textbox', { name: 'Mã zone S4' })
+    await userEvent.clear(input)
+    await userEvent.type(input, ' s1 {Enter}')
+    await errorShown(GT_MSG.zoneCodeDuplicate('s1'))
+
+    const again = screen.getByRole('textbox', { name: 'Mã zone S4' })
+    await userEvent.clear(again)
+    await userEvent.click(again)
+    await userEvent.paste('E\u0301' + '1')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(codes()).toContain('\u00C91'))
+
+    const other = screen.getByRole('textbox', { name: 'Mã zone S3' })
+    await userEvent.clear(other)
+    await userEvent.click(other)
+    await userEvent.paste(' \u00E91 ')
+    await userEvent.keyboard('{Enter}')
+    await errorShown(GT_MSG.zoneCodeDuplicate('\u00E91'))
+  })
+
   it('lists the zones with their item, m² and whether they have progress', async () => {
     renderEditor()
     const table = within(await screen.findByTestId('gt-zone-table'))

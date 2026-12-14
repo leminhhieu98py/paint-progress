@@ -10,7 +10,7 @@ import { canUndo, formatDay, gtToday, workDateError, workDateWindow } from '../.
 import { formatPctValue } from '../../../domain/goithau/format'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { DayKey, GtItem, GtPackage, GtPctEvent, GtStep } from '../../../domain/goithau/types'
-import { pctsError } from '../../../domain/goithau/validation'
+import { pctsError, textLength } from '../../../domain/goithau/validation'
 import { setItemPcts, undoPctEvent } from '../../../lib/goithauApi/progress'
 import { formatAreaM2 } from '../../../lib/format'
 import { fieldError, fieldType, space } from '../../../theme'
@@ -105,12 +105,12 @@ export function GtPercentModal({
     setAttempted(true)
     setServerError(null)
     if (pctError !== null || dateError !== null) return
-    if (noChange) {
-      setServerError(GT_MSG.noChanges)
+    if (textLength(note) > 1000) {
+      setServerError(GT_MSG.noteTooLong)
       return
     }
-    if (note.length > 1000) {
-      setServerError(GT_MSG.noteTooLong)
+    if (noChange) {
+      setServerError(GT_MSG.noChanges)
       return
     }
     setBusy(true)

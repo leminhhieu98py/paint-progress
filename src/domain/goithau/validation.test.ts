@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { RP_STEPS } from './__fixtures__/dailyRp'
 import { DEFAULT_STEPS } from './defaults'
-import { itemFormError, pctsError, stepsError } from './validation'
+import { itemFormError, normalizeText, pctsError, stepsError, textLength } from './validation'
 import type { GtStep, StepDraft } from './types'
 
 const draft = (over: Partial<StepDraft> = {}): StepDraft => ({ id: null, name: 'A', weight: 1, color: '#000000', ...over })
 const persisted: GtStep[] = RP_STEPS.filter((s) => s.itemId === 'it-struct')
 const asDrafts = (steps: GtStep[]): StepDraft[] => steps.map((s) => ({ id: s.id, name: s.name, weight: s.weight, color: s.color }))
+
+describe('normalizeText / textLength (btrim(normalize(x, NFC)) and length())', () => {
+  it('trims and composes as the server stores a text', () => {
+    expect(normalizeText('  Ke\u0301 ')).toBe('Ké')
+    expect(normalizeText('   ')).toBe('')
+  })
+
+  it('counts code points of the trimmed NFC text', () => {
+    expect(textLength('  ' + 'e\u0301'.repeat(1000) + '  ')).toBe(1000)
+    expect(textLength('\u{1F600}x')).toBe(2)
+    expect(textLength('  ')).toBe(0)
+  })
+})
 
 describe('stepsError (§2.3 step 9, server order and text)', () => {
   it('accepts the default steps', () => {

@@ -7,6 +7,7 @@ import { canUndo, formatDay, gtToday, latestZoneUpdate, workDateError, workDateW
 import { stepsToStages, zoneToCell } from '../../../domain/goithau/mapping'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { DayKey, GtItem, GtPackage, GtStep, GtZone, GtZoneEvent, GtZoneState } from '../../../domain/goithau/types'
+import { textLength } from '../../../domain/goithau/validation'
 import type { Cell } from '../../../domain/types'
 import { listZoneNotes, setZoneSteps, undoZoneEvent } from '../../../lib/goithauApi/progress'
 import type { CellNote } from '../../../lib/progressApi'
@@ -140,7 +141,7 @@ export function GtZoneModal({
       setDateError(error)
       return
     }
-    if (note.length > 1000) {
+    if (textLength(note) > 1000) {
       setSaveError(GT_MSG.noteTooLong)
       return
     }

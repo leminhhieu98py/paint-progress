@@ -262,6 +262,16 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('measures the note as the server does: 1000 composed characters typed decomposed and padded pass', async () => {
+    renderModal(['S3'])
+    await chooseOption('Bước', 'Lớp 2')
+    const note = screen.getByLabelText(/Ghi chú/)
+    await userEvent.click(note)
+    await userEvent.paste('  ' + 'e\u0301'.repeat(1000) + '  ')
+    await confirm()
+    await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
+  })
+
   it('opens several zones on mixed steps at the furthest one, so only a lower pick warns', async () => {
     renderModal(['S2', 'S4'])
     await screen.findByText('2 zone · 1.1.1 Structure')
