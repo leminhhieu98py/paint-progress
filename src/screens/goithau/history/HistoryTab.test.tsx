@@ -160,6 +160,24 @@ describe('HistoryTab (contract §6.8, GT-UPD-8)', () => {
       expect(reload).toHaveBeenCalledTimes(1)
     })
 
+    it('stays busy until the package is read again, so the stale row cannot be undone twice', async () => {
+      let reloaded: () => void = () => {}
+      reload.mockImplementation(() => new Promise<void>((resolve) => { reloaded = resolve }))
+      renderTab()
+      await chooseOption('Hạng mục', '1.1.1 Structure')
+      await userEvent.click(rowWith('Lớp 1 → Lớp 3').getByRole('button', { name: 'Hoàn tác' }))
+      const dialog = within(await screen.findByRole('dialog'))
+      await userEvent.click(dialog.getByRole('button', { name: 'Hoàn tác' }))
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+      const ok = () => dialog.getByRole('button', { name: /Hoàn tác/ })
+      expect(ok()).toHaveClass('ant-btn-loading')
+      await userEvent.click(ok())
+      expect(api.undoZoneEvent).toHaveBeenCalledTimes(1)
+      expect(document.querySelector('.ant-message')?.textContent ?? '').not.toContain('Đã hoàn tác')
+      reloaded()
+      await waitFor(() => expect(document.querySelector('.ant-message')).toHaveTextContent('Đã hoàn tác'))
+    })
+
     it('offers the latest percent batch on each of its rows and undoes the whole batch', async () => {
       renderTab()
       await chooseOption('Hạng mục', '1.2 Floor CD')

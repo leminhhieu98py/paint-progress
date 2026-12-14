@@ -118,9 +118,10 @@ export function HistoryTab() {
     setUndoError(null)
     try {
       await confirming.undo.run()
+      // Busy until the rows are read again: until then the undone row still offers its undo.
+      await reload()
       message.success('Đã hoàn tác')
       setConfirming(null)
-      void reload()
     } catch (e) {
       setUndoError((e as Error).message)
     } finally {
