@@ -31,6 +31,8 @@ describe('GT_MSG (single source of the server texts)', () => {
   it('formats the messages that carry a value', () => {
     expect(GT_MSG.contractorDuplicate('TPP')).toBe('Nhà thầu «TPP» đã có')
     expect(GT_MSG.window(3)).toBe('Chỉ được nhập trong 3 ngày gần nhất')
+    expect(GT_MSG.window(0)).toBe('Chỉ được nhập tiến độ ngày hôm nay')
+    expect(GT_MSG.eventNotFound).toBe('Không tìm thấy lần cập nhật')
     expect(GT_MSG.workDateBeforeStart('2026-12-01')).toBe('Ngày thi công không được trước ngày bắt đầu gói (01/12/2026)')
     expect(GT_MSG.latest('Zone X1', '2026-12-13')).toBe('Zone X1 đã có cập nhật ngày 13/12/2026')
     expect(GT_MSG.stepsSum(0.9)).toBe('Tổng tỉ trọng các bước phải bằng 100% (đang là 90,00%)')
@@ -55,5 +57,19 @@ describe('GT_MSG (single source of the server texts)', () => {
     expect(GT_MSG.badSteps).toBe('Dữ liệu không hợp lệ (steps)')
     expect(GT_MSG.badZoneId('Z1')).toBe('Zone Z1: Dữ liệu không hợp lệ (id)')
     expect(GT_MSG.deckNoDrawing).toBe('Sàn chưa có bản vẽ')
+  })
+
+  it('carries the 0056 texts', () => {
+    expect(GT_MSG.badPcts).toBe('Dữ liệu không hợp lệ (pcts)')
+    expect(GT_MSG.badStepId).toBe('Dữ liệu không hợp lệ (step_id)')
+    expect(GT_MSG.stepNotFound).toBe('Không tìm thấy bước')
+    expect(GT_MSG.zoneChanged).toBe('Zone đã thay đổi, tải lại rồi thử lại')
+    expect(GT_MSG.itemChanged).toBe('Hạng mục đã thay đổi, tải lại rồi thử lại')
+    expect(GT_MSG.progressCaller).toBe('Bạn không có quyền cập nhật tiến độ gói thầu này')
+    expect(GT_MSG.packageDone).toBe('Gói đã hoàn thành, chỉ admin được cập nhật tiến độ')
+    expect(GT_MSG.zoneUnassigned('Z1')).toBe('Zone Z1 chưa gán hạng mục')
+    expect(GT_MSG.itemIsPercent('Floor CD')).toBe('Hạng mục «Floor CD» cập nhật theo %, không cập nhật theo zone')
+    expect(GT_MSG.itemIsZones('Structure')).toBe('Hạng mục «Structure» cập nhật theo zone, không nhập % được')
+    expect(GT_MSG.undoWindow(3)).toBe('Chỉ hoàn tác được cập nhật trong 3 ngày gần nhất')
   })
 })

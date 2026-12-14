@@ -1,6 +1,6 @@
 import { effortDayKey } from '../effort'
 import { GT_MSG } from './messages'
-import type { DayKey, GtPackageStatus } from './types'
+import type { DayKey, GtPackageStatus, GtZone, GtZoneEvent, GtZoneState } from './types'
 
 /**
  * Work days of Gói thầu (GT-UPD-6/7, CR-12, CR-18). Days are `YYYY-MM-DD`
@@ -63,6 +63,30 @@ export function workDateError(a: WindowInput & { day: DayKey | null; latestLabel
   if (!a.isAdmin && a.day < addDays(a.today, -a.editWindowDays)) return GT_MSG.window(a.editWindowDays)
   if (a.latest !== null && a.day < a.latest) return GT_MSG.latest(a.latestLabel, a.latest)
   return null
+}
+
+/**
+ * The `latest` / `latestLabel` of a zone update (one zone or several of one
+ * item): the latest live event date among the zones that will change, named
+ * by the zone holding it (ties: the lower code), as gt_set_zone_steps checks
+ * it. A zone already at `stepId` (null = not started; no state row counts as
+ * null) is skipped by the server and takes no part in the check (AM-12).
+ */
+export function latestZoneUpdate(
+  zones: GtZone[],
+  states: GtZoneState[],
+  events: GtZoneEvent[],
+  stepId: string | null,
+): { latest: DayKey | null; latestLabel: string } {
+  const stepOf = new Map(states.map((s) => [s.zoneId, s.stepId]))
+  const codeOf = new Map(zones.filter((z) => (stepOf.get(z.id) ?? null) !== stepId).map((z) => [z.id, z.code]))
+  let best: { day: DayKey; code: string } | null = null
+  for (const e of events) {
+    const code = codeOf.get(e.zoneId)
+    if (code === undefined || e.undoneAt !== null) continue
+    if (!best || e.workDate > best.day || (e.workDate === best.day && code < best.code)) best = { day: e.workDate, code }
+  }
+  return best ? { latest: best.day, latestLabel: `Zone ${best.code}` } : { latest: null, latestLabel: '' }
 }
 
 /**

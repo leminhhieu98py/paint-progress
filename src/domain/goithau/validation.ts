@@ -73,12 +73,17 @@ export function stepsError(
   return null
 }
 
-/** A percent item's entry (GT-UPD-5): every step, 0..100 with ≤ 2 decimals, non-increasing by seq (R-PCT). */
+/**
+ * A percent item's entry (GT-UPD-5): every step, 0..100 with ≤ 2 decimals,
+ * non-increasing by seq (R-PCT). Same order as gt_set_item_pcts: every step
+ * is checked for a missing % before any value is checked for its range.
+ */
 export function pctsError(steps: GtStep[], pcts: Record<string, number | null>): string | null {
   const ordered = [...steps].sort((a, b) => a.seq - b.seq)
+  const missing = ordered.find((s) => pcts[s.id] === null || pcts[s.id] === undefined)
+  if (missing) return GT_MSG.pctMissing(missing.name)
   for (const step of ordered) {
-    const pct = pcts[step.id]
-    if (pct === null || pct === undefined) return GT_MSG.pctMissing(step.name)
+    const pct = pcts[step.id] as number
     const cents = pct * 100
     if (!Number.isFinite(pct) || pct < 0 || pct > 100 || Math.abs(cents - Math.round(cents)) > 1e-6) {
       return GT_MSG.pctRange(step.name)

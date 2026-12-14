@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, canUndo, daysBetween, endFact, formatDay, gtToday, workDateError, workDateWindow } from './dates'
+import { DAILY_RP } from './__fixtures__/dailyRp'
+import {
+  addDays, canUndo, daysBetween, endFact, formatDay, gtToday, latestZoneUpdate, workDateError, workDateWindow,
+} from './dates'
 
 describe('gtToday / addDays / daysBetween / formatDay', () => {
   it('is the Vietnam (UTC+7) day', () => {
@@ -54,11 +57,45 @@ describe('workDateError (§2.5, server order and text)', () => {
     expect(workDateError({ ...admin, day: '2026-12-02' })).toBeNull()
   })
 
+  it('says "today only" for a window of 0 days (AM-12)', () => {
+    expect(workDateError({ ...contractor, editWindowDays: 0, day: '2026-12-13' })).toBe('Chỉ được nhập tiến độ ngày hôm nay')
+    expect(workDateError({ ...contractor, editWindowDays: 0, day: '2026-12-14' })).toBeNull()
+    expect(workDateError({ ...contractor, editWindowDays: 1, day: '2026-12-12' })).toBe('Chỉ được nhập trong 1 ngày gần nhất')
+  })
+
   it('refuses a day before the latest update, naming it', () => {
     expect(workDateError({ ...contractor, day: '2026-12-12', latest: '2026-12-13' })).toBe('Zone X1 đã có cập nhật ngày 13/12/2026')
     expect(workDateError({ ...admin, day: '2026-12-02', latest: '2026-12-13', latestLabel: 'Hạng mục Floor CD' }))
       .toBe('Hạng mục Floor CD đã có cập nhật ngày 13/12/2026')
     expect(workDateError({ ...contractor, day: '2026-12-13', latest: '2026-12-13' })).toBeNull()
+  })
+})
+
+describe('latestZoneUpdate (GT-UPD-6, AM-12)', () => {
+  const zones = DAILY_RP.zones
+  const pick = (...codes: string[]) => zones.filter((z) => codes.includes(z.code))
+
+  it('is the latest live event date among the zones, labelled with the zone holding it', () => {
+    // S1: 09/12; S2: 10/12 and 11/12; T2's only event (11/12) is undone.
+    expect(latestZoneUpdate(pick('S1', 'S2'), DAILY_RP.states, DAILY_RP.zoneEvents, 'st-s1'))
+      .toEqual({ latest: '2026-12-11', latestLabel: 'Zone S2' })
+    expect(latestZoneUpdate(pick('S1', 'T2'), DAILY_RP.states, DAILY_RP.zoneEvents, 'st-s4'))
+      .toEqual({ latest: '2026-12-09', latestLabel: 'Zone S1' })
+    expect(latestZoneUpdate(pick('S4'), DAILY_RP.states, DAILY_RP.zoneEvents, 'st-s1')).toEqual({ latest: null, latestLabel: '' })
+  })
+
+  it('leaves out the zones already at the target step: they are skipped, not dated', () => {
+    // S2 is at Lớp 3 already; only S1 (09/12) is written.
+    expect(latestZoneUpdate(pick('S1', 'S2'), DAILY_RP.states, DAILY_RP.zoneEvents, 'st-s3'))
+      .toEqual({ latest: '2026-12-09', latestLabel: 'Zone S1' })
+    // S4 has no state row and T2's is null: both are at "not started" already.
+    expect(latestZoneUpdate(pick('S4', 'T2'), DAILY_RP.states, DAILY_RP.zoneEvents, null)).toEqual({ latest: null, latestLabel: '' })
+  })
+
+  it('breaks a date tie by zone code', () => {
+    const tie = DAILY_RP.zoneEvents.map((e) => (e.zoneId === 'z-s3' ? { ...e, workDate: '2026-12-11' } : e))
+    expect(latestZoneUpdate(pick('S3', 'S2'), DAILY_RP.states, tie, 'st-s5'))
+      .toEqual({ latest: '2026-12-11', latestLabel: 'Zone S2' })
   })
 })
 

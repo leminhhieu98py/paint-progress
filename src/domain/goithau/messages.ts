@@ -121,7 +121,8 @@ export const GT_MSG = {
   workDateRequired: 'Chọn ngày thi công',
   workDateFuture: 'Ngày thi công không được sau hôm nay',
   workDateBeforeStart: (start: DayKey) => `Ngày thi công không được trước ngày bắt đầu gói (${dmy(start)})`,
-  window: (days: number) => `Chỉ được nhập trong ${days} ngày gần nhất`,
+  /** A window of 0 days is "today only" (AM-12). */
+  window: (days: number) => (days === 0 ? 'Chỉ được nhập tiến độ ngày hôm nay' : `Chỉ được nhập trong ${days} ngày gần nhất`),
   latest: (label: string, day: DayKey) => `${label} đã có cập nhật ngày ${dmy(day)}`,
   packageDone: 'Gói đã hoàn thành, chỉ admin được cập nhật tiến độ',
   noteTooLong: 'Ghi chú tối đa 1000 ký tự',
@@ -134,9 +135,12 @@ export const GT_MSG = {
   stepNotOfItem: 'Bước không thuộc hạng mục này',
   noChanges: 'Không có thay đổi nào để lưu',
   itemIsZones: (name: string) => `Hạng mục «${name}» cập nhật theo zone, không nhập % được`,
+  badPcts: 'Dữ liệu không hợp lệ (pcts)',
+  badStepId: 'Dữ liệu không hợp lệ (step_id)',
   pctMissing: (step: string) => `Thiếu % của bước «${step}»`,
   pctRange: (step: string) => `% của bước «${step}» phải từ 0 đến 100`,
   pctOrder: (step: string, previous: string) => `% ${step} không được lớn hơn % ${previous}`,
+  /** Also the answer for an event of a package the caller cannot read (AM-12). */
   eventNotFound: 'Không tìm thấy lần cập nhật',
   eventUndone: 'Lần cập nhật này đã được hoàn tác',
   undoLatestZone: 'Chỉ hoàn tác được lần cập nhật gần nhất của zone',

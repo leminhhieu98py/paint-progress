@@ -83,6 +83,11 @@ describe('pctsError (GT-UPD-5, R-PCT)', () => {
     expect(pctsError(steps, all([80, 60.12, 40, 20, 0]))).toBeNull()
   })
 
+  it('names a missing step before any out-of-range value, as gt_set_item_pcts does', () => {
+    expect(pctsError(steps, all([101, 60, null, 20, 0]))).toBe('Thiếu % của bước «Lớp 3»')
+    expect(pctsError(steps, all([101, 60, 70, 20, 0]))).toBe('% của bước «Lớp 1» phải từ 0 đến 100')
+  })
+
   it('refuses a step above the one before it', () => {
     expect(pctsError(steps, all([80, 60, 70, 20, 0]))).toBe('% Lớp 3 không được lớn hơn % Lớp 2')
     expect(pctsError([...steps].reverse(), all([0, 10, 0, 0, 0]))).toBe('% Lớp 2 không được lớn hơn % Lớp 1')
