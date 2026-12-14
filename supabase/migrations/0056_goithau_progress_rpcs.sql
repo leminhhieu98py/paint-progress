@@ -26,12 +26,15 @@
 --     writes and undoes (CR-12).
 --   * Work date (GT-UPD-6, CR-18, gt_assert_work_date): required; never
 --     after today (Asia/Ho_Chi_Minh); never before the package start; for
---     a contractor not before today - edit_window_days; and never before
---     the latest non-undone update of the zone / item.
+--     a contractor not before today - edit_window_days (a 0-day window:
+--     today only); and never before the latest non-undone update of the
+--     zones written / of the item.
 --   * Undo (GT-UPD-7): the latest non-undone update of a zone, or the
 --     latest non-undone save of a percent item (the whole batch, CR-17);
 --     a contractor only while its work date is inside the window. The
 --     event row stays, stamped undone_* (history is never deleted, CR-16).
+--     An event of a package the caller does not read is answered 'Không
+--     tìm thấy lần cập nhật'.
 --   * security definer, search_path = public, pg_temp, volatile, one
 --     overload; revoked from public and anon, executable by authenticated.
 --     Argument names are the ones src/lib/goithauApi sends.
@@ -70,6 +73,9 @@ begin
     raise exception 'Ngày thi công không được trước ngày bắt đầu gói (%)', gt_day(p_package.start_date);
   end if;
   if not is_admin() and p_day < gt_today() - p_package.edit_window_days then
+    if p_package.edit_window_days = 0 then
+      raise exception 'Chỉ được nhập tiến độ ngày hôm nay';
+    end if;
     raise exception 'Chỉ được nhập trong % ngày gần nhất', p_package.edit_window_days;
   end if;
   if p_latest is not null and p_day < p_latest then
@@ -177,12 +183,21 @@ begin
     end if;
   end if;
 
-  -- 8. Work date: not before the latest non-undone update of any of the
-  -- zones (the message names the zone holding it).
+  -- 9. Zones already at the step are skipped: they are not written, so
+  -- they do not hold the work date back either (controller ruling).
+  v_changed := array(
+    select z.id
+    from gt_zones z
+    left join gt_zone_states st on st.zone_id = z.id
+    where z.id = any (v_ids) and st.step_id is distinct from p_step
+    order by z.id);
+
+  -- 8. Work date: not before the latest non-undone update of any zone
+  -- written (the message names the zone holding it).
   select e.work_date, z.code into v_latest, v_code
   from gt_zone_events e
   join gt_zones z on z.id = e.zone_id
-  where e.zone_id = any (v_ids) and e.undone_at is null
+  where e.zone_id = any (v_changed) and e.undone_at is null
   order by e.work_date desc, z.code
   limit 1;
   perform gt_assert_work_date(v_pkg, p_work_date, 'Zone ' || v_code, v_latest);
@@ -190,14 +205,6 @@ begin
   if length(v_note) > 1000 then
     raise exception 'Ghi chú tối đa 1000 ký tự';
   end if;
-
-  -- 9. Zones already at the step are skipped.
-  v_changed := array(
-    select z.id
-    from gt_zones z
-    left join gt_zone_states st on st.zone_id = z.id
-    where z.id = any (v_ids) and st.step_id is distinct from p_step
-    order by z.id);
   if cardinality(v_changed) = 0 then
     raise exception 'Không có thay đổi nào để lưu';
   end if;
@@ -247,15 +254,16 @@ begin
   if not is_admin() and not is_contractor() then
     raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
   end if;
+  -- An event of a package the caller does not read is not there for it.
   select * into v_ev from gt_zone_events e where e.id = p_event;
-  if not found then
+  if not found or not gt_can_read(v_ev.package_id) then
     raise exception 'Không tìm thấy lần cập nhật';
-  end if;
-  if v_ev.undone_at is not null then
-    raise exception 'Lần cập nhật này đã được hoàn tác';
   end if;
   if not gt_is_progress_writer(v_ev.package_id) then
     raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
+  end if;
+  if v_ev.undone_at is not null then
+    raise exception 'Lần cập nhật này đã được hoàn tác';
   end if;
   select * into v_pkg from gt_packages pk where pk.id = v_ev.package_id for share;
   if v_pkg.status = 'done' and not is_admin() then
@@ -355,10 +363,11 @@ begin
     raise exception 'Gói đã hoàn thành, chỉ admin được cập nhật tiến độ';
   end if;
 
-  -- 4. The item lock (gt_save_item edits mode and steps holding it); the
-  -- item again under it.
+  -- 4. The item lock (gt_save_item edits mode, area and steps holding it);
+  -- the item row again under it, the one the messages and snapshots use.
   perform gt_lock('item', p_item);
-  if not exists (select 1 from gt_items i where i.id = p_item and i.mode = 'percent') then
+  select * into v_item from gt_items i where i.id = p_item;
+  if not found or v_item.mode is distinct from 'percent' then
     raise exception 'Hạng mục đã thay đổi, tải lại rồi thử lại';
   end if;
 
@@ -472,15 +481,16 @@ begin
   if not is_admin() and not is_contractor() then
     raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
   end if;
+  -- An event of a package the caller does not read is not there for it.
   select * into v_ev from gt_pct_events e where e.id = p_event;
-  if not found then
+  if not found or not gt_can_read(v_ev.package_id) then
     raise exception 'Không tìm thấy lần cập nhật';
-  end if;
-  if v_ev.undone_at is not null then
-    raise exception 'Lần cập nhật này đã được hoàn tác';
   end if;
   if not gt_is_progress_writer(v_ev.package_id) then
     raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
+  end if;
+  if v_ev.undone_at is not null then
+    raise exception 'Lần cập nhật này đã được hoàn tác';
   end if;
   select * into v_pkg from gt_packages pk where pk.id = v_ev.package_id for share;
   if v_pkg.status = 'done' and not is_admin() then
@@ -564,6 +574,7 @@ declare
   chk      text[];
   checks   text[];
   calls    text[];
+  undo_calls text[];
   me       name := current_user;
   suffix   text := replace(gen_random_uuid()::text, '-', '');
   today    date := gt_today();
@@ -606,16 +617,21 @@ declare
   z4       uuid;
   z5       uuid;
   z6       uuid;
+  z7       uuid;
   zd       uuid;
   e1       bigint;
   e2       bigint;
   e3       bigint;
   e6       bigint;
+  e6b      bigint;
+  e6c      bigint;
   ed       bigint;
   eb1      bigint;
   eb2      bigint;
   eb2b     bigint;
   eb3      bigint;
+  eb4      bigint;
+  eb5      bigint;
   eq       bigint;
   res      jsonb;
   -- The % payload of IP's three steps: format(pj, <P1>, <P2>, <P3>).
@@ -681,7 +697,7 @@ begin
     u1_name := '0056 probe 5 ' || suffix;
 
     -- The configuration, written as the admin (stamps name it): package K
-    -- (active, given U1) with zones items IZ (S1 / S2 / S3; zones Z1..Z3)
+    -- (active, given U1) with zones items IZ (S1 / S2 / S3; zones Z1..Z3, Z7)
     -- and IZ2 (T1; zone Z6), percent item IP (P1 / P2 / P3, 100 m²; zone
     -- Z5 assigned to it) and an unassigned zone Z4; package KD (done, given
     -- U1) with percent item IKD (Q1) and zones item IKZ (R1; zone ZD).
@@ -740,6 +756,8 @@ begin
     values (pk, d1, ip, 'Z5', 0.8, 0, 0.2, 0.2, 0) returning id into z5;
     insert into gt_zones (package_id, drawing_id, item_id, code, x, y, w, h, area_m2)
     values (pk, d1, iz2, 'Z6', 0, 0.2, 0.2, 0.2, 5) returning id into z6;
+    insert into gt_zones (package_id, drawing_id, item_id, code, x, y, w, h, area_m2)
+    values (pk, d1, iz, 'Z7', 0.2, 0.2, 0.2, 0.2, 4) returning id into z7;
     insert into gt_zones (package_id, drawing_id, item_id, code, x, y, w, h, area_m2)
     values (pkd, dd, ikz, 'ZD', 0, 0, 0.5, 0.5, 7) returning id into zd;
     pj := format('[{"step_id": "%s", "pct": %%s}, {"step_id": "%s", "pct": %%s}, {"step_id": "%s", "pct": %%s}]',
@@ -826,6 +844,32 @@ begin
         raise exception '0056: % as % gave % % (expected %)', chk[2], roles[chk[1]::int], st, msg, chk[3];
       end if;
     end loop;
+    -- A 0-day window: today only, with its own message (controller ruling).
+    perform set_config('role', me::text, true);
+    update gt_packages set edit_window_days = 0 where id = pk;
+    perform set_config('role', 'authenticated', true);
+    checks := array[
+      ['5', format('select gt_set_zone_steps(%L::uuid[], %L, %L, null)', array[z1], s3, today - 1),
+       'Chỉ được nhập tiến độ ngày hôm nay']];
+    foreach chk slice 1 in array checks loop
+      perform set_config('request.jwt.claims',
+                         json_build_object('sub', ids[chk[1]::int], 'role', 'authenticated')::text, true),
+              set_config('request.jwt.claim.sub', ids[chk[1]::int]::text, true);
+      st := null;
+      msg := null;
+      begin
+        execute chk[2];
+      exception when others then
+        st := sqlstate;
+        msg := sqlerrm;
+      end;
+      if st is distinct from 'P0001' or msg is distinct from chk[3] then
+        raise exception '0056: % as % gave % % (expected %)', chk[2], roles[chk[1]::int], st, msg, chk[3];
+      end if;
+    end loop;
+    perform set_config('role', me::text, true);
+    update gt_packages set edit_window_days = 3 where id = pk;
+    perform set_config('role', 'authenticated', true);
 
     -- The admin writes at any date from the start (outside the contractor
     -- window) and on a done package; U1 moves Z1 on to S3.
@@ -888,6 +932,11 @@ begin
        '% P2 không được lớn hơn % P1'],
       ['1', format('select gt_set_item_pcts(%L, %L::jsonb, %L, null)', ip, format(pj, 80, 30, 40), today),
        '% P3 không được lớn hơn % P2'],
+      -- Entries in any order: R-PCT runs by step seq.
+      ['5', format('select gt_set_item_pcts(%L, %L::jsonb, %L, null)', ip,
+                   format('[{"step_id": "%s", "pct": 40}, {"step_id": "%s", "pct": 30}, {"step_id": "%s", "pct": 80}]',
+                          p3, p2, p1), today),
+       '% P3 không được lớn hơn % P2'],
       ['5', format('select gt_set_item_pcts(%L, %L::jsonb, %L, null)', ip,
                    format('[{"step_id": "%s", "pct": 80}, {"step_id": "%s", "pct": 30}]', p1, p2), today),
        'Thiếu % của bước «P3»'],
@@ -947,20 +996,26 @@ begin
     end loop;
 
     -- 42501 for every function: no caller, gs (member of the project),
-    -- viewer, storekeeper, and U2 (a contractor of C1 not given K).
+    -- viewer, storekeeper; U2 (a contractor of C1 not given K) on the two
+    -- writes (its undo of an event of K: 'Không tìm thấy lần cập nhật',
+    -- below); U1 once locked (AM-4), though still given K.
     calls := array[
       format('select gt_set_zone_steps(%L::uuid[], %L, %L, null)', array[z1], s1, today),
+      format('select gt_set_item_pcts(%L, %L::jsonb, %L, null)', ip, format(pj, 90, 30, 10), today)];
+    undo_calls := array[
       format('select gt_undo_zone_event(%s)', e3),
-      format('select gt_set_item_pcts(%L, %L::jsonb, %L, null)', ip, format(pj, 90, 30, 10), today),
       format('select gt_undo_pct_event(%s)', eb2)];
-    foreach who in array array[0, 2, 3, 4, 6] loop
+    perform set_config('role', me::text, true);
+    update profiles set active = false where id = u1;
+    perform set_config('role', 'authenticated', true);
+    foreach who in array array[0, 2, 3, 4, 6, 5] loop
       if who = 0 then
         perform set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
       else
         perform set_config('request.jwt.claims', json_build_object('sub', ids[who], 'role', 'authenticated')::text, true),
                 set_config('request.jwt.claim.sub', ids[who]::text, true);
       end if;
-      foreach v_call in array calls loop
+      foreach v_call in array calls || (case when who = 6 then '{}'::text[] else undo_calls end) loop
         st := null;
         msg := null;
         begin
@@ -970,10 +1025,14 @@ begin
           msg := sqlerrm;
         end;
         if st is distinct from '42501' or msg is distinct from no_right then
-          raise exception '0056: % as % gave % %', v_call, coalesce(roles[who] || who, 'no caller'), st, msg;
+          raise exception '0056: % as % gave % %', v_call,
+            coalesce(roles[who] || who || case when who = 5 then ' (locked)' else '' end, 'no caller'), st, msg;
         end if;
       end loop;
     end loop;
+    perform set_config('role', me::text, true);
+    update profiles set active = true where id = u1;
+    perform set_config('role', 'authenticated', true);
     perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true),
             set_config('request.jwt.claim.sub', admin_id::text, true);
     if (select count(*) from gt_zone_events where package_id in (pk, pkd)) <> 6
@@ -990,7 +1049,8 @@ begin
       ['1', format('select gt_undo_zone_event(%s)', e1), 'Chỉ hoàn tác được lần cập nhật gần nhất của zone'],
       ['5', format('select gt_undo_zone_event(%s)', e6), 'Chỉ hoàn tác được cập nhật trong 3 ngày gần nhất'],
       ['5', format('select gt_undo_zone_event(%s)', ed), 'Gói đã hoàn thành, chỉ admin được cập nhật tiến độ'],
-      ['5', 'select gt_undo_zone_event(-1)', 'Không tìm thấy lần cập nhật']];
+      ['5', 'select gt_undo_zone_event(-1)', 'Không tìm thấy lần cập nhật'],
+      ['6', format('select gt_undo_zone_event(%s)', e1), 'Không tìm thấy lần cập nhật']];
     foreach chk slice 1 in array checks loop
       perform set_config('request.jwt.claims',
                          json_build_object('sub', ids[chk[1]::int], 'role', 'authenticated')::text, true),
@@ -1045,12 +1105,47 @@ begin
        or (select count(*) from gt_zone_events where id in (e6, ed) and undone_by = admin_id) <> 2 then
       raise exception '0056: the admin could not undo outside the window or on a done package';
     end if;
-    -- The window's first day is inside it for the contractor.
+    -- The window's first day is inside it for the contractor, to write and
+    -- to undo; the day before it is outside (inclusive bound, checked below).
     perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true),
             set_config('request.jwt.claim.sub', u1::text, true);
     res := gt_set_zone_steps(array[z6], t1, today - 3, null);
     if (res ->> 'changed')::int <> 1 then
       raise exception '0056: the contractor could not write on the first day of the window (%)', res;
+    end if;
+    select max(id) into e6b from gt_zone_events where zone_id = z6;
+    perform gt_undo_zone_event(e6b);
+    if not exists (select 1 from gt_zone_states where zone_id = z6 and step_id is null)
+       or not exists (select 1 from gt_zone_events where id = e6b and undone_by = u1) then
+      raise exception '0056: the contractor could not undo an update of the first day of the window';
+    end if;
+    perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true),
+            set_config('request.jwt.claim.sub', admin_id::text, true);
+    res := gt_set_zone_steps(array[z6], t1, today - 4, null);
+    select max(id) into e6c from gt_zone_events where zone_id = z6;
+    -- A skipped zone does not hold the date back (controller ruling): Z3
+    -- (at S2, updated today) is skipped, Z1 (at S1 on today - 2) moves to
+    -- S2 on today - 1.
+    perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true),
+            set_config('request.jwt.claim.sub', u1::text, true);
+    res := gt_set_zone_steps(array[z3, z1], s2, today - 1, null);
+    if res - 'batch_id' is distinct from '{"changed": 1, "skipped": 1}'::jsonb
+       or not exists (select 1 from gt_zone_states where zone_id = z1 and step_id = s2 and work_date = today - 1)
+       or not exists (select 1 from gt_zone_states where zone_id = z3 and step_id = s2 and work_date = today) then
+      raise exception '0056: a skipped zone held the work date back (%)', res;
+    end if;
+    -- Back to not started: Z7 (never started, no state row) is skipped.
+    res := gt_set_zone_steps(array[z7, z1], null, today, null);
+    if res - 'batch_id' is distinct from '{"changed": 1, "skipped": 1}'::jsonb
+       or exists (select 1 from gt_zone_states where zone_id = z7)
+       or exists (select 1 from gt_zone_events where zone_id = z7)
+       or not exists (
+         select 1 from gt_zone_states where zone_id = z1 and step_id is null and work_date = today and note = '')
+       or not exists (
+         select 1 from gt_zone_events
+         where zone_id = z1 and undone_at is null and from_step_id = s2 and from_seq = 2 and to_step_id is null
+           and to_step_name is null and to_seq = 0 and work_date = today) then
+      raise exception '0056: a zone not started was not skipped by a not-started update (%)', res;
     end if;
     -- A zone whose state no longer matches its latest event.
     perform set_config('role', me::text, true);
@@ -1059,7 +1154,10 @@ begin
     checks := array[
       ['5', format('select gt_undo_zone_event(%s)', e3), 'Lần cập nhật này đã được hoàn tác'],
       ['1', format('select gt_undo_zone_event(%s)', e1), 'Lần cập nhật này đã được hoàn tác'],
-      ['5', format('select gt_undo_zone_event(%s)', e2), 'Zone đã thay đổi, tải lại rồi thử lại']];
+      ['5', format('select gt_undo_zone_event(%s)', e2), 'Zone đã thay đổi, tải lại rồi thử lại'],
+      ['5', format('select gt_undo_zone_event(%s)', e6c), 'Chỉ hoàn tác được cập nhật trong 3 ngày gần nhất'],
+      ['5', format('select gt_set_zone_steps(%L::uuid[], null, %L, null)', array[z1, z7], today),
+       'Không có thay đổi nào để lưu']];
     foreach chk slice 1 in array checks loop
       perform set_config('request.jwt.claims',
                          json_build_object('sub', ids[chk[1]::int], 'role', 'authenticated')::text, true),
@@ -1081,7 +1179,8 @@ begin
     checks := array[
       ['5', format('select gt_undo_pct_event(%s)', eb1), 'Chỉ hoàn tác được lần cập nhật gần nhất của hạng mục'],
       ['1', format('select gt_undo_pct_event(%s)', eb1), 'Chỉ hoàn tác được lần cập nhật gần nhất của hạng mục'],
-      ['5', 'select gt_undo_pct_event(-1)', 'Không tìm thấy lần cập nhật']];
+      ['5', 'select gt_undo_pct_event(-1)', 'Không tìm thấy lần cập nhật'],
+      ['6', format('select gt_undo_pct_event(%s)', eb1), 'Không tìm thấy lần cập nhật']];
     foreach chk slice 1 in array checks loop
       perform set_config('request.jwt.claims',
                          json_build_object('sub', ids[chk[1]::int], 'role', 'authenticated')::text, true),
@@ -1189,6 +1288,38 @@ begin
        or (select count(*) from gt_pct_events where id in (eb3, eq) and undone_by = admin_id) <> 2 then
       raise exception '0056: the admin could not undo outside the window or on a done package';
     end if;
+    -- Percent undo window, inclusive: a save of today - 3 is undone by the
+    -- contractor, one of today - 4 is not.
+    perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true),
+            set_config('request.jwt.claim.sub', u1::text, true);
+    res := gt_set_item_pcts(ip, format(pj, 10, 0, 0)::jsonb, today - 3, null);
+    select max(id) into eb4 from gt_pct_events where batch_id = (res ->> 'batch_id')::uuid;
+    perform gt_undo_pct_event(eb4);
+    if exists (select 1 from gt_pct_events where item_id = ip and undone_at is null) then
+      raise exception '0056: the contractor could not undo a save of the first day of the window';
+    end if;
+    perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true),
+            set_config('request.jwt.claim.sub', admin_id::text, true);
+    res := gt_set_item_pcts(ip, format(pj, 10, 0, 0)::jsonb, today - 4, null);
+    select max(id) into eb5 from gt_pct_events where batch_id = (res ->> 'batch_id')::uuid;
+    checks := array[
+      ['5', format('select gt_undo_pct_event(%s)', eb5), 'Chỉ hoàn tác được cập nhật trong 3 ngày gần nhất']];
+    foreach chk slice 1 in array checks loop
+      perform set_config('request.jwt.claims',
+                         json_build_object('sub', ids[chk[1]::int], 'role', 'authenticated')::text, true),
+              set_config('request.jwt.claim.sub', ids[chk[1]::int]::text, true);
+      st := null;
+      msg := null;
+      begin
+        execute chk[2];
+      exception when others then
+        st := sqlstate;
+        msg := sqlerrm;
+      end;
+      if st is distinct from 'P0001' or msg is distinct from chk[3] then
+        raise exception '0056: % as % gave % % (expected %)', chk[2], roles[chk[1]::int], st, msg, chk[3];
+      end if;
+    end loop;
 
     raise exception using errcode = 'GTPRB', message = '0056 probe rolled back';
   exception when sqlstate 'GTPRB' then
