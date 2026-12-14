@@ -10,6 +10,150 @@ own branch, verified against the development Supabase project, and deployed to
 production by the owner. **Database migrations are listed per release and must
 reach production before the app that needs them.**
 
+## [4.0.0] - 2026-12-14
+
+Linh's "Gói thầu" module, phase 1: the contractor packages of a project, each
+with one contractor, an item tree of up to four levels with weights, the steps
+of every leaf item, the package's own drawings with zones, and the progress the
+contractor records on them by zone or by percent, with its history, a
+dashboard and an Excel export. It replaces the daily report workbook
+(`DailyRP_…xlsx`) for progress; Kế hoạch, KPI, Nhân lực and Năng suất follow
+in 4.1.0, Sơn & vật tư in 4.2.0. A new role, **Nhà thầu** (contractor), sees
+its own packages and nothing else; the admin configures every package; the
+GS reads the packages of its projects, the Visitor and the Thủ kho read all of
+them. **Four database migrations, `0053` to `0056`, and a redeploy of the
+`admin-users` Edge Function.** Deploy in this order, each step safe for the
+app already deployed: `0053` → redeploy `admin-users` (it creates Nhà thầu
+accounts and refuses every role change to or from Nhà thầu) → `0054` →
+`0055` → `0056` → the app. The 4.0.0 app reads the `gt_` tables of `0054`
+and calls the functions of `0055` and `0056`, so it ships last.
+
+### Added
+
+- **Nhà thầu**, a fifth role. The admin creates its accounts (login and
+  password, no project) in Gói thầu › Nhà thầu & tài khoản, each tied to one
+  contractor company, and gives each account some of that company's
+  packages. It lands on `/goi-thau` — on its package when it has exactly one,
+  on the list when it has several, on "Chưa được giao gói thầu nào" when it
+  has none — and every other URL shows the 404. Its role never changes: an
+  account is made a Nhà thầu only by that create, and never becomes another
+  role.
+- **Gói thầu**, a menu item for the admin after Vật tư, a header link after
+  Vật tư for the GS and the Visitor, and a link under the Vật tư sections for
+  every Vật tư role. Its own shell at `/goi-thau`: a side menu from 768 px,
+  the package tabs as the bottom tab bar on a phone. Tiến độ opens first
+  for a Nhà thầu, Tổng quan for everyone else.
+- **Danh sách gói thầu**: Mã gói, Tên gói, Dự án, Nhà thầu, Bắt đầu, Kết
+  thúc, Trạng thái and Tiến độ (%), filters by project, contractor, status
+  and a search. The admin adds, edits and deletes a package; one with
+  progress is refused ("Gói đã có tiến độ, chuyển trạng thái Hoàn thành thay
+  vì xoá"). A Hoàn thành package is read-only for its contractor.
+- **Nhà thầu & tài khoản** (admin): contractors (add, rename, Ngưng hợp tác;
+  delete only without packages or accounts), their accounts (create, link,
+  unlink) and the packages of each account, also editable from the package.
+- **Cấu hình**: the package card with "Số ngày được sửa" (3 by default), the
+  item tree (STT 1, 1.1, 1.1.1…, weights in % with a pill on every sibling
+  group that does not add up to 100%, drag to reorder within siblings), each
+  leaf Theo zone or Theo %, its steps with weights that must add up to 100%
+  and a colour (Lớp 1, Lớp 2, Lớp 3, Lớp 4, Final at 25/15/35/15/10 by
+  default), the drawings (PDF page, PNG or JPG, stored as PNG; or copied with
+  their cells from a Sàn deck), "Sao chép cấu hình từ gói khác" for an empty
+  package, and the admin's "Nhật ký cấu hình". Read-only roles see no write
+  control.
+- **Drawing editor** (admin, desktop): the deck editor's canvas and tools
+  (bay detection, draw, merge, box select, undo/redo, zoom), zone codes Z1,
+  Z2… in reading order with rename and "Đặt mã theo thứ tự", "Gán hạng mục"
+  with zones coloured by item, per-item "Tổng m²" with "Chia theo diện tích
+  vẽ" and a typed m² per zone. A zone with progress cannot be merged,
+  reshaped or deleted; the editor lists the codes.
+- **Tiến độ** (Nhà thầu and admin write, others view): pick a drawing and an
+  item, zones filled with their current step colour, Theo % items as
+  left-to-right bands; tap a zone for its step, Ngày thi công and Ghi chú (a
+  decrease is allowed with a warning); "Chọn nhiều" updates many zones of one
+  item at once; a Theo % item takes a cumulative % per step, never more than
+  the step before. A Nhà thầu enters the last "Số ngày được sửa" days, the
+  admin any day from the package start; never a day before the latest
+  update. "Hoàn tác" undoes the latest update of a zone or item (a Nhà thầu
+  only inside its window).
+- **Lịch sử**: every update with its date, zone or item, step or % before and
+  after, m², who and when, the note and "Đã hoàn tác", filtered by item,
+  drawing, person and dates.
+- **Tổng quan**: key facts (Tiến độ gói, m² quy đổi, zones in progress and
+  done, end date and days left), the item tree with weights and progress, the
+  steps of each leaf cumulated, "Thông tin nhanh" for any work date, and the
+  drawings coloured by progress (a click opens Tiến độ).
+- **Xuất Excel** for every role that reads the package, the Nhà thầu
+  included: Tổng quan, Theo bước, Zone and Lịch sử sheets.
+
+### Changed
+
+What changes for the roles already in use:
+
+- **Nhân lực** lists Nhà thầu accounts after Thủ kho, with their own badge
+  and description and "Gói thầu được giao" in place of the projects. Their
+  role is shown read-only in Sửa; reset password, lock and delete work as for
+  every other account. The create form does not offer Nhà thầu. The
+  duplicate-name messages now read "GS/Visitor/Thủ kho/Nhà thầu".
+- **The employee list** (`employees`) is closed to Nhà thầu accounts, locked
+  ones included; every other role reads the same rows as before.
+- **Links to Gói thầu** in the admin side menu (AdminLayout), the field
+  header (FieldHeader, GS and Visitor) and the Vật tư shell (side menu and
+  "Thêm"). Nothing else on those screens moves.
+- **Deleting a project** that has a package is refused: "Dự án đã có gói
+  thầu nên không xoá được. Xoá các gói thầu của dự án ở mục Gói thầu trước."
+- **Shared components** gain optional properties for Gói thầu; left out,
+  each renders exactly as in 3.0.0: StageRollupCard (title, a header slot,
+  the ring's area caption), CellStageModal (notes loader, effort off, extra
+  fields, wording, current text, decrease check), DeckTodayCard (hours, title,
+  a header slot), DrawingCanvas (progress bands per cell). The deck editor's
+  mesh edits, shortcuts and legend moved to shared modules with the same
+  behaviour.
+
+### Security
+
+- A Nhà thầu reads nothing outside Gói thầu. In the database the employee
+  list and `coworker_names()` refuse any Nhà thầu account (locked ones too),
+  and a trigger refuses it a project or work membership, so the paint,
+  Piping and Vật tư policies (membership or an explicit role list) give it
+  nothing; in the app every route but `/goi-thau` refuses it.
+- No role change to or from Nhà thầu, refused twice: by `admin-users` and by
+  a trigger on `profiles` (whoever writes, the service role included).
+- Gói thầu rows are read per package through `gt_my_packages()`, for active
+  accounts only: a locked Nhà thầu with a live session reads nothing. Every
+  write goes through a security definer function (configuration: the admin;
+  progress and undo: the admin or a Nhà thầu given that package); no client
+  holds a write grant on a `gt_` table, and `anon` holds nothing.
+- The private bucket `goithau` serves a drawing to the readers of its package
+  and takes writes from the admin only.
+- `anon` reading `employees` now gets 42501 (permission denied for function
+  `is_contractor_account`) where it got 0 rows: it reads nothing either way.
+
+### Database
+
+- `0053_contractor_role.sql` — the `contractor` role, `is_contractor()`
+  (active) and `is_contractor_account()` (any), the 0037/0043 name rule
+  widened to it, `employees_read` and `coworker_names()` closed to it, the
+  membership and role-lock triggers.
+- `0054_goithau_schema.sql` — the thirteen `gt_` tables, `gt_my_packages()`,
+  `gt_can_read()`, `gt_is_progress_writer()`, stamp, audit and shape
+  triggers, the view `gt_packages_v`, RLS, the private storage bucket
+  `goithau`.
+- `0055_goithau_config_rpcs.sql` — the 18 admin configuration functions.
+- `0056_goithau_progress_rpcs.sql` — the 4 progress functions (zone steps,
+  percent, two undos) for the admin or a Nhà thầu of the package.
+
+### Operational
+
+Deploy order above. `admin-users` must be redeployed after `0053` and before
+`0054`: Gói thầu › Nhà thầu creates the accounts through it, and before
+`0053` the new function's create fails on the role check (23514). Every
+migration ends in a self-verifying block with rolled-back probes that
+impersonate callers. `supabase/verify_schema.sql` widens rows 46 and 47 to
+the contractor and gains rows 52–56 for `0053`–`0056` (isolation, `gt_` RLS,
+predicates, the `goithau` bucket, pinned functions with their grants);
+`supabase/queries/nhan_luc_duplicates.sql` lists Nhà thầu accounts and
+`supabase/scripts/purge_user.sql` explains what it keeps of one.
+
 ## [3.0.0] - 2026-12-05
 
 Linh's "Quản lý vật tư" module: the materials of the workshop, from the budget
