@@ -60,6 +60,57 @@ async function readPackage(packageId: string, prev: ReadonlyMap<string, Signed>)
   return { data, urls, signed }
 }
 
+/** The kept URLs when they are this package's, none otherwise. */
+const signedOf = (kept: { id: string; signed: ReadonlyMap<string, Signed> } | null, packageId: string) =>
+  (kept?.id === packageId ? kept.signed : new Map<string, Signed>())
+
+/**
+ * The package's read (or why it failed), kept with the package it is for so
+ * another package's rows never show for a frame, and `reload()`. Only the
+ * latest read (the first one or a reload) lands; an earlier one that answers
+ * late is dropped. The signed URLs of the read on screen seed the next one.
+ */
+function usePackageRead(packageId: string, valid: boolean) {
+  const { message } = App.useApp()
+  const [read, setRead] = useState<{ id: string; loaded: Loaded | null; error: string | null } | null>(null)
+  const seqRef = useRef(0)
+  const signedRef = useRef<{ id: string; signed: ReadonlyMap<string, Signed> } | null>(null)
+  useEffect(() => {
+    if (!valid) return
+    let live = true
+    const seq = ++seqRef.current
+    readPackage(packageId, signedOf(signedRef.current, packageId)).then(
+      (next) => {
+        if (!live || seq !== seqRef.current) return
+        signedRef.current = { id: packageId, signed: next.signed }
+        setRead({ id: packageId, loaded: next, error: null })
+      },
+      (e: unknown) => {
+        if (live && seq === seqRef.current) setRead({ id: packageId, loaded: null, error: (e as Error).message })
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [valid, packageId])
+
+  /** For a page that has just written: its pages stay up, a failed refresh is said, not hidden. */
+  const reload = useCallback(async () => {
+    const seq = ++seqRef.current
+    try {
+      const next = await readPackage(packageId, signedOf(signedRef.current, packageId))
+      // Dropped when a later read has started meanwhile (another reload, or another package).
+      if (seq !== seqRef.current) return
+      signedRef.current = { id: packageId, signed: next.signed }
+      setRead({ id: packageId, loaded: next, error: null })
+    } catch (e) {
+      if (seq === seqRef.current) message.error((e as Error).message)
+    }
+  }, [packageId, message])
+
+  return { read: read?.id === packageId ? read : null, reload }
+}
+
 /**
  * `/goi-thau/:packageId` (contract §6.1): reads the package once for all its
  * pages and hands it down (GtPackageContext). A package that does not exist
@@ -68,52 +119,11 @@ async function readPackage(packageId: string, prev: ReadonlyMap<string, Signed>)
  * the rows in when they arrive.
  */
 export function PackageDataProvider() {
-  const { message } = App.useApp()
   const { packageId = '' } = useParams()
   const valid = UUID.test(packageId)
-  // Each read is kept with the package it is for, so another package's rows never show for a frame.
-  const [read, setRead] = useState<{ id: string; loaded: Loaded | null; error: string | null } | null>(null)
-  const mine = read?.id === packageId ? read : null
+  const { read: mine, reload } = usePackageRead(packageId, valid)
   const loaded = mine?.loaded ?? null
   const error = mine?.error ?? null
-  // Only the latest read (the first one or a reload) applies its answer; an earlier one that answers late is dropped.
-  const seqRef = useRef(0)
-  // The signed URLs of the read on screen, kept for the next read of the same package.
-  const signedRef = useRef<{ id: string; signed: ReadonlyMap<string, Signed> } | null>(null)
-  const signedOf = useCallback(
-    (id: string) => (signedRef.current?.id === id ? signedRef.current.signed : new Map<string, Signed>()),
-    [],
-  )
-  const apply = useCallback((id: string, next: Loaded) => {
-    signedRef.current = { id, signed: next.signed }
-    setRead({ id, loaded: next, error: null })
-  }, [])
-  useEffect(() => {
-    if (!valid) return
-    let live = true
-    const seq = ++seqRef.current
-    readPackage(packageId, signedOf(packageId)).then(
-      (next) => { if (live && seq === seqRef.current) apply(packageId, next) },
-      (e: unknown) => {
-        if (live && seq === seqRef.current) setRead({ id: packageId, loaded: null, error: (e as Error).message })
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [valid, packageId, signedOf, apply])
-
-  /** For a page that has just written: its pages stay up, a failed refresh is said, not hidden. */
-  const reload = useCallback(async () => {
-    const seq = ++seqRef.current
-    try {
-      const next = await readPackage(packageId, signedOf(packageId))
-      // Dropped when a later read has started meanwhile (another reload, or another package).
-      if (seq === seqRef.current) apply(packageId, next)
-    } catch (e) {
-      if (seq === seqRef.current) message.error((e as Error).message)
-    }
-  }, [packageId, message, signedOf, apply])
 
   const value = useMemo<GtPackageContextValue | null>(() => {
     if (loaded === null) return null
