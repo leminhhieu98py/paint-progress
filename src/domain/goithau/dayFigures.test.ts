@@ -26,6 +26,26 @@ describe('zoneDayFigures (GT-CALC-5)', () => {
     expect([...zoneDayFigures(truss, trussSteps, areas, '2026-12-12').values()]).toEqual([0, 0, 0, 0, 0])
   })
 
+  it('resolves from/to through the step ids against the CURRENT steps (AM-11)', () => {
+    // Lớp 3 had no progress and was deleted after the events: 0055 renumbers
+    // the rest 1..4, so the snapshots 2→4 and 4→5 no longer name current seqs.
+    const current = structSteps
+      .filter((s) => s.id !== 'st-s3')
+      .map((s, i) => ({ ...s, seq: i + 1 }))
+    const ev = (id: number, from: string, to: string, fromSeq: number, toSeq: number) => ({
+      ...structEvents[0], id, zoneId: 'z-s2', fromStepId: from, toStepId: to, fromSeq, toSeq, workDate: '2026-12-20',
+    })
+    const up = zoneDayFigures([ev(20, 'st-s2', 'st-s4', 2, 4)], current, areas, '2026-12-20')
+    expect([...up.entries()]).toEqual([['st-s1', 0], ['st-s2', 0], ['st-s4', 200], ['st-s5', 0]])
+    const last = zoneDayFigures([ev(21, 'st-s4', 'st-s5', 4, 5)], current, areas, '2026-12-20')
+    expect([...last.entries()]).toEqual([['st-s1', 0], ['st-s2', 0], ['st-s4', 0], ['st-s5', 200]])
+  })
+
+  it('falls back to the snapshot seq for a null (not started) or unknown step id', () => {
+    const ev = { ...structEvents[0], zoneId: 'z-s2', fromStepId: null, toStepId: 'st-gone', fromSeq: 0, toSeq: 2, workDate: '2026-12-20' }
+    expect([...zoneDayFigures([ev], structSteps, areas, '2026-12-20').values()]).toEqual([200, 200, 0, 0, 0])
+  })
+
   it('uses the current zone area, not the snapshot (CR-14)', () => {
     const resized = new Map(areas).set('z-s2', 250)
     expect(zoneDayFigures(structEvents, structSteps, resized, '2026-12-11').get('st-s2')).toBe(250)

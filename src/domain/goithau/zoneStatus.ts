@@ -9,9 +9,13 @@ export function zoneStatusOf(stepSeq: number, stepCount: number): GtZoneStatus {
 }
 
 /**
- * The two zone counts of Tổng quan. Only assigned zones count; a zone of a
- * percent item has no state row (its progress is the item's %), so it reads
- * as not started and is not counted either -- Linh counts no "not started".
+ * The two zone counts of Tổng quan. Only assigned zones with a current step
+ * count -- Linh counts no "not started".
+ *
+ * A zone of a percent item is not filtered out here: it never has a state
+ * row, which the server guarantees (gt_set_zone_steps refuses a percent item,
+ * and an item's mode is locked once it has progress), so it reads as not
+ * started. Its progress is the item's %, not a zone status.
  */
 export function zoneStatusCounts(
   zones: GtZone[],

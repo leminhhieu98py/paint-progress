@@ -70,6 +70,11 @@ export function percentLeafProgress(item: GtItem, steps: GtStep[], pcts: Record<
  * percent item would have: computeDeckProgress and buildStageSlices over them
  * give the figures of `percentLeafProgress`, and the same partition is the
  * band of each step (GT-VIEW-3). Empty parts are left out.
+ *
+ * The equality with `percentLeafProgress` holds only for an area > 0: at area
+ * 0 there are no cells and computeDeckProgress reads 0, while the percent
+ * progress (Σ wᵢ·pctᵢ/100) does not depend on the area -- use
+ * `percentLeafProgress` for the figures, these cells for slices and bands.
  */
 export function percentPseudoCells(
   itemId: string,
@@ -122,7 +127,12 @@ function indexOf(data: GtProgressInputs): InputIndex {
   return index
 }
 
-/** The progress of one leaf from the package's rows (a leaf without a mode -- never stored -- reads as zones). */
+/**
+ * The progress of one leaf from the package's rows (a leaf without a mode --
+ * never stored -- reads as zones). `data` must be treated as immutable: its
+ * index is cached per object (WeakMap), so rows pushed into the same object
+ * later are not seen. Pass a new object after a reload or a write.
+ */
 export function leafProgressOf(node: GtItemNode, data: GtProgressInputs): LeafProgress {
   const index = indexOf(data)
   const { item } = node
@@ -158,7 +168,10 @@ export function convertedM2(leaves: Iterable<LeafProgress>): number {
   return sum
 }
 
-/** Every package's progress for the list screen; a package without items is absent. */
+/**
+ * Every package's progress for the list screen; a package without items is
+ * absent. `inputs` must be treated as immutable (see `leafProgressOf`).
+ */
 export function packageProgressById(inputs: GtProgressInputs): Map<string, number> {
   const itemsByPackage = new Map<string, GtItem[]>()
   for (const item of inputs.items) push(itemsByPackage, item.packageId, item)

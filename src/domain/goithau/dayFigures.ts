@@ -15,6 +15,11 @@ import type { DayKey, GtPackageData, GtPctEvent, GtStep, GtZoneEvent } from './t
  * area to every step in (from, to] and takes it off every step in (to, from].
  * `events` and `steps` are one item's. Every step is in the map, 0 when
  * nothing happened on it.
+ *
+ * `from` and `to` are the CURRENT seqs of the event's step ids (AM-11): a
+ * step without progress can be deleted after the event and the rest are
+ * renumbered, so the event's from_seq/to_seq snapshots may name other steps
+ * by now. The snapshot is used only for a null (not started, 0) or unknown id.
  */
 export function zoneDayFigures(
   events: GtZoneEvent[],
@@ -23,13 +28,17 @@ export function zoneDayFigures(
   day: DayKey,
 ): Map<string, number> {
   const ordered = [...steps].sort((a, b) => a.seq - b.seq)
+  const seqById = new Map(ordered.map((s) => [s.id, s.seq]))
+  const seqOf = (id: string | null, snapshot: number): number => (id === null ? snapshot : (seqById.get(id) ?? snapshot))
   const out = new Map<string, number>(ordered.map((s) => [s.id, 0]))
   for (const e of events) {
     if (e.undoneAt !== null || e.workDate !== day) continue
     const area = zoneArea.get(e.zoneId) ?? 0
+    const from = seqOf(e.fromStepId, e.fromSeq)
+    const to = seqOf(e.toStepId, e.toSeq)
     for (const s of ordered) {
-      if (e.fromSeq < s.seq && s.seq <= e.toSeq) out.set(s.id, (out.get(s.id) ?? 0) + area)
-      else if (e.toSeq < s.seq && s.seq <= e.fromSeq) out.set(s.id, (out.get(s.id) ?? 0) - area)
+      if (from < s.seq && s.seq <= to) out.set(s.id, (out.get(s.id) ?? 0) + area)
+      else if (to < s.seq && s.seq <= from) out.set(s.id, (out.get(s.id) ?? 0) - area)
     }
   }
   return out

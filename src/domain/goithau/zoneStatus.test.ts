@@ -14,9 +14,17 @@ describe('zoneStatusOf (GT-CALC-7)', () => {
 })
 
 describe('zoneStatusCounts', () => {
-  it('counts assigned zones of zones-mode items, skipping unassigned, percent and not-started zones', () => {
-    // S1 done; S2, S3, T1 in progress; S4, T2 not started; F1 percent; U1 unassigned.
+  it('counts the assigned zones by their state; not-started zones are not counted', () => {
+    // S1 done; S2, S3, T1 in progress; S4 (no row) and T2 (row back to null) not started; U1 unassigned.
     expect(zoneStatusCounts(DAILY_RP.zones, DAILY_RP.states, DAILY_RP.steps)).toEqual({ inProgress: 3, done: 1 })
+  })
+
+  it('reads a zone of a percent item as not started: it has no state row (server guarantee)', () => {
+    // gt_set_zone_steps refuses a percent item and a mode is locked once it
+    // has progress, so F1 can never carry a step; the count relies on that.
+    expect(DAILY_RP.states.some((s) => s.zoneId === 'z-f1')).toBe(false)
+    const withoutF1 = DAILY_RP.zones.filter((z) => z.id !== 'z-f1')
+    expect(zoneStatusCounts(withoutF1, DAILY_RP.states, DAILY_RP.steps)).toEqual({ inProgress: 3, done: 1 })
   })
 
   it('skips an unassigned zone even with a state row', () => {
