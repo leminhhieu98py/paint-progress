@@ -91,6 +91,15 @@ describe('AdminLayout', () => {
     expect(screen.getByRole('menuitem', { name: /Vật tư/ })).not.toHaveClass('ant-menu-item-selected')
   })
 
+  // R-NAV: Gói thầu is its own shell too; the admin reaches it from here, after Vật tư.
+  it('leads to Gói thầu right after Vật tư, at /goi-thau, never marked as the open destination here', () => {
+    renderAt('/admin/projects')
+    const labels = screen.getAllByRole('menuitem').map((i) => i.textContent)
+    expect(labels.indexOf('Gói thầu')).toBe(labels.indexOf('Vật tư') + 1)
+    expect(screen.getByRole('link', { name: 'Gói thầu' })).toHaveAttribute('href', '/goi-thau')
+    expect(screen.getByRole('menuitem', { name: /Gói thầu/ })).not.toHaveClass('ant-menu-item-selected')
+  })
+
   it('marks Piping as the open destination on its own route', () => {
     renderAt('/admin/piping')
     expect(screen.getByText('nội dung Piping')).toBeInTheDocument()

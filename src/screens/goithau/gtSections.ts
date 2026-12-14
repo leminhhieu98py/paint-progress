@@ -1,0 +1,106 @@
+import {
+  ContainerOutlined, DashboardOutlined, EditOutlined, HistoryOutlined, SettingOutlined, TeamOutlined,
+} from '@ant-design/icons'
+import type { ComponentType } from 'react'
+import type { Role } from '../../auth/AuthProvider'
+import { roleHome } from '../../auth/roleHome'
+import { APP_BASE_PATH } from '../../config'
+
+/**
+ * The sections of the Gói thầu shell (GT-NAV-2): `path` is the route suffix
+ * under `/goi-thau` ('' for the package list). A package's own pages belong
+ * to the list's section: they are opened from it.
+ */
+export interface GtSection {
+  key: 'packages' | 'contractors'
+  path: '' | 'nha-thau'
+  label: string
+  icon: ComponentType
+  adminOnly?: boolean
+}
+
+export const GT_SECTIONS: readonly GtSection[] = [
+  { key: 'packages', path: '', label: 'Gói thầu', icon: ContainerOutlined },
+  { key: 'contractors', path: 'nha-thau', label: 'Nhà thầu', icon: TeamOutlined, adminOnly: true },
+]
+
+/** The sections a role sees: Nhà thầu is the admin's alone. */
+export function gtSectionsFor(role: Role): GtSection[] {
+  return GT_SECTIONS.filter((s) => !s.adminOnly || role === 'admin')
+}
+
+/** One tab of a package page (GT-NAV-2), `path` the segment after `/goi-thau/<id>`. */
+export interface GtTab {
+  key: string
+  path: string
+  label: string
+  icon: ComponentType
+}
+
+export const GT_TABS: readonly GtTab[] = [
+  { key: 'overview', path: 'tong-quan', label: 'Tổng quan', icon: DashboardOutlined },
+  { key: 'progress', path: 'tien-do', label: 'Tiến độ', icon: EditOutlined },
+  { key: 'history', path: 'lich-su', label: 'Lịch sử', icon: HistoryOutlined },
+  { key: 'config', path: 'cau-hinh', label: 'Cấu hình', icon: SettingOutlined },
+]
+
+/** The tab a package opens on (GT-NAV-4): Tiến độ for the contractor who updates it, Tổng quan for everyone else. */
+export function gtDefaultTab(role: Role): string {
+  return role === 'contractor' ? 'tien-do' : 'tong-quan'
+}
+
+/** The phone's bottom bar (GT-NAV-4): at most four tabs, the rest behind "Thêm" (`'more'`) -- none in P1. */
+export function gtPhoneTabs(tabs: readonly GtTab[]): Array<GtTab | 'more'> {
+  return tabs.length > 4 ? [...tabs.slice(0, 4), 'more'] : [...tabs]
+}
+
+const SHELL_PATH = /^\/goi-thau(?:\/([^/]*))?(?:\/([^/]*))?(?:\/.*)?$/
+
+/** The segments after `/goi-thau`, or undefined off the shell. */
+function segmentsOf(pathname: string): { first: string; second: string | undefined } | undefined {
+  if (!pathname.startsWith(APP_BASE_PATH)) return undefined
+  const match = SHELL_PATH.exec(pathname.slice(APP_BASE_PATH.length))
+  if (!match) return undefined
+  return { first: match[1] ?? '', second: match[2] }
+}
+
+/** The section of the page on screen; a package's pages are the list's. Undefined off the shell. */
+export function gtSectionOf(pathname: string): GtSection | undefined {
+  const s = segmentsOf(pathname)
+  if (!s) return undefined
+  return GT_SECTIONS.find((x) => x.path === s.first) ?? GT_SECTIONS[0]
+}
+
+/** The package whose page is on screen (`/goi-thau/<id>/…`); undefined on the list and on Nhà thầu. */
+export function gtPackageIdOf(pathname: string): string | undefined {
+  const s = segmentsOf(pathname)
+  if (!s || s.first === '' || GT_SECTIONS.some((x) => x.path === s.first)) return undefined
+  return s.first
+}
+
+/** The tab of a package page on screen (`/goi-thau/<id>/<tab>`, the drawing editor under Cấu hình). */
+export function gtTabOf(pathname: string): GtTab | undefined {
+  if (gtPackageIdOf(pathname) === undefined) return undefined
+  const second = segmentsOf(pathname)?.second
+  return GT_TABS.find((t) => t.path === second)
+}
+
+/**
+ * The way back out of Gói thầu (R-NAV): the admin's Quản trị, a GS's or
+ * viewer's field home, the Thủ kho's Vật tư; the contractor lives here.
+ */
+export function gtBackLink(role: Role): { label: string; to: string } | null {
+  if (role === 'admin') return { label: 'Quản trị', to: `${APP_BASE_PATH}/admin/projects` }
+  if (role === 'gs' || role === 'viewer') return { label: 'Dự án', to: roleHome(role) }
+  if (role === 'storekeeper') return { label: 'Vật tư', to: `${APP_BASE_PATH}/vat-tu` }
+  return null
+}
+
+/**
+ * A contractor whose list is one package (GT-NAV-3): it lands on it and is
+ * offered no way back to the list. While the count is unknown it counts as
+ * one, so no link shows that then goes away.
+ */
+export function gtSinglePackage(role: Role, packageCount: number | null): boolean {
+  return role === 'contractor' && (packageCount === null || packageCount === 1)
+}

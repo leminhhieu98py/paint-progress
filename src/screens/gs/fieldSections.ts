@@ -26,6 +26,9 @@ export const PIPING_SECTION = FIELD_SECTIONS[3]
  */
 export const VATTU_LINK = { label: 'Vật tư', to: '/vat-tu' } as const
 
+/** The way to Gói thầu (R-NAV), after Vật tư: company-wide likewise, never a page of the project. */
+export const GOITHAU_LINK = { label: 'Gói thầu', to: '/goi-thau' } as const
+
 export type FieldSection = (typeof FIELD_SECTIONS)[number]
 
 /**

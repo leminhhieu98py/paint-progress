@@ -4,6 +4,7 @@ import {
   DeleteOutlined, DownloadOutlined, EditOutlined, ExpandOutlined, EyeInvisibleOutlined, EyeOutlined, LockOutlined,
   MessageOutlined, MinusOutlined, PieChartOutlined, PlusOutlined, RollbackOutlined, SaveOutlined,
   TableOutlined, ThunderboltOutlined, UndoOutlined, UnlockOutlined,
+  DisconnectOutlined, LinkOutlined, TagsOutlined,
 } from '@ant-design/icons'
 import type { ComponentType } from 'react'
 
@@ -39,6 +40,9 @@ export const ACTION_ICONS = {
   notes: MessageOutlined, // Ghi chú (n)
   mergeZone: MergeCellsOutlined, // Gộp thành zone (n)
   template: DownloadOutlined, // Tải file mẫu (Piping imports)
+  assign: TagsOutlined, // Giao gói thầu (Gói thầu)
+  link: LinkOutlined, // Gắn nhà thầu
+  unlink: DisconnectOutlined, // Gỡ khỏi nhà thầu
 } satisfies Record<string, ComponentType>
 
 export type ActionVerb = keyof typeof ACTION_ICONS

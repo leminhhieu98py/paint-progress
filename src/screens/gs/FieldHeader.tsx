@@ -1,4 +1,6 @@
-import { AimOutlined, AppstoreOutlined, InboxOutlined, LineChartOutlined, NodeIndexOutlined } from '@ant-design/icons'
+import {
+  AimOutlined, AppstoreOutlined, ContainerOutlined, InboxOutlined, LineChartOutlined, NodeIndexOutlined,
+} from '@ant-design/icons'
 import { Layout } from 'antd'
 import type { CSSProperties } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -7,8 +9,8 @@ import { fieldType, palette, space, type } from '../../theme'
 import { usePipingEnabled } from '../piping/pipingEnabled'
 import { FieldAccountTrigger } from './FieldAccountTrigger'
 import {
-  FIELD_SAFE_AREA_BOTTOM, FIELD_SECTIONS, FIELD_TAB_BAR_SPACE, PIPING_SECTION, VATTU_LINK, fieldSectionOf, useFieldPhone,
-  type FieldSection,
+  FIELD_SAFE_AREA_BOTTOM, FIELD_SECTIONS, FIELD_TAB_BAR_SPACE, GOITHAU_LINK, PIPING_SECTION, VATTU_LINK, fieldSectionOf,
+  useFieldPhone, type FieldSection,
 } from './fieldSections'
 
 /** One fixed height on all three routes: a 48px field control and 8px either side. */
@@ -39,9 +41,9 @@ const ellipsis: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', text
  * confirm as before. The project is not here: it is the first control of each
  * page's filter bar (GS-07).
  *
- * After the tabs, a link out to Vật tư (VT-NAV-4), company-wide and never
- * the page on screen here; a link only, so the header's import graph stays
- * what it was.
+ * After the tabs, links out to Vật tư (VT-NAV-4) and Gói thầu (R-NAV),
+ * company-wide and never the page on screen here; links only, so the
+ * header's import graph stays what it was.
  *
  * On a phone (< 768) the top bar holds the page's name and the trigger,
  * folded to the avatar and named for who is signed in (the name, the login
@@ -99,6 +101,10 @@ export function FieldHeader({ projectId }: { projectId: string }) {
     <Link key={VATTU_LINK.label} to={`${APP_BASE_PATH}${VATTU_LINK.to}`} style={tabStyle(false)}>
       {phone && <InboxOutlined aria-hidden style={{ fontSize: 20 }} />}
       {VATTU_LINK.label}
+    </Link>,
+    <Link key={GOITHAU_LINK.label} to={`${APP_BASE_PATH}${GOITHAU_LINK.to}`} style={tabStyle(false)}>
+      {phone && <ContainerOutlined aria-hidden style={{ fontSize: 20 }} />}
+      {GOITHAU_LINK.label}
     </Link>,
   ]
 
