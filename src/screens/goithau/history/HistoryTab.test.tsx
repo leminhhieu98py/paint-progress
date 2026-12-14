@@ -68,7 +68,7 @@ describe('HistoryTab (contract §6.8, GT-UPD-8)', () => {
     expect(row.getByText('Lớp 1 → Lớp 3')).toBeInTheDocument()
     expect(row.getByText('200,00')).toBeInTheDocument()
     expect(row.getByText('Thợ TPP')).toBeInTheDocument()
-    expect(row.getByText('11/12/2026 10:00')).toBeInTheDocument()
+    expect(row.getByText('10:00 11/12/2026')).toBeInTheDocument()
     expect(row.getByText('Xong lớp 3')).toBeInTheDocument()
     expect(rowWith('S1 · 1.1.1 Structure').getByText('Chưa bắt đầu → Final')).toBeInTheDocument()
   })

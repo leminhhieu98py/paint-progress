@@ -16,7 +16,7 @@ import { NOT_STARTED_LABEL, historyRows, type GtHistoryRow } from '../../../doma
 import { flattenTree, itemLabel } from '../../../domain/goithau/tree'
 import type { DayKey, GtPctEvent, GtZoneEvent } from '../../../domain/goithau/types'
 import { undoPctEvent, undoZoneEvent } from '../../../lib/goithauApi/progress'
-import { MISSING, formatAreaM2 } from '../../../lib/format'
+import { MISSING, formatAreaM2, formatDateTimeVN } from '../../../lib/format'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { useGtPackage } from '../package/usePackageData'
@@ -24,15 +24,6 @@ import { latestLive } from '../progress/latestLive'
 import { useGtCan } from '../useGtCan'
 
 const ALL = '__all__'
-
-/** A moment as Vietnam reads it (UTC+7, no daylight saving): "dd/mm/yyyy HH:mm". */
-function formatMoment(iso: string): string {
-  const t = Date.parse(iso)
-  if (Number.isNaN(t)) return MISSING
-  const d = new Date(t + 7 * 3600_000)
-  const two = (n: number) => String(n).padStart(2, '0')
-  return `${two(d.getUTCDate())}/${two(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`
-}
 
 interface Row extends GtHistoryRow {
   undo: { title: string; run: () => Promise<void> } | null
@@ -138,7 +129,7 @@ export function HistoryTab() {
     { title: 'Thay đổi', key: 'change', render: (_v, r) => r.change },
     { title: 'Diện tích (m²)', key: 'area', align: 'center', render: (_v, r) => formatAreaM2(r.areaM2) },
     { title: 'Người cập nhật', key: 'who', render: (_v, r) => r.who ?? MISSING },
-    { title: 'Thời điểm', key: 'at', align: 'center', render: (_v, r) => formatMoment(r.createdAt) },
+    { title: 'Thời điểm', key: 'at', align: 'center', render: (_v, r) => formatDateTimeVN(r.createdAt) },
     { title: 'Ghi chú', key: 'note', render: (_v, r) => (r.note === '' ? MISSING : r.note) },
     {
       title: 'Trạng thái',
