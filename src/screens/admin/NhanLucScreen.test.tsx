@@ -1850,4 +1850,18 @@ describe('NhanLucScreen — a Nhà thầu (GT-ROLE-7, R-ROLECHG)', () => {
     dialog = await dialogOf('Ẩn tài khoản nt1?')
     expect(within(dialog).getByText('Gói thầu được giao')).toBeInTheDocument()
   })
+
+  it.each([
+    ['a locked Nhà thầu', account({ id: 'u6', username: 'nt1', fullName: 'Thầu Một', role: 'contractor', active: false }), 'Thầu Một',
+      'Mở khoá · đăng nhập lại được, gói thầu giữ nguyên'],
+    ['a locked GS', account({ id: 'u7', username: 'gs1', fullName: 'GS Một', active: false }), 'GS Một',
+      'Mở khoá · đăng nhập lại được, dự án giữ nguyên'],
+  ])('says what %s keeps on Mở khoá', async (_who, user, name, tooltip) => {
+    listGsUsers.mockResolvedValue([user])
+    renderScreen()
+    await screen.findByText(name)
+    const unlock = within(rowOf(name)).getByRole('button', { name: 'Mở khoá' })
+    await userEvent.hover(unlock.parentElement as HTMLElement)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(tooltip)
+  })
 })

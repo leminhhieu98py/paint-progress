@@ -316,7 +316,10 @@ export function NhanLucScreen() {
           <IconAction
             verb="unlock"
             label="Mở khoá"
-            tooltip="Mở khoá · đăng nhập lại được, dự án giữ nguyên"
+            // A Nhà thầu keeps its packages, not projects (GT-ROLE-7).
+            tooltip={user.role === 'contractor'
+              ? 'Mở khoá · đăng nhập lại được, gói thầu giữ nguyên'
+              : 'Mở khoá · đăng nhập lại được, dự án giữ nguyên'}
             onClick={() =>
               void run(async () => {
                 await reactivateUser(user.id)

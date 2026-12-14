@@ -82,13 +82,13 @@ describe('names', () => {
   })
 
   it('says which list holds a refused name', () => {
-    expect(duplicateNameMessage({ code: 'PPDUP', details: 'account' }, 'A')).toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "A".')
+    expect(duplicateNameMessage({ code: 'PPDUP', details: 'account' }, 'A')).toBe('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "A".')
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'employee' }, 'A')).toBe('Đã có nhân viên tên "A".')
   })
 
   it('says when the holder of the name is hidden or retired', () => {
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'hidden_account' }, 'A'))
-      .toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "A" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
+      .toBe('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "A" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'retired_employee' }, 'A'))
       .toBe('Đã có nhân viên tên "A" (đã nghỉ; chọn Trạng thái «Đã nghỉ» để thấy).')
   })

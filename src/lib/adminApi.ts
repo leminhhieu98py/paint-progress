@@ -38,6 +38,9 @@ type Action =
   | 'create' | 'reveal' | 'set-password' | 'deactivate'
   | 'reactivate' | 'rename' | 'hide' | 'unhide' | 'change_role'
 
+/** admin-users' refusal of a role change to or from Nhà thầu, as the admin reads it (R-ROLECHG). */
+export const CONTRACTOR_ROLE_LOCKED_TEXT = 'Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.'
+
 /**
  * admin-users' English refusals, as the admin reads them (M2). The Edge
  * Function is not redeployed for this, so the client says them in Vietnamese.
@@ -52,8 +55,7 @@ const SERVER_MESSAGES: Record<string, string> = {
   // the window between the Edge Function redeploy and the app deploy.
   'This action is only available for GS, viewer, storekeeper and contractor accounts':
     'Thao tác này chỉ dành cho tài khoản GS, Visitor, Thủ kho và Nhà thầu.',
-  'Contractor accounts are created in Goi thau and their role cannot be changed':
-    'Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.',
+  'Contractor accounts are created in Goi thau and their role cannot be changed': CONTRACTOR_ROLE_LOCKED_TEXT,
   'role must be gs, viewer, storekeeper or contractor': 'Phân quyền không hợp lệ.',
   'No such account': 'Không tìm thấy tài khoản này.',
   'Could not read the target account': 'Không đọc được tài khoản này.',

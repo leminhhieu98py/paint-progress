@@ -1,12 +1,9 @@
 import type { ConsequenceIcon, ConsequenceItem, ConsequenceTone } from '../../components/ConsequenceModal'
-import type { changeRole, StaffRole } from '../../lib/adminApi'
+import { CONTRACTOR_ROLE_LOCKED_TEXT, type changeRole, type StaffRole } from '../../lib/adminApi'
 import { ROLE_LABEL, parkedAccountFor, type StaffRow } from './nhanLuc'
 import type { ProjectOption } from './nhanLucForm'
 
 export type RoleChangeRequest = Parameters<typeof changeRole>[0]
-
-/** admin-users' refusal of a change to or from Nhà thầu, as adminApi says it (R-ROLECHG). */
-const CONTRACTOR_ROLE_LOCKED = 'Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.'
 
 /** A confirmation: who it is about, then what happens, one item each (RUL-01). */
 export interface Confirmation {
@@ -43,7 +40,7 @@ export function planRoleChange(
   row: StaffRow, rows: StaffRow[], projects: ProjectOption[], values: RoleChangeValues,
 ): { request: RoleChangeRequest; confirmation: Confirmation } {
   const role = values.role
-  if (role === 'contractor' || row.role === 'contractor') throw new Error(CONTRACTOR_ROLE_LOCKED)
+  if (role === 'contractor' || row.role === 'contractor') throw new Error(CONTRACTOR_ROLE_LOCKED_TEXT)
   const parked = row.kind === 'employee' && role !== 'employee' ? parkedAccountFor(rows, row.fullName) : null
   const needsProject = role === 'gs' && (row.kind === 'employee' || row.role === 'viewer' || row.role === 'storekeeper')
   const request: RoleChangeRequest = { kind: row.kind, id: row.id, role }

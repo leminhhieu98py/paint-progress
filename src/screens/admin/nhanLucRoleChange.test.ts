@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { GsUser } from '../../lib/adminApi'
+import { CONTRACTOR_ROLE_LOCKED_TEXT, serverMessage, type GsUser } from '../../lib/adminApi'
 import type { Employee } from '../../lib/employeesApi'
 import { expectConsequenceItem } from '../../test/copy'
 import { buildRows, type StaffRow } from './nhanLuc'
@@ -28,6 +28,12 @@ describe('planRoleChange: Nhà thầu (R-ROLECHG)', () => {
   it.each(['gs', 'viewer', 'storekeeper', 'employee'] as const)('plans no change of a Nhà thầu into %s', (role) => {
     expect(() => planRoleChange(contractor[0], contractor, PROJECTS, { role, projectId: 'p1' }))
       .toThrow('Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.')
+  })
+
+  it('says it in the words the Edge Function\'s refusal is shown in, from one constant', () => {
+    expect(CONTRACTOR_ROLE_LOCKED_TEXT)
+      .toBe(serverMessage('Contractor accounts are created in Goi thau and their role cannot be changed'))
+    expect(() => planRoleChange(contractor[0], contractor, PROJECTS, { role: 'gs' })).toThrow(CONTRACTOR_ROLE_LOCKED_TEXT)
   })
 
   it.each(['account:u-gs', 'employee:e-hai'])('plans no change of %s into a Nhà thầu', (key) => {
