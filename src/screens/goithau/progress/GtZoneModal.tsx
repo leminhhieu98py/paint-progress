@@ -1,4 +1,4 @@
-import { App, DatePicker, Typography } from 'antd'
+import { Alert, App, DatePicker, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useMemo, useRef, useState } from 'react'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
@@ -31,9 +31,10 @@ const looser = (a: DayKey | null, b: DayKey | null): DayKey | null => (a === nul
  * (GT-UPD-7). Several zones are one cell whose current step is «Khác nhau»
  * when they differ; going back on any of them is the decrease warning.
  *
- * The dialog closes on Xác nhận and the write runs behind it, one call for
- * every zone (all or nothing); a work date the server would refuse is said
- * under the date instead, and the dialog stays.
+ * Xác nhận sends one call for every zone (all or nothing) and the dialog
+ * stays until it answers: closed on success, the refusal said inside it on
+ * failure with the step, date and note kept. A work date the server would
+ * refuse is said under the date without a call.
  */
 export function GtZoneModal({
   open, zones, item, label, steps, states, latest, pkg, readOnly, onClose, onSaved,
@@ -62,14 +63,19 @@ export function GtZoneModal({
   const [undoOpen, setUndoOpen] = useState(false)
   const [undoBusy, setUndoBusy] = useState(false)
   const [undoError, setUndoError] = useState<string | null>(null)
-  // CellStageModal closes itself right after onCommit; a refused date keeps it.
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  // CellStageModal closes itself right after onCommit; this dialog closes when the write lands.
   const keepOpen = useRef(false)
+  const busy = useRef(false)
 
   const stages = useMemo(() => stepsToStages(steps.filter((s) => s.itemId === item.id)), [steps, item.id])
   const multi = zones.length > 1
   const stepIds = zones.map((z) => states.get(z.id)?.stepId ?? null)
   const same = stepIds.every((s) => s === stepIds[0])
   const seqOf = (id: string | null): number => (id === null ? 0 : stages.find((s) => s.id === id)?.seq ?? 0)
+  // Several zones on different steps open at the furthest one: only a lower pick is a decrease.
+  const furthest = stepIds.reduce((a, b) => (seqOf(b) > seqOf(a) ? b : a), stepIds[0] ?? null)
   const compare = {
     isBackwards: (chosen: string | null) => stepIds.some((s) => seqOf(s) > seqOf(chosen)),
     isUnchanged: (chosen: string | null) => stepIds.every((s) => s === chosen),
@@ -80,7 +86,7 @@ export function GtZoneModal({
     : multi
       ? {
         id: MULTI_ID, code: `${zones.length} zone`, x: 0, y: 0, w: 0, h: 0,
-        areaM2: zones.reduce((sum, z) => sum + z.areaM2, 0), stageId: same ? stepIds[0] : null, note: '',
+        areaM2: zones.reduce((sum, z) => sum + z.areaM2, 0), stageId: furthest, note: '',
       }
       : zoneToCell(zones[0], states.get(zones[0].id))
 
@@ -109,26 +115,33 @@ export function GtZoneModal({
   })
 
   const save = async (stepId: string | null, note: string) => {
+    busy.current = true
+    setSaving(true)
+    setSaveError(null)
     try {
       const { changed } = await setZoneSteps({ zoneIds: zones.map((z) => z.id), stepId, workDate: day, note })
       message.success(`Đã cập nhật ${changed} zone`)
       onSaved()
+      onClose()
     } catch (e) {
-      message.error((e as Error).message)
+      setSaveError((e as Error).message)
+    } finally {
+      busy.current = false
+      setSaving(false)
     }
   }
 
   const commit = (_cellId: string, stepId: string | null, note: string) => {
+    keepOpen.current = true
+    if (busy.current) return
     const { latest: zoneLatest, latestLabel } = latestFor(stepId)
     const error = workDateError({ ...dateWindow, latest: zoneLatest, latestLabel, day })
     if (error !== null) {
       setDateError(error)
-      keepOpen.current = true
       return
     }
     if (note.length > 1000) {
       message.error(GT_MSG.noteTooLong)
-      keepOpen.current = true
       return
     }
     void save(stepId, note)
@@ -206,6 +219,8 @@ export function GtZoneModal({
           <IconAction verb="undoEvent" label="Hoàn tác lần cập nhật này" onClick={() => setUndoOpen(true)} />
         </div>
       )}
+      {saving && <Typography.Text type="secondary">Đang lưu…</Typography.Text>}
+      {saveError !== null && <Alert type="error" showIcon role="alert" message={saveError} />}
     </>
   )
 

@@ -52,6 +52,9 @@ function renderModal(codes: string[], over: { readOnly?: boolean; pkg?: GtPackag
 
 const info = () => within(screen.getByTestId('cell-stage-info'))
 const confirm = () => userEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+/** What the step Select shows as chosen. */
+const selectedStep = () => screen.getByRole('combobox', { name: 'Bước' })
+  .closest('.ant-select')?.querySelector('.ant-select-selection-item')?.textContent
 
 /** The day cell of the open DatePicker panel. */
 async function dayCell(day: string): Promise<HTMLElement> {
@@ -186,13 +189,44 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     })
   })
 
-  it('shows the server\'s refusal as it is', async () => {
+  it('keeps the dialog open on a refusal, saying it inside, with the step and note kept', async () => {
     api.setZoneSteps.mockRejectedValue(new Error('Gói đã hoàn thành, chỉ admin được cập nhật tiến độ'))
     renderModal(['S3'])
     await chooseOption('Bước', 'Lớp 2')
+    await userEvent.type(screen.getByLabelText(/Ghi chú/), 'Bề mặt ẩm')
     await confirm()
-    expect(await screen.findByText('Gói đã hoàn thành, chỉ admin được cập nhật tiến độ')).toBeInTheDocument()
+    const alert = await screen.findByText('Gói đã hoàn thành, chỉ admin được cập nhật tiến độ')
+    expect(alert.closest('[role="alert"]')).not.toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
     expect(onSaved).not.toHaveBeenCalled()
+    expect(selectedStep()).toBe('Lớp 2')
+    expect(screen.getByLabelText(/Ghi chú/)).toHaveValue('Bề mặt ẩm')
+  })
+
+  it('sends once while a save is pending, saying «Đang lưu…», and closes when it lands', async () => {
+    let resolve: (v: { changed: number; skipped: number }) => void = () => {}
+    api.setZoneSteps.mockReturnValue(new Promise((r) => { resolve = r }))
+    renderModal(['S3'])
+    await chooseOption('Bước', 'Lớp 2')
+    await confirm()
+    expect(await screen.findByText('Đang lưu…')).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    await confirm()
+    expect(api.setZoneSteps).toHaveBeenCalledTimes(1)
+    resolve({ changed: 1, skipped: 0 })
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(onSaved).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText('Đã cập nhật 1 zone')).toBeInTheDocument()
+  })
+
+  it('opens several zones on mixed steps at the furthest one, so only a lower pick warns', async () => {
+    renderModal(['S2', 'S4'])
+    await screen.findByText('2 zone · 1.1.1 Structure')
+    expect(info().getByText('Khác nhau')).toBeInTheDocument()
+    expect(selectedStep()).toBe('Lớp 3')
+    expect(screen.queryByText('Tiến độ giảm so với hiện tại')).toBeNull()
+    await chooseOption('Bước', 'Lớp 2')
+    expect(screen.getByText('Tiến độ giảm so với hiện tại')).toBeInTheDocument()
   })
 
   describe('Hoàn tác (GT-UPD-7)', () => {
