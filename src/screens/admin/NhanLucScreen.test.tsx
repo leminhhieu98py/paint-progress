@@ -760,7 +760,7 @@ describe('NhanLucScreen — employees, as before (Rv4, Rv5)', () => {
     await userEvent.clear(name)
     await userEvent.type(name, 'gs một')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "GS Một".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "GS Một".')).toBeInTheDocument()
     expect(updateEmployee).not.toHaveBeenCalled()
   })
 
@@ -826,17 +826,17 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     await userEvent.clear(within(dialog).getByLabelText('Họ tên'))
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'GS Hai')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "GS Hai".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "GS Hai".')).toBeInTheDocument()
     expect(createEmployee).not.toHaveBeenCalled()
   })
 
   it('shows the server\'s refusal inside the dialog', async () => {
-    createEmployee.mockRejectedValue(new Error('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn".'))
+    createEmployee.mockRejectedValue(new Error('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "Người Ẩn".'))
     renderScreen()
     const dialog = await open()
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'Người Ẩn')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "Người Ẩn".')).toBeInTheDocument()
   })
 
   it('creates a GS with a login, a password and a project', async () => {
@@ -964,7 +964,7 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     await pick('GS')
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'người ẩn')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "Người Ẩn" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')).toBeInTheDocument()
     // An employee may share a hidden account's name (A1): the error goes.
     await pick('Nhân viên')
     await waitFor(() => expect(within(dialog).queryByText(/Đã có tài khoản .* tên "Người Ẩn"/)).toBeNull())

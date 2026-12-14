@@ -6,6 +6,8 @@ import {
   listProjectNames,
   listProjects,
   myFirstProjectId,
+  PROJECT_HAS_GOITHAU_MESSAGE,
+  PROJECT_HAS_VATTU_MESSAGE,
   updateProject,
 } from './projectsApi'
 
@@ -435,6 +437,42 @@ describe('deleteProject', () => {
     await expect(deleteProject('p1')).rejects.toThrow(
       'Dự án đã có dữ liệu vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án.',
     )
+  })
+
+  it('explains a delete refused by a Gói thầu package (23503 on gt_packages, CR-22) and touches no storage', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{ image_path: 'p1/d1.png' }] }))
+    from.mockImplementationOnce(() =>
+      builder({
+        error: {
+          code: '23503',
+          message: 'update or delete on table "projects" violates foreign key constraint "gt_packages_project_id_fkey" on table "gt_packages"',
+        },
+      }),
+    )
+
+    await expect(deleteProject('p1')).rejects.toThrow(
+      'Dự án đã có gói thầu nên không xoá được. Xoá các gói thầu của dự án ở mục Gói thầu trước.',
+    )
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('reads the gt_ table from details too, and keeps the vt_ message for Vật tư', async () => {
+    from.mockImplementationOnce(() => builder({ data: [] }))
+    from.mockImplementationOnce(() =>
+      builder({
+        error: {
+          code: '23503',
+          message: 'violates foreign key constraint',
+          details: 'Key (id)=(p1) is still referenced from table "gt_packages".',
+        },
+      }),
+    )
+    await expect(deleteProject('p1')).rejects.toThrow(PROJECT_HAS_GOITHAU_MESSAGE)
+    from.mockImplementationOnce(() => builder({ data: [] }))
+    from.mockImplementationOnce(() =>
+      builder({ error: { code: '23503', message: 'violates foreign key constraint', details: 'still referenced from table "vt_issues".' } }),
+    )
+    await expect(deleteProject('p1')).rejects.toThrow(PROJECT_HAS_VATTU_MESSAGE)
   })
 
   it('never touches storage when the project delete is refused', async () => {
