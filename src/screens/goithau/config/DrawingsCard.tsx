@@ -162,11 +162,14 @@ export function DrawingsCard() {
       width: 150,
       render: (_v: unknown, r: Row) => (
         <span style={{ display: 'inline-flex', gap: 8 }}>
-          <IconAction
-            verb="open"
-            label="Mở bản vẽ"
-            onClick={() => navigate(`${APP_BASE_PATH}/goi-thau/${data.pkg.id}/cau-hinh/ban-ve/${r.drawing.id}`)}
-          />
+          {/* The drawing editor is desktop only (spec §7), so a phone is not sent to it. */}
+          {!phone && (
+            <IconAction
+              verb="open"
+              label="Mở bản vẽ"
+              onClick={() => navigate(`${APP_BASE_PATH}/goi-thau/${data.pkg.id}/cau-hinh/ban-ve/${r.drawing.id}`)}
+            />
+          )}
           <IconAction verb="edit" label="Đổi tên bản vẽ" onClick={() => setRenaming(r.drawing)} />
           <IconAction verb="delete" label="Xoá bản vẽ" danger onClick={() => setDeleting(r.drawing)} />
         </span>

@@ -8,6 +8,7 @@ import { GT_MSG } from '../../../domain/goithau/messages'
 import type { GtDrawing, GtPackageData } from '../../../domain/goithau/types'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption, openDropdown } from '../../../test/select'
+import { setViewport } from '../../../test/viewport'
 import { GtPackageContext, derivePackage } from '../package/usePackageData'
 import { DrawingsCard } from './DrawingsCard'
 
@@ -60,6 +61,7 @@ const dialog = () => screen.getAllByRole('dialog').at(-1) as HTMLElement
 const fileInput = () => dialog().querySelector('input[type="file"]') as HTMLInputElement
 
 beforeEach(() => {
+  setViewport(1280)
   role.value = 'admin'
   reload.mockReset()
   reload.mockResolvedValue(undefined)
@@ -99,6 +101,14 @@ describe('DrawingsCard: the list (GT-CFG-4)', () => {
     renderCard()
     await userEvent.click(within(rows()[0]).getByRole('button', { name: 'Mở bản vẽ' }))
     expect(screen.getByTestId('path')).toHaveTextContent(`/goi-thau/${DAILY_RP.pkg.id}/cau-hinh/ban-ve/dr-1`)
+  })
+
+  it('offers no «Mở bản vẽ» on a phone, where the editor does not open', () => {
+    setViewport(390)
+    renderCard()
+    expect(within(rows()[0]).queryByRole('button', { name: 'Mở bản vẽ' })).toBeNull()
+    expect(within(rows()[0]).getByRole('button', { name: 'Đổi tên bản vẽ' })).toBeInTheDocument()
+    expect(within(rows()[0]).getByRole('button', { name: 'Xoá bản vẽ' })).toBeInTheDocument()
   })
 
   it('renames a drawing', async () => {
