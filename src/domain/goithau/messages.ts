@@ -145,7 +145,9 @@ export const GT_MSG = {
   eventUndone: 'Lần cập nhật này đã được hoàn tác',
   undoLatestZone: 'Chỉ hoàn tác được lần cập nhật gần nhất của zone',
   undoLatestItem: 'Chỉ hoàn tác được lần cập nhật gần nhất của hạng mục',
-  undoWindow: (days: number) => `Chỉ hoàn tác được cập nhật trong ${days} ngày gần nhất`,
+  /** A window of 0 days is "today only", as for entry (AM-12). */
+  undoWindow: (days: number) =>
+    (days === 0 ? 'Chỉ hoàn tác được cập nhật ngày hôm nay' : `Chỉ hoàn tác được cập nhật trong ${days} ngày gần nhất`),
   zoneChanged: 'Zone đã thay đổi, tải lại rồi thử lại',
   itemChanged: 'Hạng mục đã thay đổi, tải lại rồi thử lại',
 

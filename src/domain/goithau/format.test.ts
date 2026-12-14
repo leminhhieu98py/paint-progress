@@ -71,5 +71,6 @@ describe('GT_MSG (single source of the server texts)', () => {
     expect(GT_MSG.itemIsPercent('Floor CD')).toBe('Hạng mục «Floor CD» cập nhật theo %, không cập nhật theo zone')
     expect(GT_MSG.itemIsZones('Structure')).toBe('Hạng mục «Structure» cập nhật theo zone, không nhập % được')
     expect(GT_MSG.undoWindow(3)).toBe('Chỉ hoàn tác được cập nhật trong 3 ngày gần nhất')
+    expect(GT_MSG.undoWindow(0)).toBe('Chỉ hoàn tác được cập nhật ngày hôm nay')
   })
 })
