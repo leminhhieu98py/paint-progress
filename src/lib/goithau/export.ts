@@ -1,5 +1,7 @@
 import { formatDay } from '../../domain/goithau/dates'
-import { ITEM_MODE_LABEL, PACKAGE_STATUS_LABEL, formatPctValue } from '../../domain/goithau/format'
+import { convertedByItem } from '../../domain/goithau/convertedArea'
+import { ITEM_MODE_LABEL, PACKAGE_STATUS_LABEL } from '../../domain/goithau/format'
+import { NOT_STARTED_LABEL, historyRows, type GtHistoryRow } from '../../domain/goithau/historyRows'
 import { leafProgressOf, packageProgress, treeProgress, type LeafProgress } from '../../domain/goithau/progress'
 import { buildItemTree, flattenTree, itemLabel, leafNodes, type GtItemNode } from '../../domain/goithau/tree'
 import type { DayKey, GtPackageData } from '../../domain/goithau/types'
@@ -26,7 +28,6 @@ const MOMENT_FMT = 'dd/mm/yyyy hh:mm'
 const HEADER_FILL = 'FFFAE2D5'
 const THIN = { style: 'thin' as const, color: { argb: 'FFBFBFBF' } }
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-const NOT_STARTED = 'Chưa bắt đầu'
 
 type Value = string | number | Date | null
 type ExcelWorkbook = InstanceType<typeof import('exceljs').Workbook>
@@ -109,16 +110,7 @@ interface Figures {
 function figuresOf(data: GtPackageData): Figures {
   const nodes = buildItemTree(data.items)
   const leaves = new Map(leafNodes(nodes).map((n) => [n.item.id, leafProgressOf(n, data)]))
-  const converted = new Map<string, number>()
-  const visit = (node: GtItemNode): number => {
-    const value = node.isLeaf
-      ? (leaves.get(node.item.id)?.convertedM2 ?? 0)
-      : node.children.reduce((sum, c) => sum + visit(c), 0)
-    converted.set(node.item.id, value)
-    return value
-  }
-  nodes.forEach(visit)
-  return { nodes, leaves, progress: treeProgress(nodes, leaves), converted }
+  return { nodes, leaves, progress: treeProgress(nodes, leaves), converted: convertedByItem(nodes, leaves) }
 }
 
 /** Info rows, then the item tree (STT, Hạng mục indented by level, …). Not frozen: the info rows would hold the screen. */
@@ -206,60 +198,10 @@ function zoneRows(data: GtPackageData, f: Figures): ZoneRow[] {
         code: z.code,
         item: node === undefined ? null : itemLabel(node),
         areaM2: z.areaM2,
-        step: zonesItem ? (step?.name ?? NOT_STARTED) : null,
+        step: zonesItem ? (step?.name ?? NOT_STARTED_LABEL) : null,
         day: zonesItem && step !== undefined ? (state?.workDate ?? null) : null,
       }
     }))
-}
-
-interface HistoryRow {
-  createdAt: string
-  id: number
-  workDate: DayKey
-  target: string
-  change: string
-  areaM2: number
-  who: string | null
-  note: string
-  undone: boolean
-}
-
-/** Lịch sử as its tab lists it (contract §6.8): zones and percent steps together, newest first. */
-function historyRows(data: GtPackageData, f: Figures): HistoryRow[] {
-  const nodeById = new Map(flattenTree(f.nodes).map((n) => [n.item.id, n]))
-  const zoneById = new Map(data.zones.map((z) => [z.id, z]))
-  const labelOf = (id: string): string => {
-    const node = nodeById.get(id)
-    return node ? itemLabel(node) : '-'
-  }
-  const zones = data.zoneEvents.map((e): HistoryRow => {
-    const zone = zoneById.get(e.zoneId)
-    return {
-      createdAt: e.createdAt,
-      id: e.id,
-      workDate: e.workDate,
-      target: `${zone?.code ?? e.zoneCode} · ${labelOf(e.itemId)}`,
-      change: `${e.fromStepName ?? NOT_STARTED} → ${e.toStepName ?? NOT_STARTED}`,
-      areaM2: zone?.areaM2 ?? e.areaM2,
-      who: e.createdByName,
-      note: e.note,
-      undone: e.undoneAt !== null,
-    }
-  })
-  const pcts = data.pctEvents.map((e): HistoryRow => ({
-    createdAt: e.createdAt,
-    id: e.id,
-    workDate: e.workDate,
-    target: labelOf(e.itemId),
-    change: `${e.stepName}: ${formatPctValue(e.fromPct)} → ${formatPctValue(e.toPct)}`,
-    areaM2: ((e.toPct - e.fromPct) / 100) * (nodeById.get(e.itemId)?.item.areaM2 ?? e.areaM2 ?? 0),
-    who: e.createdByName,
-    note: e.note,
-    undone: e.undoneAt !== null,
-  }))
-  return [...zones, ...pcts].sort((a, b) => (
-    a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.id - a.id
-  ))
 }
 
 /** The package's workbook: Tổng quan, Theo bước, Zone, Lịch sử. */
@@ -286,7 +228,7 @@ export async function buildGtWorkbook(data: GtPackageData, today: DayKey): Promi
     { header: 'Bước hiện tại', value: (r) => r.step, width: 18 },
     { header: 'Ngày thi công', value: (r) => dayCell(r.day), width: 16, numFmt: DATE_FMT },
   ], zoneRows(data, f))
-  addTableSheet<HistoryRow>(wb, 'Lịch sử', 'Lịch sử cập nhật', [
+  addTableSheet<GtHistoryRow>(wb, 'Lịch sử', 'Lịch sử cập nhật', [
     { header: 'Ngày thi công', value: (r) => dayCell(r.workDate), width: 16, numFmt: DATE_FMT },
     { header: 'Zone / Hạng mục', value: (r) => r.target, width: 32 },
     { header: 'Thay đổi', value: (r) => r.change, width: 30 },
@@ -295,7 +237,7 @@ export async function buildGtWorkbook(data: GtPackageData, today: DayKey): Promi
     { header: 'Thời điểm', value: (r) => toVNExcelDate(r.createdAt), width: 18, numFmt: MOMENT_FMT },
     { header: 'Ghi chú', value: (r) => (r.note === '' ? null : r.note), width: 30 },
     { header: 'Đã hoàn tác', value: (r) => (r.undone ? 'Có' : null), width: 12 },
-  ], historyRows(data, f))
+  ], historyRows(data, f.nodes))
 
   const buffer = await wb.xlsx.writeBuffer()
   return new Blob([buffer], { type: XLSX_TYPE })

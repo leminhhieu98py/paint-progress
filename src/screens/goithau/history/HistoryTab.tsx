@@ -12,7 +12,7 @@ import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { useTablePagination } from '../../../components/tablePagination'
 import { canUndo, formatDay, gtToday } from '../../../domain/goithau/dates'
-import { formatPctValue } from '../../../domain/goithau/format'
+import { NOT_STARTED_LABEL, historyRows, type GtHistoryRow } from '../../../domain/goithau/historyRows'
 import { flattenTree, itemLabel } from '../../../domain/goithau/tree'
 import type { DayKey, GtPctEvent, GtZoneEvent } from '../../../domain/goithau/types'
 import { undoPctEvent, undoZoneEvent } from '../../../lib/goithauApi/progress'
@@ -24,7 +24,6 @@ import { latestLive } from '../progress/latestLive'
 import { useGtCan } from '../useGtCan'
 
 const ALL = '__all__'
-const NOT_STARTED = 'Chưa bắt đầu'
 
 /** A moment as Vietnam reads it (UTC+7, no daylight saving): "dd/mm/yyyy HH:mm". */
 function formatMoment(iso: string): string {
@@ -35,22 +34,7 @@ function formatMoment(iso: string): string {
   return `${two(d.getUTCDate())}/${two(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`
 }
 
-interface Row {
-  key: string
-  id: number
-  createdAt: string
-  workDate: DayKey
-  itemId: string
-  /** A zone's drawing; a percent item's own and those holding its zones (as Tiến độ shows it). */
-  drawingIds: string[]
-  /** «S2 · 1.1.1 Structure» for a zone, the item for a percent step. */
-  target: string
-  change: string
-  areaM2: number
-  who: string | null
-  whoKey: string
-  note: string
-  undone: boolean
+interface Row extends GtHistoryRow {
   undo: { title: string; run: () => Promise<void> } | null
 }
 
@@ -83,80 +67,34 @@ export function HistoryTab() {
   const drawings = useMemo(() => [...data.drawings].sort((a, b) => a.seq - b.seq), [data.drawings])
 
   const all = useMemo<Row[]>(() => {
-    const nodeById = new Map(flat.map((n) => [n.item.id, n]))
     const zoneById = new Map(data.zones.map((z) => [z.id, z]))
     const latestZone = latestLive<GtZoneEvent>(data.zoneEvents, (e) => e.zoneId)
     const latestPct = latestLive<GtPctEvent>(data.pctEvents, (e) => e.itemId)
-    const labelOf = (id: string) => {
-      const node = nodeById.get(id)
-      return node ? itemLabel(node) : MISSING
-    }
     const offered = (workDate: DayKey, isLatest: boolean, undone: boolean) => undoer && canUndo({
       isAdmin, today, editWindowDays: pkg.editWindowDays, workDate, isLatest, undone, pkgStatus: pkg.status,
     })
-    const drawingsOfItem = (id: string, own: string | null): string[] => [...new Set([
-      ...(own === null ? [] : [own]),
-      ...data.zones.filter((z) => z.itemId === id).map((z) => z.drawingId),
-    ])]
-    const whoKeyOf = (e: { createdById: string | null; createdByName: string | null }) =>
-      e.createdById ?? `name:${e.createdByName ?? ''}`
-
-    const zoneRows = data.zoneEvents.map((e): Row => {
-      const zone = zoneById.get(e.zoneId)
-      const code = zone?.code ?? e.zoneCode
-      const undone = e.undoneAt !== null
-      return {
-        key: `z${e.id}`,
-        id: e.id,
-        createdAt: e.createdAt,
-        workDate: e.workDate,
-        itemId: e.itemId,
-        drawingIds: zone ? [zone.drawingId] : [],
-        target: `${code} · ${labelOf(e.itemId)}`,
-        change: `${e.fromStepName ?? NOT_STARTED} → ${e.toStepName ?? NOT_STARTED}`,
-        areaM2: zone?.areaM2 ?? e.areaM2,
-        who: e.createdByName,
-        whoKey: whoKeyOf(e),
-        note: e.note,
-        undone,
-        undo: offered(e.workDate, latestZone.get(e.zoneId)?.id === e.id, undone)
+    const undoOf = (r: GtHistoryRow): Row['undo'] => {
+      if (r.source.kind === 'zone') {
+        const e = r.source.event
+        const code = zoneById.get(e.zoneId)?.code ?? e.zoneCode
+        return offered(e.workDate, latestZone.get(e.zoneId)?.id === e.id, r.undone)
           ? {
-            title: `Zone ${code} trở về ${e.fromStepName ?? NOT_STARTED}`,
+            title: `Zone ${code} trở về ${e.fromStepName ?? NOT_STARTED_LABEL}`,
             run: () => undoZoneEvent(e.id),
           }
-          : null,
+          : null
       }
-    })
-    const pctRows = data.pctEvents.map((e): Row => {
-      const item = nodeById.get(e.itemId)?.item
-      const undone = e.undoneAt !== null
+      const e = r.source.event
       const batch = data.pctEvents.filter((b) => b.batchId === e.batchId && b.undoneAt === null)
-      return {
-        key: `p${e.id}`,
-        id: e.id,
-        createdAt: e.createdAt,
-        workDate: e.workDate,
-        itemId: e.itemId,
-        drawingIds: drawingsOfItem(e.itemId, item?.drawingId ?? null),
-        target: labelOf(e.itemId),
-        change: `${e.stepName}: ${formatPctValue(e.fromPct)} → ${formatPctValue(e.toPct)}`,
-        areaM2: ((e.toPct - e.fromPct) / 100) * (item?.areaM2 ?? e.areaM2 ?? 0),
-        who: e.createdByName,
-        whoKey: whoKeyOf(e),
-        note: e.note,
-        undone,
-        undo: offered(e.workDate, latestPct.get(e.itemId)?.batchId === e.batchId, undone)
-          ? {
-            title: `Hoàn tác cả ${batch.length} bước của lần nhập ngày ${formatDay(e.workDate)}`,
-            run: () => undoPctEvent(Math.min(...batch.map((b) => b.id))),
-          }
-          : null,
-      }
-    })
-    return [...zoneRows, ...pctRows].sort((a, b) => (
-      a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.id - a.id
-    ))
-  }, [data, flat, isAdmin, today, undoer, pkg.editWindowDays, pkg.status])
+      return offered(e.workDate, latestPct.get(e.itemId)?.batchId === e.batchId, r.undone)
+        ? {
+          title: `Hoàn tác cả ${batch.length} bước của lần nhập ngày ${formatDay(e.workDate)}`,
+          run: () => undoPctEvent(Math.min(...batch.map((b) => b.id))),
+        }
+        : null
+    }
+    return historyRows(data, nodes).map((r) => ({ ...r, undo: undoOf(r) }))
+  }, [data, nodes, isAdmin, today, undoer, pkg.editWindowDays, pkg.status])
 
   const people = useMemo(() => {
     const seen = new Map<string, string>()

@@ -5,6 +5,7 @@ import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
+import { convertedByItem } from '../../../domain/goithau/convertedArea'
 import { ITEM_MODE_LABEL } from '../../../domain/goithau/format'
 import { treeProgress, type LeafProgress } from '../../../domain/goithau/progress'
 import { flattenTree, type GtItemNode } from '../../../domain/goithau/tree'
@@ -23,20 +24,6 @@ const rowsOf = (nodes: GtItemNode[]): Row[] => nodes.map((node) => ({
   node,
   children: node.children.length > 0 ? rowsOf(node.children) : undefined,
 }))
-
-/** m² quy đổi per item (GT-CALC-6): a leaf's own, a group's the sum of the leaves under it. */
-function convertedByItem(nodes: GtItemNode[], leaves: Map<string, LeafProgress>): Map<string, number> {
-  const out = new Map<string, number>()
-  const visit = (node: GtItemNode): number => {
-    const value = node.isLeaf
-      ? (leaves.get(node.item.id)?.convertedM2 ?? 0)
-      : node.children.reduce((sum, c) => sum + visit(c), 0)
-    out.set(node.item.id, value)
-    return value
-  }
-  nodes.forEach(visit)
-  return out
-}
 
 /**
  * «Hạng mục» of Tổng quan (GT-VIEW-1, contract §6.9): the item tree with each
