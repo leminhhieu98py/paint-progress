@@ -1,5 +1,5 @@
 import { Alert, App, Button, Form, Input, Modal, Select } from 'antd'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { modalProps } from '../../../components/modalChrome'
 import { searchSelectProps } from '../../../components/searchSelect'
 import type { GtContractor } from '../../../domain/goithau/types'
@@ -33,9 +33,11 @@ export function AccountModal({ open, contractors, onClose, onCreated }: {
   const [form] = Form.useForm<Values>()
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const busy = useRef(false)
 
   const submit = async (values: Values) => {
-    if (saving) return
+    if (busy.current) return
+    busy.current = true
     setSaving(true)
     setFailure(null)
     const username = values.username.trim().toLowerCase()
@@ -52,6 +54,7 @@ export function AccountModal({ open, contractors, onClose, onCreated }: {
     } catch (e) {
       setFailure((e as Error).message)
     } finally {
+      busy.current = false
       setSaving(false)
     }
   }

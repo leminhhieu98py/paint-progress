@@ -192,6 +192,26 @@ describe('ContractorsScreen: accounts (GT-ROLE-7)', () => {
     await waitFor(() => expect(api.linkAccount).toHaveBeenCalledWith('us-3', 'ct-1'))
   })
 
+  it('creates the account once however fast Thêm is pressed twice', async () => {
+    let finish: (v: { userId: string; linked: boolean }) => void = () => {}
+    api.createContractorAccount.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    renderScreen()
+    await screen.findByText('Sơn công nghiệp')
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm tài khoản' }))
+    const dialog = dialogTitled('Thêm tài khoản nhà thầu')
+    await chooseOption('Nhà thầu', 'Hưng Phát', dialog)
+    await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'Phạm Nam')
+    await userEvent.type(within(dialog).getByLabelText('Tên đăng nhập'), 'nt.nam')
+    await userEvent.type(within(dialog).getByLabelText('Mật khẩu'), 'mat-khau-dai-12')
+    const add = within(dialog).getByRole('button', { name: 'Thêm' })
+    await userEvent.dblClick(add)
+    await waitFor(() => expect(api.createContractorAccount).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(api.createContractorAccount).toHaveBeenCalledTimes(1)
+    finish({ userId: 'us-3', linked: true })
+    expect(await screen.findByText('Đã tạo tài khoản nt.nam')).toBeInTheDocument()
+  })
+
   it('says a created and linked account plainly', async () => {
     api.createContractorAccount.mockResolvedValue({ userId: 'us-3', linked: true })
     renderScreen()

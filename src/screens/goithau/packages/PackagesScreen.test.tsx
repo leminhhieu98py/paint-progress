@@ -240,6 +240,18 @@ describe('PackagesScreen: the admin (GT-PKG-2)', () => {
     expect(await screen.findByText('Đã xoá gói thầu TPP')).toBeInTheDocument()
   })
 
+  it('warns when some drawing files could not be removed, and still reloads', async () => {
+    api.deletePackage.mockResolvedValue({ filesRemoved: 1, filesTotal: 3 })
+    renderScreen()
+    await waitFor(() => expect(rowCodes()).toHaveLength(2))
+    const tpp = within(table()).getByText('Sơn TPP').closest('tr') as HTMLElement
+    await userEvent.click(within(tpp).getByRole('button', { name: 'Xoá gói thầu' }))
+    api.listPackages.mockResolvedValue([RP])
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xoá gói thầu' }))
+    expect(await screen.findByText('Đã xoá gói thầu TPP nhưng còn 2 tệp bản vẽ chưa xoá được')).toBeInTheDocument()
+    await waitFor(() => expect(rowCodes()).toEqual(['RP']))
+  })
+
   it('says the server\'s refusal as it is', async () => {
     api.deletePackage.mockRejectedValue(new Error(GT_MSG.packageHasProgress))
     renderScreen()

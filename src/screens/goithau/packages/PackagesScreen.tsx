@@ -144,8 +144,12 @@ export function PackagesScreen() {
     const target = deleting
     setDeleteBusy(true)
     try {
-      await deletePackage(target.id)
-      message.success(`Đã xoá gói thầu ${target.code}`)
+      const { filesRemoved, filesTotal } = await deletePackage(target.id)
+      if (filesRemoved < filesTotal) {
+        message.warning(`Đã xoá gói thầu ${target.code} nhưng còn ${filesTotal - filesRemoved} tệp bản vẽ chưa xoá được`)
+      } else {
+        message.success(`Đã xoá gói thầu ${target.code}`)
+      }
       reloadList()
     } catch (e) {
       message.error((e as Error).message)
