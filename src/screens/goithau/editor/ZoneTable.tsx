@@ -9,7 +9,11 @@ import type { GtEditorZone } from '../../../domain/goithau/types'
 import { MISSING } from '../../../lib/format'
 
 /** A zone's code, written on Enter or when the field is left; a refused one goes back to what it was. */
-function CodeInput({ code, onRename }: { code: string; onRename: (code: string, next: string) => boolean }) {
+function CodeInput({ code, disabled, onRename }: {
+  code: string
+  disabled: boolean
+  onRename: (code: string, next: string) => boolean
+}) {
   const [draft, setDraft] = useState(code)
   const commit = () => {
     if (draft === code) return
@@ -20,6 +24,7 @@ function CodeInput({ code, onRename }: { code: string; onRename: (code: string, 
       aria-label={`Mã zone ${code}`}
       value={draft}
       maxLength={30}
+      disabled={disabled}
       onChange={(e) => setDraft(e.target.value)}
       onPressEnter={commit}
       onBlur={commit}
@@ -29,7 +34,11 @@ function CodeInput({ code, onRename }: { code: string; onRename: (code: string, 
 }
 
 /** A zone's m², written on Enter or when the field is left; an emptied field goes back to what it was. */
-function AreaInput({ zone, onArea }: { zone: GtEditorZone; onArea: (code: string, areaM2: number) => void }) {
+function AreaInput({ zone, disabled, onArea }: {
+  zone: GtEditorZone
+  disabled: boolean
+  onArea: (code: string, areaM2: number) => void
+}) {
   const [draft, setDraft] = useState<number | null>(zone.areaM2)
   const commit = () => {
     if (draft === null) {
@@ -44,6 +53,7 @@ function AreaInput({ zone, onArea }: { zone: GtEditorZone; onArea: (code: string
       aria-label={`Diện tích ${zone.code}`}
       {...viAreaInputProps}
       min={0}
+      disabled={disabled}
       value={draft}
       onChange={setDraft}
       onPressEnter={commit}
@@ -59,9 +69,11 @@ function AreaInput({ zone, onArea }: { zone: GtEditorZone; onArea: (code: string
  * diện tích vẽ», GT-DRW-6) and whether the zone has progress -- such a zone
  * cannot be merged, deleted or reassigned (R-MERGE).
  */
-export function ZoneTable({ zones, itemLabels, onRename, onArea }: {
+export function ZoneTable({ zones, itemLabels, disabled, onRename, onArea }: {
   zones: GtEditorZone[]
   itemLabels: Map<string, string>
+  /** A save is in flight: the fields wait. */
+  disabled: boolean
   /** Answers whether the new code was taken (a refusal is said by the caller). */
   onRename: (code: string, next: string) => boolean
   onArea: (code: string, areaM2: number) => void
@@ -73,7 +85,7 @@ export function ZoneTable({ zones, itemLabels, onRename, onArea }: {
       title: 'Mã zone',
       key: 'code',
       // Keyed by the code, so a rename or an undo starts the field from the zone's code again.
-      render: (_v, z) => <CodeInput key={z.code} code={z.code} onRename={onRename} />,
+      render: (_v, z) => <CodeInput key={z.code} code={z.code} disabled={disabled} onRename={onRename} />,
     },
     {
       title: 'Hạng mục',
@@ -84,7 +96,7 @@ export function ZoneTable({ zones, itemLabels, onRename, onArea }: {
       title: 'Diện tích (m²)',
       key: 'area',
       align: 'center',
-      render: (_v, z) => <AreaInput key={`${z.code}:${z.areaM2}:${z.areaManual}`} zone={z} onArea={onArea} />,
+      render: (_v, z) => <AreaInput key={`${z.code}:${z.areaM2}:${z.areaManual}`} zone={z} disabled={disabled} onArea={onArea} />,
     },
     {
       title: 'Tiến độ',

@@ -1,5 +1,5 @@
 import { Alert, App } from 'antd'
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { DrawingCanvas } from '../../../canvas/DrawingCanvas'
 import { fromBays, mergeSelection, toggleSelection, withDrawn, withoutCodes } from '../../../canvas/meshOps'
@@ -42,6 +42,7 @@ const MERGE_MIXED = 'Chỉ gộp được các zone cùng hạng mục hoặc c�
 const mergeLocked = (codes: string[]) => `Zone đã có tiến độ, không gộp được: ${codeList(codes)}`
 const deleteLocked = (codes: string[]) => `Zone đã có tiến độ, không xoá được: ${codeList(codes)}`
 const ASSIGN_LOCKED = 'Zone đã có tiến độ, không đổi hạng mục được'
+const RELOAD_FAILED = 'Không tải lại được bản vẽ, hãy tải lại trang trước khi lưu tiếp'
 
 /**
  * The geometry's refusals (merge, draw) in zone words. The deck editor's
@@ -97,18 +98,31 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
   const { data, urls, nodes, reload } = useGtPackage()
   const { pkg } = data
   const [initial] = useState(() => editorZonesOf(data, drawing.id))
-  const { cells, commit, reset, undo, redo, clearHistory } = useMeshHistory<GtEditorZone>(initial)
+  const { cells, commit: record, reset, undo, redo, clearHistory } = useMeshHistory<GtEditorZone>(initial)
   const [selected, setSelected] = useState<string[]>([])
   // A new read of the package (after a save) is the new floor: taken in as it renders, not an edit.
   const [loadedFrom, setLoadedFrom] = useState(data)
+  /**
+   * Saved, but the package has not been read back since (the reload failed:
+   * the provider says so and keeps the old rows). Zones drawn before that save
+   * still carry no id here, so saving again would insert them twice.
+   */
+  const [stale, setStale] = useState(false)
   if (loadedFrom !== data) {
     setLoadedFrom(data)
     reset(editorZonesOf(data, drawing.id))
     setSelected([])
+    setStale(false)
   }
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const saving = useRef(false)
+  /** Every edit goes through here and is refused while a save is in flight: the reload after it would drop it. */
+  const commit = (next: GtEditorZone[]): boolean => {
+    if (saving.current) return false
+    record(next)
+    return true
+  }
   const [detecting, setDetecting] = useState(false)
   /** Whether a drag on the drawing adds a zone (I). */
   const [drawingZone, setDrawingZone] = useState(false)
@@ -149,7 +163,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
       const mine = cells.filter((c) => c.itemId === n.item.id)
       return {
         itemId: n.item.id, label: itemLabel(n), color: colorOf.get(n.item.id) as string,
-        sumM2: sumOf(mine), zoneCount: mine.length,
+        sumM2: sumOf(mine), zoneCount: mine.length, allManual: mine.length > 0 && mine.every((c) => c.areaManual),
       }
     })
 
@@ -163,8 +177,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
       fail(deleteLocked(locked))
       return
     }
-    commit(withoutCodes(cells, selected, asIs))
-    setSelected([])
+    if (commit(withoutCodes(cells, selected, asIs))) setSelected([])
     setError(null)
   }
 
@@ -189,8 +202,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     setError(null)
     try {
       const named = nameBays(await detectBaysFromImage(url))
-      commit(renumberCodes(fromBays(named, asIs, fresh), named.map((b) => b.code), 'Z'))
-      setSelected([])
+      if (commit(renumberCodes(fromBays(named, asIs, fresh), named.map((b) => b.code), 'Z'))) setSelected([])
     } catch {
       fail(DETECT_FAILED)
     } finally {
@@ -220,8 +232,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         areaManual: from.some((c) => c.areaManual),
         locked: false,
       }))
-      commit(next)
-      setSelected([])
+      if (commit(next)) setSelected([])
       setError(null)
     } catch (e) {
       fail(meshErrorInZoneWords((e as Error).message))
@@ -238,8 +249,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
   const renumber = (prefix: string): string | null => {
     const chosen = selected.length > 0 ? selected : cells.map((c) => c.code)
     try {
-      commit(renumberCodes(cells, chosen, prefix))
-      setSelected([])
+      if (commit(renumberCodes(cells, chosen, prefix))) setSelected([])
       return null
     } catch (e) {
       return (e as Error).message
@@ -260,7 +270,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
       fail(refusal)
       return false
     }
-    commit(cells.map((c) => (c.code === code ? { ...c, code: next } : c)))
+    if (!commit(cells.map((c) => (c.code === code ? { ...c, code: next } : c)))) return false
     setSelected((prev) => prev.map((s) => (s === code ? next : s)))
     setError(null)
     return true
@@ -284,6 +294,10 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
   /** The drawing's complete zone set, keyed by id (CR-9); the server refuses it whole or takes it whole. */
   const save = async () => {
     if (saving.current) return
+    if (stale) {
+      fail(RELOAD_FAILED)
+      return
+    }
     saving.current = true
     setBusy(true)
     setError(null)
@@ -292,6 +306,8 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
       clearHistory()
       setSelected([])
       message.success('Đã lưu zone')
+      // Cleared when the package read back arrives (above); a failed reload leaves it set.
+      setStale(true)
       await reload()
     } catch (e) {
       fail(saveErrorInVietnamese((e as Error).message))
@@ -301,12 +317,34 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     }
   }
 
+  // The save as of the latest render: a blurred field's draft and a failed reload are both in its closure.
+  const latestSave = useRef(save)
+  useLayoutEffect(() => {
+    latestSave.current = save
+  })
+  const queued = useRef(false)
+
+  /**
+   * Leaves the field being typed in first, so its draft (a code, an m²)
+   * commits, then saves on the next tick, when the set holds it.
+   */
+  const requestSave = () => {
+    if (saving.current || queued.current) return
+    queued.current = true
+    const active = document.activeElement
+    if (active instanceof HTMLElement) active.blur()
+    setTimeout(() => {
+      queued.current = false
+      void latestSave.current()
+    }, 0)
+  }
+
   useMeshShortcuts(shortcuts, {
-    onSave: () => void save(),
+    onSave: requestSave,
     onClear: () => setSelected([]),
     onSelectAll: () => setSelected(cells.map((c) => c.code)),
-    onUndo: undo,
-    onRedo: redo,
+    onUndo: () => !saving.current && undo(),
+    onRedo: () => !saving.current && redo(),
     onMerge: merge,
     onToggleDraw: () => setDrawingZone((on) => !on),
     onDelete: deleteSelected,
@@ -331,7 +369,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         label="Tự động dò zone từ bản vẽ"
         tooltip="Tự động dò zone từ bản vẽ và thay toàn bộ zone đang có."
         loading={detecting}
-        disabled={url === undefined || shortcuts}
+        disabled={url === undefined || shortcuts || busy}
         onClick={() => void detect()}
       />
       <IconAction
@@ -343,14 +381,14 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
       />
       <AssignItemPopover
         options={assignOptions}
-        disabled={selected.length === 0 || selectionLocked}
+        disabled={selected.length === 0 || selectionLocked || busy}
         reason={selectionLocked ? ASSIGN_LOCKED : undefined}
         onAssign={assign}
       />
       <IconAction
         verb="orderCodes"
         label="Đặt mã theo thứ tự"
-        disabled={cells.length === 0}
+        disabled={cells.length === 0 || busy}
         onClick={() => {
           opened.current += 1
           setRenaming(opened.current)
@@ -360,10 +398,10 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         verb="delete"
         label="Xoá zone đã chọn"
         danger
-        disabled={selected.length === 0}
+        disabled={selected.length === 0 || busy}
         onClick={deleteSelected}
       />
-      <IconAction verb="save" label="Lưu zone" type="primary" loading={busy} onClick={() => void save()} />
+      <IconAction verb="save" label="Lưu zone" type="primary" loading={busy} onClick={requestSave} />
     </div>
   )
 
@@ -383,7 +421,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         cellColors={cellColors}
         hatchedCodes={hatchedCodes}
         panZoom
-        onCellDraw={drawingZone ? onCellDraw : undefined}
+        onCellDraw={drawingZone && !busy ? onCellDraw : undefined}
         // The Shift-band belongs to the same opt-in as the keys, as on the deck editor.
         onSelectDraw={shortcuts ? (rect) => setSelected(cellsInBox(cells, rect)) : undefined}
         onCellClick={(code, additive) => setSelected((prev) => toggleSelection(prev, code, additive))}
@@ -427,6 +465,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
             unassignedM2={sumOf(cells.filter((c) => c.itemId === null))}
             zones={cells}
             itemLabels={itemLabels}
+            disabled={busy}
             onShare={share}
             onRename={rename}
             onArea={setArea}

@@ -183,10 +183,65 @@ describe('GtZoneEditor (contract §6.6, GT-DRW-1..6, R-MERGE)', () => {
     const refusal = GT_MSG.zonesLocked(['S1'])
     saveZones.mockRejectedValue(new Error(refusal))
     renderEditor()
-    await screen.findByTestId('canvas')
+    await arm()
+    await pick('S4')
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá zone đã chọn' }))
     await save()
     await errorShown(refusal)
     expect(reload).not.toHaveBeenCalled()
+    expect(codes()).not.toContain('S4')
+    press('z', { metaKey: true })
+    await waitFor(() => expect(codes()).toContain('S4'))
+  })
+
+  it('takes no edit while a save is in flight, then shows the saved state', async () => {
+    let answer: (v: unknown) => void = () => {}
+    saveZones.mockReturnValue(new Promise((r) => { answer = r }))
+    renderEditor()
+    await arm()
+    await pick('S4')
+    press('s', { metaKey: true })
+    await waitFor(() => expect(saveZones).toHaveBeenCalledTimes(1))
+    // Keys, buttons and fields: none of them changes the zones meanwhile.
+    press('Delete')
+    press('z', { metaKey: true })
+    expect(codes()).toEqual(['S1', 'S2', 'S3', 'S4', 'T1', 'T2', 'F1', 'U1'])
+    expect(screen.getByRole('button', { name: 'Xoá zone đã chọn' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Gán hạng mục' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Đặt mã theo thứ tự' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Tự động dò zone từ bản vẽ' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Mã zone S4' })).toBeDisabled()
+    expect(screen.getByRole('spinbutton', { name: 'Diện tích S4' })).toBeDisabled()
+    expect(itemRow('it-struct').getByRole('spinbutton', { name: 'Tổng m² 1.1.1 Structure' })).toBeDisabled()
+    expect(itemRow('it-struct').getByRole('button', { name: 'Chia theo diện tích vẽ' })).toBeDisabled()
+    press('i')
+    expect(screen.queryByRole('button', { name: 'vẽ zone' })).toBeNull()
+    answer({ inserted: 0, updated: 8, deleted: 0 })
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    expect(codes()).toEqual(['S1', 'S2', 'S3', 'S4', 'T1', 'T2', 'F1', 'U1'])
+    expect(screen.getByRole('textbox', { name: 'Mã zone S4' })).not.toBeDisabled()
+  })
+
+  it('commits a code still being typed before Cmd+S saves', async () => {
+    renderEditor()
+    await arm()
+    const input = screen.getByRole('textbox', { name: 'Mã zone S4' })
+    await userEvent.clear(input)
+    await userEvent.type(input, 'S9')
+    press('s', { metaKey: true })
+    await waitFor(() => expect(saveZones).toHaveBeenCalledTimes(1))
+    expect(savedZone('S9')).toEqual(expect.objectContaining({ id: 'z-s4' }))
+  })
+
+  it('refuses the next save when the reload after a save brought nothing back', async () => {
+    // The provider says a failed reload itself; the package then never changes.
+    renderEditor()
+    await screen.findByTestId('canvas')
+    await save()
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu zone' }))
+    await errorShown('Không tải lại được bản vẽ, hãy tải lại trang trước khi lưu tiếp')
+    expect(saveZones).toHaveBeenCalledTimes(1)
   })
 
   it('writes once for a double click on save', async () => {
@@ -438,6 +493,20 @@ describe('GtZoneEditor (contract §6.6, GT-DRW-1..6, R-MERGE)', () => {
     expect(shared.reduce((s, z) => s + z.areaM2, 0)).toBeCloseTo(880)
     // Other items are untouched.
     expect(savedZone('T1')!.areaM2).toBe(50)
+  })
+
+  it('offers no share for an item whose every zone has a typed m²', async () => {
+    renderEditor()
+    for (const code of ['T1', 'T2']) {
+      const area = await screen.findByRole('spinbutton', { name: `Diện tích ${code}` })
+      await userEvent.clear(area)
+      await userEvent.type(area, '60{Enter}')
+    }
+    const share = itemRow('it-truss').getByRole('button', { name: 'Chia theo diện tích vẽ' })
+    expect(share).toBeDisabled()
+    await userEvent.hover(share.parentElement as HTMLElement)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Mọi zone đã nhập m² tay')
+    expect(itemRow('it-struct').getByRole('button', { name: 'Chia theo diện tích vẽ' })).not.toBeDisabled()
   })
 
   it('refuses a Tổng m² below the typed zones', async () => {

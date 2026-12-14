@@ -18,6 +18,8 @@ export interface EditorItemRow {
   /** Σ m² of its zones on this drawing, as they stand. */
   sumM2: number
   zoneCount: number
+  /** Every zone of the item has a typed m²: there is nothing left to share. */
+  allManual: boolean
 }
 
 /** The legend row of unassigned zones, under the items. */
@@ -38,11 +40,13 @@ function Dot({ fill }: { fill: string }) {
  * the Σ of its zones, which is the item's area; then the unassigned zones'
  * key. «Zone»: every zone of the drawing (ZoneTable).
  */
-export function ZoneSidePanel({ items, unassignedM2, zones, itemLabels, onShare, onRename, onArea }: {
+export function ZoneSidePanel({ items, unassignedM2, zones, itemLabels, disabled, onShare, onRename, onArea }: {
   items: EditorItemRow[]
   unassignedM2: number
   zones: GtEditorZone[]
   itemLabels: Map<string, string>
+  /** A save is in flight: nothing here may change the zones. */
+  disabled: boolean
   onShare: (itemId: string, totalM2: number) => void
   onRename: (code: string, next: string) => boolean
   onArea: (code: string, areaM2: number) => void
@@ -75,6 +79,7 @@ export function ZoneSidePanel({ items, unassignedM2, zones, itemLabels, onShare,
             aria-label={`Tổng m² ${row.label}`}
             {...viAreaInputProps}
             min={0}
+            disabled={disabled}
             value={totalOf(row)}
             onChange={(value) => setTotals((t) => ({ ...t, [row.itemId]: value }))}
             style={{ width: 120 }}
@@ -92,6 +97,7 @@ export function ZoneSidePanel({ items, unassignedM2, zones, itemLabels, onShare,
       title: 'Thao tác',
       key: 'actions',
       align: 'center',
+      fixed: 'right',
       render: (_v, r) => {
         if (r.itemId === UNASSIGNED) return null
         const row = r as EditorItemRow
@@ -100,7 +106,8 @@ export function ZoneSidePanel({ items, unassignedM2, zones, itemLabels, onShare,
           <IconAction
             verb="shareByArea"
             label="Chia theo diện tích vẽ"
-            disabled={total === null || row.zoneCount === 0}
+            tooltip={row.allManual ? 'Mọi zone đã nhập m² tay' : undefined}
+            disabled={disabled || total === null || row.zoneCount === 0 || row.allManual}
             onClick={() => total !== null && onShare(row.itemId, total)}
           />
         )
@@ -124,7 +131,7 @@ export function ZoneSidePanel({ items, unassignedM2, zones, itemLabels, onShare,
         />
       </SectionCard>
       <SectionCard title="Zone">
-        <ZoneTable zones={zones} itemLabels={itemLabels} onRename={onRename} onArea={onArea} />
+        <ZoneTable zones={zones} itemLabels={itemLabels} disabled={disabled} onRename={onRename} onArea={onArea} />
       </SectionCard>
     </div>
   )
