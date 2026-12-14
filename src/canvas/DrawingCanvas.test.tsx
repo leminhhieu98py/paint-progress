@@ -1332,6 +1332,18 @@ describe('DrawingCanvas progress bands', () => {
     expect(Number(screen.getByTestId('rect:band-Z2-1').getAttribute('data-x'))).toBeCloseTo(900, 6)
   })
 
+  it('never lets a band run past its bay\'s right edge', () => {
+    // Z1 spans x 180..540 (360 px). 0.8 fills 288 px; 0.5 would reach 666 px,
+    // so it is cut to the 0.2 of the bay that is left: 72 px.
+    renderWith({ Z1: [{ color: '#fadb14', fraction: 0.8 }, { color: '#52c41a', fraction: 0.5 }] })
+    const [x0, , w0] = attrs('rect:band-Z1-0')
+    expect(x0).toBeCloseTo(180, 6)
+    expect(w0).toBeCloseTo(288, 6)
+    const [x1, , w1] = attrs('rect:band-Z1-1')
+    expect(x1).toBeCloseTo(468, 6)
+    expect(w1).toBeCloseTo(72, 6)
+  })
+
   it('ignores bands for a code the drawing does not hold', () => {
     renderWith({ GONE: [{ color: '#fadb14', fraction: 1 }] })
     expect(screen.getByTestId('layer:bands')).toBeEmptyDOMElement()

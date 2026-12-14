@@ -181,7 +181,11 @@ export function CellStageModal({
     isUnchanged: (chosen: string | null) => boolean
   }
 }) {
-  const copy: CellStageCopy = { ...DEFAULT_CELL_STAGE_COPY, ...copyOverrides }
+  // A label passed as undefined keeps its default rather than blanking it.
+  const copy: CellStageCopy = {
+    ...DEFAULT_CELL_STAGE_COPY,
+    ...Object.fromEntries(Object.entries(copyOverrides ?? {}).filter(([, v]) => v !== undefined)),
+  }
   const effortOff = effortMode === 'off'
   const [choice, setChoice] = useState<string>(NOT_STARTED_VALUE)
   const [note, setNote] = useState('')

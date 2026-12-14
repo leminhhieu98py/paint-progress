@@ -67,8 +67,11 @@ export function DeckTodayCard({
    * every work of the deck, so each carries its own; absent reads as m².
    */
   rows: (TodayStageArea & { unit?: string })[]
-  /** The four figures of RV5-19, straight from `deckEffortTotals`. */
-  totals: DeckEffortTotals
+  /**
+   * The four figures of RV5-19, straight from `deckEffortTotals`. Needed only
+   * with `showHours`; absent there, each figure reads as the missing mark.
+   */
+  totals?: DeckEffortTotals
   /**
    * What the card says with no rows. The default is for a deck whose works
    * have no coats; the caller names a failed read or a deck in no work, which
@@ -83,7 +86,8 @@ export function DeckTodayCard({
   totalsStatus?: DeckFigureStatus
   /**
    * The four man-hour rows and the divider above them. Off for a module that
-   * records no man-hours (Gói thầu), where `totals` is then not read.
+   * records no man-hours (Gói thầu): no hours block, and `totals` is never
+   * read, so it can be left out.
    */
   showHours?: boolean
   /** The card's title; the deck's by default. */
@@ -109,12 +113,14 @@ export function DeckTodayCard({
   */
   const sinceNote = `Giờ công chỉ được ghi từ ngày ${EFFORT_SINCE}. Số tổng này là tổng của những lần `
     + 'cập nhật có ghi giờ, không phải toàn bộ công việc đã làm trên sàn.'
-  const hourRows: [string, number, string | undefined][] = [
-    ['Mhr thực hiện hôm nay', totals.todayHours, undefined],
-    ['Mhr hao phí hôm nay', totals.todayWasteHours, undefined],
-    ['Tổng Mhr đã thực hiện đến hôm nay', totals.totalHours, sinceNote],
-    ['Tổng Mhr hao phí đến hôm nay', totals.totalWasteHours, sinceNote],
-  ]
+  const hourRows: [string, number | undefined, string | undefined][] = showHours
+    ? [
+      ['Mhr thực hiện hôm nay', totals?.todayHours, undefined],
+      ['Mhr hao phí hôm nay', totals?.todayWasteHours, undefined],
+      ['Tổng Mhr đã thực hiện đến hôm nay', totals?.totalHours, sinceNote],
+      ['Tổng Mhr hao phí đến hôm nay', totals?.totalWasteHours, sinceNote],
+    ]
+    : []
 
   /** A figure as printed, or the missing mark where the day could not be read. */
   const figure = (text: string) => (status === 'unknown' ? MISSING : text)
@@ -189,7 +195,7 @@ export function DeckTodayCard({
                   {tip !== undefined && <InfoTip text={tip} />}
                 </span>
                 <span style={{ ...fieldType.bodyStrong, marginLeft: 'auto', flex: 'none' }}>
-                  {hourFigure(formatHours(value))}
+                  {value === undefined ? MISSING : hourFigure(formatHours(value))}
                 </span>
               </div>
             ))}

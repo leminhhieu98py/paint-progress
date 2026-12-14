@@ -184,6 +184,12 @@ describe('DeckTodayCard seams for another module (R-MODAL)', () => {
     expect(card().querySelector('.pp-card [style*="border-top"]')).not.toBeNull()
   })
 
+  it('needs no man-hour totals when hours are off, and reads none', () => {
+    render(<DeckTodayCard todayKey="2026-09-09" rows={ONE_WORK} showHours={false} />)
+    expect(within(card()).getByText('320,50 m²')).toBeInTheDocument()
+    for (const label of HOURS) expect(within(card()).queryByText(label)).toBeNull()
+  })
+
   it('takes the caller\'s title and header extra in place of the date', () => {
     render(
       <DeckTodayCard

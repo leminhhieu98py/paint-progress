@@ -658,8 +658,9 @@ export function DrawingCanvas({
                 let cum = 0
                 return cellBands[cell.code].map((band, i) => {
                   // Held inside the bay: fractions that overrun 1 must not
-                  // start a band on the neighbour's ground.
+                  // start or run a band on the neighbour's ground.
                   const start = Math.min(Math.max(cum, 0), 1)
+                  const fraction = Math.max(0, Math.min(band.fraction, 1 - start))
                   cum += band.fraction
                   return (
                     <Rect
@@ -667,7 +668,7 @@ export function DrawingCanvas({
                       name={`band-${cell.code}-${i}`}
                       x={(cell.x + start * cell.w) * width}
                       y={cell.y * height}
-                      width={band.fraction * cell.w * width}
+                      width={fraction * cell.w * width}
                       height={cell.h * height}
                       fill={band.color}
                       opacity={STAGE_FILL_OPACITY}

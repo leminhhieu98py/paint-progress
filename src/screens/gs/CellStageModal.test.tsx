@@ -1085,6 +1085,13 @@ describe('CellStageModal seams for another module (R-MODAL)', () => {
     expect(info().getByText('Công đoạn hiện tại')).toBeInTheDocument()
   })
 
+  it('keeps the default for a label passed as undefined', async () => {
+    renderWith({ workName: 'Sơn', copy: { title: undefined, codeLabel: undefined, stageLabel: 'Bước' } })
+    expect(await screen.findByText('Ô R3C7 · Sơn')).toBeInTheDocument()
+    expect(info().getByText('Mã ô')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Bước' })).toBeInTheDocument()
+  })
+
   it('states the current stage as the caller words it, for several zones at once', async () => {
     renderWith({ currentText: 'Khác nhau' })
     expect(await screen.findByTestId('cell-stage-info')).toBeInTheDocument()
