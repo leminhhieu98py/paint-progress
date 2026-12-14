@@ -4,11 +4,11 @@ import { DrawingCanvas } from '../../../canvas/DrawingCanvas'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
 import { useTypeScale } from '../../../components/typeScale'
-import { APP_BASE_PATH } from '../../../config'
 import { drawingColors } from '../../../domain/goithau/bands'
 import { zoneToMeshCell } from '../../../domain/goithau/mapping'
 import type { GtDrawing, GtPackageData } from '../../../domain/goithau/types'
 import { palette, space } from '../../../theme'
+import { GT_HREF } from '../gtSections'
 
 /** What a tile shows where its drawing cannot be drawn. */
 function Missing({ text }: { text: string }) {
@@ -55,7 +55,7 @@ function Thumb({ drawing, data, url }: { drawing: GtDrawing; data: GtPackageData
   }
   return (
     <Link
-      to={`${APP_BASE_PATH}/goi-thau/${drawing.packageId}/tien-do?ban-ve=${drawing.id}`}
+      to={`${GT_HREF}/${drawing.packageId}/tien-do?ban-ve=${drawing.id}`}
       style={{ display: 'flex', flexDirection: 'column', gap: space.sm, minWidth: 0, color: palette.text }}
     >
       {/*

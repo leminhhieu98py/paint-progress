@@ -1,3 +1,4 @@
+import { round6 } from './format'
 import { GT_MSG } from './messages'
 import type { GtStep, StepDraft } from './types'
 
@@ -18,8 +19,6 @@ const clean = (s: string): string | null => {
   const t = normalizeText(s)
   return t === '' ? null : t
 }
-
-const round6 = (n: number): number => Math.round(n * 1e6) / 1e6
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/
 

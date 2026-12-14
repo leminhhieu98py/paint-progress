@@ -3,17 +3,14 @@ import { useContext } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
-import { APP_BASE_PATH } from '../../../config'
 import { PACKAGE_STATUS_LABEL } from '../../../domain/goithau/format'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { GtPage } from '../components/GtPage'
 import { GtExportButton } from '../export/GtExportButton'
-import { GT_TABS, gtSinglePackage, gtTabOf } from '../gtSections'
+import { GT_HREF, GT_TABS, gtSinglePackage, gtTabOf } from '../gtSections'
 import { GtShellContext } from '../gtShell'
 import { useGtCan } from '../useGtCan'
 import { useGtPackage } from './usePackageData'
-
-const GT_HREF = `${APP_BASE_PATH}/goi-thau`
 
 /**
  * A package's page (GT-NAV-2, contract §6.2): «<Tên gói> (<Mã gói>)» with

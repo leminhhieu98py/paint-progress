@@ -8,7 +8,6 @@ import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { modalProps } from '../../../components/modalChrome'
 import { useTablePagination } from '../../../components/tablePagination'
-import { APP_BASE_PATH } from '../../../config'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import { flattenTree, itemLabel } from '../../../domain/goithau/tree'
 import type { GtDrawing } from '../../../domain/goithau/types'
@@ -16,6 +15,7 @@ import { deleteDrawing, renameDrawing } from '../../../lib/goithauApi/drawings'
 import { MISSING, formatAreaM2 } from '../../../lib/format'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
+import { GT_HREF } from '../gtSections'
 import { useGtPackage } from '../package/usePackageData'
 import { useGtCan } from '../useGtCan'
 import { CopyDeckModal } from './CopyDeckModal'
@@ -167,7 +167,7 @@ export function DrawingsCard() {
             <IconAction
               verb="open"
               label="Mở bản vẽ"
-              onClick={() => navigate(`${APP_BASE_PATH}/goi-thau/${data.pkg.id}/cau-hinh/ban-ve/${r.drawing.id}`)}
+              onClick={() => navigate(`${GT_HREF}/${data.pkg.id}/cau-hinh/ban-ve/${r.drawing.id}`)}
             />
           )}
           <IconAction verb="edit" label="Đổi tên bản vẽ" onClick={() => setRenaming(r.drawing)} />

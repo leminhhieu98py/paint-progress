@@ -1,9 +1,9 @@
 import { useContext, useEffect, type ReactNode } from 'react'
 import { Copyright } from '../../components/Copyright'
-import { APP_BASE_PATH } from '../../config'
 import { space } from '../../theme'
 import { NotFoundPage } from '../NotFoundPage'
 import { useFieldPhone } from '../gs/fieldSections'
+import { GT_HREF } from './gtSections'
 import { GtShellContext } from './gtShell'
 import { useGtCan } from './useGtCan'
 
@@ -21,7 +21,7 @@ export function GtNotFound() {
   }, [setTitle])
   return (
     <>
-      <NotFoundPage inShell home={`${APP_BASE_PATH}/goi-thau`} />
+      <NotFoundPage inShell home={GT_HREF} />
       <Copyright paddingInline={phone ? space.lg : space.xxl} />
     </>
   )

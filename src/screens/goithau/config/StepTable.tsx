@@ -5,12 +5,10 @@ import { useRef, useState } from 'react'
 import { ColorField } from '../../../components/ColorField'
 import { IconAction } from '../../../components/IconAction'
 import { viNumberInputProps } from '../../../components/viNumberInput'
+import { round2, round6 } from '../../../domain/goithau/format'
 import type { StepDraft } from '../../../domain/goithau/types'
 import { formatPercent } from '../../../lib/format'
 import { categoricalColor, palette, space, type, visuallyHidden } from '../../../theme'
-
-const round2 = (n: number) => Math.round(n * 100) / 100
-const round6 = (n: number) => Math.round(n * 1e6) / 1e6
 
 /** The first «Lớp n» no step is called yet (case-insensitive, as the server compares). */
 function freeName(steps: StepDraft[]): string {

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_STEPS } from './defaults'
-import { CONTRACTOR_STATUS_LABEL, ITEM_MODE_LABEL, PACKAGE_STATUS_LABEL, formatPctValue } from './format'
+import { CONTRACTOR_STATUS_LABEL, ITEM_MODE_LABEL, PACKAGE_STATUS_LABEL, formatPctValue, round2, round6 } from './format'
 import { GT_MSG } from './messages'
+
+describe('round2 / round6', () => {
+  it('round to 2 and 6 decimals as numeric(…, 2) and numeric(…, 6) keep them', () => {
+    expect(round2(0.1 + 0.2)).toBe(0.3)
+    expect(round2(12.346)).toBe(12.35)
+    expect(round6(0.1 + 0.7)).toBe(0.8)
+    expect(round6(1 / 3)).toBe(0.333333)
+  })
+})
 
 describe('labels and formatPctValue', () => {
   it('names statuses and modes', () => {

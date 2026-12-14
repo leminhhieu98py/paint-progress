@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { APP_BASE_PATH } from '../../config'
 import {
-  GT_SECTIONS, GT_TABS, gtBackLink, gtDefaultTab, gtPackageIdOf, gtPhoneTabs, gtSectionOf, gtSectionsFor, gtSinglePackage,
+  GT_HREF, GT_SECTIONS, GT_TABS, gtBackLink, gtDefaultTab, gtPackageIdOf, gtPhoneTabs, gtSectionOf, gtSectionsFor, gtSinglePackage,
   gtTabOf,
 } from './gtSections'
 
 const GT = `${APP_BASE_PATH}/goi-thau`
+
+describe('GT_HREF', () => {
+  it('is the address of the Gói thầu shell', () => {
+    expect(GT_HREF).toBe(GT)
+  })
+})
 
 describe('gtSectionsFor (GT-NAV-2)', () => {
   it('gives the admin Gói thầu and Nhà thầu, in that order', () => {
