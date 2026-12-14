@@ -2,6 +2,7 @@ import {
   ApartmentOutlined,
   AreaChartOutlined,
   BuildOutlined,
+  ContainerOutlined,
   FolderOpenOutlined,
   InboxOutlined,
   LineChartOutlined,
@@ -33,6 +34,8 @@ const items: Array<{ key: string; label: string; icon: ReactNode; to?: string }>
   { key: 'piping', label: 'Piping', icon: <NodeIndexOutlined /> },
   // VT-NAV-4: the Vật tư module, its own shell at /vat-tu, after Piping.
   { key: 'vat-tu', label: 'Vật tư', icon: <InboxOutlined />, to: `${APP_BASE_PATH}/vat-tu` },
+  // R-NAV: the Gói thầu module, its own shell at /goi-thau, after Vật tư.
+  { key: 'goi-thau', label: 'Gói thầu', icon: <ContainerOutlined />, to: `${APP_BASE_PATH}/goi-thau` },
   // NL-01: accounts and employees are one list, Nhân lực.
   { key: 'users', label: 'Nhân lực', icon: <TeamOutlined /> },
 ]

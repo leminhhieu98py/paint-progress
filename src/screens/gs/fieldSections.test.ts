@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { APP_BASE_PATH } from '../../config'
-import { FIELD_SECTIONS, VATTU_LINK, fieldSectionOf, useFieldNarrowPhone } from './fieldSections'
+import { FIELD_SECTIONS, GOITHAU_LINK, VATTU_LINK, fieldSectionOf, useFieldNarrowPhone } from './fieldSections'
 
 const original = window.matchMedia
 afterEach(() => {
@@ -71,5 +71,13 @@ describe('VATTU_LINK (VT-NAV-4)', () => {
     expect(VATTU_LINK).toEqual({ label: 'Vật tư', to: '/vat-tu' })
     expect(FIELD_SECTIONS.map((s) => s.label)).not.toContain('Vật tư')
     expect(fieldSectionOf(`${APP_BASE_PATH}/vat-tu`)).toBeUndefined()
+  })
+})
+
+describe('GOITHAU_LINK (R-NAV)', () => {
+  it('points at /goi-thau, outside the project sections, so no project page reads it as its own', () => {
+    expect(GOITHAU_LINK).toEqual({ label: 'Gói thầu', to: '/goi-thau' })
+    expect(FIELD_SECTIONS.map((s) => s.label)).not.toContain('Gói thầu')
+    expect(fieldSectionOf(`${APP_BASE_PATH}/goi-thau`)).toBeUndefined()
   })
 })
