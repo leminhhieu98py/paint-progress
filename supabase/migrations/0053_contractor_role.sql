@@ -14,9 +14,16 @@
 -- contractor). This migration closes the rest (R-ISO):
 --
 --   * employees_read admitted any signed-in session; it now refuses a
---     contractor (L1). Exactly the same rows for every other role.
+--     contractor account (L1), locked or not. Exactly the same rows for every
+--     other role.
 --   * coworker_names() returned every admin's name to anyone; it now returns
---     nothing to a contractor (L2). Unchanged for every other role.
+--     nothing to a contractor account (L2), locked or not. Unchanged for every
+--     other role.
+--   These two exclusions use is_contractor_account(), which ignores `active`
+--   (AM-4): a LOCKED contractor still holds a valid token for up to an hour,
+--   and `not is_contractor()` -- active contractors only -- would let it read
+--   both again. is_contractor() stays the predicate of what a contractor may
+--   DO or read in Gói thầu (0054), which needs an active one.
 --   * the two 0037/0043 name checks cover the contractor: one person, one
 --     name, across GS/Visitor/Thủ kho/Nhà thầu accounts and employees (L3, L4).
 --   * a contractor profile can never be written into project_members or
@@ -35,9 +42,14 @@
 -- contractor until the admin makes one, and the deployed app cannot make one
 -- (its Edge Function refuses the role). The constraint only widens; employees
 -- and coworker_names() read the same rows for admin, gs, viewer and
--- storekeeper. anon, which reads no employee either way, is now refused
--- employees with 42501 (is_contractor() is not granted to it, like
--- vt_can_read() on the vt_ tables) instead of getting 0 rows.
+-- storekeeper. anon reads no employee either way, but HOW changes: the
+-- policy now calls is_contractor_account(), which anon may not execute (like
+-- vt_can_read() on the vt_ tables), and PostgreSQL checks that right when it
+-- prepares the policy expression, before `auth.uid() is not null` is
+-- evaluated -- so anon is expected to get 42501 (permission denied for
+-- function is_contractor_account) where it got 0 rows. The verify block
+-- probes it as anon, accepts 0 rows or 42501 (both read nothing), and says
+-- which one this database gave in a NOTICE.
 --
 -- Deploy order for the 4.0.0 release:
 --   0053 -> admin-users redeploy -> 0054 -> 0055 -> 0056 -> app.
@@ -74,6 +86,27 @@ grant execute on function is_contractor() to authenticated;
 
 comment on function is_contractor() is
   'Gói thầu (0053): the caller is an active contractor (Nhà thầu).';
+
+-- Any contractor account, active or locked (AM-4): what the exclusions below
+-- key on, so locking a contractor never gives it back what it was refused.
+create or replace function is_contractor_account()
+returns boolean
+language sql
+security definer
+set search_path = public, pg_temp
+stable
+as $$
+  select exists (
+    select 1 from profiles
+    where id = auth.uid() and role = 'contractor'
+  );
+$$;
+
+revoke all on function is_contractor_account() from public, anon;
+grant execute on function is_contractor_account() to authenticated;
+
+comment on function is_contractor_account() is
+  'Gói thầu (0053): the caller is a contractor (Nhà thầu) account, active or locked; the exclusions of employees_read and coworker_names() use it.';
 
 -- ---------------------------------------------------------------------------
 -- 3. One person, one name (0037, 0043) covers the contractor too (L3, L4).
@@ -176,17 +209,17 @@ comment on function profiles_assert_unique_name() is
 -- ---------------------------------------------------------------------------
 -- 4. The employee roster: every signed-in session but a contractor (L1).
 -- ---------------------------------------------------------------------------
--- `not is_contractor()` rather than a positive role list: the old policy
--- admitted any session with a uid, an inactive profile included, and every
--- existing role must keep exactly that.
+-- `not is_contractor_account()` rather than a positive role list: the old
+-- policy admitted any session with a uid, an inactive profile included, and
+-- every existing role must keep exactly that. A locked contractor stays out.
 drop policy employees_read on employees;
 create policy employees_read on employees
-  for select using (auth.uid() is not null and not is_contractor());
+  for select using (auth.uid() is not null and not is_contractor_account());
 
 -- ---------------------------------------------------------------------------
 -- 5. Names beside a note: nothing for a contractor (L2).
 -- ---------------------------------------------------------------------------
--- 0034's body inside `not is_contractor() and (...)`. Same signature and
+-- 0034's body inside `not is_contractor_account() and (...)`. Same signature and
 -- attributes, so `create or replace` keeps the grants of 0022.
 create or replace function coworker_names()
 returns table (id uuid, full_name text)
@@ -197,7 +230,7 @@ set search_path = public, pg_temp
 as $$
   select p.id, p.full_name
   from profiles p
-  where not is_contractor()
+  where not is_contractor_account()
     and (
       p.role = 'admin'
       or is_viewer()
@@ -322,6 +355,31 @@ begin
     raise exception '0053: authenticated cannot execute is_contractor()';
   end if;
 
+  -- is_contractor_account(): one overload, the same shape, any contractor
+  -- account -- no `active` in it (AM-4).
+  select count(*) into n from pg_proc
+  where pronamespace = 'public'::regnamespace and proname = 'is_contractor_account';
+  if n <> 1 then
+    raise exception '0053: expected exactly one is_contractor_account overload, found %', n;
+  end if;
+  if not exists (
+    select 1 from pg_proc
+    where pronamespace = 'public'::regnamespace and proname = 'is_contractor_account'
+      and pronargs = 0 and prorettype = 'boolean'::regtype
+      and prosecdef and provolatile = 's' and prolang = (select oid from pg_language where lanname = 'sql')
+      and proconfig @> array['search_path=public, pg_temp']
+      and prosrc like '%where id = auth.uid() and role = ''contractor''%'
+      and prosrc not like '%active%'
+  ) then
+    raise exception '0053: is_contractor_account() is not a stable pinned security definer sql function checking any contractor account';
+  end if;
+  if has_function_privilege('anon', 'public.is_contractor_account()', 'execute') then
+    raise exception '0053: anon can execute is_contractor_account()';
+  end if;
+  if not has_function_privilege('authenticated', 'public.is_contractor_account()', 'execute') then
+    raise exception '0053: authenticated cannot execute is_contractor_account()';
+  end if;
+
   -- The two name checks: still pinned definers, still guarded, still raising
   -- PPDUP, and every role list names the contractor -- the early return and
   -- both holder lookups. No list without the contractor is left.
@@ -372,24 +430,24 @@ begin
     raise exception '0053: profiles_assert_unique_name trigger is missing, disabled, or changed';
   end if;
 
-  -- employees_read: one select policy, refusing a contractor.
+  -- employees_read: one select policy, refusing any contractor account.
   select count(*) into n from pg_policy
   where polrelid = 'public.employees'::regclass and polname = 'employees_read'
     and polcmd = 'r' and polpermissive
     and pg_get_expr(polqual, polrelid) ilike '%auth.uid() is not null%'
-    and pg_get_expr(polqual, polrelid) ilike '%not is_contractor()%';
+    and pg_get_expr(polqual, polrelid) ilike '%not is_contractor_account()%';
   if n <> 1 then
-    raise exception '0053: employees_read is not the one select policy refusing a contractor';
+    raise exception '0053: employees_read is not the one select policy refusing a contractor account';
   end if;
 
-  -- coworker_names(): refuses a contractor, still a pinned definer, same grants.
+  -- coworker_names(): refuses any contractor account, still a pinned definer, same grants.
   if not exists (
     select 1 from pg_proc
     where oid = 'public.coworker_names()'::regprocedure
       and prosecdef and provolatile = 's' and proconfig @> array['search_path=public, pg_temp']
-      and prosrc like '%not is_contractor()%'
+      and prosrc like '%not is_contractor_account()%'
   ) then
-    raise exception '0053: coworker_names() is not a stable pinned definer refusing a contractor';
+    raise exception '0053: coworker_names() is not a stable pinned definer refusing a contractor account';
   end if;
   if has_function_privilege('anon', 'public.coworker_names()', 'execute')
      or not has_function_privilege('authenticated', 'public.coworker_names()', 'execute') then
@@ -528,6 +586,21 @@ begin
       raise exception '0053: a refused role change changed a role';
     end if;
 
+    -- anon reads no employee: 0 rows, or 42501 when the policy's
+    -- is_contractor_account() is refused to it (see the header).
+    set local role anon;
+    msg := null;
+    begin
+      select count(*) into n from employees;
+      if n <> 0 then
+        raise exception '0053: anon reads % employee(s)', n;
+      end if;
+      msg := '0 rows';
+    exception when insufficient_privilege then
+      msg := '42501 ' || sqlerrm;
+    end;
+    raise notice '0053: anon reading employees gets %', msg;
+
     -- Reads, as a signed-in session under RLS (the migration role bypasses it).
     set local role authenticated;
 
@@ -568,6 +641,22 @@ begin
     select count(*) into n from profiles where id = nt_id;
     if n <> 1 then
       raise exception '0053: a contractor cannot read its own profile';
+    end if;
+
+    -- Locked, with its token still valid (AM-4): still nothing.
+    execute format('set local role %I', migrator);
+    update profiles set active = false where id = nt_id;
+    set local role authenticated;
+    if is_contractor() or not is_contractor_account() then
+      raise exception '0053: a locked contractor is not a contractor account only';
+    end if;
+    select count(*) into n from employees;
+    if n <> 0 then
+      raise exception '0053: a locked contractor reads % employee(s)', n;
+    end if;
+    select count(*) into n from coworker_names();
+    if n <> 0 then
+      raise exception '0053: coworker_names() gives a locked contractor % name(s)', n;
     end if;
 
     raise exception using errcode = 'GTPRB', message = '0053 probe rolled back';
