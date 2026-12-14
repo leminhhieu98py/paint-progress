@@ -60,25 +60,26 @@ export function OverviewTab() {
   }, [data, flat, nodes, leaves, pkg.endDate, today])
 
   const tree = <OverviewTreeTable nodes={nodes} leaves={leaves} />
-  // StageRollupCard has no header slot of its own: its leaf is chosen right above it.
   const rollup = leaf !== null && figures !== undefined && (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: space.sm, minWidth: 0 }}>
-      <Select<string>
-        aria-label="Hạng mục"
-        {...searchSelectProps}
-        {...fullOptions}
-        value={leaf.item.id}
-        onChange={setLeafId}
-        options={leafList.map((n) => ({ value: n.item.id, label: itemLabel(n) }))}
-        style={{ width: '100%' }}
-      />
-      <StageRollupCard
-        stages={stepsToStages(data.steps.filter((s) => s.itemId === leaf.item.id))}
-        stageProgress={figures.stages}
-        cells={figures.cells}
-        totalAreaM2={figures.areaM2}
-      />
-    </div>
+    <StageRollupCard
+      title="Tiến độ theo bước · cộng dồn"
+      extra={(
+        <Select<string>
+          aria-label="Hạng mục"
+          {...searchSelectProps}
+          {...fullOptions}
+          value={leaf.item.id}
+          onChange={setLeafId}
+          options={leafList.map((n) => ({ value: n.item.id, label: itemLabel(n) }))}
+          style={{ width: 200 }}
+        />
+      )}
+      areaCaption="m²"
+      stages={stepsToStages(data.steps.filter((s) => s.itemId === leaf.item.id))}
+      stageProgress={figures.stages}
+      cells={figures.cells}
+      totalAreaM2={figures.areaM2}
+    />
   )
   const todayCard = (
     <DeckTodayCard

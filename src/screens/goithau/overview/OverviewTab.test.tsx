@@ -133,6 +133,11 @@ describe('OverviewTab (GT-VIEW-1, contract §6.9)', () => {
       const areas = () => within(rollup()).getAllByTestId('gs-stage-area').map((e) => e.textContent)
       expect(percents()).toEqual(['80,00%', '60,00%', '60,00%', '20,00%', '20,00%'])
       expect(areas()[0]).toBe('400,00 / 500,00 m²')
+      // The leaf picker sits in the card's own header, under the gt title; the ring names no deck.
+      expect(within(rollup()).getByRole('heading')).toHaveTextContent('Tiến độ theo bước · cộng dồn')
+      expect(within(rollup()).getByRole('combobox', { name: 'Hạng mục' })).toBeInTheDocument()
+      expect(within(rollup()).getByText('m²')).toBeInTheDocument()
+      expect(within(rollup()).queryByText(/sàn/)).toBeNull()
 
       await chooseOption('Hạng mục', '1.2 Floor CD')
       // Percent leaves through their pseudo-cells (R-PCT): 80/60/40/20/0 of 4 500 m².
