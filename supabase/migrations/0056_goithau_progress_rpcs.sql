@@ -283,6 +283,9 @@ begin
     raise exception 'Chỉ hoàn tác được lần cập nhật gần nhất của zone';
   end if;
   if not is_admin() and v_ev.work_date < gt_today() - v_pkg.edit_window_days then
+    if v_pkg.edit_window_days = 0 then
+      raise exception 'Chỉ hoàn tác được cập nhật ngày hôm nay';
+    end if;
     raise exception 'Chỉ hoàn tác được cập nhật trong % ngày gần nhất', v_pkg.edit_window_days;
   end if;
   select * into v_state from gt_zone_states st where st.zone_id = v_ev.zone_id;
@@ -511,6 +514,9 @@ begin
     raise exception 'Chỉ hoàn tác được lần cập nhật gần nhất của hạng mục';
   end if;
   if not is_admin() and v_ev.work_date < gt_today() - v_pkg.edit_window_days then
+    if v_pkg.edit_window_days = 0 then
+      raise exception 'Chỉ hoàn tác được cập nhật ngày hôm nay';
+    end if;
     raise exception 'Chỉ hoàn tác được cập nhật trong % ngày gần nhất', v_pkg.edit_window_days;
   end if;
   if exists (
@@ -844,13 +850,15 @@ begin
         raise exception '0056: % as % gave % % (expected %)', chk[2], roles[chk[1]::int], st, msg, chk[3];
       end if;
     end loop;
-    -- A 0-day window: today only, with its own message (controller ruling).
+    -- A 0-day window: today only, to write and to undo, with its own
+    -- messages (controller rulings). e1 (Z1, today - 1) is Z1's latest.
     perform set_config('role', me::text, true);
     update gt_packages set edit_window_days = 0 where id = pk;
     perform set_config('role', 'authenticated', true);
     checks := array[
       ['5', format('select gt_set_zone_steps(%L::uuid[], %L, %L, null)', array[z1], s3, today - 1),
-       'Chỉ được nhập tiến độ ngày hôm nay']];
+       'Chỉ được nhập tiến độ ngày hôm nay'],
+      ['5', format('select gt_undo_zone_event(%s)', e1), 'Chỉ hoàn tác được cập nhật ngày hôm nay']];
     foreach chk slice 1 in array checks loop
       perform set_config('request.jwt.claims',
                          json_build_object('sub', ids[chk[1]::int], 'role', 'authenticated')::text, true),
