@@ -15,7 +15,7 @@
 --
 -- Apply order for the 4.0.0 release:
 --   0053 -> admin-users redeploy -> 0054 -> 0055 -> 0056 -> app.
--- 0054 needs the role 'contractor' of 0053 (profiles_role_check) and
+-- 0054 needs the role 'contractor' and is_contractor() of 0053 and
 -- is_admin() / is_gs() / my_projects() (0008, 0028, 0034).
 --
 -- ---------------------------------------------------------------------------
@@ -30,7 +30,9 @@
 --     `package_id` (CR-3) and one policy `package_id in (select
 --     gt_my_packages())`. gt_contractors: admin, or a contractor of a package
 --     the caller reads. gt_contractor_accounts / gt_package_accounts: admin,
---     or the caller's own rows. gt_audit_log: admin only.
+--     or the caller's own rows while it is an active contractor
+--     (is_contractor(), 0053). gt_audit_log: admin only. A locked contractor
+--     with a live token reads nothing (contract AM-4).
 --   * Project and contractor names reach a gs, viewer, storekeeper or
 --     contractor only through the view gt_packages_v (owner rights,
 --     security_barrier, filtered by gt_my_packages(); CR-4, GT-ROLE-6) --
@@ -1171,13 +1173,16 @@ create policy gt_contractors_read on gt_contractors
     is_admin()
     or id in (select pk.contractor_id from gt_packages pk where pk.id in (select gt_my_packages())));
 
+-- Own rows only while the account is an ACTIVE contractor (contract AM-4:
+-- a locked contractor holding a live token reads nothing; is_contractor()
+-- of 0053 requires active).
 alter table gt_contractor_accounts enable row level security;
 create policy gt_contractor_accounts_read on gt_contractor_accounts
-  for select using (is_admin() or user_id = auth.uid());
+  for select using (is_admin() or (user_id = auth.uid() and is_contractor()));
 
 alter table gt_package_accounts enable row level security;
 create policy gt_package_accounts_read on gt_package_accounts
-  for select using (is_admin() or user_id = auth.uid());
+  for select using (is_admin() or (user_id = auth.uid() and is_contractor()));
 
 alter table gt_audit_log enable row level security;
 create policy gt_audit_log_admin_read on gt_audit_log
@@ -1359,6 +1364,7 @@ begin
               policyname = t || '_read' and qual like '%is_admin()%' and qual like '%gt_my_packages()%'
             when t in ('gt_contractor_accounts', 'gt_package_accounts') then
               policyname = t || '_read' and qual like '%is_admin()%' and qual like '%auth.uid()%'
+                and qual like '%is_contractor()%'
             else
               policyname = 'gt_audit_log_admin_read' and qual like '%is_admin()%'
                 and qual not like '%gt_my_packages%'
@@ -1868,13 +1874,24 @@ begin
       raise exception '0054: contractor U1 reads % projects / decks / employees', g_iso;
     end if;
 
-    -- A locked contractor reads and writes nothing.
+    -- AM-4: a locked contractor with a live token reads and writes nothing.
     update profiles set active = false where id = u1;
     perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true);
     perform set_config('request.jwt.claim.sub', u1::text, true);
+    perform set_config('role', 'authenticated', true);
     select count(*) into n from gt_my_packages();
-    if n <> 0 or gt_is_progress_writer(pk) then
-      raise exception '0054: a locked contractor still reads or writes the package';
+    g_read := gt_can_read(pk);
+    g_writer := gt_is_progress_writer(pk);
+    select (select count(*) from gt_packages where id = pk) + (select count(*) from gt_packages_v where id = pk)
+         + (select count(*) from gt_items where package_id = pk) + (select count(*) from gt_zones where package_id = pk)
+         + (select count(*) from gt_drawings where package_id = pk) + (select count(*) from gt_steps where package_id = pk)
+         + (select count(*) from gt_contractors where id in (c1, c2))
+         + (select count(*) from gt_contractor_accounts where user_id = u1)
+         + (select count(*) from gt_package_accounts where user_id = u1)
+      into g_child;
+    perform set_config('role', me::text, true);
+    if n <> 0 or g_read or g_writer or g_child <> 0 then
+      raise exception '0054: a locked contractor still reads (% packages, % rows) or writes the package', n, g_child;
     end if;
 
     raise exception using errcode = 'GTPRB', message = '0054 probe rolled back';
