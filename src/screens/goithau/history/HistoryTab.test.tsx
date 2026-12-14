@@ -121,6 +121,24 @@ describe('HistoryTab (contract §6.8, GT-UPD-8)', () => {
     expect(await screen.findByText('Không có cập nhật phù hợp bộ lọc')).toBeInTheDocument()
   })
 
+  it('filters by item as it changes', async () => {
+    renderTab()
+    await chooseOption('Hạng mục', '1.1.2 Truss Row')
+    expect(bodyRows()).toHaveLength(2)
+    expect(bodyRows().every((r) => r.textContent?.includes('1.1.2 Truss Row'))).toBe(true)
+    await chooseOption('Hạng mục', 'Tất cả hạng mục')
+    expect(bodyRows()).toHaveLength(10)
+  })
+
+  it('counts a percent item on the drawing that holds its zones', async () => {
+    renderTab()
+    await chooseOption('Bản vẽ', 'Mặt bằng tầng 1')
+    await waitFor(() => expect(bodyRows()).toHaveLength(10))
+    expect(bodyRows()[0]).toHaveTextContent('Lớp 4: 0,00% → 20,00%')
+    await chooseOption('Hạng mục', '1.2 Floor CD')
+    expect(bodyRows()).toHaveLength(7)
+  })
+
   it('says when nothing was ever recorded', async () => {
     renderTab({ ...DAILY_RP, zoneEvents: [], pctEvents: [] })
     expect(await screen.findByText('Chưa có cập nhật nào')).toBeInTheDocument()

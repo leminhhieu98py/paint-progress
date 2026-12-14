@@ -20,6 +20,7 @@ import { MISSING, formatAreaM2 } from '../../../lib/format'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { useGtPackage } from '../package/usePackageData'
+import { latestLive } from '../progress/latestLive'
 import { useGtCan } from '../useGtCan'
 
 const ALL = '__all__'
@@ -34,24 +35,14 @@ function formatMoment(iso: string): string {
   return `${two(d.getUTCDate())}/${two(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`
 }
 
-/** The latest live event of each key (highest id: dates only go forward per zone / item, CR-17). */
-function latestLive<T extends { id: number; undoneAt: string | null }>(events: T[], key: (e: T) => string): Map<string, T> {
-  const out = new Map<string, T>()
-  for (const e of events) {
-    if (e.undoneAt !== null) continue
-    const seen = out.get(key(e))
-    if (!seen || e.id > seen.id) out.set(key(e), e)
-  }
-  return out
-}
-
 interface Row {
   key: string
   id: number
   createdAt: string
   workDate: DayKey
   itemId: string
-  drawingId: string | null
+  /** A zone's drawing; a percent item's own and those holding its zones (as Tiến độ shows it). */
+  drawingIds: string[]
   /** «S2 · 1.1.1 Structure» for a zone, the item for a percent step. */
   target: string
   change: string
@@ -103,6 +94,10 @@ export function HistoryTab() {
     const offered = (workDate: DayKey, isLatest: boolean, undone: boolean) => undoer && canUndo({
       isAdmin, today, editWindowDays: pkg.editWindowDays, workDate, isLatest, undone, pkgStatus: pkg.status,
     })
+    const drawingsOfItem = (id: string, own: string | null): string[] => [...new Set([
+      ...(own === null ? [] : [own]),
+      ...data.zones.filter((z) => z.itemId === id).map((z) => z.drawingId),
+    ])]
     const whoKeyOf = (e: { createdById: string | null; createdByName: string | null }) =>
       e.createdById ?? `name:${e.createdByName ?? ''}`
 
@@ -116,7 +111,7 @@ export function HistoryTab() {
         createdAt: e.createdAt,
         workDate: e.workDate,
         itemId: e.itemId,
-        drawingId: zone?.drawingId ?? null,
+        drawingIds: zone ? [zone.drawingId] : [],
         target: `${code} · ${labelOf(e.itemId)}`,
         change: `${e.fromStepName ?? NOT_STARTED} → ${e.toStepName ?? NOT_STARTED}`,
         areaM2: zone?.areaM2 ?? e.areaM2,
@@ -142,7 +137,7 @@ export function HistoryTab() {
         createdAt: e.createdAt,
         workDate: e.workDate,
         itemId: e.itemId,
-        drawingId: item?.drawingId ?? null,
+        drawingIds: drawingsOfItem(e.itemId, item?.drawingId ?? null),
         target: labelOf(e.itemId),
         change: `${e.stepName}: ${formatPctValue(e.fromPct)} → ${formatPctValue(e.toPct)}`,
         areaM2: ((e.toPct - e.fromPct) / 100) * (item?.areaM2 ?? e.areaM2 ?? 0),
@@ -172,7 +167,7 @@ export function HistoryTab() {
   const filters = useMemo(() => ({ itemId, drawingId, who, ...range }), [itemId, drawingId, who, range])
   const rows = useMemo(() => all.filter((r) => (
     (filters.itemId === ALL || r.itemId === filters.itemId)
-    && (filters.drawingId === ALL || r.drawingId === filters.drawingId)
+    && (filters.drawingId === ALL || r.drawingIds.includes(filters.drawingId))
     && (filters.who === ALL || r.whoKey === filters.who)
     && (filters.from === null || r.workDate >= filters.from)
     && (filters.to === null || r.workDate <= filters.to)

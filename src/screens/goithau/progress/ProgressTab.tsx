@@ -25,22 +25,12 @@ import { GtPercentModal } from './GtPercentModal'
 import { GtZoneModal } from './GtZoneModal'
 import { PercentItemsCard, type PercentItemRow } from './PercentItemsCard'
 import { ProgressLegend, type LegendEntry } from './ProgressLegend'
+import { latestLive } from './latestLive'
 
 const ALL = '__all__'
 /** The fill of another item's zones while one item is chosen. */
 const DIMMED = 0.25
 const ONE_ITEM = 'Chỉ chọn các zone cùng một hạng mục'
-
-/** The latest live event of each key (highest id: dates only go forward per zone / item, CR-17). */
-function latestLive<T extends { id: number; undoneAt: string | null }>(events: T[], key: (e: T) => string): Map<string, T> {
-  const out = new Map<string, T>()
-  for (const e of events) {
-    if (e.undoneAt !== null) continue
-    const seen = out.get(key(e))
-    if (!seen || e.id > seen.id) out.set(key(e), e)
-  }
-  return out
-}
 
 /**
  * Tiến độ (GT-UPD-1..5/7/9, GT-VIEW-2/3, contract §6.7): a drawing of the
@@ -111,6 +101,12 @@ export function ProgressTab() {
   const opacities = item === ALL
     ? undefined
     : Object.fromEntries(zones.filter((z) => z.itemId !== item).map((z) => [z.code, DIMMED]))
+  // Bands cannot be dimmed (their layer has no opacity of its own), so another item's are left out.
+  const bands = item === ALL
+    ? paint.cellBands
+    : Object.fromEntries(zones.flatMap((z) => (
+      z.itemId === item && paint.cellBands[z.code] ? [[z.code, paint.cellBands[z.code]]] : []
+    )))
   const cells = useMemo(() => zones.map(zoneToMeshCell), [zones])
   const selectedItem = selection.length === 0 ? null : zoneById.get(selection[0])?.itemId ?? null
   const selectedCodes = selection.flatMap((id) => {
@@ -278,7 +274,7 @@ export function ProgressTab() {
           cells={cells}
           selectedCodes={selectedCodes}
           cellColors={paint.cellColors}
-          cellBands={paint.cellBands}
+          cellBands={bands}
           hatchedCodes={paint.hatchedCodes}
           cellOpacities={opacities}
           panZoom

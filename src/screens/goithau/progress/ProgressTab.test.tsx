@@ -115,6 +115,10 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
     renderTab()
     await chooseOption('Hạng mục', '1.1.2 Truss Row')
     expect(canvas.props!.cellOpacities).toEqual({ S1: 0.25, S2: 0.25, S3: 0.25, S4: 0.25, F1: 0.25, U1: 0.25 })
+    // Another item's bands are not drawn at all: a band layer cannot be dimmed.
+    expect(canvas.props!.cellBands).toEqual({})
+    await chooseOption('Hạng mục', '1.2 Floor CD')
+    expect(Object.keys(canvas.props!.cellBands ?? {})).toEqual(['F1'])
   })
 
   it('keys the drawing: each shown item\'s steps and «Chưa bắt đầu», percent items «Theo %»', async () => {
