@@ -7,12 +7,12 @@ import { detectBaysFromImage } from '../../../canvas/rgbFromImage'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
-import { APP_BASE_PATH } from '../../../config'
 import { nameBays } from '../../../domain/bayDetect'
 import { cellsInBox } from '../../../domain/geometry'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import { itemLabel, leafNodes } from '../../../domain/goithau/tree'
 import type { GtDrawing, GtEditorZone, GtPackageData } from '../../../domain/goithau/types'
+import { normalizeText, textLength } from '../../../domain/goithau/validation'
 import { prorateItemZones } from '../../../domain/goithau/zoneAreas'
 import { nextZoneCode, renumberCodes } from '../../../domain/goithau/zoneCodes'
 import type { MeshCell } from '../../../domain/types'
@@ -25,12 +25,11 @@ import { useMeshHistory } from '../../admin/useMeshHistory'
 import { useMeshShortcuts } from '../../admin/useMeshShortcuts'
 import { GtNotFound } from '../GtGate'
 import { GtPage } from '../components/GtPage'
+import { GT_HREF } from '../gtSections'
 import { useGtPackage } from '../package/usePackageData'
 import { AssignItemPopover, type AssignOption } from './AssignItemPopover'
 import { RenameCodesModal } from './RenameCodesModal'
 import { ZoneSidePanel, type EditorItemRow } from './ZoneSidePanel'
-
-const GT_HREF = `${APP_BASE_PATH}/goi-thau`
 
 /** gt_code_list's shape: the first 20 codes, comma-separated, then ', …'. */
 const codeList = (codes: string[]): string => codes.slice(0, 20).join(', ') + (codes.length > 20 ? ', …' : '')
@@ -265,13 +264,14 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
   }
 
   const rename = (code: string, typed: string): boolean => {
-    const next = typed.trim()
+    // Checked as the server reads it (btrim(normalize(x, NFC)), length in code points).
+    const next = normalizeText(typed)
     if (next === code) return true
     const refusal = next === ''
       ? GT_MSG.zoneCodeRequired
-      : next.length > 30
+      : textLength(next) > 30
         ? GT_MSG.zoneCodeTooLong
-        : cells.some((c) => c.code !== code && c.code.toLowerCase() === next.toLowerCase())
+        : cells.some((c) => c.code !== code && normalizeText(c.code).toLowerCase() === next.toLowerCase())
           ? GT_MSG.zoneCodeDuplicate(next)
           : null
     if (refusal !== null) {

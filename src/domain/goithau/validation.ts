@@ -1,3 +1,4 @@
+import { round6 } from './format'
 import { GT_MSG } from './messages'
 import type { GtStep, StepDraft } from './types'
 
@@ -7,13 +8,17 @@ import type { GtStep, StepDraft } from './types'
  * server still decides.
  */
 
+/** A text as the server keeps it: btrim(normalize(x, NFC)). */
+export const normalizeText = (s: string): string => (s ?? '').normalize('NFC').trim()
+
+/** The server's length() of a text: code points of its normalized form, not UTF-16 units. */
+export const textLength = (s: string): number => [...normalizeText(s)].length
+
 /** btrim(normalize(x, NFC)), blank → null. */
 const clean = (s: string): string | null => {
-  const t = (s ?? '').normalize('NFC').trim()
+  const t = normalizeText(s)
   return t === '' ? null : t
 }
-
-const round6 = (n: number): number => Math.round(n * 1e6) / 1e6
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/
 

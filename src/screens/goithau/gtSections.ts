@@ -6,6 +6,9 @@ import type { Role } from '../../auth/AuthProvider'
 import { roleHome } from '../../auth/roleHome'
 import { APP_BASE_PATH } from '../../config'
 
+/** The address of the Gói thầu shell; every Gói thầu link starts here. */
+export const GT_HREF = `${APP_BASE_PATH}/goi-thau`
+
 /**
  * The sections of the Gói thầu shell (GT-NAV-2): `path` is the route suffix
  * under `/goi-thau` ('' for the package list). A package's own pages belong

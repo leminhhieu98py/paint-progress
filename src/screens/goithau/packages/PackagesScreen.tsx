@@ -12,7 +12,6 @@ import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
-import { APP_BASE_PATH } from '../../../config'
 import { formatDay } from '../../../domain/goithau/dates'
 import { PACKAGE_STATUS_LABEL } from '../../../domain/goithau/format'
 import { packageProgressById } from '../../../domain/goithau/progress'
@@ -24,12 +23,12 @@ import { listProjectNames } from '../../../lib/projectsApi'
 import { matchesSearch } from '../../../lib/search'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { GtPage } from '../components/GtPage'
+import { GT_HREF } from '../gtSections'
 import { useGtCan } from '../useGtCan'
 import { PackageModal } from './PackageModal'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
 const ALL = '__all__'
-const GT_HREF = `${APP_BASE_PATH}/goi-thau`
 
 const STATUS_OPTIONS = [
   { value: ALL, label: 'Tất cả trạng thái' },

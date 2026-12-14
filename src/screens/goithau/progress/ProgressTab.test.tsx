@@ -183,6 +183,27 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
     expect(screen.getByRole('button', { name: 'Cập nhật 0 zone' })).toBeDisabled()
   })
 
+  it('selects at most 500 zones, saying «Tối đa 500 zone một lần» on a tap or a sweep beyond', async () => {
+    const base = DAILY_RP.zones.find((z) => z.code === 'S1')!
+    const extra = Array.from({ length: 496 }, (_, i) => ({ ...base, id: `z-q${i}`, code: `Q${i}`, x: 0.5 + i / 1000, w: 0.0005 }))
+    const lone = { ...base, id: 'z-lone', code: 'L1', x: 0.5, y: 0.6 }
+    renderTab({ ...DAILY_RP, zones: [...DAILY_RP.zones, ...extra, lone] })
+    await userEvent.click(await screen.findByRole('button', { name: /Chọn nhiều/ }))
+    await chooseOption('Hạng mục', '1.1.1 Structure')
+    await userEvent.click(screen.getByRole('button', { name: 'quét hàng trên' }))
+    expect(screen.getByText('Đã chọn 500 zone')).toBeInTheDocument()
+    await tap('L1')
+    expect(await screen.findByText('Tối đa 500 zone một lần')).toBeInTheDocument()
+    expect(screen.getByText('Đã chọn 500 zone')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ chọn' }))
+    await tap('L1')
+    const said = screen.getAllByText('Tối đa 500 zone một lần').length
+    await userEvent.click(screen.getByRole('button', { name: 'quét hàng trên' }))
+    await waitFor(() => expect(screen.getAllByText('Tối đa 500 zone một lần').length).toBe(said + 1))
+    expect(screen.getByText('Đã chọn 1 zone')).toBeInTheDocument()
+  }, 30_000)
+
   it('keeps the selection bar over the phone\'s tab bar', async () => {
     setViewport(390)
     renderTab()

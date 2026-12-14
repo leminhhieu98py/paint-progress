@@ -5,7 +5,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth, type Role } from '../../auth/AuthProvider'
 import { ConsequenceModal } from '../../components/ConsequenceModal'
 import { TypeScaleProvider } from '../../components/typeScale'
-import { APP_BASE_PATH, LOGIN_PATH } from '../../config'
+import { LOGIN_PATH } from '../../config'
 import { countPackages } from '../../lib/goithauApi/packages'
 import { initialsOf } from '../../lib/initials'
 import { adminTheme, fieldTheme, fieldType, palette, space, type } from '../../theme'
@@ -13,7 +13,7 @@ import { FieldAccountTrigger } from '../gs/FieldAccountTrigger'
 import { FIELD_SAFE_AREA_BOTTOM, FIELD_TAB_BAR_SPACE, useFieldPhone } from '../gs/fieldSections'
 import { GtShellContext } from './gtShell'
 import {
-  GT_TABS, gtBackLink, gtPackageIdOf, gtPhoneTabs, gtSectionOf, gtSectionsFor, gtSinglePackage, gtTabOf,
+  GT_HREF, GT_TABS, gtBackLink, gtPackageIdOf, gtPhoneTabs, gtSectionOf, gtSectionsFor, gtSinglePackage, gtTabOf,
   type GtSection,
 } from './gtSections'
 
@@ -29,8 +29,6 @@ const GT_ROLE_LABEL: Record<Role, string> = {
   storekeeper: 'Thủ kho',
   contractor: 'Nhà thầu',
 }
-
-const GT_HREF = `${APP_BASE_PATH}/goi-thau`
 
 const ellipsis: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 

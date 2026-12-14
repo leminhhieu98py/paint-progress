@@ -113,6 +113,27 @@ describe('GtPercentModal (contract §6.7, GT-UPD-5, R-PCT)', () => {
     await waitFor(() => expect(api.setItemPcts).toHaveBeenCalledTimes(1))
   })
 
+  it('checks the note before «no change», on its trimmed NFC length (server order)', async () => {
+    renderModal()
+    const note = screen.getByLabelText(/Ghi chú/)
+    await userEvent.click(note)
+    await userEvent.paste('a'.repeat(1001))
+    await save()
+    expect(await screen.findByText('Ghi chú tối đa 1000 ký tự')).toBeInTheDocument()
+    expect(screen.queryByText('Không có thay đổi nào để lưu')).toBeNull()
+    expect(api.setItemPcts).not.toHaveBeenCalled()
+  })
+
+  it('takes a note of 1000 composed characters typed decomposed and padded', async () => {
+    renderModal()
+    await setPct('Lớp 4', '30')
+    const note = screen.getByLabelText(/Ghi chú/)
+    await userEvent.click(note)
+    await userEvent.paste('  ' + 'e\u0301'.repeat(1000) + '  ')
+    await save()
+    await waitFor(() => expect(api.setItemPcts).toHaveBeenCalledTimes(1))
+  })
+
   it('says the server\'s refusal inside the dialog and stays open', async () => {
     api.setItemPcts.mockRejectedValue(new Error('Hạng mục Floor CD đã có cập nhật ngày 11/12/2026'))
     renderModal()

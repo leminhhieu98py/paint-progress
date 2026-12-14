@@ -22,7 +22,7 @@ import { toVNExcelDate } from '../format'
 const PERCENT_FMT = '0.00%'
 const AREA_FMT = '#,##0.00'
 const DATE_FMT = 'dd/mm/yyyy'
-/** The history's moment as the screen prints it, «dd/mm/yyyy HH:mm». */
+/** The history's moment as an Excel date cell, «dd/mm/yyyy hh:mm» (the screen prints «HH:mm dd/mm/yyyy»). */
 const MOMENT_FMT = 'dd/mm/yyyy hh:mm'
 /** The header tint and rule of the app's other exports (reportXlsx, Vật tư). */
 const HEADER_FILL = 'FFFAE2D5'

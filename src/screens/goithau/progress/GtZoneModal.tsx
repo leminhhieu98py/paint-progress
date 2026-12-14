@@ -4,9 +4,11 @@ import { useMemo, useRef, useState } from 'react'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { IconAction } from '../../../components/IconAction'
 import { canUndo, formatDay, gtToday, latestZoneUpdate, workDateError, workDateWindow } from '../../../domain/goithau/dates'
+import { NOT_STARTED_LABEL } from '../../../domain/goithau/historyRows'
 import { stepsToStages, zoneToCell } from '../../../domain/goithau/mapping'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { DayKey, GtItem, GtPackage, GtStep, GtZone, GtZoneEvent, GtZoneState } from '../../../domain/goithau/types'
+import { textLength } from '../../../domain/goithau/validation'
 import type { Cell } from '../../../domain/types'
 import { listZoneNotes, setZoneSteps, undoZoneEvent } from '../../../lib/goithauApi/progress'
 import type { CellNote } from '../../../lib/progressApi'
@@ -14,7 +16,6 @@ import { fieldError, fieldType, space } from '../../../theme'
 import { CellStageModal, type CellStageCopy } from '../../gs/CellStageModal'
 import { useGtCan } from '../useGtCan'
 
-const NOT_STARTED = 'Chưa bắt đầu'
 /** The one cell that stands for several zones; its notes are nobody's. */
 const MULTI_ID = '__multi__'
 const noNotes = async (): Promise<CellNote[]> => []
@@ -140,7 +141,7 @@ export function GtZoneModal({
       setDateError(error)
       return
     }
-    if (note.length > 1000) {
+    if (textLength(note) > 1000) {
       setSaveError(GT_MSG.noteTooLong)
       return
     }
@@ -217,7 +218,7 @@ export function GtZoneModal({
       {undoable && last !== undefined && (
         <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, minWidth: 0 }}>
           <Typography.Text type="secondary" style={{ flex: '1 1 auto', minWidth: 0 }}>
-            {`Cập nhật gần nhất: ${last.toStepName ?? NOT_STARTED} · ${formatDay(last.workDate)} · ${last.createdByName ?? '-'}`}
+            {`Cập nhật gần nhất: ${last.toStepName ?? NOT_STARTED_LABEL} · ${formatDay(last.workDate)} · ${last.createdByName ?? '-'}`}
           </Typography.Text>
           <IconAction verb="undoEvent" label="Hoàn tác lần cập nhật này" onClick={() => setUndoOpen(true)} />
         </div>
@@ -250,7 +251,7 @@ export function GtZoneModal({
           open={undoOpen}
           tone="warn"
           title="Hoàn tác cập nhật?"
-          consequences={[`Zone ${zones[0].code} trở về ${last.fromStepName ?? NOT_STARTED}`]}
+          consequences={[`Zone ${zones[0].code} trở về ${last.fromStepName ?? NOT_STARTED_LABEL}`]}
           okText="Hoàn tác"
           confirmLoading={undoBusy}
           error={undoError}

@@ -115,6 +115,67 @@ describe('PackageDataProvider (contract §6.2)', () => {
     expect(screen.getByText('Mất kết nối')).toBeInTheDocument()
   })
 
+  it('keeps an unchanged drawing\'s URL across reloads and signs only new or moved images', async () => {
+    let n = 0
+    gtSignedUrls.mockImplementation(async (paths: string[]) => new Map(paths.map((p) => [p, `https://signed/${p}#${++n}`])))
+    renderAt(ID)
+    await screen.findByTestId('code')
+    const first = screen.getByTestId('url').textContent
+    const added = { ...RP_DRAWINGS[0], id: 'dr-2', seq: 2, imagePath: `${DAILY_RP.pkg.id}/dr-2.png` }
+    loadPackageData.mockResolvedValue({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, code: 'MOI' }, drawings: [...RP_DRAWINGS, added] })
+    await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+    await waitFor(() => expect(screen.getByTestId('code')).toHaveTextContent('MOI'))
+    expect(screen.getByTestId('url')).toHaveTextContent(first as string)
+    expect(gtSignedUrls).toHaveBeenCalledTimes(2)
+    expect(gtSignedUrls).toHaveBeenLastCalledWith([added.imagePath])
+
+    const moved = { ...RP_DRAWINGS[0], imagePath: `${DAILY_RP.pkg.id}/khac.png` }
+    loadPackageData.mockResolvedValue({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, code: 'MOI2' }, drawings: [moved, added] })
+    await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+    await waitFor(() => expect(screen.getByTestId('code')).toHaveTextContent('MOI2'))
+    expect(gtSignedUrls).toHaveBeenLastCalledWith([moved.imagePath])
+    expect(screen.getByTestId('url')).toHaveTextContent(`https://signed/${moved.imagePath}#3`)
+  })
+
+  it('signs a kept URL again once it is 50 minutes old', async () => {
+    const t0 = Date.parse('2026-12-14T08:00:00Z')
+    const now = vi.spyOn(Date, 'now').mockReturnValue(t0)
+    try {
+      let n = 0
+      gtSignedUrls.mockImplementation(async (paths: string[]) => new Map(paths.map((p) => [p, `https://signed/${p}#${++n}`])))
+      renderAt(ID)
+      await screen.findByTestId('code')
+      now.mockReturnValue(t0 + 49 * 60_000)
+      await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+      await waitFor(() => expect(loadPackageData).toHaveBeenCalledTimes(2))
+      expect(gtSignedUrls).toHaveBeenCalledTimes(1)
+      now.mockReturnValue(t0 + 50 * 60_000)
+      await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+      await waitFor(() =>
+        expect(screen.getByTestId('url')).toHaveTextContent(`https://signed/${RP_DRAWINGS[0].imagePath}#2`))
+      expect(gtSignedUrls).toHaveBeenCalledTimes(2)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('applies only the latest reload when an earlier one answers last', async () => {
+    renderAt(ID)
+    await screen.findByTestId('code')
+    let answerOld: (d: unknown) => void = () => {}
+    let answerNew: (d: unknown) => void = () => {}
+    loadPackageData
+      .mockImplementationOnce(() => new Promise((resolve) => { answerOld = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { answerNew = resolve }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+    answerNew({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, code: 'MOI' } })
+    await waitFor(() => expect(screen.getByTestId('code')).toHaveTextContent('MOI'))
+    answerOld({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, code: 'CU' } })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByTestId('code')).toHaveTextContent('MOI')
+  })
+
   it('does not sign anything when no drawing has an image', async () => {
     loadPackageData.mockResolvedValue({ ...DAILY_RP, drawings: [] })
     renderAt(ID)

@@ -68,7 +68,7 @@ describe('HistoryTab (contract §6.8, GT-UPD-8)', () => {
     expect(row.getByText('Lớp 1 → Lớp 3')).toBeInTheDocument()
     expect(row.getByText('200,00')).toBeInTheDocument()
     expect(row.getByText('Thợ TPP')).toBeInTheDocument()
-    expect(row.getByText('11/12/2026 10:00')).toBeInTheDocument()
+    expect(row.getByText('10:00 11/12/2026')).toBeInTheDocument()
     expect(row.getByText('Xong lớp 3')).toBeInTheDocument()
     expect(rowWith('S1 · 1.1.1 Structure').getByText('Chưa bắt đầu → Final')).toBeInTheDocument()
   })
@@ -158,6 +158,24 @@ describe('HistoryTab (contract §6.8, GT-UPD-8)', () => {
       await waitFor(() => expect(api.undoZoneEvent).toHaveBeenCalledWith(5))
       expect(await screen.findByText('Đã hoàn tác')).toBeInTheDocument()
       expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('stays busy until the package is read again, so the stale row cannot be undone twice', async () => {
+      let reloaded: () => void = () => {}
+      reload.mockImplementation(() => new Promise<void>((resolve) => { reloaded = resolve }))
+      renderTab()
+      await chooseOption('Hạng mục', '1.1.1 Structure')
+      await userEvent.click(rowWith('Lớp 1 → Lớp 3').getByRole('button', { name: 'Hoàn tác' }))
+      const dialog = within(await screen.findByRole('dialog'))
+      await userEvent.click(dialog.getByRole('button', { name: 'Hoàn tác' }))
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+      const ok = () => dialog.getByRole('button', { name: /Hoàn tác/ })
+      expect(ok()).toHaveClass('ant-btn-loading')
+      await userEvent.click(ok())
+      expect(api.undoZoneEvent).toHaveBeenCalledTimes(1)
+      expect(document.querySelector('.ant-message')?.textContent ?? '').not.toContain('Đã hoàn tác')
+      reloaded()
+      await waitFor(() => expect(document.querySelector('.ant-message')).toHaveTextContent('Đã hoàn tác'))
     })
 
     it('offers the latest percent batch on each of its rows and undoes the whole batch', async () => {

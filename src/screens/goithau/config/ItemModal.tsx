@@ -5,7 +5,7 @@ import { modalProps } from '../../../components/modalChrome'
 import { searchSelectProps } from '../../../components/searchSelect'
 import { viAreaInputProps, viNumberInputProps } from '../../../components/viNumberInput'
 import { DEFAULT_STEPS } from '../../../domain/goithau/defaults'
-import { ITEM_MODE_LABEL } from '../../../domain/goithau/format'
+import { ITEM_MODE_LABEL, round2, round6 } from '../../../domain/goithau/format'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { GtItemFacts, GtItemNode } from '../../../domain/goithau/tree'
 import type { GtDrawing, GtItemMode, GtStep, StepDraft } from '../../../domain/goithau/types'
@@ -21,9 +21,6 @@ const KIND_LABEL: Record<Kind, string> = { group: 'Nhóm hạng mục', ...ITEM_
 
 /** The «Chưa chọn» drawing, as a Select value. */
 const NO_DRAWING = ''
-
-const round2 = (n: number) => Math.round(n * 100) / 100
-const round6 = (n: number) => Math.round(n * 1e6) / 1e6
 
 /**
  * «Thêm hạng mục» / «Thêm hạng mục con của <stt>» / «Sửa hạng mục <stt>»

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RP_PCT_EVENTS, RP_ZONE_EVENTS } from '../../../domain/goithau/__fixtures__/dailyRp'
+import { RP_PCT_EVENTS, RP_ZONE_EVENTS } from './__fixtures__/dailyRp'
 import { latestLive } from './latestLive'
 
 describe('latestLive', () => {
