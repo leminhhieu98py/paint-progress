@@ -1,5 +1,5 @@
 import { App, Spin } from 'antd'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Outlet, useParams } from 'react-router-dom'
 import { CopyrightPage } from '../../../components/Copyright'
 import { EmptyState } from '../../../components/EmptyState'
@@ -8,6 +8,7 @@ import type { GtPackageData } from '../../../domain/goithau/types'
 import { loadPackageData } from '../../../lib/goithauApi/packages'
 import { gtSignedUrls } from '../../../lib/goithauApi/storage'
 import { GtNotFound } from '../GtGate'
+import { GtShellContext } from '../gtShell'
 import { GtPackageContext, derivePackage, type GtPackageContextValue } from './usePackageData'
 
 /** A package id is a uuid; anything else in its place is an address that does not exist. */
@@ -76,6 +77,15 @@ export function PackageDataProvider() {
     if (loaded === null) return null
     return { data: loaded.data, urls: loaded.urls, ...derivePackage(loaded.data), reload }
   }, [loaded, reload])
+
+  // The shell's package tabs follow a package that was read (and leave with it).
+  const { setPackageReady } = useContext(GtShellContext)
+  const ready = value !== null
+  useEffect(() => {
+    if (!ready) return
+    setPackageReady(true)
+    return () => setPackageReady(false)
+  }, [ready, setPackageReady])
 
   if (!valid || (value === null && error === GT_MSG.packageNotFound)) return <GtNotFound />
   if (value === null && error !== null) {

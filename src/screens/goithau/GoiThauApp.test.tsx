@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../auth/AuthProvider'
 import { APP_BASE_PATH } from '../../config'
 import { DAILY_RP } from '../../domain/goithau/__fixtures__/dailyRp'
+import { GT_MSG } from '../../domain/goithau/messages'
 import { setViewport } from '../../test/viewport'
 import { GoiThauApp } from './GoiThauApp'
 
@@ -109,6 +110,15 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     expect(screen.queryByRole('button', { name: 'Gói thầu' })).toBeNull()
   })
 
+  it('gives a contractor with several packages the way back to the list on a desktop', async () => {
+    role.value = 'contractor'
+    api.countPackages.mockResolvedValue(2)
+    renderAt(`/${ID}/tien-do`)
+    await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)
+    await userEvent.click(await screen.findByRole('button', { name: 'Gói thầu' }))
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(new RegExp(`^${GT}$`)), LAZY)
+  })
+
   it('opens Nhà thầu for the admin only', async () => {
     const { unmount } = renderAt('/nha-thau')
     expect(await screen.findByRole('heading', { level: 1, name: 'Nhà thầu & tài khoản' }, LAZY)).toBeInTheDocument()
@@ -135,5 +145,27 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     renderAt(path)
     expect(await notFound()).toBeInTheDocument()
     expect(within(document.body).getByRole('link', { name: 'Về trang chính' })).toHaveAttribute('href', GT)
+  })
+})
+
+describe('GoiThauApp on a phone', () => {
+  beforeEach(() => {
+    restore()
+    restore = setViewport(390)
+  })
+
+  it('shows the package status under the top bar, and the bottom tabs', async () => {
+    role.value = 'contractor'
+    api.loadPackageData.mockResolvedValue({ ...DAILY_RP, pkg: { ...PKG, status: 'done' } })
+    renderAt(`/${ID}/tien-do`)
+    expect(await screen.findByText('Hoàn thành', undefined, LAZY)).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Điều hướng' })).toBeInTheDocument()
+  })
+
+  it('gives no bottom tabs to a package that cannot be read', async () => {
+    api.loadPackageData.mockRejectedValue(new Error(GT_MSG.packageNotFound))
+    renderAt(`/${ID}/tong-quan`)
+    expect(await notFound()).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Điều hướng' })).toBeNull()
   })
 })

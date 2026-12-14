@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App as AntApp } from 'antd'
+import { useContext, useEffect } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../auth/AuthProvider'
@@ -8,6 +9,7 @@ import { APP_BASE_PATH } from '../../config'
 import { setViewport } from '../../test/viewport'
 import { GoiThauLayout } from './GoiThauLayout'
 import { GtPage } from './components/GtPage'
+import { GtShellContext } from './gtShell'
 
 const signOut = vi.hoisted(() => vi.fn())
 const role = vi.hoisted(() => ({ value: 'admin' as Role }))
@@ -22,6 +24,16 @@ vi.mock('../../lib/goithauApi/packages', () => ({ countPackages: () => countPack
 
 const GT = `${APP_BASE_PATH}/goi-thau`
 
+/** A package page whose package was read: it tells the shell so, as PackageDataProvider does. */
+function ResolvedPackage() {
+  const { setPackageReady } = useContext(GtShellContext)
+  useEffect(() => {
+    setPackageReady(true)
+    return () => setPackageReady(false)
+  }, [setPackageReady])
+  return <GtPage title="Sơn sàn (BB1)"><div>gói</div></GtPage>
+}
+
 function renderAt(path: string) {
   return render(
     <AntApp>
@@ -30,7 +42,8 @@ function renderAt(path: string) {
           <Route path={`${GT}/*`} element={<GoiThauLayout />}>
             <Route index element={<GtPage title="Gói thầu"><div>danh sách</div></GtPage>} />
             <Route path="nha-thau" element={<GtPage title="Nhà thầu & tài khoản"><div>nhà thầu</div></GtPage>} />
-            <Route path=":packageId/*" element={<GtPage title="Sơn sàn (BB1)"><div>gói</div></GtPage>} />
+            <Route path="chua-doc/*" element={<GtPage title="Không tìm thấy trang"><div>không có</div></GtPage>} />
+            <Route path=":packageId/*" element={<ResolvedPackage />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -143,6 +156,12 @@ describe('GoiThauLayout on a phone (GT-NAV-4)', () => {
     expect(within(bar).getByRole('link', { name: 'Lịch sử' })).toHaveAttribute('aria-current', 'page')
     expect(within(bar).getByRole('link', { name: 'Tổng quan' })).not.toHaveAttribute('aria-current')
     expect(within(bar).queryByRole('button', { name: 'Thêm' })).toBeNull()
+  })
+
+  it('gives no bottom bar to a package page whose package was not found', async () => {
+    renderAt('/chua-doc/tien-do')
+    await within(topBar()).findByRole('heading', { level: 1, name: 'Không tìm thấy trang' })
+    expect(bottomBar()).toBeNull()
   })
 
   it('leads back to the list from inside a package', async () => {

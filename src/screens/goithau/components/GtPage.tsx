@@ -24,7 +24,7 @@ export function GtPage({
   title, badge, breadcrumbs, facts, actions, filters, filterSummary, filterCount = 0, children,
 }: {
   title: string
-  /** Beside the title on a desktop (a package's status). */
+  /** Beside the title on a desktop (a package's status); first under the top bar on a phone. */
   badge?: ReactNode
   /** Above the title on a desktop; a phone's top bar holds the way back instead. */
   breadcrumbs?: Crumb[]
@@ -84,7 +84,13 @@ export function GtPage({
             )}
           </div>
         )}
-        {facts !== undefined && facts.length > 0 && <KeyFacts facts={facts} />}
+        {(badge !== undefined || (facts !== undefined && facts.length > 0)) && (
+          // The title is the top bar's; its badge (a package's status) stays with the page.
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, minWidth: 0 }}>
+            {badge}
+            {facts !== undefined && facts.length > 0 && <KeyFacts facts={facts} />}
+          </div>
+        )}
         {children}
       </div>
       <Copyright />

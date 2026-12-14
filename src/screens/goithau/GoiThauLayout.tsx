@@ -70,7 +70,8 @@ export function GoiThauLayout() {
   const packageId = gtPackageIdOf(pathname)
   const [pageTitle, setPageTitle] = useState<string | null>(null)
   const [packageCount, setPackageCount] = useState<number | null>(null)
-  const shell = useMemo(() => ({ setTitle: setPageTitle, packageCount }), [packageCount])
+  const [packageReady, setPackageReady] = useState(false)
+  const shell = useMemo(() => ({ setTitle: setPageTitle, packageCount, setPackageReady }), [packageCount])
 
   useEffect(() => {
     let live = true
@@ -84,7 +85,8 @@ export function GoiThauLayout() {
     }
   }, [])
 
-  const tabBar = phone && packageId !== undefined
+  // Only under a package that was read: an unknown or unreadable id is the not-found page, no tabs.
+  const tabBar = phone && packageId !== undefined && packageReady
 
   /*
     One tree on both sides of 768 px, as VatTuLayout: only the frame around
@@ -110,7 +112,7 @@ export function GoiThauLayout() {
               </Suspense>
             </GtShellContext.Provider>
           </Layout.Content>
-          {tabBar && <GtTabBar packageId={packageId} pathname={pathname} />}
+          {tabBar && <GtTabBar packageId={packageId as string} pathname={pathname} />}
         </Layout>
       </TypeScaleProvider>
     </ConfigProvider>
