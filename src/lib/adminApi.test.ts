@@ -73,6 +73,14 @@ describe('adminApi', () => {
     })
   })
 
+  it('creates a Nhà thầu with no project, as Gói thầu does (GT-ROLE-7)', async () => {
+    invoke.mockResolvedValue({ data: { userId: 'u4' }, error: null })
+    await expect(createGsUser({ username: 'nt.a', fullName: 'Nhà thầu A', password: 'pw', role: 'contractor' })).resolves.toBe('u4')
+    expect(invoke).toHaveBeenCalledWith('admin-users', {
+      body: { action: 'create', username: 'nt.a', fullName: 'Nhà thầu A', password: 'pw', role: 'contractor' },
+    })
+  })
+
   it('surfaces a function-level error as a thrown Error, in Vietnamese when it came in English (M2)', async () => {
     invoke.mockResolvedValue({ data: null, error: { message: 'boom' } })
     await expect(revealPassword('u1')).rejects.toThrow('Máy chủ từ chối thao tác này. Thử lại sau.')
@@ -103,6 +111,20 @@ describe('adminApi', () => {
       .rejects.toThrow('Thao tác này chỉ dành cho tài khoản GS, Visitor và Thủ kho.')
     refuse('Too many password reveals in the last hour. Try again later.')
     await expect(revealPassword('u1')).rejects.toThrow('Đã xem mật khẩu quá nhiều lần trong một giờ qua. Thử lại sau.')
+  })
+
+  it('says the Nhà thầu refusals of the redeployed function in Vietnamese (GT-ROLE-7, R-ROLECHG)', async () => {
+    const refuse = (message: string) => invoke.mockResolvedValueOnce({
+      data: null, error: new FunctionsHttpError(new Response(JSON.stringify({ error: message }), { status: 400 })),
+    })
+    refuse('This action is only available for GS, viewer, storekeeper and contractor accounts')
+    await expect(revealPassword('u1')).rejects.toThrow('Thao tác này chỉ dành cho tài khoản GS, Visitor, Thủ kho và Nhà thầu.')
+    refuse('Contractor accounts are created in Goi thau and their role cannot be changed')
+    await expect(changeRole({ kind: 'account', id: 'u1', role: 'viewer' }))
+      .rejects.toThrow('Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.')
+    refuse('role must be gs, viewer, storekeeper or contractor')
+    await expect(createGsUser({ username: 'nt.a', fullName: 'Nhà thầu A', password: 'pw', role: 'contractor' }))
+      .rejects.toThrow('Phân quyền không hợp lệ.')
   })
 
   // supabase-js converts any non-2xx invoke response into a FunctionsHttpError
@@ -258,7 +280,7 @@ describe('listGsUsers', () => {
     listReads([])
     await listGsUsers()
     const profiles = from.mock.results[0].value as { eq: ReturnType<typeof vi.fn>; in: ReturnType<typeof vi.fn> }
-    expect(profiles.in).toHaveBeenCalledWith('role', ['gs', 'viewer', 'storekeeper'])
+    expect(profiles.in).toHaveBeenCalledWith('role', ['gs', 'viewer', 'storekeeper', 'contractor'])
     expect(profiles.eq).toHaveBeenCalledWith('hidden', false)
 
     from.mockReset()
@@ -275,6 +297,16 @@ describe('listGsUsers', () => {
 
     await expect(listGsUsers()).resolves.toEqual([
       { id: 'u9', username: 'kho1', fullName: 'Thủ Kho Một', active: true, role: 'storekeeper', hidden: false, projects: [] },
+    ])
+  })
+
+  it('lists a Nhà thầu account too, with no project (GT-ROLE-7)', async () => {
+    listReads([
+      { id: 'u8', username: 'nt1', full_name: 'Nhà Thầu Một', active: true, role: 'contractor', hidden: false, project_members: [], work_members: [] },
+    ])
+
+    await expect(listGsUsers()).resolves.toEqual([
+      { id: 'u8', username: 'nt1', fullName: 'Nhà Thầu Một', active: true, role: 'contractor', hidden: false, projects: [] },
     ])
   })
 

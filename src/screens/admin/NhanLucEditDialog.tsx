@@ -1,5 +1,6 @@
 import { Alert, Button, Checkbox, Form, Input, Modal, Radio, Select, Space, Switch, Typography } from 'antd'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { CategoryBadge } from '../../components/CategoryBadge'
 import { ConsequenceModal } from '../../components/ConsequenceModal'
 import { modalProps } from '../../components/modalChrome'
 import { searchSelectProps } from '../../components/searchSelect'
@@ -12,7 +13,7 @@ import { generatePassword } from '../../lib/passwordGen'
 import { listWorks } from '../../lib/worksApi'
 import { palette, type } from '../../theme'
 import { PasswordInput } from './PasswordInput'
-import { ROLE_DESCRIPTION, loginClash, nameClash, parkedAccountFor, type StaffRow } from './nhanLuc'
+import { CONTRACTOR_SCOPE, ROLE_DESCRIPTION, ROLE_LABEL, loginClash, nameClash, parkedAccountFor, type StaffRow } from './nhanLuc'
 import {
   MIN_PASSWORD_RULE, PASSWORD_RULES, PROJECTS_FAILED_NOTE, RADIOGROUP, ROLE_RADIOS, USERNAME_RULES, clashRule, type ProjectOption,
 } from './nhanLucForm'
@@ -311,7 +312,9 @@ export function NhanLucEditDialog({
               ? 'Mọi dự án'
               : account.role === 'storekeeper'
                 ? 'Kho vật tư'
-                : account.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án',
+                : account.role === 'contractor'
+                  ? CONTRACTOR_SCOPE
+                  : account.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án',
           }],
           consequences: ['Người dùng không nhận được thông báo nào', 'Anh tự giao mật khẩu mới, hiện ra ngay sau bước này'],
         },
@@ -365,9 +368,16 @@ export function NhanLucEditDialog({
           initialValues={{ role: row.role, fullName: row.fullName, username: account?.username }}
           onFinish={submit}
         >
-          <Form.Item name="role" label="Phân quyền" extra={ROLE_DESCRIPTION[target]}>
-            <Radio.Group {...RADIOGROUP} aria-label="Phân quyền" options={ROLE_RADIOS} />
-          </Form.Item>
+          {row.role === 'contractor' ? (
+            // Read-only (R-ROLECHG): Gói thầu made it, and it stays a Nhà thầu.
+            <Form.Item label="Phân quyền" extra={ROLE_DESCRIPTION.contractor}>
+              <CategoryBadge category="role" value={ROLE_LABEL.contractor} />
+            </Form.Item>
+          ) : (
+            <Form.Item name="role" label="Phân quyền" extra={ROLE_DESCRIPTION[target]}>
+              <Radio.Group {...RADIOGROUP} aria-label="Phân quyền" options={ROLE_RADIOS} />
+            </Form.Item>
+          )}
           {employeeClash && <Alert type="error" showIcon message={employeeClash} style={{ marginBottom: 16 }} />}
           <Form.Item
             name="fullName"

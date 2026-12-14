@@ -1,5 +1,5 @@
 import type { ConsequenceIcon, ConsequenceItem, ConsequenceTone } from '../../components/ConsequenceModal'
-import type { changeRole, StaffRole } from '../../lib/adminApi'
+import { CONTRACTOR_ROLE_LOCKED_TEXT, type changeRole, type StaffRole } from '../../lib/adminApi'
 import { ROLE_LABEL, parkedAccountFor, type StaffRow } from './nhanLuc'
 import type { ProjectOption } from './nhanLucForm'
 
@@ -33,12 +33,14 @@ export interface RoleChangeValues {
  * and a project for a GS. GS/Visitor → Nhân viên locks and hides the account.
  * Visitor → GS names every project the account will write to. Thủ kho
  * (VT-ROLE-1) has its own branch: no project, every membership removed
- * (R-SKMEM).
+ * (R-SKMEM). Nhà thầu is no branch at all: nothing changes to or from it
+ * (R-ROLECHG), so a plan for one throws -- the Sửa dialog never asks for it.
  */
 export function planRoleChange(
   row: StaffRow, rows: StaffRow[], projects: ProjectOption[], values: RoleChangeValues,
 ): { request: RoleChangeRequest; confirmation: Confirmation } {
   const role = values.role
+  if (role === 'contractor' || row.role === 'contractor') throw new Error(CONTRACTOR_ROLE_LOCKED_TEXT)
   const parked = row.kind === 'employee' && role !== 'employee' ? parkedAccountFor(rows, row.fullName) : null
   const needsProject = role === 'gs' && (row.kind === 'employee' || row.role === 'viewer' || row.role === 'storekeeper')
   const request: RoleChangeRequest = { kind: row.kind, id: row.id, role }

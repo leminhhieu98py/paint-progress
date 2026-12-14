@@ -38,21 +38,23 @@ import { NhanLucCreateDialog } from './NhanLucCreateDialog'
 import { CopyPasswordAction } from './CopyPasswordAction'
 import { NhanLucEditDialog } from './NhanLucEditDialog'
 import {
-  DEFAULT_FILTERS, ROLE_DESCRIPTION, ROLE_LABEL, ROLE_OPTIONS, STATUS_OPTIONS,
+  CONTRACTOR_SCOPE, DEFAULT_FILTERS, ROLE_DESCRIPTION, ROLE_LABEL, ROLE_OPTIONS, STATUS_OPTIONS,
   buildRows, countFacts, filterRows, isFiltered, type StaffRow,
 } from './nhanLuc'
 import { type ProjectOption } from './nhanLucForm'
 
 /**
  * Quy tắc áp dụng (RUL-01): what the admin can do here and what the app does,
- * one present-tense sentence each. The four role sentences are the create
- * dialog's helper texts, from the same constant.
+ * one present-tense sentence each. The five role sentences are the dialogs'
+ * helper texts, from the same constant.
  */
 const RULES: Rule[] = [
   { id: 'NL-role-employee', text: ROLE_DESCRIPTION.employee },
   { id: 'NL-role-gs', text: ROLE_DESCRIPTION.gs },
   { id: 'NL-role-viewer', text: ROLE_DESCRIPTION.viewer },
   { id: 'NL-role-storekeeper', text: ROLE_DESCRIPTION.storekeeper },
+  { id: 'NL-role-contractor', text: ROLE_DESCRIPTION.contractor },
+  { id: 'GT-ROLE-7', text: 'Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.' },
   { id: 'NL-one-row', text: 'Họ tên và tên đăng nhập không trùng với người đã có trong danh sách.' },
   { id: 'USR-R5', text: 'Tài khoản chỉ khoá hoặc ẩn được, không xoá được.' },
   { id: 'NL-change-role', text: 'Đổi tài khoản thành nhân viên thì tài khoản bị khoá và ẩn.' },
@@ -84,8 +86,9 @@ function ProjectList({ user }: { user: GsUser }) {
   // told the admin the account was limited to them (QA F5).
   if (user.role === 'viewer') return <span style={projectTextStyle(user)}>Mọi dự án</span>
   // A Thủ kho has no project (VT-ROLE-1, R-SKMEM): "-" whatever rows an
-  // account switched before R-SKMEM may still hold.
-  if (user.role === 'storekeeper' || user.projects.length === 0) return NONE
+  // account switched before R-SKMEM may still hold. Nor has a Nhà thầu
+  // (R-ISO): 0053 refuses it a membership; its packages live in Gói thầu.
+  if (user.role === 'storekeeper' || user.role === 'contractor' || user.projects.length === 0) return NONE
   // A restricted membership says how much of the project it sees (item 1c);
   // the common case -- every work -- stays a bare name.
   const labelOf = (p: GsUser['projects'][number]) =>
@@ -96,13 +99,16 @@ function ProjectList({ user }: { user: GsUser }) {
 /**
  * The projects an account covers, as a confirm dialog names them: the list's
  * own rule, a Visitor reading every project whatever it still holds (M9), a
- * Thủ kho the warehouse rather than a project (VT-ROLE-1).
+ * Thủ kho the warehouse rather than a project (VT-ROLE-1), a Nhà thầu its
+ * packages (GT-ROLE-7).
  */
 const projectsText = (user: GsUser) => (user.role === 'viewer'
   ? 'Mọi dự án'
   : user.role === 'storekeeper'
     ? 'Kho vật tư'
-    : user.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án')
+    : user.role === 'contractor'
+      ? CONTRACTOR_SCOPE
+      : user.projects.map((p) => p.name).join(' · ') || 'chưa gán dự án')
 
 /** What a lock stops at once: a Thủ kho records Vật tư, every other account progress. */
 const lockedOut = (user: GsUser | null) => (user?.role === 'storekeeper'
@@ -283,7 +289,15 @@ export function NhanLucScreen() {
     const user = row.account
     return (
       <>
-        <IconAction verb="edit" label="Sửa" tooltip="Sửa · họ tên, phân quyền, đăng nhập, mật khẩu, dự án" onClick={() => start(() => setEditTarget(row))} />
+        <IconAction
+          verb="edit"
+          label="Sửa"
+          // A Nhà thầu keeps its role and holds no project (R-ROLECHG, R-ISO).
+          tooltip={user.role === 'contractor'
+            ? 'Sửa · họ tên, đăng nhập, mật khẩu'
+            : 'Sửa · họ tên, phân quyền, đăng nhập, mật khẩu, dự án'}
+          onClick={() => start(() => setEditTarget(row))}
+        />
         {/* The stored password, only when asked for; the call is what logs it. */}
         <IconAction
           verb="reveal"
@@ -302,7 +316,10 @@ export function NhanLucScreen() {
           <IconAction
             verb="unlock"
             label="Mở khoá"
-            tooltip="Mở khoá · đăng nhập lại được, dự án giữ nguyên"
+            // A Nhà thầu keeps its packages, not projects (GT-ROLE-7).
+            tooltip={user.role === 'contractor'
+              ? 'Mở khoá · đăng nhập lại được, gói thầu giữ nguyên'
+              : 'Mở khoá · đăng nhập lại được, dự án giữ nguyên'}
             onClick={() =>
               void run(async () => {
                 await reactivateUser(user.id)
@@ -601,8 +618,13 @@ export function NhanLucScreen() {
         // on the spot (admin-users lockAccount), an open tablet included.
         consequences={[
           lockedOut(offTarget),
-          // A Thủ kho holds no project (R-SKMEM): nothing to keep.
-          ...(offTarget?.role === 'storekeeper' ? [] : ['Dự án và công việc đã gán giữ nguyên cho lần mở khoá']),
+          // A Thủ kho holds no project (R-SKMEM): nothing to keep. A Nhà
+          // thầu keeps its packages (Gói thầu), not projects.
+          ...(offTarget?.role === 'storekeeper'
+            ? []
+            : offTarget?.role === 'contractor'
+              ? ['Gói thầu đã giao giữ nguyên cho lần mở khoá']
+              : ['Dự án và công việc đã gán giữ nguyên cho lần mở khoá']),
           'Lịch sử ghi nhận vẫn mang tên người này',
         ]}
         okText="Vẫn khoá"

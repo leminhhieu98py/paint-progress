@@ -48,6 +48,14 @@ describe('buildRows (NL-01)', () => {
     expect(rows.map((r) => r.role)).toEqual(['gs', 'viewer', 'storekeeper', 'employee'])
   })
 
+  it('lists a Nhà thầu after Thủ kho and before Nhân viên (GT-ROLE-7)', () => {
+    const rows = buildRows(
+      [account({ id: 'n', fullName: 'An Nhà thầu', role: 'contractor' }), account({ id: 'k', fullName: 'Zung Kho', role: 'storekeeper' }), account({ id: 'g', fullName: 'Zung GS' })],
+      [employee({ id: 'a', fullName: 'Ánh Nhân' })],
+    )
+    expect(rows.map((r) => r.role)).toEqual(['gs', 'storekeeper', 'contractor', 'employee'])
+  })
+
   it('gives each row its Phân quyền and its Trạng thái', () => {
     const byKey = Object.fromEntries(buildRows(ACCOUNTS, EMPLOYEES).map((r) => [r.key, [r.role, r.status]]))
     expect(byKey).toEqual({
@@ -145,16 +153,31 @@ describe('one person, one row (NL-02, 0037)', () => {
     expect(parkedAccountFor(rows, ' TRẦN THỊ LAN')?.id).toBe('u3')
     expect(parkedAccountFor(rows, 'Bích Trần')).toBeNull()
   })
+
+  it('never offers a hidden Nhà thầu for an employee to re-open, as the server never re-opens one (R-ROLECHG)', () => {
+    const withContractor = buildRows(
+      [account({ id: 'n', username: 'nt.cu', fullName: 'Ngô Thầu', role: 'contractor', active: false, hidden: true })],
+      [],
+    )
+    expect(parkedAccountFor(withContractor, 'ngô thầu')).toBeNull()
+  })
 })
 
 describe('role texts', () => {
-  it('labels the four roles as the badge does', () => {
-    expect(ROLE_LABEL).toEqual({ employee: 'Nhân viên', gs: 'GS', viewer: 'Visitor', storekeeper: 'Thủ kho' })
+  it('labels the five roles as the badge does', () => {
+    expect(ROLE_LABEL).toEqual({ employee: 'Nhân viên', gs: 'GS', viewer: 'Visitor', storekeeper: 'Thủ kho', contractor: 'Nhà thầu' })
+  })
+
+  it('gives Nhà thầu its own badge tone and filter option, and no create or change radio (GT-ROLE-7, R-ROLECHG)', () => {
+    expect(CATEGORY_TONE.role['Nhà thầu']).toBe('gold')
+    expect(ROLE_OPTIONS.map((o) => o.label)).toEqual(['Tất cả phân quyền', 'Nhân viên', 'GS', 'Visitor', 'Thủ kho', 'Nhà thầu'])
+    expect(ROLE_RADIOS.map((r) => r.value)).not.toContain('contractor')
+    expect(ROLE_DESCRIPTION.contractor).toBe('Nhà thầu đăng nhập để cập nhật tiến độ các gói thầu được giao.')
   })
 
   it('gives Thủ kho its own badge tone, and offers it in the filter and the dialogs (VT-ROLE-1)', () => {
     expect(CATEGORY_TONE.role['Thủ kho']).toBe('warn')
-    expect(ROLE_OPTIONS.map((o) => o.label)).toEqual(['Tất cả phân quyền', 'Nhân viên', 'GS', 'Visitor', 'Thủ kho'])
+    expect(ROLE_OPTIONS.map((o) => o.label)).toEqual(['Tất cả phân quyền', 'Nhân viên', 'GS', 'Visitor', 'Thủ kho', 'Nhà thầu'])
     expect(ROLE_RADIOS).toEqual([
       { value: 'employee', label: 'Nhân viên' },
       { value: 'gs', label: 'GS' },

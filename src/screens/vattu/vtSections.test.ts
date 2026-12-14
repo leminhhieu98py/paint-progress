@@ -34,7 +34,7 @@ describe('vtSectionsFor', () => {
     expect(labels(vtSectionsFor('admin'))).toEqual(labels(VT_SECTIONS))
   })
 
-  it.each(['storekeeper', 'gs', 'viewer'] as const)('gives a %s every section but Cấu hình', (role) => {
+  it.each(['storekeeper', 'gs', 'viewer', 'contractor'] as const)('gives a %s every section but Cấu hình', (role) => {
     const shown = labels(vtSectionsFor(role))
     expect(shown).not.toContain('Cấu hình')
     expect(shown).toEqual(labels(VT_SECTIONS).filter((l) => l !== 'Cấu hình'))
@@ -49,7 +49,7 @@ describe('vtPhoneTabs (VT-NAV-3)', () => {
     expect(tabs[1]).toMatchObject({ path: 'nhap-kho' })
   })
 
-  it.each(['gs', 'viewer'] as const)('gives a reader (%s) Tổng quan, Tồn kho, Truy xuất, Thêm', (role) => {
+  it.each(['gs', 'viewer', 'contractor'] as const)('gives a reader (%s) Tổng quan, Tồn kho, Truy xuất, Thêm', (role) => {
     expect(tabLabels(vtPhoneTabs(role))).toEqual(['Tổng quan', 'Tồn kho', 'Truy xuất', 'Thêm'])
   })
 })

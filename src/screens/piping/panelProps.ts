@@ -6,15 +6,16 @@ export type PipingRole = 'admin' | 'gs' | 'viewer'
 
 /**
  * The field page's role, spelled out per app role (VT-ROLE-4). The route admits
- * gs and viewer only; a storekeeper never reaches it, and any role that did
- * would read, never write -- the gs fall-through this replaces handed a fourth
- * role the foreman's write controls.
+ * gs and viewer only; a storekeeper or a contractor (GT-ROLE-5) never reaches
+ * it, and any role that did would read, never write -- the gs fall-through
+ * this replaces handed a fourth role the foreman's write controls.
  */
 export function fieldPipingRole(role: Role | undefined): PipingRole {
   switch (role) {
     case 'gs': return 'gs'
     case 'viewer':
     case 'storekeeper':
+    case 'contractor':
     case 'admin':
     case undefined:
       return 'viewer'

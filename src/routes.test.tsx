@@ -99,6 +99,10 @@ vi.mock('./screens/gs/ProjectPickerScreen', () => ({
 vi.mock('./screens/vattu/VatTuApp', () => ({
   VatTuApp: () => <div>VAT TU APP</div>,
 }))
+// Gói thầu (GT-NAV-1): its own shell and routes; here only where it lands.
+vi.mock('./screens/goithau/GoiThauApp', () => ({
+  GoiThauApp: () => <div>GOI THAU APP</div>,
+}))
 
 const fakeSession = { access_token: 'token', user: { id: 'user-1' } } as unknown as Session
 
@@ -215,7 +219,7 @@ describe('AppRoutes: landing at the base path by role', () => {
 })
 
 describe('AppRoutes: /login is the entry point', () => {
-  const asRole = (role: 'admin' | 'gs' | 'viewer' | 'storekeeper') => maybeSingle.mockResolvedValue({
+  const asRole = (role: 'admin' | 'gs' | 'viewer' | 'storekeeper' | 'contractor') => maybeSingle.mockResolvedValue({
     data: { id: 'user-1', username: 'u', full_name: 'U', role, active: true },
     error: null,
   })
@@ -438,6 +442,45 @@ describe('AppRoutes: /login is the entry point', () => {
     expect(screen.getByRole('link', { name: 'Về trang chính' })).toHaveAttribute('href', `${APP_BASE_PATH}/vat-tu`)
     expect(screen.queryByText('ADMIN LAYOUT')).toBeNull()
     expect(screen.queryByText(/PIPING|GS SCREEN|PROJECT PICKER/)).toBeNull()
+  })
+
+  it.each(['index', 'login'] as const)('lands a signed-in Nhà thầu at the %s route on Gói thầu (GT-ROLE-5)', async (entry) => {
+    asRole('contractor')
+    renderAt(entry === 'index' ? APP_BASE_PATH || '/' : `${APP_BASE_PATH}/login`)
+    expect(await screen.findByText('GOI THAU APP')).toBeInTheDocument()
+    expect(myFirstProjectId).not.toHaveBeenCalled()
+    expect(screen.queryByText('404')).toBeNull()
+  })
+
+  it.each(['admin', 'viewer', 'storekeeper', 'gs', 'contractor'] as const)('opens Gói thầu for a %s (R-NAV)', async (role) => {
+    asRole(role)
+    renderAt(`${APP_BASE_PATH}/goi-thau`)
+    expect(await screen.findByText('GOI THAU APP')).toBeInTheDocument()
+  })
+
+  it('opens a Gói thầu sub-page under the same mount', async () => {
+    asRole('contractor')
+    renderAt(`${APP_BASE_PATH}/goi-thau/pkg-1/tien-do`)
+    expect(await screen.findByText('GOI THAU APP')).toBeInTheDocument()
+  })
+
+  it.each([
+    `${APP_BASE_PATH}/admin/projects`,
+    `${APP_BASE_PATH}/admin/users`,
+    `${APP_BASE_PATH}/gs`,
+    `${APP_BASE_PATH}/gs/x`,
+    `${APP_BASE_PATH}/gs/x/dashboard`,
+    `${APP_BASE_PATH}/gs/x/piping`,
+    `${APP_BASE_PATH}/vat-tu`,
+    `${APP_BASE_PATH}/vat-tu/ton-kho`,
+    `${APP_BASE_PATH}/zzz`,
+  ])('gives a Nhà thầu at %s the not-found page with a way home to Gói thầu (GT-ROLE-5)', async (path) => {
+    asRole('contractor')
+    renderAt(path)
+    expect(await screen.findByText('Không tìm thấy trang')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Về trang chính' })).toHaveAttribute('href', `${APP_BASE_PATH}/goi-thau`)
+    expect(screen.queryByText('ADMIN LAYOUT')).toBeNull()
+    expect(screen.queryByText(/VAT TU APP|PIPING|GS SCREEN|PROJECT PICKER|DASHBOARD/)).toBeNull()
   })
 
   it('keeps the bare 404 for a deactivated account, which is not signed in for any purpose', async () => {

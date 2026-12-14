@@ -33,12 +33,21 @@ describe('CategoryBadge', () => {
   })
 
   it('covers the fixed sets the screens show', () => {
-    expect(Object.keys(CATEGORY_TONE.role)).toEqual(['Nhân viên', 'GS', 'Visitor', 'Thủ kho'])
+    expect(Object.keys(CATEGORY_TONE.role)).toEqual(['Nhân viên', 'GS', 'Visitor', 'Thủ kho', 'Nhà thầu'])
     expect(Object.keys(CATEGORY_TONE.accountStatus)).toEqual(['Đang dùng', 'Đã khoá', 'Đã ẩn'])
     expect(Object.keys(CATEGORY_TONE.employeeStatus)).toEqual(['Đang làm', 'Đã nghỉ'])
     expect(Object.keys(CATEGORY_TONE.workKind)).toEqual(['Theo ô', 'Nhập tay'])
     expect(Object.keys(CATEGORY_TONE.counts)).toEqual(['Có', 'Không'])
     expect(Object.keys(CATEGORY_TONE.drawing)).toEqual(['Đã có', 'Chưa có'])
+  })
+
+  it('covers the Gói thầu sets, each tone as the contract gives it (GT-ROLE-7, contract §6.10)', () => {
+    expect(CATEGORY_TONE.role['Nhà thầu']).toBe('gold')
+    expect(CATEGORY_TONE.gtPackageStatus).toEqual({ 'Đang thi công': 'accent', 'Hoàn thành': 'ok' })
+    expect(CATEGORY_TONE.gtItemMode).toEqual({ 'Theo zone': 'accent', 'Theo %': 'info' })
+    expect(CATEGORY_TONE.gtContractorStatus).toEqual({ 'Đang hợp tác': 'ok', 'Ngưng hợp tác': 'off' })
+    expect(CATEGORY_TONE.gtUndone).toEqual({ 'Đã hoàn tác': 'warn' })
+    expect(CATEGORY_TONE.gtAuditOp).toEqual({ Thêm: 'ok', Sửa: 'info', Xoá: 'danger' })
   })
 })
 

@@ -11,10 +11,17 @@
 
 /**
  * The roles `create` may hand out. An admin is never created here. The
- * storekeeper (Thủ kho, Vật tư 0043) signs in like a Visitor: no project.
+ * storekeeper (Thủ kho, Vật tư 0043) signs in like a Visitor: no project. The
+ * contractor (Nhà thầu, Gói thầu 0053) too: Gói thầu creates it, then links it
+ * to its company (GT-ROLE-7).
  */
-export const MANAGED_ROLES = ['gs', 'viewer', 'storekeeper'] as const
+export const MANAGED_ROLES = ['gs', 'viewer', 'storekeeper', 'contractor'] as const
 export type ManagedRole = (typeof MANAGED_ROLES)[number]
+/** What change_role may target and what a hidden account may be re-opened as (R-ROLECHG). */
+export const CONVERTIBLE_ROLES = ['gs', 'viewer', 'storekeeper'] as const
+export type ConvertibleRole = (typeof CONVERTIBLE_ROLES)[number]
+export const CONTRACTOR_ROLE_LOCKED = 'Contractor accounts are created in Goi thau and their role cannot be changed'
+export const MANAGED_ONLY = 'This action is only available for GS, viewer, storekeeper and contractor accounts'
 
 /**
  * The login name, as stored: trimmed, lower-cased, and only the characters a
@@ -71,8 +78,8 @@ export function duplicateNameMessage(error: DbError | null, name: string, employ
     // DETAIL: account | hidden_account | employee | retired_employee (0037).
     // The two out-of-view holders say how to find them on Nhân lực.
     switch (error.details) {
-      case 'account': return `Đã có tài khoản GS/Visitor/Thủ kho tên "${name}".`
-      case 'hidden_account': return `Đã có tài khoản GS/Visitor/Thủ kho tên "${name}" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).`
+      case 'account': return `Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "${name}".`
+      case 'hidden_account': return `Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "${name}" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).`
       case 'retired_employee': return `Đã có nhân viên tên "${name}" (đã nghỉ; chọn Trạng thái «Đã nghỉ» để thấy).`
       default: return `Đã có nhân viên tên "${name}".`
     }
@@ -100,7 +107,8 @@ export interface CreateInput {
  * nothing; a Visitor does not (NL-05), and a project sent for one is ignored
  * rather than written: `project_members` means nothing for a viewer since
  * 0034, and a row there told the admin the account was limited to it. A Thủ
- * kho is the same: no project, one sent is dropped (VT-ROLE-1).
+ * kho is the same: no project, one sent is dropped (VT-ROLE-1). So is a Nhà
+ * thầu: it never holds a membership (R-ISO, CR-2), its packages are Gói thầu's.
  * The role still defaults to gs: the app before Feedback Rv2 never sent one.
  */
 export function validateCreate(body: Record<string, unknown>): { ok: true; value: CreateInput } | { ok: false; error: string } {
@@ -112,7 +120,7 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
   if (!username || !fullName || !password) {
     return { ok: false, error: 'username, fullName, password are required' }
   }
-  if (!MANAGED_ROLES.includes(role)) return { ok: false, error: 'role must be gs, viewer or storekeeper' }
+  if (!MANAGED_ROLES.includes(role)) return { ok: false, error: 'role must be gs, viewer, storekeeper or contractor' }
   if (role === 'gs' && !projectId) return { ok: false, error: 'projectId is required for a GS account' }
   if (!USERNAME_PATTERN.test(username)) return { ok: false, error: USERNAME_RULE }
   return { ok: true, value: { username, fullName, password, role, projectId: role === 'gs' ? projectId : null } }
@@ -175,7 +183,7 @@ export interface Outcome {
 const ok = (body: Record<string, unknown>): Outcome => ({ status: 200, body })
 const fail = (status: number, error: string): Outcome => ({ status, body: { error } })
 
-export type TargetRole = ManagedRole | 'employee'
+export type TargetRole = ConvertibleRole | 'employee'
 
 export interface ChangeRoleInput {
   /** Which list the row is on today. */
@@ -197,7 +205,9 @@ export function parseChangeRole(body: Record<string, unknown>): { ok: true; valu
   const role = str(body.role)
   if (kind !== 'employee' && kind !== 'account') return { ok: false, error: 'kind must be employee or account' }
   if (!id) return { ok: false, error: 'id is required' }
-  if (role !== 'employee' && !MANAGED_ROLES.includes(role as ManagedRole)) {
+  // R-ROLECHG: nothing becomes a Nhà thầu; Gói thầu creates those accounts.
+  if (role === 'contractor') return { ok: false, error: CONTRACTOR_ROLE_LOCKED }
+  if (role !== 'employee' && !CONVERTIBLE_ROLES.includes(role as ConvertibleRole)) {
     return { ok: false, error: 'role must be employee, gs, viewer or storekeeper' }
   }
   return {
@@ -245,6 +255,9 @@ export function parseChangeRole(body: Record<string, unknown>): { ok: true; valu
  *                         it paint and Piping reads (R-SKMEM). Re-opening a
  *                         parked account as a Thủ kho removes them too.
  *   storekeeper →         As from any account: a GS needs a project.
+ *   contractor ↔ anything: refused; contractor accounts are made by create
+ *                         in Gói thầu (R-ROLECHG). 0053's role lock refuses
+ *                         the same change in the database.
  */
 export async function changeRole(ports: StaffPorts, input: ChangeRoleInput): Promise<Outcome> {
   if (input.kind === 'employee') {
@@ -255,7 +268,8 @@ export async function changeRole(ports: StaffPorts, input: ChangeRoleInput): Pro
   const { row: account, error: readError } = await ports.readAccount(input.id)
   if (readError) return fail(500, safeError('Không đọc được tài khoản', readError.message))
   if (!account) return fail(404, 'No such account')
-  if (account.role === 'admin') return fail(403, 'This action is only available for GS, viewer and storekeeper accounts')
+  if (account.role === 'admin') return fail(403, MANAGED_ONLY)
+  if (account.role === 'contractor') return fail(400, CONTRACTOR_ROLE_LOCKED)
 
   if (input.role === 'employee') return accountToEmployee(ports, account)
   return switchAccountRole(ports, account, input.role, input.projectId ?? '')
@@ -267,7 +281,7 @@ export const STALE_EMPLOYEE = 'Nhân viên này đã có người khác đổi; 
 const halfWay = (problems: string[]) =>
   fail(500, `Đổi phân quyền thất bại nửa chừng: ${problems.join('; ')}. Chi tiết đã được ghi vào log máy chủ.`)
 
-async function employeeToAccount(ports: StaffPorts, input: ChangeRoleInput, role: ManagedRole): Promise<Outcome> {
+async function employeeToAccount(ports: StaffPorts, input: ChangeRoleInput, role: ConvertibleRole): Promise<Outcome> {
   const password = input.password ?? ''
   const projectId = input.projectId ?? ''
   if (!password) return fail(400, 'password is required')
@@ -280,7 +294,9 @@ async function employeeToAccount(ports: StaffPorts, input: ChangeRoleInput, role
   const { rows: hidden, error: hiddenError } = await ports.listHiddenAccounts()
   if (hiddenError) return fail(500, safeError('Không đọc được các tài khoản đã ẩn', hiddenError.message))
   const key = personNameKey(employee.fullName)
-  const parked = hidden.find((a) => personNameKey(a.fullName) === key && a.role !== 'admin') ?? null
+  // Only a GS, Visitor or Thủ kho is re-opened: never an admin, never a Nhà thầu (R-ROLECHG).
+  const parked = hidden.find((a) => personNameKey(a.fullName) === key
+    && (CONVERTIBLE_ROLES as readonly string[]).includes(a.role)) ?? null
 
   /** Puts the employee back after a later step failed; returns why it could not. */
   const restoreEmployee = async (): Promise<string | null> => {
@@ -344,7 +360,7 @@ async function reopenParked(
   ports: StaffPorts,
   parked: AccountRow,
   employee: EmployeeRow,
-  role: ManagedRole,
+  role: ConvertibleRole,
   password: string,
   projectId: string,
   restoreEmployee: () => Promise<string | null>,
@@ -446,7 +462,7 @@ async function accountToEmployee(ports: StaffPorts, account: AccountRow): Promis
   return ok({ employeeId })
 }
 
-async function switchAccountRole(ports: StaffPorts, account: AccountRow, role: ManagedRole, projectId: string): Promise<Outcome> {
+async function switchAccountRole(ports: StaffPorts, account: AccountRow, role: ConvertibleRole, projectId: string): Promise<Outcome> {
   if (account.role === role) return ok({ ok: true })
   if (role === 'gs' && !projectId) return fail(400, 'projectId is required for a GS account')
 

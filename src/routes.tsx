@@ -72,6 +72,10 @@ const PipingScreen = lazy(() =>
 const VatTuApp = lazy(() =>
   import('./screens/vattu/VatTuApp').then((m) => ({ default: m.VatTuApp })),
 )
+// Gói thầu (GT-NAV-1): its own shell and nested routes, its own chunk.
+const GoiThauApp = lazy(() =>
+  import('./screens/goithau/GoiThauApp').then((m) => ({ default: m.GoiThauApp })),
+)
 
 function LazySuspense({ children }: { children: ReactNode }) {
   return (
@@ -131,6 +135,11 @@ function RoleHome() {
   // VT-ROLE-4: the Thủ kho works in Vật tư and nowhere else.
   if (profile?.role === 'storekeeper') {
     return <Navigate to={`${APP_BASE_PATH}/vat-tu`} replace />
+  }
+
+  // GT-ROLE-5: the Nhà thầu works in Gói thầu and nowhere else.
+  if (profile?.role === 'contractor') {
+    return <Navigate to={`${APP_BASE_PATH}/goi-thau`} replace />
   }
 
   if (fieldRole) {
@@ -407,6 +416,21 @@ export function AppRoutes() {
             <RequireRole roles={['admin', 'storekeeper', 'gs', 'viewer']}>
               <LazySuspense>
                 <VatTuApp />
+              </LazySuspense>
+            </RequireRole>
+          }
+        />
+        {/*
+          Gói thầu (GT-NAV-1, R-NAV): every role but read by package; the Nhà
+          thầu lands here and every other route refuses it. GoiThauApp owns
+          its shell and nested routes.
+        */}
+        <Route
+          path="goi-thau/*"
+          element={
+            <RequireRole roles={['admin', 'viewer', 'storekeeper', 'gs', 'contractor']}>
+              <LazySuspense>
+                <GoiThauApp />
               </LazySuspense>
             </RequireRole>
           }

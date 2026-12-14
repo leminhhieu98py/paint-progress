@@ -8,6 +8,7 @@ export interface ProjectOption {
   label: string
 }
 
+/** Never Nhà thầu: Gói thầu creates those accounts and their role never changes (GT-ROLE-7, R-ROLECHG). */
 export const ROLE_RADIOS = (['employee', 'gs', 'viewer', 'storekeeper'] as const).map((value) => ({ value, label: ROLE_LABEL[value] }))
 
 /** The login rule the Edge Function enforces, said before the round trip. */
