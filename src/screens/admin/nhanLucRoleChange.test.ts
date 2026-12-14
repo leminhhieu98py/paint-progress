@@ -22,6 +22,20 @@ const ROWS = buildRows(
 const PROJECTS = [{ value: 'p1', label: 'Bạch Hổ' }, { value: 'p2', label: 'Rạng Đông' }]
 const row = (key: string): StaffRow => ROWS.find((r) => r.key === key)!
 
+describe('planRoleChange: Nhà thầu (R-ROLECHG)', () => {
+  const contractor = buildRows([account({ id: 'u-nt', username: 'nt.mot', fullName: 'Nhà Thầu Một', role: 'contractor' })], [])
+
+  it.each(['gs', 'viewer', 'storekeeper', 'employee'] as const)('plans no change of a Nhà thầu into %s', (role) => {
+    expect(() => planRoleChange(contractor[0], contractor, PROJECTS, { role, projectId: 'p1' }))
+      .toThrow('Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.')
+  })
+
+  it.each(['account:u-gs', 'employee:e-hai'])('plans no change of %s into a Nhà thầu', (key) => {
+    expect(() => planRoleChange(row(key), ROWS, PROJECTS, { role: 'contractor', username: 'nt.a', password: 'x' }))
+      .toThrow('Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.')
+  })
+})
+
 describe('planRoleChange: Thủ kho (VT-ROLE-1, VT-ROLE-4)', () => {
   it.each([
     ['account:u-gs', 'gs.mot'],

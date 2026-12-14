@@ -11,12 +11,16 @@ import { matchesSearch } from '../../lib/search'
  * foreman picks -- and this file is how the screen lays them side by side.
  */
 
-/** The Phân quyền badge; the database keeps `viewer` for Visitor and `storekeeper` for Thủ kho. */
+/**
+ * The Phân quyền badge; the database keeps `viewer` for Visitor, `storekeeper`
+ * for Thủ kho and `contractor` for Nhà thầu.
+ */
 export const ROLE_LABEL = {
   employee: 'Nhân viên',
   gs: 'GS',
   viewer: 'Visitor',
   storekeeper: 'Thủ kho',
+  contractor: 'Nhà thầu',
 } as const satisfies Record<StaffRole, CategoryValue<'role'>>
 
 /**
@@ -28,7 +32,11 @@ export const ROLE_DESCRIPTION: Record<StaffRole, string> = {
   gs: 'GS đăng nhập trên máy tính bảng và ghi tiến độ ở các dự án được gán.',
   viewer: 'Visitor đăng nhập, xem mọi dự án và mọi công việc, tải được báo cáo nhưng không ghi được gì.',
   storekeeper: 'Thủ kho đăng nhập để nhập kho, cấp phát và nhận hoàn trả vật tư.',
+  contractor: 'Nhà thầu đăng nhập để cập nhật tiến độ các gói thầu được giao.',
 }
+
+/** What a Nhà thầu account covers, where a GS names its projects (GT-ROLE-7): its packages, kept by Gói thầu. */
+export const CONTRACTOR_SCOPE = 'Gói thầu được giao'
 
 export type StaffStatus = CategoryValue<'accountStatus'> | CategoryValue<'employeeStatus'>
 
@@ -46,10 +54,13 @@ export type StaffRow =
 
 const statusOfAccount = (a: GsUser): CategoryValue<'accountStatus'> => (a.hidden ? 'Đã ẩn' : a.active ? 'Đang dùng' : 'Đã khoá')
 
-/** The list's role order (NL-08): the accounts that sign in first, GS before Visitor before Thủ kho, then the roster. */
-const ROLE_ORDER: Record<StaffRole, number> = { gs: 0, viewer: 1, storekeeper: 2, employee: 3 }
+/**
+ * The list's role order (NL-08): the accounts that sign in first, GS before
+ * Visitor before Thủ kho before Nhà thầu, then the roster.
+ */
+const ROLE_ORDER: Record<StaffRole, number> = { gs: 0, viewer: 1, storekeeper: 2, contractor: 3, employee: 4 }
 
-/** Both lists, one row per person: GS, Visitor, Thủ kho, then Nhân viên, each by full name in Vietnamese order (NL-08). */
+/** Both lists, one row per person: GS, Visitor, Thủ kho, Nhà thầu, then Nhân viên, each by full name in Vietnamese order (NL-08). */
 export function buildRows(accounts: GsUser[], employees: Employee[]): StaffRow[] {
   const rows: StaffRow[] = [
     ...accounts.map((a): StaffRow => ({
@@ -84,6 +95,7 @@ export const ROLE_OPTIONS: { value: RoleFilter; label: string }[] = [
   { value: 'gs', label: ROLE_LABEL.gs },
   { value: 'viewer', label: ROLE_LABEL.viewer },
   { value: 'storekeeper', label: ROLE_LABEL.storekeeper },
+  { value: 'contractor', label: ROLE_LABEL.contractor },
 ]
 
 export const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
@@ -148,9 +160,13 @@ export function loginClash(rows: StaffRow[], username: string): string | null {
     : null
 }
 
-/** The hidden account an employee of this name re-opens when made GS/Visitor (A1). */
+/**
+ * The hidden account an employee of this name re-opens when made GS/Visitor
+ * (A1). Never a Nhà thầu: admin-users does not re-open one (R-ROLECHG).
+ */
 export function parkedAccountFor(rows: StaffRow[], name: string): GsUser | null {
   const key = personNameKey(name)
-  const row = rows.find((r) => r.kind === 'account' && r.account.hidden && personNameKey(r.fullName) === key)
+  const row = rows.find((r) => r.kind === 'account' && r.account.hidden && r.account.role !== 'contractor'
+    && personNameKey(r.fullName) === key)
   return row?.kind === 'account' ? row.account : null
 }

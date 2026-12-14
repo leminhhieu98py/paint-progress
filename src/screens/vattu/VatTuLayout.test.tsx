@@ -96,6 +96,30 @@ describe('VatTuLayout on a desktop (VT-NAV-1)', () => {
     expect(screen.getByText('Thủ kho')).toBeInTheDocument()
   })
 
+  it.each(['admin', 'storekeeper', 'gs', 'viewer'] as const)(
+    'gives a %s a Gói thầu link under the sections, not one of them (R-NAV)',
+    async (r) => {
+      role.value = r
+      renderAt('')
+      await screen.findByRole('heading', { level: 1, name: 'Tổng quan' }, LAZY)
+      expect(menuLabels()).not.toContain('Gói thầu')
+      const link = screen.getByRole('link', { name: 'Gói thầu' })
+      expect(link).toHaveAttribute('href', `${APP_BASE_PATH}/goi-thau`)
+      // Under the menu, above the account.
+      const menu = screen.getByRole('menu')
+      expect(menu.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(link.compareDocumentPosition(screen.getByRole('button', { name: 'Đăng xuất' })) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy()
+    },
+  )
+
+  it('keeps the Gói thầu link, named, in a collapsed sider', async () => {
+    renderAt('')
+    await screen.findByRole('heading', { level: 1, name: 'Tổng quan' }, LAZY)
+    await userEvent.click(screen.getByRole('button', { name: 'Thu gọn thanh điều hướng' }))
+    expect(screen.getByRole('link', { name: 'Gói thầu' })).toHaveAttribute('href', `${APP_BASE_PATH}/goi-thau`)
+  })
+
   it('marks the section of a sub-page', async () => {
     renderAt('/ton-kho/chuyen')
     expect(await screen.findByRole('heading', { level: 1, name: 'Chuyển kho' }, LAZY)).toBeInTheDocument()
@@ -144,12 +168,23 @@ describe('VatTuLayout on a phone (VT-NAV-1, VT-NAV-3)', () => {
     await userEvent.click(within(bottomBar()).getByRole('button', { name: 'Thêm' }))
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual([
-      'Tổng quan', 'Tài sản & Hoàn trả', 'Đề xuất mua', 'Budget', 'Dự án', 'Danh mục', 'Phân tích', 'Cấu hình',
+      'Tổng quan', 'Tài sản & Hoàn trả', 'Đề xuất mua', 'Budget', 'Dự án', 'Danh mục', 'Phân tích', 'Cấu hình', 'Gói thầu',
     ])
     await userEvent.click(within(sheet).getByRole('link', { name: 'Budget' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Budget' }, LAZY)).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(within(bottomBar()).getByRole('button', { name: 'Thêm' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it.each(['admin', 'storekeeper', 'gs', 'viewer'] as const)('ends the Thêm sheet of a %s with Gói thầu (R-NAV)', async (r) => {
+    role.value = r
+    renderAt('/ton-kho')
+    await screen.findByRole('heading', { level: 1, name: 'Tồn kho' }, LAZY)
+    await userEvent.click(within(bottomBar()).getByRole('button', { name: 'Thêm' }))
+    const links = within(await screen.findByRole('dialog')).getAllByRole('link')
+    expect(links.at(-1)).toHaveTextContent('Gói thầu')
+    expect(links.at(-1)).toHaveAttribute('href', `${APP_BASE_PATH}/goi-thau`)
+    expect(links.at(-1)).not.toHaveAttribute('aria-current')
   })
 
   it.each(['gs', 'viewer'] as const)('gives a %s Tổng quan, Tồn kho, Truy xuất and Thêm, and Dự án back in the top bar', async (r) => {

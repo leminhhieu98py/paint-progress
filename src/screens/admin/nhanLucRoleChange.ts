@@ -5,6 +5,9 @@ import type { ProjectOption } from './nhanLucForm'
 
 export type RoleChangeRequest = Parameters<typeof changeRole>[0]
 
+/** admin-users' refusal of a change to or from Nhà thầu, as adminApi says it (R-ROLECHG). */
+const CONTRACTOR_ROLE_LOCKED = 'Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.'
+
 /** A confirmation: who it is about, then what happens, one item each (RUL-01). */
 export interface Confirmation {
   tone: ConsequenceTone
@@ -33,12 +36,14 @@ export interface RoleChangeValues {
  * and a project for a GS. GS/Visitor → Nhân viên locks and hides the account.
  * Visitor → GS names every project the account will write to. Thủ kho
  * (VT-ROLE-1) has its own branch: no project, every membership removed
- * (R-SKMEM).
+ * (R-SKMEM). Nhà thầu is no branch at all: nothing changes to or from it
+ * (R-ROLECHG), so a plan for one throws -- the Sửa dialog never asks for it.
  */
 export function planRoleChange(
   row: StaffRow, rows: StaffRow[], projects: ProjectOption[], values: RoleChangeValues,
 ): { request: RoleChangeRequest; confirmation: Confirmation } {
   const role = values.role
+  if (role === 'contractor' || row.role === 'contractor') throw new Error(CONTRACTOR_ROLE_LOCKED)
   const parked = row.kind === 'employee' && role !== 'employee' ? parkedAccountFor(rows, row.fullName) : null
   const needsProject = role === 'gs' && (row.kind === 'employee' || row.role === 'viewer' || row.role === 'storekeeper')
   const request: RoleChangeRequest = { kind: row.kind, id: row.id, role }

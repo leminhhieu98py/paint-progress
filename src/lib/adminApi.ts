@@ -2,8 +2,12 @@ import { FunctionsHttpError } from '@supabase/supabase-js'
 import { duplicateNameMessage } from './personName'
 import { supabase } from './supabase'
 
-/** The roles the admin hands out. An admin account is never made here. Thủ kho since 0043 (VT-ROLE-1). */
-export type AccountRole = 'gs' | 'viewer' | 'storekeeper'
+/**
+ * The roles the admin hands out. An admin account is never made here. Thủ kho
+ * since 0043 (VT-ROLE-1); Nhà thầu since 0053, created from Gói thầu only and
+ * never converted (GT-ROLE-7, R-ROLECHG).
+ */
+export type AccountRole = 'gs' | 'viewer' | 'storekeeper' | 'contractor'
 
 export interface GsUser {
   id: string
@@ -44,6 +48,13 @@ const SERVER_MESSAGES: Record<string, string> = {
   'projectId is required for a GS account': 'Tài khoản GS cần một dự án.',
   'This row is already an employee': 'Người này đã là nhân viên.',
   'This action is only available for GS, viewer and storekeeper accounts': 'Thao tác này chỉ dành cho tài khoản GS, Visitor và Thủ kho.',
+  // Gói thầu (0053): the redeployed function's texts. The old ones stay for
+  // the window between the Edge Function redeploy and the app deploy.
+  'This action is only available for GS, viewer, storekeeper and contractor accounts':
+    'Thao tác này chỉ dành cho tài khoản GS, Visitor, Thủ kho và Nhà thầu.',
+  'Contractor accounts are created in Goi thau and their role cannot be changed':
+    'Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.',
+  'role must be gs, viewer, storekeeper or contractor': 'Phân quyền không hợp lệ.',
   'No such account': 'Không tìm thấy tài khoản này.',
   'Could not read the target account': 'Không đọc được tài khoản này.',
   'Could not check the access log; reveal aborted': 'Không kiểm tra được nhật ký xem mật khẩu, nên chưa hiện mật khẩu.',
@@ -92,7 +103,7 @@ async function call<T>(action: Action, payload: Record<string, string>): Promise
   return data as T
 }
 
-/** A GS needs `projectId`; a Visitor is created without one (NL-05). */
+/** A GS needs `projectId`; a Visitor, a Thủ kho or a Nhà thầu is created without one (NL-05, CR-2). */
 export async function createGsUser(input: {
   username: string
   fullName: string
@@ -268,7 +279,7 @@ export async function setMemberships(userId: string, rows: MembershipDraft[]): P
 }
 
 /**
- * GS, viewer and storekeeper accounts with their projects and work grants. Read directly
+ * GS, viewer, storekeeper and contractor accounts with their projects and work grants. Read directly
  * through RLS -- the admin policies on `profiles`, `project_members` and
  * `work_members` already permit it, so no privileged call is needed for a
  * plain listing. Hidden accounts (0028) are left out unless asked for.
@@ -280,7 +291,7 @@ export async function listGsUsers(includeHidden = false): Promise<GsUser[]> {
       'id, username, full_name, active, role, hidden, '
       + 'project_members(project_id, all_works, projects(name)), work_members(work_id)',
     )
-    .in('role', ['gs', 'viewer', 'storekeeper'])
+    .in('role', ['gs', 'viewer', 'storekeeper', 'contractor'])
   if (!includeHidden) query = query.eq('hidden', false)
   const { data, error } = await query.order('username')
   if (error) throw new Error(error.message)

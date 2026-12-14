@@ -1,8 +1,8 @@
 import {
-  ArrowLeftOutlined, EllipsisOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
+  ArrowLeftOutlined, ContainerOutlined, EllipsisOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
 } from '@ant-design/icons'
 import { Button, ConfigProvider, Drawer, Layout, Menu, Spin, Tooltip } from 'antd'
-import { Suspense, useMemo, useState, type CSSProperties } from 'react'
+import { Suspense, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth, type Role } from '../../auth/AuthProvider'
 import { roleHome } from '../../auth/roleHome'
@@ -26,7 +26,12 @@ const ROLE_LABEL: Record<Role, string> = {
   storekeeper: 'Thủ kho',
   gs: 'GS',
   viewer: 'Visitor',
+  // Never shown: the route refuses a Nhà thầu (GT-ROLE-5); here for the Record.
+  contractor: 'Nhà thầu',
 }
+
+/** Gói thầu, the other module every Vật tư role opens (R-NAV): under the sections, never one of them. */
+const GOITHAU_HREF = `${APP_BASE_PATH}/goi-thau`
 
 const ellipsis: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 
@@ -139,26 +144,7 @@ function VtSider({ role, section, back }: {
           </div>
 
           {back !== null && (
-            <Tooltip title={collapsed ? back.label : undefined} placement="right">
-              <Link
-                to={back.to}
-                aria-label={back.label}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: collapsed ? 'center' : 'flex-start',
-                  gap: space.sm,
-                  margin: collapsed ? '0 0 4px' : '0 12px 4px',
-                  padding: collapsed ? '8px 0' : '8px 12px',
-                  ...type.body,
-                  color: palette.textSecondary,
-                  textDecoration: 'none',
-                }}
-              >
-                <ArrowLeftOutlined aria-hidden />
-                {!collapsed && back.label}
-              </Link>
-            </Tooltip>
+            <SiderLink to={back.to} label={back.label} icon={<ArrowLeftOutlined aria-hidden />} collapsed={collapsed} />
           )}
 
           <Menu
@@ -171,6 +157,8 @@ function VtSider({ role, section, back }: {
               return { key: s.key, icon: <Icon />, label: <Link to={sectionHref(s)}>{s.label}</Link> }
             })}
           />
+
+          <SiderLink to={GOITHAU_HREF} label="Gói thầu" icon={<ContainerOutlined aria-hidden />} collapsed={collapsed} />
 
           <div
             style={
@@ -239,6 +227,32 @@ function VtSider({ role, section, back }: {
   )
 }
 
+/** A way out of Vật tư in the rail, named by its label; a collapsed rail shows the icon and the label as a tooltip. */
+function SiderLink({ to, label, icon, collapsed }: { to: string; label: string; icon: ReactNode; collapsed: boolean }) {
+  return (
+    <Tooltip title={collapsed ? label : undefined} placement="right">
+      <Link
+        to={to}
+        aria-label={label}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: collapsed ? 'center' : 'flex-start',
+          gap: space.sm,
+          margin: collapsed ? '0 0 4px' : '0 12px 4px',
+          padding: collapsed ? '8px 0' : '8px 12px',
+          ...type.body,
+          color: palette.textSecondary,
+          textDecoration: 'none',
+        }}
+      >
+        {icon}
+        {!collapsed && label}
+      </Link>
+    </Tooltip>
+  )
+}
+
 /** One item of the bottom bar: icon over label, the page's own marked by colour and a top rule (GS-06). */
 function tabStyle(active: boolean): CSSProperties {
   return {
@@ -258,6 +272,20 @@ function tabStyle(active: boolean): CSSProperties {
     ...type.caption,
     color: active ? palette.accent : palette.textSecondary,
     borderTop: `2px solid ${active ? palette.accent : 'transparent'}`,
+  }
+}
+
+/** One line of the "Thêm" sheet, the page's own in the accent. */
+function sheetLinkStyle(active: boolean): CSSProperties {
+  return {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 48,
+    paddingInline: space.xl,
+    ...(active ? fieldType.bodyStrong : fieldType.body),
+    color: active ? palette.accent : palette.text,
+    textDecoration: 'none',
   }
 }
 
@@ -380,22 +408,18 @@ function VtTabBar({ role, section }: { role: Role; section: VtSection | undefine
                 to={sectionHref(s)}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setMoreOpen(false)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: space.md,
-                  minHeight: 48,
-                  paddingInline: space.xl,
-                  ...(active ? fieldType.bodyStrong : fieldType.body),
-                  color: active ? palette.accent : palette.text,
-                  textDecoration: 'none',
-                }}
+                style={sheetLinkStyle(active)}
               >
                 <span aria-hidden style={{ fontSize: 18, lineHeight: 1 }}><Icon /></span>
                 {s.label}
               </Link>
             )
           })}
+          {/* Last, the other module (R-NAV): leaving Vật tư, so never the current page. */}
+          <Link to={GOITHAU_HREF} style={sheetLinkStyle(false)}>
+            <span aria-hidden style={{ fontSize: 18, lineHeight: 1 }}><ContainerOutlined /></span>
+            Gói thầu
+          </Link>
         </nav>
       </Drawer>
     </>

@@ -33,7 +33,7 @@ const listProjectNames = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/projectsApi', () => ({
   listProjectNames: (o?: unknown) => listProjectNames(o),
 }))
-const authRole = vi.hoisted(() => ({ value: 'admin' as 'admin' | 'gs' | 'viewer' | 'storekeeper' }))
+const authRole = vi.hoisted(() => ({ value: 'admin' as 'admin' | 'gs' | 'viewer' | 'storekeeper' | 'contractor' }))
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({
     profile: { id: 'u1', username: 'u1', fullName: 'Nguyễn Văn A', role: authRole.value, active: true },
@@ -386,10 +386,10 @@ describe('PipingScreen field (gs, viewer): read the module, configure nothing', 
     expect(screen.queryByRole('button', { name: /Cấu hình/ })).toBeNull()
   })
 
-  it('maps any role but gs to the read-only viewer, never to gs (VT-ROLE-4)', async () => {
-    // The route admits gs and viewer only; a Thủ kho never gets here, and if
-    // it ever did it would read, not write.
-    authRole.value = 'storekeeper'
+  it.each(['storekeeper', 'contractor'] as const)('maps a %s, as any role but gs, to the read-only viewer, never to gs (VT-ROLE-4, GT-ROLE-5)', async (r) => {
+    // The route admits gs and viewer only; a Thủ kho or a Nhà thầu never gets
+    // here, and if one ever did it would read, not write.
+    authRole.value = r
     renderField()
     await screen.findByTestId('reinstatement-panel')
     expect(props('reinstatement')).toMatchObject({ variant: 'gs', role: 'viewer' })
