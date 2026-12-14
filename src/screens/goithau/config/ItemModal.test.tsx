@@ -179,6 +179,36 @@ describe('ItemModal: editing', { timeout: 20000 }, () => {
     expect(api.saveItem.mock.calls[0][0].leaf).toMatchObject({ mode: 'percent', drawingId: 'dr-1', areaM2: 4500 })
   })
 
+  it('turns a group left without children into a leaf (AM-7)', async () => {
+    const empty: GtItemNode = {
+      item: { ...node('it-root').item, id: 'it-empty', name: 'Nhóm trống', weight: 0.2, seq: 2 },
+      stt: '2', children: [], isLeaf: false,
+    }
+    renderModal({ initial: empty })
+    expect(within(dialog()).getByText('Sửa hạng mục 2')).toBeInTheDocument()
+    expect(stepNames()).toEqual([])
+    expect(await optionTitles('Loại')).toEqual(['Nhóm hạng mục', 'Theo zone', 'Theo %'])
+    await chooseOption('Loại', 'Theo zone')
+    expect(stepNames()).toEqual(['Lớp 1', 'Lớp 2', 'Lớp 3', 'Lớp 4', 'Final'])
+    await save()
+    await waitFor(() => expect(api.saveItem).toHaveBeenCalledTimes(1))
+    expect(api.saveItem).toHaveBeenCalledWith({
+      id: 'it-empty', packageId: DAILY_RP.pkg.id, parentId: null, name: 'Nhóm trống', weight: 0.2,
+      leaf: { mode: 'zones', drawingId: null, areaM2: null, steps: DEFAULT_STEPS },
+    })
+  })
+
+  it('keeps a group left without children a group when saved as one', async () => {
+    const empty: GtItemNode = {
+      item: { ...node('it-root').item, id: 'it-empty', name: 'Nhóm trống', weight: 0.2, seq: 2 },
+      stt: '2', children: [], isLeaf: false,
+    }
+    renderModal({ initial: empty })
+    await save()
+    await waitFor(() => expect(api.saveItem).toHaveBeenCalledTimes(1))
+    expect(api.saveItem.mock.calls[0][0]).toMatchObject({ id: 'it-empty', leaf: null })
+  })
+
   it('edits a group that has children by its name and weight only', async () => {
     renderModal({ initial: node('it-11') })
     expect(within(dialog()).getByText('Sửa hạng mục 1.1')).toBeInTheDocument()

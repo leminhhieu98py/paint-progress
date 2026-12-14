@@ -2,19 +2,29 @@
 import type { RenderedPage } from '../pdfToPng'
 
 /**
- * The width a drawing image is kept at, the same as a rendered PDF page
- * (`PDF_RENDER_WIDTH`, not imported: that module loads pdf.js). Zones are
- * stored normalised, so the size only decides how legible the sheet is and
- * keeps a photo of a plan under the bucket's 25 MB.
+ * The longest side a drawing image is kept at: a rendered PDF page is this
+ * wide (`PDF_RENDER_WIDTH`, not imported: that module loads pdf.js), and a
+ * photo or scan of a plan, landscape or portrait, is held to the same size.
+ * Zones are stored normalised, so the size only decides how legible the
+ * sheet is; together with DRAWING_MAX_BYTES it keeps uploads in the bucket.
  */
-export const RASTER_MAX_WIDTH = 2000
+export const RASTER_MAX_SIDE = 2000
+
+/** The goithau bucket's file limit (0054: 26 214 400 bytes, CR-5). */
+export const DRAWING_MAX_BYTES = 25 * 1024 * 1024
+
+export const DRAWING_TOO_LARGE = 'Ảnh bản vẽ vượt 25 MB, hãy chọn trang hoặc ảnh nhỏ hơn'
 
 export const RASTER_READ_ERROR = 'Không đọc được file ảnh này'
 
-/** The size an image of `width` × `height` is drawn at: as it is, or scaled down to RASTER_MAX_WIDTH. */
+/** The size an image of `width` × `height` is drawn at: as it is, or scaled so its long side is RASTER_MAX_SIDE. */
 export function rasterSize(width: number, height: number): { width: number; height: number } {
-  if (width <= RASTER_MAX_WIDTH) return { width, height }
-  return { width: RASTER_MAX_WIDTH, height: Math.round((height * RASTER_MAX_WIDTH) / width) }
+  const long = Math.max(width, height)
+  if (long <= RASTER_MAX_SIDE) return { width, height }
+  const scale = RASTER_MAX_SIDE / long
+  return width >= height
+    ? { width: RASTER_MAX_SIDE, height: Math.round(height * scale) }
+    : { width: Math.round(width * scale), height: RASTER_MAX_SIDE }
 }
 
 /**

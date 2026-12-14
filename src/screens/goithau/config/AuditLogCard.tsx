@@ -1,6 +1,6 @@
 import { Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { EmptyState } from '../../../components/EmptyState'
@@ -129,24 +129,39 @@ function linesOf(rows: GtAuditRow[], l: Lookup): Line[] {
 }
 
 /**
+ * Mounted only while the card's body shows (SectionCard renders a closed
+ * card's body not at all), so it tells the card when it is open.
+ */
+function WhenShown({ onShown }: { onShown: (shown: boolean) => void }) {
+  useEffect(() => {
+    onShown(true)
+    return () => onShown(false)
+  }, [onShown])
+  return null
+}
+
+/**
  * «Nhật ký cấu hình» (GT-AUD, CR-13), the admin's: every configuration change
- * of the package -- who, when, what, and the fields that changed. Closed until
- * opened; read again whenever the package is.
+ * of the package -- who, when, what, and the fields that changed. Closed by
+ * default and read on its first opening, then again when the package is read
+ * again while it is open (or at the next opening after that).
  */
 export function AuditLogCard({ accounts }: { accounts: GtContractorAccount[] }) {
   const { data } = useGtPackage()
+  const [open, setOpen] = useState(false)
   const [log, setLog] = useState<{ rows: GtAuditRow[] | null; error: string | null }>({ rows: null, error: null })
+  // The package read the log was last asked for: a new one (after a reload) asks again.
+  const readFor = useRef<typeof data | null>(null)
 
   useEffect(() => {
-    let live = true
+    if (!open || readFor.current === data) return
+    readFor.current = data
+    // Kept when the card closes meanwhile; dropped once a newer read was asked for.
     listAuditLog(data.pkg.id).then(
-      (rows) => { if (live) setLog({ rows, error: null }) },
-      (e: unknown) => { if (live) setLog((l) => ({ rows: l.rows, error: (e as Error).message })) },
+      (rows) => { if (readFor.current === data) setLog({ rows, error: null }) },
+      (e: unknown) => { if (readFor.current === data) setLog((l) => ({ rows: l.rows, error: (e as Error).message })) },
     )
-    return () => {
-      live = false
-    }
-  }, [data])
+  }, [open, data])
 
   const lines = useMemo(() => linesOf(log.rows ?? [], {
     data,
@@ -173,6 +188,7 @@ export function AuditLogCard({ accounts }: { accounts: GtContractorAccount[] }) 
 
   return (
     <SectionCard title="Nhật ký cấu hình" collapsible defaultOpen={false} bodyPadding={0}>
+      <WhenShown onShown={setOpen} />
       {log.error !== null && log.rows === null ? (
         <EmptyState tone="error" title="Không tải được nhật ký cấu hình" description={log.error} />
       ) : (

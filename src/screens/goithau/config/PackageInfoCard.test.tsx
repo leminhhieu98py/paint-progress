@@ -36,10 +36,10 @@ const ACCOUNTS = [
 const reload = vi.fn()
 const onAccountsChanged = vi.fn()
 
-function renderCard(accounts: GtContractorAccount[] | null = ACCOUNTS) {
+function renderCard(accounts: GtContractorAccount[] | null = ACCOUNTS, accountsError = false) {
   return renderApp(
     <GtPackageContext.Provider value={{ data: DAILY_RP, urls: {}, ...derivePackage(DAILY_RP), reload }}>
-      <PackageInfoCard accounts={accounts} onAccountsChanged={onAccountsChanged} />
+      <PackageInfoCard accounts={accounts} accountsError={accountsError} onAccountsChanged={onAccountsChanged} />
     </GtPackageContext.Provider>,
   )
 }
@@ -128,6 +128,12 @@ describe('PackageInfoCard (GT-CFG-1)', () => {
     await waitFor(() => expect(api.setPackageAccounts).toHaveBeenCalledWith(DAILY_RP.pkg.id, ['u-an', 'u-binh']))
     expect(await screen.findByText('Đã giao tài khoản cho gói BB1_CPPTS')).toBeInTheDocument()
     expect(onAccountsChanged).toHaveBeenCalled()
+  })
+
+  it('says the accounts could not be read, not that there are none', () => {
+    renderCard(null, true)
+    expect(facts()['Tài khoản được giao']).toBe('Không tải được')
+    expect(screen.queryByRole('button', { name: 'Giao tài khoản' })).toBeNull()
   })
 
   it('offers «Giao tài khoản» only once the accounts are read', () => {

@@ -197,6 +197,27 @@ describe('DrawingsCard: «Thêm bản vẽ» (PDF/PNG/JPG)', () => {
     expect(api.addDrawing).not.toHaveBeenCalled()
   })
 
+  it('refuses a PNG larger than the bucket takes, before anything is stored', async () => {
+    api.drawingFileToPng.mockResolvedValue({ blob: { size: 25 * 1024 * 1024 + 1 } as Blob, width: 2000, height: 1000 })
+    renderCard()
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bản vẽ' }))
+    await userEvent.upload(fileInput(), new File(['png'], 'lon.png', { type: 'image/png' }))
+    await waitFor(() => expect(within(dialog()).getByRole('textbox', { name: 'Tên bản vẽ' })).toHaveValue('lon'))
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Lưu' }))
+    expect(await within(dialog()).findByText('Ảnh bản vẽ vượt 25 MB, hãy chọn trang hoặc ảnh nhỏ hơn')).toBeInTheDocument()
+    expect(api.addDrawing).not.toHaveBeenCalled()
+  })
+
+  it('takes a PNG of exactly 25 MiB', async () => {
+    api.drawingFileToPng.mockResolvedValue({ blob: { size: 25 * 1024 * 1024 } as Blob, width: 2000, height: 1000 })
+    renderCard()
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bản vẽ' }))
+    await userEvent.upload(fileInput(), new File(['png'], 'vua.png', { type: 'image/png' }))
+    await waitFor(() => expect(within(dialog()).getByRole('textbox', { name: 'Tên bản vẽ' })).toHaveValue('vua'))
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(api.addDrawing).toHaveBeenCalledTimes(1))
+  })
+
   it('shows the server\'s refusal and stays open', async () => {
     api.addDrawing.mockRejectedValue(new Error(GT_MSG.drawingNameDuplicate('a')))
     renderCard()

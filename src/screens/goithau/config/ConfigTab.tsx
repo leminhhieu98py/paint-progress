@@ -25,14 +25,23 @@ export function ConfigTab() {
   const { can } = useGtCan(data.pkg)
   const admin = can('config')
   const [accounts, setAccounts] = useState<GtContractorAccount[] | null>(null)
+  const [accountsError, setAccountsError] = useState(false)
   const [version, setVersion] = useState(0)
 
   useEffect(() => {
     if (!admin) return
     let live = true
     listContractorAccounts().then(
-      (rows) => { if (live) setAccounts(rows) },
-      (e: unknown) => { if (live) message.error((e as Error).message) },
+      (rows) => {
+        if (!live) return
+        setAccounts(rows)
+        setAccountsError(false)
+      },
+      (e: unknown) => {
+        if (!live) return
+        setAccountsError(true)
+        message.error((e as Error).message)
+      },
     )
     return () => {
       live = false
@@ -41,7 +50,11 @@ export function ConfigTab() {
 
   return (
     <>
-      <PackageInfoCard accounts={admin ? accounts : null} onAccountsChanged={() => setVersion((v) => v + 1)} />
+      <PackageInfoCard
+        accounts={admin ? accounts : null}
+        accountsError={admin && accounts === null && accountsError}
+        onAccountsChanged={() => setVersion((v) => v + 1)}
+      />
       <ItemsCard />
       <DrawingsCard />
       {can('auditLog') && <AuditLogCard accounts={accounts ?? NO_ACCOUNTS} />}

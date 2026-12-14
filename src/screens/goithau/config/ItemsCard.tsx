@@ -50,6 +50,7 @@ export function ItemsCard() {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [copying, setCopying] = useState(false)
   const reordering = useRef(false)
+  const [reorderBusy, setReorderBusy] = useState(false)
 
   const unbalanced = useMemo(() => {
     const stt = new Map(flattenTree(nodes).map((n) => [n.item.id, n.stt]))
@@ -61,15 +62,19 @@ export function ItemsCard() {
   const reorder = async (parentId: string | null, ids: string[]) => {
     if (reordering.current) return
     reordering.current = true
+    setReorderBusy(true)
     try {
       await reorderItems(data.pkg.id, parentId, ids)
     } catch (e) {
       message.error((e as Error).message)
+    }
+    try {
+      // Saved or refused, the order on screen is the server's after this.
+      await reload()
     } finally {
       reordering.current = false
+      setReorderBusy(false)
     }
-    // Saved or refused, the order on screen is the server's after this.
-    await reload()
   }
 
   const confirmDelete = async () => {
@@ -112,6 +117,7 @@ export function ItemsCard() {
           leaves={leaves}
           drawings={data.drawings}
           editable={editable}
+          busy={reorderBusy}
           onAdd={(parent) => setEditing({ parent, initial: null })}
           onEdit={(node) => setEditing({ parent: null, initial: node })}
           onDelete={setDeleting}

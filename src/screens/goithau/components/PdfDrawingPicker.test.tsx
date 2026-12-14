@@ -81,4 +81,30 @@ describe('PdfDrawingPicker', () => {
     expect(changes.at(-1)).toBeNull()
     expect(screen.queryByText(/Đang dùng/)).toBeNull()
   })
+  it('keeps the latest file when an earlier PDF finishes reading after it', async () => {
+    let finish: (pages: number) => void = () => {}
+    pdf.pdfPageCount.mockImplementationOnce(() => new Promise<number>((resolve) => { finish = resolve }))
+    render(<Harness />)
+    await userEvent.upload(fileInput(), new File(['%PDF'], 'cham.pdf', { type: 'application/pdf' }))
+    const image = new File(['jpg'], 'anh.jpg', { type: 'image/jpeg' })
+    await userEvent.upload(fileInput(), image)
+    await waitFor(() => expect(changes.at(-1)).toEqual({ file: image, page: 1, pages: 1 }))
+    finish(4)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(changes.at(-1)).toEqual({ file: image, page: 1, pages: 1 })
+    expect(screen.getByText('Đang dùng: anh.jpg')).toBeInTheDocument()
+  })
+
+  it('does not report an earlier PDF\'s read failure over a later file', async () => {
+    let fail: (e: Error) => void = () => {}
+    pdf.pdfPageCount.mockImplementationOnce(() => new Promise<number>((_resolve, reject) => { fail = reject }))
+    render(<Harness />)
+    await userEvent.upload(fileInput(), new File(['x'], 'hong.pdf', { type: 'application/pdf' }))
+    const image = new File(['png'], 'b.png', { type: 'image/png' })
+    await userEvent.upload(fileInput(), image)
+    fail(new Error('Invalid PDF'))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.queryByText('Không đọc được file PDF này')).toBeNull()
+    expect(changes.at(-1)).toEqual({ file: image, page: 1, pages: 1 })
+  })
 })

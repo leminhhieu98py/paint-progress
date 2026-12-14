@@ -2,7 +2,9 @@ import { Alert, App, Button, Form, Input, Modal } from 'antd'
 import { useRef, useState } from 'react'
 import { modalProps } from '../../../components/modalChrome'
 import { GT_MSG } from '../../../domain/goithau/messages'
-import { RASTER_READ_ERROR, drawingFileToPng, isPdfFile } from '../../../lib/goithau/rasterToPng'
+import {
+  DRAWING_MAX_BYTES, DRAWING_TOO_LARGE, RASTER_READ_ERROR, drawingFileToPng, isPdfFile,
+} from '../../../lib/goithau/rasterToPng'
 import { addDrawing } from '../../../lib/goithauApi/drawings'
 import { space } from '../../../theme'
 import { PDF_READ_ERROR, PdfDrawingPicker, type PickedDrawing } from '../components/PdfDrawingPicker'
@@ -15,8 +17,9 @@ const baseName = (file: File) => file.name.replace(/\.[^.]+$/, '')
 /**
  * «Thêm bản vẽ» (GT-CFG-4): a name and a PDF (one of its pages), PNG or JPG,
  * turned into a PNG in the browser -- like the deck flow -- and stored as a
- * new drawing of the package. A file that cannot be read is said in the
- * dialog, which stays open; so is the server's refusal.
+ * new drawing of the package. A file that cannot be read, or a PNG over the
+ * bucket's 25 MB, is said in the dialog, which stays open; so is the
+ * server's refusal.
  */
 export function DrawingUploadModal({ open, packageId, onClose, onSaved }: {
   open: boolean
@@ -55,6 +58,8 @@ export function DrawingUploadModal({ open, packageId, onClose, onSaved }: {
       } catch {
         throw new Error(isPdfFile(picked.file) ? PDF_READ_ERROR : RASTER_READ_ERROR)
       }
+      // The bucket would refuse it in English; say it here, before a drawing row is made.
+      if (png.blob.size > DRAWING_MAX_BYTES) throw new Error(DRAWING_TOO_LARGE)
       const id = await addDrawing(packageId, trimmed, png, {
         name: picked.file.name,
         page: picked.pages > 1 ? picked.page : null,

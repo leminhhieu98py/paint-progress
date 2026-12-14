@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DEFAULT_STEPS } from '../../../domain/goithau/defaults'
 import type { StepDraft } from '../../../domain/goithau/types'
-import { palette } from '../../../theme'
+import { categoricalColor, palette } from '../../../theme'
 import { StepTable } from './StepTable'
 
 let latest: StepDraft[] = []
@@ -105,5 +105,22 @@ describe('StepTable (GT-CFG-3)', () => {
     fireEvent.drop(rows()[0])
     // No change was reported.
     expect(latest).toEqual([])
+  })
+  it('offers no new step once the item has the server\'s 20', () => {
+    const twenty = Array.from({ length: 20 }, (_, i): StepDraft => (
+      { id: null, name: `Bước ${i + 1}`, weight: i === 0 ? 1 : 0, color: categoricalColor(i) }))
+    render(<Harness initial={twenty} />)
+    expect(screen.queryByRole('button', { name: 'Thêm bước' })).toBeNull()
+  })
+
+  it('finds a free colour for the 20th step when the first 19 palette colours are taken', async () => {
+    const nineteen = Array.from({ length: 19 }, (_, i): StepDraft => (
+      { id: null, name: `Bước ${i + 1}`, weight: i === 0 ? 1 : 0, color: categoricalColor(i) }))
+    render(<Harness initial={nineteen} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bước' }))
+    expect(latest).toHaveLength(20)
+    const taken = nineteen.map((s) => s.color.toLowerCase())
+    expect(taken).not.toContain(latest[19].color.toLowerCase())
+    expect(latest[19].color).toMatch(/^#[0-9a-f]{6}$/)
   })
 })

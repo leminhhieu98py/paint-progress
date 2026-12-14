@@ -35,7 +35,7 @@ const rowsOf = (nodes: GtItemNode[]): Row[] => nodes.map((node) => ({
  * and «Xoá hạng mục». No pagination: the tree is reorderable.
  */
 export function ItemTreeTable({
-  nodes, facts, progress, leaves, drawings, editable, onAdd, onEdit, onDelete, onReorder,
+  nodes, facts, progress, leaves, drawings, editable, busy = false, onAdd, onEdit, onDelete, onReorder,
 }: {
   nodes: GtItemNode[]
   facts: Map<string, GtItemFacts>
@@ -45,6 +45,8 @@ export function ItemTreeTable({
   leaves: Map<string, LeafProgress>
   drawings: GtDrawing[]
   editable: boolean
+  /** A new order is being saved: nothing can be dragged until it is (as DecksScreen). */
+  busy?: boolean
   onAdd: (parent: GtItemNode | null) => void
   onEdit: (node: GtItemNode) => void
   onDelete: (node: GtItemNode) => void
@@ -62,7 +64,7 @@ export function ItemTreeTable({
   const drop = (target: GtItemNode) => {
     const moved = dragging.current
     dragging.current = null
-    if (!editable || moved === null || moved.item.id === target.item.id) return
+    if (!editable || busy || moved === null || moved.item.id === target.item.id) return
     if (moved.item.parentId !== target.item.parentId) return
     const siblings = (moved.item.parentId === null
       ? nodes
@@ -84,7 +86,7 @@ export function ItemTreeTable({
       key: 'handle',
       align: 'center' as const,
       width: 34,
-      render: () => <HolderOutlined style={{ color: palette.iconMuted, cursor: 'grab' }} />,
+      render: () => <HolderOutlined style={{ color: palette.iconMuted, cursor: busy ? 'not-allowed' : 'grab' }} />,
     }] : []),
     {
       title: 'STT',
@@ -171,8 +173,8 @@ export function ItemTreeTable({
         }),
       }}
       onRow={({ node }) => ({
-        draggable: editable,
-        onDragStart: () => { dragging.current = editable ? node : null },
+        draggable: editable && !busy,
+        onDragStart: () => { dragging.current = editable && !busy ? node : null },
         // Without preventDefault the browser refuses the drop.
         onDragOver: (e: { preventDefault: () => void }) => e.preventDefault(),
         onDrop: () => drop(node),

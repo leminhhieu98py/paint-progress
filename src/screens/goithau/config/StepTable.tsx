@@ -20,13 +20,22 @@ function freeName(steps: StepDraft[]): string {
   return `Lớp ${n}`
 }
 
-/** The first app palette colour no step has yet (two steps may not share one). */
+/** The server's limit of steps per item (gt_save_item step 9). */
+const MAX_STEPS = 20
+
+/**
+ * The first app palette colour no step has yet (two steps may not share one).
+ * The palette and its tints run out after a few laps; past those the search
+ * stops and hands back the next colour in turn, which the dialog then names
+ * as a clash -- never an endless loop.
+ */
 function freeColor(steps: StepDraft[]): string {
   const taken = new Set(steps.map((s) => s.color.toLowerCase()))
-  for (let i = 0; ; i += 1) {
+  for (let i = 0; i < 64; i += 1) {
     const color = categoricalColor(i).toLowerCase()
     if (!taken.has(color)) return color
   }
+  return categoricalColor(steps.length).toLowerCase()
 }
 
 /**
@@ -34,7 +43,8 @@ function freeColor(steps: StepDraft[]): string {
  * colour per step, in the order the work is done. Rename, recolour and a
  * weight change are always allowed. A step that progress references cannot
  * be deleted (no delete on its row), and once the item has progress the
- * order is fixed (no handle, no drag; new steps go at the end). The total
+ * order is fixed (no handle, no drag; new steps go at the end). No new step
+ * past the server's 20. The total
  * under the table turns amber while it is not 100%; the dialog says what is
  * wrong and the server decides.
  */
@@ -155,11 +165,13 @@ export function StepTable({ value, onChange, lockedStepIds, progressLocked }: {
         })}
       />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: space.md }}>
-        <Button
-          onClick={() => replace([...value, { id: null, name: freeName(value), weight: 0, color: freeColor(value) }])}
-        >
-          Thêm bước
-        </Button>
+        {value.length < MAX_STEPS ? (
+          <Button
+            onClick={() => replace([...value, { id: null, name: freeName(value), weight: 0, color: freeColor(value) }])}
+          >
+            Thêm bước
+          </Button>
+        ) : <span />}
         <span
           data-testid="step-total"
           style={{ ...type.bodyStrong, color: balanced ? palette.textSecondary : palette.warning }}

@@ -1,6 +1,6 @@
 import { FilePdfOutlined, UploadOutlined } from '@ant-design/icons'
 import { Button, Select, Upload } from 'antd'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { searchSelectProps } from '../../../components/searchSelect'
 import { isPdfFile } from '../../../lib/goithau/rasterToPng'
 import { palette, space, type } from '../../../theme'
@@ -26,8 +26,12 @@ export function PdfDrawingPicker({ value, onChange }: {
   onChange: (value: PickedDrawing | null) => void
 }) {
   const [error, setError] = useState<string | null>(null)
+  // Which pick is the latest: a PDF still being read when another file is chosen reports nothing.
+  const latest = useRef(0)
 
   const take = async (file: File | null) => {
+    const pick = latest.current + 1
+    latest.current = pick
     setError(null)
     if (file === null) {
       onChange(null)
@@ -39,8 +43,10 @@ export function PdfDrawingPicker({ value, onChange }: {
     }
     try {
       const { pdfPageCount } = await import('../../../lib/pdfToPng')
-      onChange({ file, page: 1, pages: await pdfPageCount(file) })
+      const pages = await pdfPageCount(file)
+      if (pick === latest.current) onChange({ file, page: 1, pages })
     } catch {
+      if (pick !== latest.current) return
       setError(PDF_READ_ERROR)
       onChange(null)
     }

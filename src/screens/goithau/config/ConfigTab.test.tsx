@@ -59,6 +59,13 @@ describe('ConfigTab (GT-CFG, contract §6.5)', () => {
     expectNoSpecIds()
   })
 
+  it('says «Không tải được» for the given accounts when they cannot be read', async () => {
+    api.listContractorAccounts.mockRejectedValue(new Error('lỗi mạng'))
+    renderTab()
+    expect(await screen.findByText('Không tải được')).toBeInTheDocument()
+    expect(await screen.findByText('lỗi mạng')).toBeInTheDocument()
+  })
+
   it.each(['gs', 'viewer', 'storekeeper', 'contractor'] as Role[])(
     '%s reads the configuration with no write control and no log (AC-2)',
     async (r) => {

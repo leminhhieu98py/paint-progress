@@ -7,7 +7,7 @@ import { GT_MSG } from '../../../domain/goithau/messages'
 import type { GtItem, GtPackage, GtPackageData } from '../../../domain/goithau/types'
 import { keyFactTexts } from '../../../test/copy'
 import { renderApp } from '../../../test/renderApp'
-import { chooseOption } from '../../../test/select'
+import { chooseOption, optionTitles } from '../../../test/select'
 import { GtPackageContext, derivePackage } from '../package/usePackageData'
 import { ItemsCard } from './ItemsCard'
 
@@ -72,20 +72,37 @@ describe('ItemsCard: the item tree (GT-CFG-2)', () => {
       .toEqual(['1.1', 'Structure & Truss Row', '55,00%', '-', '-', '-', '-', '52,25%'])
   })
 
-  it('offers a child only on a group below level 4, never on a leaf with steps', () => {
-    const level4: GtItem[] = [
-      ...DAILY_RP.items.filter((i) => i.id !== 'it-floor'),
+  it('offers a child only on a group below level 4, never on a leaf with steps', async () => {
+    // A group-shaped item at level 4 (no mode, no zone, step or progress): only the level rule keeps it childless.
+    const items: GtItem[] = [
+      ...DAILY_RP.items,
       { id: 'it-g3', packageId: DAILY_RP.pkg.id, parentId: 'it-11', seq: 3, name: 'Nhóm 3', weight: 0.1, level: 3,
         mode: null, drawingId: null, areaM2: null },
-      { id: 'it-g4', packageId: DAILY_RP.pkg.id, parentId: 'it-g3', seq: 1, name: 'Lá 4', weight: 1, level: 4,
-        mode: 'zones', drawingId: null, areaM2: null },
+      { id: 'it-g4', packageId: DAILY_RP.pkg.id, parentId: 'it-g3', seq: 1, name: 'Nhóm 4', weight: 1, level: 4,
+        mode: null, drawingId: null, areaM2: null },
     ]
-    renderCard({ ...DAILY_RP, items: level4 })
+    renderCard({ ...DAILY_RP, items })
     const add = (name: string) => within(rowOf(name)).queryByRole('button', { name: 'Thêm hạng mục con' })
     expect(add('DailyRP')).not.toBeNull()
     expect(add('Nhóm 3')).not.toBeNull()
+    expect(add('Nhóm 4')).toBeNull()
     expect(add('Structure')).toBeNull()
-    expect(add('Lá 4')).toBeNull()
+    // A child of a level-3 group is at level 4: a leaf, never a group.
+    await userEvent.click(add('Nhóm 3') as HTMLElement)
+    expect(await screen.findByText('Thêm hạng mục con của 1.1.3')).toBeInTheDocument()
+    expect(await optionTitles('Loại')).toEqual(['Theo zone', 'Theo %'])
+  })
+
+  it('shows a group left without children as a group (AM-7)', () => {
+    const items: GtItem[] = [
+      ...DAILY_RP.items,
+      { id: 'it-empty', packageId: DAILY_RP.pkg.id, parentId: null, seq: 2, name: 'Nhóm trống', weight: 0.1, level: 1,
+        mode: null, drawingId: null, areaM2: null },
+    ]
+    renderCard({ ...DAILY_RP, items })
+    const row = rowOf('Nhóm trống')
+    expect(cells(row).slice(1, 8)).toEqual(['2', 'Nhóm trống', '10,00%', '-', '-', '-', '-'])
+    expect(within(row).getByRole('button', { name: 'Thêm hạng mục con' })).toBeInTheDocument()
   })
 
   it('shows one amber pill naming every group whose weights are not 100%', () => {
@@ -156,6 +173,21 @@ describe('ItemsCard: the item tree (GT-CFG-2)', () => {
     fireEvent.drop(rowOf('Structure'))
     await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(DAILY_RP.pkg.id, 'it-11', ['it-truss', 'it-struct']))
     await waitFor(() => expect(reload).toHaveBeenCalled())
+  })
+
+  it('holds the rows still while a new order is being saved', async () => {
+    let finish: () => void = () => {}
+    api.reorderItems.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+    renderCard()
+    fireEvent.dragStart(rowOf('Truss Row'))
+    fireEvent.drop(rowOf('Structure'))
+    await waitFor(() => expect(rowOf('Structure')).toHaveAttribute('draggable', 'false'))
+    fireEvent.dragStart(rowOf('Floor CD'))
+    fireEvent.drop(rowOf('Structure & Truss Row'))
+    expect(api.reorderItems).toHaveBeenCalledTimes(1)
+    finish()
+    await waitFor(() => expect(rowOf('Structure')).toHaveAttribute('draggable', 'true'))
+    expect(reload).toHaveBeenCalled()
   })
 
   it('does not move an item to another parent', () => {

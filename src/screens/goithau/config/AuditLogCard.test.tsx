@@ -1,8 +1,9 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { App as AntApp } from 'antd'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DAILY_RP } from '../../../domain/goithau/__fixtures__/dailyRp'
-import type { GtAuditRow, GtContractorAccount } from '../../../domain/goithau/types'
+import type { GtAuditRow, GtContractorAccount, GtPackageData } from '../../../domain/goithau/types'
 import { renderApp } from '../../../test/renderApp'
 import { GtPackageContext, derivePackage } from '../package/usePackageData'
 import { AuditLogCard } from './AuditLogCard'
@@ -49,13 +50,19 @@ const ACCOUNTS: GtContractorAccount[] = [{
   userId: 'u-an', username: 'an.tpp', fullName: 'Nguyễn An', active: true, hidden: false, contractorId: 'ct-tpp', packageIds: [P],
 }]
 
-function renderCard() {
-  return renderApp(
-    <GtPackageContext.Provider value={{ data: DAILY_RP, urls: {}, ...derivePackage(DAILY_RP), reload: vi.fn() }}>
+function Card({ data = DAILY_RP }: { data?: GtPackageData }) {
+  return (
+    <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: vi.fn() }}>
       <AuditLogCard accounts={ACCOUNTS} />
-    </GtPackageContext.Provider>,
+    </GtPackageContext.Provider>
   )
 }
+
+function renderCard() {
+  return renderApp(<Card />)
+}
+
+const toggle = () => userEvent.click(screen.getByRole('button', { name: 'Nhật ký cấu hình' }))
 
 const rows = () => [...document.querySelectorAll('tbody tr.ant-table-row')] as HTMLElement[]
 const cells = (r: HTMLElement) => [...r.querySelectorAll('td')].map((td) => td.textContent ?? '')
@@ -66,13 +73,47 @@ beforeEach(() => {
 })
 
 describe('AuditLogCard (GT-AUD)', () => {
-  it('is closed until opened', async () => {
+  it('is closed, and reads nothing, until opened', async () => {
     renderCard()
     expect(screen.getByText('Nhật ký cấu hình')).toBeInTheDocument()
-    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledWith(P))
     expect(document.querySelector('.ant-table')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Nhật ký cấu hình' }))
+    await act(async () => {})
+    expect(api.listAuditLog).not.toHaveBeenCalled()
+    await toggle()
     expect(document.querySelector('.ant-table')).not.toBeNull()
+    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledWith(P))
+  })
+
+  it('reads the log once: closing and opening again shows what it read', async () => {
+    renderCard()
+    await toggle()
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0))
+    await toggle()
+    await toggle()
+    await waitFor(() => expect(rows().length).toBeGreaterThan(0))
+    expect(api.listAuditLog).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads again when the package is read again while it is open', async () => {
+    const view = renderCard()
+    await toggle()
+    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(1))
+    view.rerender(<AntApp><Card data={{ ...DAILY_RP }} /></AntApp>)
+    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(2))
+  })
+
+  it('waits for the next opening when the package is read again while it is closed', async () => {
+    const view = renderCard()
+    await toggle()
+    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(1))
+    await toggle()
+    view.rerender(<AntApp><Card data={{ ...DAILY_RP }} /></AntApp>)
+    await act(async () => {})
+    // Still the same card, still closed: nothing read.
+    expect(screen.getByRole('button', { name: 'Nhật ký cấu hình' })).toHaveAttribute('aria-expanded', 'false')
+    expect(api.listAuditLog).toHaveBeenCalledTimes(1)
+    await toggle()
+    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(2))
   })
 
   it('lists who changed what, when, and the changed fields; the temporary zone codes never show', async () => {

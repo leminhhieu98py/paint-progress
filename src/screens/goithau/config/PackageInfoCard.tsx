@@ -93,8 +93,10 @@ function PackageAccountsModal({ pkg, accounts, onClose, onSaved }: {
  * list's dialog and gives it to accounts of its contractor. `accounts` is
  * every contractor account (admin; null for everybody else).
  */
-export function PackageInfoCard({ accounts, onAccountsChanged }: {
+export function PackageInfoCard({ accounts, accountsError = false, onAccountsChanged }: {
   accounts: GtContractorAccount[] | null
+  /** The accounts could not be read: said so, rather than «-». */
+  accountsError?: boolean
   onAccountsChanged: () => void
 }) {
   const phone = useFieldPhone()
@@ -140,7 +142,9 @@ export function PackageInfoCard({ accounts, onAccountsChanged }: {
     ...(admin ? [{
       key: 'accounts',
       label: 'Tài khoản được giao',
-      children: accounts === null ? MISSING : (given.length === 0 ? MISSING : given.join(', ')),
+      children: accounts === null
+        ? (accountsError ? 'Không tải được' : MISSING)
+        : (given.length === 0 ? MISSING : given.join(', ')),
     }] : []),
   ]
 
