@@ -71,9 +71,10 @@ export function OverviewTab() {
           value={leaf.item.id}
           onChange={setLeafId}
           options={leafList.map((n) => ({ value: n.item.id, label: itemLabel(n) }))}
-          style={{ width: 200 }}
+          style={{ width: phone ? '100%' : 200 }}
         />
       )}
+      extraFill={phone}
       areaCaption="m²"
       stages={stepsToStages(data.steps.filter((s) => s.itemId === leaf.item.id))}
       stageProgress={figures.stages}

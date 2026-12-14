@@ -31,7 +31,7 @@ const canvases = vi.hoisted(() => ({ props: [] as CanvasProps[] }))
 vi.mock('../../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: (props: CanvasProps) => {
     canvases.props.push(props)
-    return <div data-testid="canvas">{props.imageUrl}</div>
+    return <div data-testid="canvas" />
   },
 }))
 
@@ -59,6 +59,10 @@ const tree = () => screen.getByTestId('gt-overview-tree')
 const treeRows = () => [...tree().querySelectorAll<HTMLElement>('tbody tr.ant-table-row')]
 const cellTexts = (row: HTMLElement) => [...row.querySelectorAll('td')].map((td) => td.textContent)
 const today = () => screen.getByTestId('gs-deck-today')
+/** The day card's lines in order: a leaf's name above its rows, each row «step | m²». */
+const dayLines = () => [...today().querySelectorAll<HTMLElement>('.pp-card > div > div > div')].map((line) => (
+  line.children.length === 2 ? `${line.children[0].textContent} | ${line.children[1].textContent}` : line.textContent
+))
 
 beforeEach(() => {
   setViewport(1280)
@@ -146,6 +150,12 @@ describe('OverviewTab (GT-VIEW-1, contract §6.9)', () => {
         '3.600,00 / 4.500,00 m²', '2.700,00 / 4.500,00 m²', '1.800,00 / 4.500,00 m²',
         '900,00 / 4.500,00 m²', '0,00 / 4.500,00 m²',
       ])
+      // The ring from the pseudo-cells: 20% of the area at each of Lớp 1..4; Final (0%) has no slice.
+      const slices = within(rollup()).getAllByTestId('donut-slice')
+      expect(slices.map((p) => [p.getAttribute('aria-label'), p.getAttribute('fill')])).toEqual([
+        ['Lớp 1', '#fadb14'], ['Lớp 2', '#bfbfbf'], ['Lớp 3', '#52c41a'], ['Lớp 4', '#1677ff'],
+      ])
+      expect(new Set(slices.map((p) => p.getAttribute('data-arc'))).size).toBe(1)
     })
   })
 
@@ -169,12 +179,11 @@ describe('OverviewTab (GT-VIEW-1, contract §6.9)', () => {
       expect((await cell('2026-12-15')).classList.contains('ant-picker-cell-disabled')).toBe(true)
       await userEvent.click(await cell('2026-12-11'))
       await waitFor(() => expect(within(today()).getByRole('heading')).toHaveTextContent('Thông tin nhanh — 11/12/2026'))
-      const text = today().textContent ?? ''
-      for (const part of [
-        '1.1.1 Structure', 'Lớp 2200,00 m²', 'Lớp 3200,00 m²',
-        '1.1.2 Truss Row', 'Lớp 150,00 m²',
-        '1.2 Floor CD', 'Lớp 11.350,00 m²', 'Lớp 4900,00 m²',
-      ]) expect(text).toContain(part)
+      expect(dayLines()).toEqual([
+        '1.1.1 Structure', 'Lớp 2 | 200,00 m²', 'Lớp 3 | 200,00 m²',
+        '1.1.2 Truss Row', 'Lớp 1 | 50,00 m²', 'Lớp 2 | 50,00 m²',
+        '1.2 Floor CD', 'Lớp 1 | 1.350,00 m²', 'Lớp 2 | 1.350,00 m²', 'Lớp 3 | 1.350,00 m²', 'Lớp 4 | 900,00 m²',
+      ])
       expect(within(today()).queryByText(/Mhr/)).toBeNull()
     })
   })
@@ -207,12 +216,15 @@ describe('OverviewTab (GT-VIEW-1, contract §6.9)', () => {
       expect(await screen.findByTestId('landed')).toHaveTextContent('/goi-thau/pk-rp/tien-do?ban-ve=dr-1')
     })
 
-    it('says what a drawing lacks instead of drawing it', () => {
+    it('says what a drawing lacks instead of drawing it, in the link\'s name too', () => {
       const bare = { ...RP_DRAWINGS[0], id: 'dr-2', seq: 2, name: 'Mặt bằng tầng 2', imagePath: null, imageW: null, imageH: null }
       renderTab({ ...DAILY_RP, drawings: [...RP_DRAWINGS, bare] }, {})
       const thumbs = screen.getByTestId('gt-drawing-thumbs')
       expect(within(thumbs).getByText('Không tải được bản vẽ')).toBeInTheDocument()
       expect(within(thumbs).getByText('Bản vẽ chưa có ảnh')).toBeInTheDocument()
+      expect(within(thumbs).getByRole('link', { name: /^Không tải được bản vẽ\s*Mặt bằng tầng 1$/ })).toBeInTheDocument()
+      expect(within(thumbs).getByRole('link', { name: /^Bản vẽ chưa có ảnh\s*Mặt bằng tầng 2$/ })).toBeInTheDocument()
+      for (const link of within(thumbs).getAllByRole('link')) expect(link).not.toHaveAttribute('aria-label')
       expect(screen.queryByTestId('canvas')).toBeNull()
     })
 
@@ -234,10 +246,14 @@ describe('OverviewTab (GT-VIEW-1, contract §6.9)', () => {
     }
   })
 
-  it('stacks the cards in one column on a phone', () => {
+  it('stacks the cards in one column on a phone, the leaf picker filling its header', () => {
     setViewport(390)
     renderTab()
     expect(screen.getByTestId('gt-overview')).toHaveStyle({ gridTemplateColumns: 'minmax(0,1fr)' })
     expect(screen.getByLabelText('Ngày')).toHaveAttribute('readonly')
+    // The leaf picker takes the rollup header's free width on a phone.
+    const picker = screen.getByRole('combobox', { name: 'Hạng mục' }).closest('.ant-select') as HTMLElement
+    expect(picker).toHaveStyle({ width: '100%' })
+    expect(picker.parentElement).toHaveStyle({ flex: '1 1 auto' })
   })
 })

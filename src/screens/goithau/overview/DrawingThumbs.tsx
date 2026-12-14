@@ -56,7 +56,6 @@ function Thumb({ drawing, data, url }: { drawing: GtDrawing; data: GtPackageData
   return (
     <Link
       to={`${APP_BASE_PATH}/goi-thau/${drawing.packageId}/tien-do?ban-ve=${drawing.id}`}
-      aria-label={drawing.name}
       style={{ display: 'flex', flexDirection: 'column', gap: space.sm, minWidth: 0, color: palette.text }}
     >
       {/*
