@@ -1,5 +1,5 @@
 import { Skeleton } from 'antd'
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Donut } from '../../components/Donut'
 import { InfoTip } from '../../components/InfoTip'
 import { legendRowProps } from '../../components/ringHover'
@@ -147,6 +147,10 @@ export function StageRollupCard({
   cells,
   totalAreaM2,
   unit = DEFAULT_UNIT,
+  title = 'Tiến độ theo công đoạn · cộng dồn',
+  extra,
+  extraFill = false,
+  areaCaption = `${unit} sàn`,
 }: {
   stages: Stage[]
   stageProgress: StageProgress[]
@@ -154,6 +158,14 @@ export function StageRollupCard({
   totalAreaM2: number
   /** The active work's unit (RV6-35): the coats here are that work's. */
   unit?: string
+  /** The card's title; the deck's by default. */
+  title?: string
+  /** The header's right-hand side (a caller's own picker); none by default. */
+  extra?: ReactNode
+  /** The extra takes the header row's free width (a phone's picker); off by default. */
+  extraFill?: boolean
+  /** What the area in the ring's centre is; the deck's `<unit> sàn` by default. */
+  areaCaption?: string
 }) {
   const ordered = [...stages].sort((a, b) => a.seq - b.seq)
   /** The ring slice and coat row under the pointer or focus (CHT-02). */
@@ -189,7 +201,7 @@ export function StageRollupCard({
 
   return (
     <div data-testid="gs-stage-rollup">
-      <SectionCard title="Tiến độ theo công đoạn · cộng dồn">
+      <SectionCard title={title} extra={extra} extraFill={extraFill}>
         {/*
           The ring above its legend, the legend the card's full width (RR-I1,
           C4): beside a 144 px ring in a 320-372 px rail the names had about
@@ -218,7 +230,7 @@ export function StageRollupCard({
               {areaText}
             </span>
             <span style={{ ...fieldType.caption, color: palette.textTertiary, marginTop: 2 }}>
-              {`${unit} sàn`}
+              {areaCaption}
             </span>
           </Donut>
           <div
