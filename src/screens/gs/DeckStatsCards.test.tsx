@@ -414,3 +414,27 @@ describe('StageRollupCard: optional title, header slot and area caption (Gói th
     expect(within(donut).queryByText('m² sàn')).toBeNull()
   })
 })
+
+describe('StageRollupCard: the header slot may fill the row (Gói thầu seam)', () => {
+  const extraBox = (fill?: boolean) => {
+    render(
+      <StageRollupCard
+        stages={STAGES}
+        stageProgress={progressOf().stages}
+        cells={CELLS}
+        totalAreaM2={DECK.totalAreaM2}
+        extra={<select aria-label="Hạng mục" />}
+        extraFill={fill}
+      />,
+    )
+    return screen.getByRole('combobox', { name: 'Hạng mục' }).parentElement as HTMLElement
+  }
+
+  it('sits at the row\'s end by default', () => {
+    expect(extraBox().style.flex).toBe('')
+  })
+
+  it('takes the free width with extraFill', () => {
+    expect(extraBox(true)).toHaveStyle({ flex: '1 1 auto', minWidth: '0px' })
+  })
+})

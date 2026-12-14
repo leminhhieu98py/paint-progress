@@ -149,6 +149,7 @@ export function StageRollupCard({
   unit = DEFAULT_UNIT,
   title = 'Tiến độ theo công đoạn · cộng dồn',
   extra,
+  extraFill = false,
   areaCaption = `${unit} sàn`,
 }: {
   stages: Stage[]
@@ -161,6 +162,8 @@ export function StageRollupCard({
   title?: string
   /** The header's right-hand side (a caller's own picker); none by default. */
   extra?: ReactNode
+  /** The extra takes the header row's free width (a phone's picker); off by default. */
+  extraFill?: boolean
   /** What the area in the ring's centre is; the deck's `<unit> sàn` by default. */
   areaCaption?: string
 }) {
@@ -198,7 +201,7 @@ export function StageRollupCard({
 
   return (
     <div data-testid="gs-stage-rollup">
-      <SectionCard title={title} extra={extra}>
+      <SectionCard title={title} extra={extra} extraFill={extraFill}>
         {/*
           The ring above its legend, the legend the card's full width (RR-I1,
           C4): beside a 144 px ring in a 320-372 px rail the names had about
