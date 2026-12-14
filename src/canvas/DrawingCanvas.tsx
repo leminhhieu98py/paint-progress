@@ -90,6 +90,7 @@ export function DrawingCanvas({
   zoneLabels,
   outlineColors,
   cellOpacities,
+  cellBands,
   panZoom = false,
   zoom: zoomProp,
   onZoomChange,
@@ -159,6 +160,17 @@ export function DrawingCanvas({
    * same zone colour solid. A code absent here keeps the default.
    */
   cellOpacities?: Record<string, number>
+  /**
+   * Coloured bands per cell CODE, laid left to right across the bay, each
+   * `fraction` of its width (the fractions sum to at most 1).
+   *
+   * How a zone recorded in per-coat percentages (Gói thầu) shows how far each
+   * coat has got on one bay. Its own non-listening layer right above the fills,
+   * so a tap still lands on the bay; the caller leaves banded codes out of
+   * `cellColors`, so the bay underneath stays plain. Absent, the layer is not
+   * mounted at all and the drawing is what it always was.
+   */
+  cellBands?: Record<string, { color: string; fraction: number }[]>
   /**
    * Pan by dragging, zoom by the buttons or the wheel. Off by default: the
    * admin editor has never had (or wanted) a viewport of its own. Spec §8.1
@@ -637,6 +649,35 @@ export function DrawingCanvas({
             />
           ))}
         </Layer>
+
+        {cellBands && (
+          <Layer name="bands" listening={false}>
+            {cells
+              .filter((cell) => cellBands[cell.code])
+              .flatMap((cell) => {
+                let cum = 0
+                return cellBands[cell.code].map((band, i) => {
+                  // Held inside the bay: fractions that overrun 1 must not
+                  // start or run a band on the neighbour's ground.
+                  const start = Math.min(Math.max(cum, 0), 1)
+                  const fraction = Math.max(0, Math.min(band.fraction, 1 - start))
+                  cum += band.fraction
+                  return (
+                    <Rect
+                      key={`${cell.code}-${i}`}
+                      name={`band-${cell.code}-${i}`}
+                      x={(cell.x + start * cell.w) * width}
+                      y={cell.y * height}
+                      width={fraction * cell.w * width}
+                      height={cell.h * height}
+                      fill={band.color}
+                      opacity={STAGE_FILL_OPACITY}
+                    />
+                  )
+                })
+              })}
+          </Layer>
+        )}
 
         {/*
           Hatching is its own layer above the fills and below the selection

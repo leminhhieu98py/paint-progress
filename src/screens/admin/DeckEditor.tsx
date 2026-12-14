@@ -2,7 +2,7 @@ import { Alert, App, Descriptions, Space } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AREA_DIVERGENCE_THRESHOLD, areaDivergence, cellReshaped,
-  cellsInBox, divergesBeyondThreshold, drawnCell, hasUndeclaredArea, mergeCells, prorateCellAreas,
+  cellsInBox, divergesBeyondThreshold, hasUndeclaredArea, prorateCellAreas,
 } from '../../domain/geometry'
 import { nameBays, type BayOptions } from '../../domain/bayDetect'
 import type { MeshCell } from '../../domain/types'
@@ -21,8 +21,13 @@ import { SectionCard } from '../../components/SectionCard'
 import { InfoTip } from '../../components/InfoTip'
 import { palette, type } from '../../theme'
 import { DrawingCanvas } from '../../canvas/DrawingCanvas'
+import {
+  fromBays, mergeSelection, toggleSelection, withDrawn, withoutCodes,
+} from '../../canvas/meshOps'
 import { detectBaysFromImage } from '../../canvas/rgbFromImage'
 import { useMeshHistory } from './useMeshHistory'
+import { useMeshShortcuts } from './useMeshShortcuts'
+import { MeshShortcutsLegend } from './MeshShortcutsLegend'
 import {
   drawErrorInVietnamese, mergeErrorInVietnamese, saveErrorInVietnamese,
 } from './meshErrors'
@@ -85,6 +90,9 @@ function recordedProgressByCode(
 const describeProgress = (entries: RecordedProgress[] | undefined) =>
   (entries ?? []).map((e) => `${e.workName} · ${e.stageName}`).join(', ')
 
+/** A deck's cell carries nothing beyond geometry, so the shared mesh edits add nothing to it. */
+const asIs = (c: MeshCell) => c
+
 export function DeckEditor({
   deck,
   editable = true,
@@ -139,6 +147,8 @@ export function DeckEditor({
    * writes the new number.
    */
   const totalArea = deck.totalAreaM2
+  /** How every local edit re-shares areas: the deck total, by pixel share. */
+  const reshare = (c: MeshCell[]) => prorateCellAreas(totalArea, c)
   const [pending, setPending] = useState<PendingEdit | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { message } = App.useApp()
@@ -258,7 +268,7 @@ export function DeckEditor({
    */
   const deleteSelected = () => {
     if (selected.length === 0) return
-    commitCells(prorateCellAreas(totalArea, cells.filter((c) => !selected.includes(c.code))))
+    commitCells(withoutCodes(cells, selected, reshare))
     setSelected([])
   }
 
@@ -273,8 +283,7 @@ export function DeckEditor({
    */
   const onCellDraw = (rect: { x: number; y: number; w: number; h: number }) => {
     try {
-      const next = [...cells, drawnCell(cells, rect)]
-      commitCells(prorateCellAreas(totalArea, next))
+      commitCells(withDrawn(cells, rect, reshare, asIs))
       setError(null)
     } catch (e) {
       fail(drawErrorInVietnamese((e as Error).message))
@@ -305,8 +314,7 @@ export function DeckEditor({
     setError(null)
     try {
       const bays = await detectBaysFromImage(imageUrl, options)
-      const mesh = nameBays(bays).map(({ code, x, y, w, h }) => ({ code, x, y, w, h, areaM2: 0 }))
-      commitCells(prorateCellAreas(totalArea, mesh))
+      commitCells(fromBays(nameBays(bays), reshare, asIs))
       setSelected([])
     } catch {
       // The pixel pass and the browser Image load are the only things that can
@@ -340,26 +348,23 @@ export function DeckEditor({
    */
   const beginMerge = async () => {
     setError(null)
-    const chosen = cells.filter((c) => selected.includes(c.code))
-    if (chosen.length === 0) return
+    if (!cells.some((c) => selected.includes(c.code))) return
 
     setBusy(true)
     try {
-      let merged
+      let merge
       try {
-        merged = mergeCells(chosen)
+        merge = mergeSelection(cells, selected, asIs)
       } catch (e) {
         fail(mergeErrorInVietnamese((e as Error).message))
         return
       }
-      const next = [...cells.filter((c) => !selected.includes(c.code)), merged]
-      // Named from `merged` itself, not from next's last element: the survivor's
-      // identity is what the progress-loss warning turns on, and reading it back
-      // out of the array only works while this function happens to append it last.
-      await reviewEdit('merge', next, {
+      // The survivor is named from the merged cell itself, not from next's last
+      // element: its identity is what the progress-loss warning turns on.
+      await reviewEdit('merge', merge.next, {
         // Spec 8.3: the survivor inherits every zone its sources belonged to.
-        inheritFrom: { [merged.code]: chosen.map((c) => c.code) },
-        survivor: merged.code,
+        inheritFrom: merge.inheritFrom,
+        survivor: merge.survivor,
       })
     } finally {
       setBusy(false)
@@ -531,74 +536,25 @@ export function DeckEditor({
 
 
   /**
-   * The window's keys, while the admin has handed them over.
-   *
-   * Re-bound on every render rather than held in refs: the handler reads the
-   * cell set and the selection, and a listener registered once would act on
-   * whichever ones its closure captured. Binding is cheap; acting on a stale
-   * selection is a wrong delete.
+   * The window's keys, while the admin has handed them over (see
+   * useMeshShortcuts for the key map and why it is re-bound every render).
    */
-  useEffect(() => {
-    if (!shortcuts) return
-    const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey
-      const key = e.key.toLowerCase()
-
-      // Save is this screen's wherever the keyboard is. The admin had the
-      // deck-area field focused -- the one field on this screen -- and the
-      // browser's own save dialog opened over the deck, because the field guard
-      // below was handing Cmd+S back. Nobody editing a deck wants the HTML of
-      // it saved.
-      if (mod && key === 's') {
-        // Hands the keys back first: the save opens a dialog on the paths that
-        // need confirming, and the dialog's own keyboard is not this screen's.
-        setShortcuts(false)
-        void reviewEdit('mesh', cells)
-        e.preventDefault()
-        return
-      }
-
-      // Everything else yields to a field that has the keyboard: Cmd+A in the
-      // deck-area box means "select this number", and that number is the
-      // denominator of every percentage the project reports.
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
-        return
-      }
-      if (key === 'escape') {
-        setSelected([])
-      } else if (mod && key === 'a') {
-        setSelected(cells.map((c) => c.code))
-      } else if (mod && key === 'z') {
-        // The selection named bays that may not exist in the set being
-        // restored, so it goes with the step.
-        if (e.shiftKey ? redo() : undo()) setSelected([])
-      } else if (!mod && key === 'm') {
-        // Guarded like the button it replaces: merging awaits two round trips
-        // before it can open its dialog, and a second M in that gap starts a
-        // second pass over the same selection -- whichever proposal is written
-        // second is the one the admin confirmed, and it need not be the one
-        // they read.
-        if (busy) return
-        // The one edit that has to go through the review gate before it can be
-        // undone locally: a merge can be refused (a selection that is not a
-        // rectangle), and the refusal has to reach the admin as words.
-        void beginMerge()
-      } else if (!mod && key === 'i') {
-        // The mode the admin spends longest in, and the one they leave and
-        // come back to most: draw a missing bay, look, draw another.
-        setDrawingCell((on) => !on)
-      } else if (key === 'delete' || key === 'backspace') {
-        deleteSelected()
-      } else {
-        return
-      }
-      // Only for the keys actually taken: Cmd+S would open the browser's save
-      // dialog over the deck, and Backspace outside a field is Back.
-      e.preventDefault()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+  useMeshShortcuts(shortcuts, {
+    // Hands the keys back first: the save opens a dialog on the paths that
+    // need confirming, and the dialog's own keyboard is not this screen's.
+    onSave: () => {
+      setShortcuts(false)
+      void reviewEdit('mesh', cells)
+    },
+    onClear: () => setSelected([]),
+    onSelectAll: () => setSelected(cells.map((c) => c.code)),
+    onUndo: undo,
+    onRedo: redo,
+    // Guarded by `busy`, like the button it replaces.
+    onMerge: () => void beginMerge(),
+    onToggleDraw: () => setDrawingCell((on) => !on),
+    onDelete: deleteSelected,
+    busy,
   })
 
   return (
@@ -750,26 +706,7 @@ export function DeckEditor({
         </div>
       )}
 
-      {editable && shortcuts && (
-        <Descriptions
-          size="small"
-          column={2}
-          bordered
-          title="Phím tắt"
-          items={[
-            { key: 'esc', label: 'Esc', children: 'Bỏ chọn' },
-            { key: 'click', label: 'Ctrl/Cmd + bấm ô', children: 'Chọn thêm từng ô' },
-            { key: 'band', label: 'Shift + kéo chuột', children: 'Quét chọn cả mảng ô' },
-            { key: 'all', label: 'Ctrl/Cmd + A', children: 'Chọn tất cả' },
-            { key: 'draw', label: 'I', children: 'Bật/tắt vẽ thêm ô (con trỏ đổi thành dấu +)' },
-            { key: 'merge', label: 'M', children: 'Gộp các ô đang chọn' },
-            { key: 'del', label: 'Delete / Backspace', children: 'Xoá ô đang chọn (chưa lưu)' },
-            { key: 'undo', label: 'Ctrl/Cmd + Z', children: 'Hoàn tác' },
-            { key: 'redo', label: 'Ctrl/Cmd + Shift + Z', children: 'Làm lại' },
-            { key: 'save', label: 'Ctrl/Cmd + S', children: 'Lưu bản vẽ' },
-          ]}
-        />
-      )}
+      {editable && shortcuts && <MeshShortcutsLegend />}
 
       {imageUrl && deck.imageW && deck.imageH ? (
         <DrawingCanvas
@@ -792,12 +729,7 @@ export function DeckEditor({
           }
           onCellClick={
             editable
-              ? (code, additive) =>
-                setSelected((prev) =>
-                  additive
-                    ? prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
-                    : prev.includes(code) && prev.length === 1 ? [] : [code],
-                )
+              ? (code, additive) => setSelected((prev) => toggleSelection(prev, code, additive))
               : undefined
           }
         />

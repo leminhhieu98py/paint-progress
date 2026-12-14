@@ -59,4 +59,14 @@ describe('useMeshHistory', () => {
     act(() => { expect(result.current.undo()).toBe(false) })
     expect(codes(result.current.cells)).toEqual(['B'])
   })
+  it('holds a caller\'s own cell type, extra fields and all', () => {
+    // The Gói thầu zone editor keeps each zone's item beside its geometry.
+    type Zone = MeshCell & { itemId: string }
+    const zone = (code: string, itemId: string): Zone => ({ ...cell(code), itemId })
+    const { result } = renderHook(() => useMeshHistory<Zone>([zone('A', 'i1')]))
+    act(() => result.current.commit([zone('B', 'i2')]))
+    act(() => { result.current.undo() })
+    const itemId: string = result.current.cells[0].itemId
+    expect(itemId).toBe('i1')
+  })
 })
