@@ -219,6 +219,49 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     expect(await screen.findByText('Đã cập nhật 1 zone')).toBeInTheDocument()
   })
 
+  it('cannot be dismissed while a save is pending: a later refusal is said inside it', async () => {
+    let reject: (e: Error) => void = () => {}
+    api.setZoneSteps.mockReturnValue(new Promise((_r, j) => { reject = j }))
+    renderModal(['S3'])
+    await chooseOption('Bước', 'Lớp 2')
+    await confirm()
+    await screen.findByText('Đang lưu…')
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    expect(onClose).not.toHaveBeenCalled()
+    reject(new Error('Zone S3 đã có cập nhật ngày 14/12/2026'))
+    expect(await screen.findByText('Zone S3 đã có cập nhật ngày 14/12/2026')).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    // Answered: Huỷ closes it again, first time.
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes once when a save pressed Huỷ on lands', async () => {
+    let resolve: (v: { changed: number; skipped: number }) => void = () => {}
+    api.setZoneSteps.mockReturnValue(new Promise((r) => { resolve = r }))
+    renderModal(['S3'])
+    await chooseOption('Bước', 'Lớp 2')
+    await confirm()
+    await screen.findByText('Đang lưu…')
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    resolve({ changed: 1, skipped: 0 })
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('says a note over 1000 characters inside the dialog, without a call', async () => {
+    renderModal(['S3'])
+    await chooseOption('Bước', 'Lớp 2')
+    const note = screen.getByLabelText(/Ghi chú/)
+    await userEvent.click(note)
+    await userEvent.paste('a'.repeat(1001))
+    await confirm()
+    const alert = await screen.findByText('Ghi chú tối đa 1000 ký tự')
+    expect(alert.closest('[role="alert"]')).not.toBeNull()
+    expect(api.setZoneSteps).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('opens several zones on mixed steps at the furthest one, so only a lower pick warns', async () => {
     renderModal(['S2', 'S4'])
     await screen.findByText('2 zone · 1.1.1 Structure')

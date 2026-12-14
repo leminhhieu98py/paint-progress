@@ -141,17 +141,20 @@ export function GtZoneModal({
       return
     }
     if (note.length > 1000) {
-      message.error(GT_MSG.noteTooLong)
+      setSaveError(GT_MSG.noteTooLong)
       return
     }
     void save(stepId, note)
   }
 
   const close = () => {
+    // The close CellStageModal sends right after Xác nhận is this dialog's to decide.
     if (keepOpen.current) {
       keepOpen.current = false
       return
     }
+    // Not while a write is out: its answer belongs in this dialog.
+    if (busy.current) return
     onClose()
   }
 
