@@ -3,8 +3,9 @@
 --
 -- 0037 makes a person's name unique across the two lists the Nhân lực screen
 -- shows as one: GS/Visitor accounts (`profiles`, role gs or viewer) and
--- employees (`employees`). 0043 adds Thủ kho accounts (role storekeeper) to
--- the same rule, so they are listed with the GS/Visitor accounts below.
+-- employees (`employees`). 0043 adds Thủ kho accounts (role storekeeper) and
+-- 0053 Nhà thầu accounts (role contractor) to the same rule, so they are
+-- listed with the GS/Visitor accounts below.
 -- Names compare as `lower(btrim(full_name))`, the rule `employees_name_key`
 -- has used since 0032. The migration refuses to
 -- install its triggers while any BLOCKING row below exists, and changes
@@ -29,7 +30,7 @@ with accounts as (
   select id, username, full_name, role, active, hidden,
          lower(btrim(full_name)) as name_key
   from public.profiles
-  where role in ('gs', 'viewer', 'storekeeper')
+  where role in ('gs', 'viewer', 'storekeeper', 'contractor')
 ),
 staff as (
   select id, full_name, active,
