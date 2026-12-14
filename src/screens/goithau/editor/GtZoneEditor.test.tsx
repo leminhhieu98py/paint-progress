@@ -62,6 +62,7 @@ vi.mock('../../../canvas/DrawingCanvas', () => ({
 }))
 
 const reload = vi.fn()
+const SAVE_BUSY = 'Đang lưu zone, thử lại sau khi lưu xong'
 
 const zone = (over: Partial<GtZone> & Pick<GtZone, 'id' | 'code'>): GtZone => ({
   packageId: 'pk-rp', drawingId: 'dr-1', itemId: null, x: 0, y: 0, w: 0.1, h: 0.1, areaM2: 0, areaManual: false, ...over,
@@ -220,6 +221,34 @@ describe('GtZoneEditor (contract §6.6, GT-DRW-1..6, R-MERGE)', () => {
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
     expect(codes()).toEqual(['S1', 'S2', 'S3', 'S4', 'T1', 'T2', 'F1', 'U1'])
     expect(screen.getByRole('textbox', { name: 'Mã zone S4' })).not.toBeDisabled()
+  })
+
+  it('keeps the rename dialog open and says why while a save runs', async () => {
+    saveZones.mockReturnValue(new Promise(() => {}))
+    renderEditor()
+    await arm()
+    await userEvent.click(screen.getByRole('button', { name: 'Đặt mã theo thứ tự' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    press('s', { metaKey: true })
+    await waitFor(() => expect(saveZones).toHaveBeenCalledTimes(1))
+    expect(dialog.getByRole('button', { name: 'Đặt mã' })).toBeDisabled()
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Tiền tố' }), '{Enter}')
+    expect(await screen.findByText(SAVE_BUSY, { selector: '.ant-message *' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(codes()).toContain('S1')
+  })
+
+  it('says why a detection that finishes during a save is not taken', async () => {
+    let bays: (v: unknown) => void = () => {}
+    detectBaysFromImage.mockReturnValue(new Promise((r) => { bays = r }))
+    saveZones.mockReturnValue(new Promise(() => {}))
+    renderEditor(NO_PROGRESS)
+    await userEvent.click(await screen.findByRole('button', { name: 'Tự động dò zone từ bản vẽ' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu zone' }))
+    await waitFor(() => expect(saveZones).toHaveBeenCalledTimes(1))
+    bays([{ x: 0, y: 0, w: 1, h: 1 }])
+    expect(await screen.findByText(SAVE_BUSY, { selector: '.ant-message *' })).toBeInTheDocument()
+    expect(codes()).toHaveLength(8)
   })
 
   it('commits a code still being typed before Cmd+S saves', async () => {

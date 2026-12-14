@@ -12,9 +12,11 @@ const PREFIX_REQUIRED = 'Nhập tiền tố'
  * already holds) or null once applied; a refusal keeps the dialog open with
  * what was typed. Mounted anew per opening (the caller's key).
  */
-export function RenameCodesModal({ count, onApply, onClose }: {
+export function RenameCodesModal({ count, busy, onApply, onClose }: {
   /** How many zones get a new code. */
   count: number
+  /** A save is in flight: nothing may change the zones until it ends. */
+  busy: boolean
   onApply: (prefix: string) => string | null
   onClose: () => void
 }) {
@@ -40,7 +42,7 @@ export function RenameCodesModal({ count, onApply, onClose }: {
       {...modalProps}
       footer={[
         <Button key="cancel" onClick={onClose}>Huỷ</Button>,
-        <Button key="ok" type="primary" onClick={apply}>Đặt mã</Button>,
+        <Button key="ok" type="primary" disabled={busy} onClick={apply}>Đặt mã</Button>,
       ]}
     >
       <Form layout="vertical" component="div">

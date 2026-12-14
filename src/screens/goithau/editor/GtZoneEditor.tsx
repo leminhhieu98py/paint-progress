@@ -43,6 +43,7 @@ const mergeLocked = (codes: string[]) => `Zone đã có tiến độ, không g�
 const deleteLocked = (codes: string[]) => `Zone đã có tiến độ, không xoá được: ${codeList(codes)}`
 const ASSIGN_LOCKED = 'Zone đã có tiến độ, không đổi hạng mục được'
 const RELOAD_FAILED = 'Không tải lại được bản vẽ, hãy tải lại trang trước khi lưu tiếp'
+const SAVE_BUSY = 'Đang lưu zone, thử lại sau khi lưu xong'
 
 /**
  * The geometry's refusals (merge, draw) in zone words. The deck editor's
@@ -203,6 +204,8 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     try {
       const named = nameBays(await detectBaysFromImage(url))
       if (commit(renumberCodes(fromBays(named, asIs, fresh), named.map((b) => b.code), 'Z'))) setSelected([])
+      // Finished while a save was running: not taken, and said so.
+      else message.warning(SAVE_BUSY)
     } catch {
       fail(DETECT_FAILED)
     } finally {
@@ -249,7 +252,12 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
   const renumber = (prefix: string): string | null => {
     const chosen = selected.length > 0 ? selected : cells.map((c) => c.code)
     try {
-      if (commit(renumberCodes(cells, chosen, prefix))) setSelected([])
+      const next = renumberCodes(cells, chosen, prefix)
+      if (!commit(next)) {
+        message.warning(SAVE_BUSY)
+        return SAVE_BUSY
+      }
+      setSelected([])
       return null
     } catch (e) {
       return (e as Error).message
@@ -476,6 +484,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         <RenameCodesModal
           key={renaming}
           count={selected.length > 0 ? selected.length : cells.length}
+          busy={busy}
           onApply={renumber}
           onClose={() => setRenaming(null)}
         />
