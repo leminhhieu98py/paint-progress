@@ -31,6 +31,8 @@ const ALL = '__all__'
 /** The fill of another item's zones while one item is chosen. */
 const DIMMED = 0.25
 const ONE_ITEM = 'Chỉ chọn các zone cùng một hạng mục'
+/** gt_set_zone_steps takes at most 500 zones a call (§2.5). */
+const MAX_SELECTION = 500
 
 /**
  * Tiến độ (GT-UPD-1..5/7/9, GT-VIEW-2/3, contract §6.7): a drawing of the
@@ -161,6 +163,10 @@ export function ProgressTab() {
       message.warning(ONE_ITEM)
       return
     }
+    if (selection.length >= MAX_SELECTION) {
+      message.warning(GT_MSG.zonesTooMany)
+      return
+    }
     setSelection([...selection, zone.id])
   }
 
@@ -174,7 +180,13 @@ export function ProgressTab() {
     const mine = hits.filter((z) => z.itemId === target)
     // Another item's zones swept in say so -- unless one item is chosen and the rest are dimmed.
     if (mine.length < hits.length && item === ALL) message.warning(ONE_ITEM)
-    setSelection([...selection, ...mine.map((z) => z.id).filter((id) => !selection.includes(id))])
+    const added = mine.map((z) => z.id).filter((id) => !selection.includes(id))
+    // A sweep that would go past the server's cap adds nothing, rather than an arbitrary part of it.
+    if (selection.length + added.length > MAX_SELECTION) {
+      message.warning(GT_MSG.zonesTooMany)
+      return
+    }
+    setSelection([...selection, ...added])
   }
 
   const percentRows: PercentItemRow[] = flat
