@@ -28,6 +28,10 @@ export interface ProjectRow {
 export const PROJECT_HAS_VATTU_MESSAGE =
   'Dự án đã có dữ liệu vật tư nên không xoá được. Hãy chuyển sang Ngưng ở mục Vật tư > Dự án.'
 
+/** CR-22: a project with a Gói thầu package is kept by `gt_packages_project_id_fkey` (on delete restrict). */
+export const PROJECT_HAS_GOITHAU_MESSAGE =
+  'Dự án đã có gói thầu nên không xoá được. Xoá các gói thầu của dự án ở mục Gói thầu trước.'
+
 export async function createProject(input: { name: string; code: string }): Promise<string> {
   const { data, error } = await supabase
     .from('projects')
@@ -205,9 +209,11 @@ export async function deleteProject(
 
   const { error } = await supabase.from('projects').delete().eq('id', projectId)
   if (error) {
-    // Only the vt_ tables restrict a project delete; any other 23503 keeps its own text.
-    const vattu = error.code === '23503' && `${error.message} ${error.details ?? ''}`.includes('vt_')
-    throw new Error(vattu ? PROJECT_HAS_VATTU_MESSAGE : error.message)
+    // Only the vt_ and gt_ tables restrict a project delete; any other 23503 keeps its own text.
+    const text = error.code === '23503' ? `${error.message} ${error.details ?? ''}` : ''
+    if (text.includes('vt_')) throw new Error(PROJECT_HAS_VATTU_MESSAGE)
+    if (/\bgt_/.test(text)) throw new Error(PROJECT_HAS_GOITHAU_MESSAGE)
+    throw new Error(error.message)
   }
 
   if (paths.length === 0) return { drawingsRemoved: 0, drawingsTotal: 0 }
