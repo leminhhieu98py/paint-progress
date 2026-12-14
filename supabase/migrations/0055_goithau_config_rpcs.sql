@@ -31,12 +31,17 @@
 --   * Nothing here writes gt_audit_log itself: the 0054 gt_audit triggers
 --     log every row these functions insert, update or delete (CR-13).
 --
--- Contract deviation (reported with T02): gt_save_item with p_id null and
--- p_leaf null creates an item WITHOUT a mode (a group that receives
--- children), instead of refusing it with 'Thiếu cấu hình hạng mục lá'. A
--- new leaf needs at least one step, and an item with steps takes no child,
--- so without this no item could ever get a child (no tree of 2-4 levels).
--- A leaf (an item with a mode) saved with p_leaf null is still refused.
+-- Groups (T02 deviation D1, contract AM-7): gt_save_item with p_id null
+-- and p_leaf null creates an item WITHOUT a mode, a group that receives
+-- children (a new leaf needs at least one step, and an item with steps
+-- takes no child, so a tree needs groups). Refused at level 4, where no
+-- child can follow, and for a leaf saved without p_leaf ('Thiếu cấu hình
+-- hạng mục lá'). Deleting the last child leaves its parent a group.
+--
+-- Locks on a drawing row are FOR NO KEY UPDATE where the row is only
+-- updated (not deleted): a concurrent gt_save_item inserting an item that
+-- names the drawing takes KEY SHARE on it while holding its item lock, so
+-- FOR UPDATE here would close a deadlock cycle (review M-1).
 --
 -- What changes for a deployed app: nothing until the 4.0.0 app calls these.
 -- Purely additive: new functions only; no table, policy or existing
@@ -261,6 +266,7 @@ declare
   v_window  int;
   v_cname   text;
   v_cactive boolean;
+  v_first   date;
 begin
   if not is_admin() then
     raise exception 'Chỉ admin được cấu hình gói thầu' using errcode = '42501';
@@ -309,6 +315,19 @@ begin
   end if;
   if p_end < p_start then
     raise exception 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu';
+  end if;
+  -- AM-8: recorded progress (undone included) keeps the start on or before
+  -- its earliest work date.
+  if p_id is not null then
+    select min(e.work_date) into v_first
+    from (
+      select z.work_date from gt_zone_events z where z.package_id = p_id
+      union all
+      select pe.work_date from gt_pct_events pe where pe.package_id = p_id
+    ) e;
+    if v_first is not null and p_start > v_first then
+      raise exception 'Gói đã có tiến độ từ ngày %, ngày bắt đầu không được sau ngày đó', gt_day(v_first);
+    end if;
   end if;
   if p_status is null or p_status not in ('active', 'done') then
     raise exception 'Trạng thái không hợp lệ';
@@ -578,11 +597,14 @@ begin
     raise exception 'Tỉ trọng phải lớn hơn 0%% và không quá 100%%';
   end if;
 
-  -- 5. Leaf or not. A new item without p_leaf is a group (see the header).
+  -- 5. Leaf or not. A new item without p_leaf is a group (see the header),
+  -- except at level 4 (AM-7).
   if v_children and v_leaf is not null then
     raise exception 'Hạng mục có hạng mục con, không gắn bản vẽ / bước được';
   end if;
-  if v_leaf is null and p_id is not null and v_item.mode is not null then
+  if v_leaf is null
+     and ((p_id is not null and v_item.mode is not null)
+          or (case when p_id is null then coalesce(v_parent.level, 0) + 1 else v_item.level end) = 4) then
     raise exception 'Thiếu cấu hình hạng mục lá';
   end if;
 
@@ -796,7 +818,7 @@ $$;
 -- gt_delete_item(p_id uuid) returns void. Deletes the item with its
 -- subtree and steps; its zones become unassigned. Refused when any item of
 -- the subtree has progress. The siblings are renumbered 1..n; a parent left
--- without children becomes a 'zones' leaf (contract §1.2).
+-- without children stays a group (mode null, AM-7).
 create or replace function gt_delete_item(p_id uuid)
 returns void
 language plpgsql
@@ -840,11 +862,6 @@ begin
     where c.package_id = v_item.package_id and c.parent_id is not distinct from v_item.parent_id
   ) r
   where i.id = r.id and i.seq <> r.rn;
-  if v_item.parent_id is not null
-     and not exists (
-       select 1 from gt_items c where c.package_id = v_item.package_id and c.parent_id = v_item.parent_id) then
-    update gt_items i set mode = 'zones' where i.id = v_item.parent_id;
-  end if;
 end;
 $$;
 
@@ -894,6 +911,8 @@ $$;
 -- gt_set_drawing_image(p_drawing, p_image_w, p_image_h, p_drawing_name,
 --   p_drawing_page) returns text: the image path '<packageId>/<id>.png',
 --   recorded after the upload with the PNG's size and where it came from.
+--   An uploaded image is no longer a copy of a Sàn deck: source_deck_id is
+--   cleared (AM-8).
 create or replace function gt_set_drawing_image(p_drawing uuid, p_image_w int, p_image_h int, p_drawing_name text,
                                                 p_drawing_page int)
 returns text
@@ -908,7 +927,7 @@ begin
   if not is_admin() then
     raise exception 'Chỉ admin được cấu hình gói thầu' using errcode = '42501';
   end if;
-  select * into v_draw from gt_drawings dr where dr.id = p_drawing for update;
+  select * into v_draw from gt_drawings dr where dr.id = p_drawing for no key update;
   if not found then
     raise exception 'Không tìm thấy bản vẽ';
   end if;
@@ -921,7 +940,8 @@ begin
   v_path := v_draw.package_id::text || '/' || v_draw.id::text || '.png';
   update gt_drawings dr
   set image_path = v_path, image_w = p_image_w, image_h = p_image_h,
-      drawing_name = nullif(btrim(normalize(p_drawing_name, NFC)), ''), drawing_page = p_drawing_page
+      drawing_name = nullif(btrim(normalize(p_drawing_name, NFC)), ''), drawing_page = p_drawing_page,
+      source_deck_id = null
   where dr.id = p_drawing;
   return v_path;
 end;
@@ -941,7 +961,7 @@ begin
   if not is_admin() then
     raise exception 'Chỉ admin được cấu hình gói thầu' using errcode = '42501';
   end if;
-  select * into v_draw from gt_drawings dr where dr.id = p_drawing for update;
+  select * into v_draw from gt_drawings dr where dr.id = p_drawing for no key update;
   if not found then
     raise exception 'Không tìm thấy bản vẽ';
   end if;
@@ -1001,7 +1021,9 @@ $$;
 -- made). GT-DRW-7, R-BUCKET: after the client copied the deck's PNG to
 -- '<packageId>/<drawingId>.png' (storage copy), the drawing takes the deck's
 -- image size and origin and one unassigned zone per cell of the deck
--- (code, geometry, area to 2 decimals, not manual).
+-- (code, geometry, area to 2 decimals, not manual). Every cell code must
+-- make a zone code -- trimmed, not blank, at most 30 characters, unique
+-- case-insensitively -- or the copy is refused listing them (review M-3).
 create or replace function gt_copy_deck_zones(p_drawing uuid, p_deck uuid)
 returns int
 language plpgsql
@@ -1009,14 +1031,15 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_draw gt_drawings%rowtype;
-  v_deck decks%rowtype;
-  v_n    int;
+  v_draw  gt_drawings%rowtype;
+  v_deck  decks%rowtype;
+  v_n     int;
+  v_codes text[];
 begin
   if not is_admin() then
     raise exception 'Chỉ admin được cấu hình gói thầu' using errcode = '42501';
   end if;
-  select * into v_draw from gt_drawings dr where dr.id = p_drawing for update;
+  select * into v_draw from gt_drawings dr where dr.id = p_drawing for no key update;
   if not found then
     raise exception 'Không tìm thấy bản vẽ';
   end if;
@@ -1029,6 +1052,16 @@ begin
   end if;
   if v_deck.image_path is null or v_deck.image_w is null or v_deck.image_h is null then
     raise exception 'Sàn chưa có bản vẽ';
+  end if;
+  select array_agg(case when b.k = '' then '(trống)' else b.k end order by lower(b.k), b.k collate "C")
+    into v_codes
+  from (
+    select a.k, count(*) over (partition by lower(a.k)) as dup
+    from (select btrim(normalize(c.code, NFC)) as k from cells c where c.deck_id = p_deck) a
+  ) b
+  where b.k = '' or length(b.k) > 30 or b.dup > 1;
+  if v_codes is not null then
+    raise exception using message = 'Mã ô không dùng được làm mã zone: ' || gt_code_list(v_codes);
   end if;
   update gt_drawings dr
   set image_path = v_draw.package_id::text || '/' || v_draw.id::text || '.png',
@@ -1093,7 +1126,7 @@ begin
   if not is_admin() then
     raise exception 'Chỉ admin được cấu hình gói thầu' using errcode = '42501';
   end if;
-  select * into v_draw from gt_drawings dr where dr.id = p_drawing for update;
+  select * into v_draw from gt_drawings dr where dr.id = p_drawing for no key update;
   if not found then
     raise exception 'Không tìm thấy bản vẽ';
   end if;
@@ -1314,6 +1347,7 @@ declare
   prj      uuid;
   deck     uuid;
   deck2    uuid;
+  deck3    uuid;
   c1       uuid;
   c2       uuid;
   c1_name  text := 'Probe NT1 ' || suffix;
@@ -1426,6 +1460,13 @@ begin
     insert into cells (deck_id, code, x, y, w, h, area_m2)
     values (deck, 'B1', 0.5, 0, 0.5, 1, 20.125), (deck, 'A1', 0, 0, 0.5, 1, 30);
     insert into decks (project_id, seq, name, code) values (prj, 2, 'Probe deck 2', 'PD2') returning id into deck2;
+    -- A deck whose cell codes cannot be zone codes (review M-3).
+    insert into decks (project_id, seq, name, code, image_path, image_w, image_h)
+    values (prj, 3, 'Probe deck 3', 'PD3', prj::text || '/probe3.png', 100, 100)
+    returning id into deck3;
+    insert into cells (deck_id, code, x, y, w, h, area_m2)
+    values (deck3, 'C1', 0, 0, 0.5, 0.5, 1), (deck3, 'c1', 0.5, 0, 0.5, 0.5, 1),
+           (deck3, repeat('L', 31), 0, 0.5, 0.5, 0.5, 1), (deck3, 'D1', 0.5, 0.5, 0.5, 0.5, 1);
 
     -- As the admin, through the client role.
     perform set_config('request.jwt.claims',
@@ -1563,12 +1604,12 @@ begin
                        jsonb_build_object('mode', 'percent', 'drawing_id', null, 'area_m2', 4500.004, 'steps', steps_c));
     h2 := gt_save_item(null, pk, g1, 'Nhóm 2', 0.1, null);
     h3 := gt_save_item(null, pk, h2, 'Nhóm 3', 1, null);
-    h4 := gt_save_item(null, pk, h3, 'Nhóm 4', 1, null);
+    h4 := gt_save_item(null, pk, h3, 'Nhóm 4', 1, leaf_a);
     if (select string_agg(name || ':' || level || ':' || seq || ':' || coalesce(mode, '-') || ':'
                           || coalesce(area_m2::text, '-'), ',' order by level, name)
         from gt_items where package_id = pk)
        is distinct from 'Floor CD:1:2:percent:4500.00,Khu 1:1:1:-:-,Nhóm 2:2:3:-:-,Structure:2:1:zones:-,'
-                        'Truss:2:2:zones:-,Nhóm 3:3:1:-:-,Nhóm 4:4:1:-:-' then
+                        'Truss:2:2:zones:-,Nhóm 3:3:1:-:-,Nhóm 4:4:1:zones:-' then
       raise exception '0055: the probe item tree is wrong: %',
         (select string_agg(name || ':' || level || ':' || seq || ':' || coalesce(mode, '-') || ':'
                            || coalesce(area_m2::text, '-'), ',' order by level, name)
@@ -1580,6 +1621,8 @@ begin
     end if;
     checks := array[
       [format('select gt_save_item(null, %L, %L, %L, 1, null)', pk, h4, 'X'), 'Hạng mục tối đa 4 cấp'],
+      -- AM-7: no group at level 4.
+      [format('select gt_save_item(null, %L, %L, %L, 1, null)', pk, h3, 'X'), 'Thiếu cấu hình hạng mục lá'],
       [format('select gt_save_item(null, %L, %L, %L, 1, null)', pk, l11, 'X'),
        'Hạng mục đã có zone / bước / tiến độ, không thêm hạng mục con được'],
       [format('select gt_save_item(null, %L, null, %L, 1, %L::jsonb)', pk, 'X',
@@ -1774,7 +1817,11 @@ begin
               jsonb_build_object('mode', 'zones', 'drawing_id', d1, 'steps',
                 (select jsonb_agg(case when o = 2 then jsonb_set(e, '{weight}', '0.40') else e end order by o)
                  from jsonb_array_elements(l11_steps) with ordinality as x(e, o) where o > 1))),
-       'Bước «Lớp 1» đã có tiến độ, không xoá được']];
+       'Bước «Lớp 1» đã có tiến độ, không xoá được'],
+      -- AM-8: the start stays on or before the earliest progress work date.
+      [format('select gt_save_package(%L, %L, %L, %L, %L, %L, %L, %L, 3)',
+              pk, prj, c1, pk_code, 'Gói K', today + 1, today + 30, 'active'),
+       'Gói đã có tiến độ từ ngày ' || to_char(today, 'DD/MM/YYYY') || ', ngày bắt đầu không được sau ngày đó']];
     foreach pair slice 1 in array checks loop
       msg := null;
       begin
@@ -1794,6 +1841,22 @@ begin
     if res is distinct from '{"inserted": 0, "updated": 1, "deleted": 0}'::jsonb
        or not exists (select 1 from gt_zones where id = z1 and code = 'Z9' and area_m2 = 11) then
       raise exception '0055: gt_save_zones refused a new code and area of a zone with progress (%)', res;
+    end if;
+    -- A zone without progress is deleted (review M-6).
+    res := gt_save_zones(d1, (
+      select jsonb_agg(jsonb_build_object('id', z.id, 'code', z.code, 'x', z.x, 'y', z.y, 'w', z.w, 'h', z.h,
+                                          'area_m2', z.area_m2, 'area_manual', z.area_manual, 'item_id', z.item_id)
+                       order by z.code)
+      from gt_zones z where z.drawing_id = d1 and z.code <> 'Z4'));
+    if res is distinct from '{"inserted": 0, "updated": 0, "deleted": 1}'::jsonb
+       or exists (select 1 from gt_zones where drawing_id = d1 and code = 'Z4')
+       or (select count(*) from gt_zones where drawing_id = d1) <> 3 then
+      raise exception '0055: gt_save_zones did not delete a zone without progress (%)', res;
+    end if;
+    -- AM-8: a start on the earliest progress work date is accepted.
+    perform gt_save_package(pk, prj, c1, pk_code, 'Gói K', today, today + 30, 'active', 3);
+    if (select start_date from gt_packages where id = pk) <> today then
+      raise exception '0055: gt_save_package refused a start on the earliest progress date';
     end if;
     perform gt_save_item(l11, pk, null, 'Structure', 0.9,
       jsonb_build_object('mode', 'zones', 'drawing_id', d1, 'steps',
@@ -1865,8 +1928,8 @@ begin
       raise exception '0055: gt_delete_item did not unassign the zones or renumber the siblings';
     end if;
     perform gt_delete_item(h4);
-    if (select mode from gt_items where id = h3) is distinct from 'zones' then
-      raise exception '0055: a parent left without children did not become a zones leaf';
+    if (select mode from gt_items where id = h3) is not null then
+      raise exception '0055: a parent left without children did not stay a group (AM-7)';
     end if;
     perform gt_delete_item(h2);
     if exists (select 1 from gt_items where id in (h2, h3))
@@ -1890,6 +1953,8 @@ begin
       [format('select gt_copy_deck_zones(%L, %L)', d3, deck), 'Bản vẽ đã có zone, chỉ sao chép vào bản vẽ chưa có zone'],
       [format('select gt_copy_deck_zones(%L, %L)', d2, gen_random_uuid()), 'Không tìm thấy sàn'],
       [format('select gt_copy_deck_zones(%L, %L)', d2, deck2), 'Sàn chưa có bản vẽ'],
+      [format('select gt_copy_deck_zones(%L, %L)', d2, deck3),
+       'Mã ô không dùng được làm mã zone: C1, c1, ' || repeat('L', 31)],
       [format('select gt_copy_deck_zones(%L, %L)', gen_random_uuid(), deck), 'Không tìm thấy bản vẽ']];
     foreach pair slice 1 in array checks loop
       msg := null;
@@ -1902,6 +1967,11 @@ begin
       end if;
     end loop;
     perform gt_rename_drawing(d3, 'Từ sàn 2');
+    -- AM-8: an uploaded image is no longer the deck's.
+    perform gt_set_drawing_image(d3, 1000, 500, 'probe.pdf', 2);
+    if (select source_deck_id from gt_drawings where id = d3) is not null then
+      raise exception '0055: gt_set_drawing_image kept source_deck_id';
+    end if;
     f := gt_delete_drawing(d3);
     if f is distinct from pk::text || '/' || d3::text || '.png'
        or exists (select 1 from gt_drawings where id = d3) or exists (select 1 from gt_zones where drawing_id = d3) then

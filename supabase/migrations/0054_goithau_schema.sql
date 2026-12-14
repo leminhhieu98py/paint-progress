@@ -45,8 +45,10 @@
 --     of the package: gt_is_progress_writer()).
 --   * anon holds nothing on any gt_ table, the view or a gt_ function.
 --   * Storage bucket `goithau` (CR-5, R-BUCKET): private, PNG only, 25 MB,
---     path `<packageId>/<drawingId>.png`; read = first folder in
---     gt_my_packages(); insert / update / delete = admin.
+--     path `<packageId>/<drawingId>.png`; read = the admin, or the first
+--     folder in gt_my_packages() (AM-6: the admin also reads, so removes,
+--     the files of a package already deleted); insert / update / delete =
+--     admin.
 --
 -- ---------------------------------------------------------------------------
 -- Rules that live in the tables and triggers, whoever writes
@@ -1214,8 +1216,10 @@ grant select
 -- ---------------------------------------------------------------------------
 -- Path `<packageId>/<drawingId>.png`; PDF pages and JPG/PNG uploads are
 -- rendered / re-encoded to PNG in the browser; 25 MB as the `drawings`
--- bucket. Read: the first folder is a package the caller reads. Write and
--- delete: the admin (upsert = INSERT + UPDATE + SELECT; a deleted package or
+-- bucket. Read: the admin, or the first folder is a package the caller
+-- reads (AM-6: storage.remove needs SELECT, and gt_delete_package deletes
+-- the package before the client removes its files). Write and delete: the
+-- admin (upsert = INSERT + UPDATE + SELECT; a deleted package or
 -- drawing removes its file). As 0010 notes, anon and authenticated hold
 -- stock write grants on storage.objects, so these policies are the only
 -- boundary.
@@ -1230,7 +1234,7 @@ on conflict (id) do update
 create policy goithau_read on storage.objects
   for select using (
     bucket_id = 'goithau'
-    and (storage.foldername(name))[1] in (select p::text from gt_my_packages() p));
+    and (is_admin() or (storage.foldername(name))[1] in (select p::text from gt_my_packages() p)));
 create policy goithau_admin_insert on storage.objects
   for insert with check (bucket_id = 'goithau' and is_admin());
 create policy goithau_admin_update on storage.objects
@@ -1246,7 +1250,7 @@ create policy goithau_admin_delete on storage.objects
 -- Shape first, then behaviour on probe rows rolled back (GTPRB): probe
 -- accounts admin / gs (member of the probe project) / gs2 (no member) /
 -- viewer / storekeeper / contractor U1 (C1, given K) / U2 (C1, not given K)
--- / U3 (C2), created and rolled back here. The reads run as `authenticated`
+-- / U3 (C2) / U4 (C1, given K), created and rolled back here. The reads run as `authenticated`
 -- (SET ROLE inside the probe), so RLS is what is tested.
 do $$
 declare
@@ -1294,21 +1298,33 @@ declare
     'public.gt_contractor_accounts_assert_role()', 'public.gt_contractor_accounts_assert_move()',
     'public.gt_package_accounts_assert_contractor()', 'public.gt_packages_assert_contractor()'];
   -- Probes: 1 admin, 2 gs (member), 3 gs2, 4 viewer, 5 storekeeper, 6 U1,
-  -- 7 U2, 8 U3.
-  roles    text[] := array['admin', 'gs', 'gs', 'viewer', 'storekeeper', 'contractor', 'contractor', 'contractor'];
+  -- 7 U2, 8 U3, 9 U4.
+  roles    text[] := array['admin', 'gs', 'gs', 'viewer', 'storekeeper', 'contractor', 'contractor', 'contractor',
+                            'contractor'];
   ids      uuid[] := '{}';
   -- Expectations per probe: 'all' packages, only 'K', or 'none'.
-  e_pkgs   text[] := array['all', 'K', 'none', 'all', 'all', 'K', 'none', 'none'];
-  e_writer boolean[] := array[true, false, false, false, false, true, false, false];
-  e_contr  int[] := array[2, 1, 0, 1, 1, 1, 0, 0];      -- of C1, C2
-  e_cacc   int[] := array[3, 0, 0, 0, 0, 1, 1, 1];      -- of U1, U2, U3's links
-  e_pacc   int[] := array[1, 0, 0, 0, 0, 1, 0, 0];      -- of K's account rows
+  e_pkgs   text[] := array['all', 'K', 'none', 'all', 'all', 'K', 'none', 'none', 'K'];
+  e_writer boolean[] := array[true, false, false, false, false, true, false, false, true];
+  e_contr  int[] := array[2, 1, 0, 1, 1, 1, 0, 0, 1];      -- of C1, C2
+  e_cacc   int[] := array[4, 0, 0, 0, 0, 1, 1, 1, 1];      -- of U1..U4's links
+  e_pacc   int[] := array[2, 0, 0, 0, 0, 1, 0, 0, 1];      -- of K's account rows (U1, U4)
+  -- Storage (AM-6): sees K's file, K2's file, the file of a gone package.
+  e_store  text[] := array['111', '100', '000', '110', '110', '100', '000', '000', '100'];
   uid      uuid;
   admin_id uuid;
   gs_id    uuid;
   u1       uuid;
   u2       uuid;
   u3       uuid;
+  u4       uuid;
+  prj2     uuid;
+  pk2      uuid;
+  p_k      text;
+  p_k2     text;
+  p_gone   text;
+  storage_ok boolean := false;
+  g_store  text;
+  g_pother int;
   prj      uuid;
   c1       uuid;
   c2       uuid;
@@ -1566,7 +1582,7 @@ begin
   select count(*) into n from pg_policies
   where schemaname = 'storage' and tablename = 'objects'
     and ((policyname = 'goithau_read' and cmd = 'SELECT' and qual like '%goithau%'
-          and qual like '%gt_my_packages()%' and qual like '%foldername%')
+          and qual like '%is_admin()%' and qual like '%gt_my_packages()%' and qual like '%foldername%')
       or (policyname = 'goithau_admin_insert' and cmd = 'INSERT'
           and with_check like '%goithau%' and with_check like '%is_admin()%')
       or (policyname = 'goithau_admin_update' and cmd = 'UPDATE'
@@ -1590,7 +1606,7 @@ begin
 
   begin
     -- The probe accounts.
-    for i in 1 .. 8 loop
+    for i in 1 .. 9 loop
       uid := gen_random_uuid();
       insert into auth.users (id, instance_id, aud, role, email)
       values (uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
@@ -1604,6 +1620,7 @@ begin
     u1 := ids[6];
     u2 := ids[7];
     u3 := ids[8];
+    u4 := ids[9];
 
     -- The fixture, written as the admin (stamps and audit name it).
     perform set_config('request.jwt.claims',
@@ -1616,11 +1633,11 @@ begin
     insert into project_members (project_id, user_id) values (prj, gs_id);
     insert into gt_contractors (name) values ('0054 probe C1 ' || suffix) returning id into c1;
     insert into gt_contractors (name) values ('0054 probe C2 ' || suffix) returning id into c2;
-    insert into gt_contractor_accounts (user_id, contractor_id) values (u1, c1), (u2, c1), (u3, c2);
+    insert into gt_contractor_accounts (user_id, contractor_id) values (u1, c1), (u2, c1), (u3, c2), (u4, c1);
     insert into gt_packages (project_id, contractor_id, code, name, start_date, end_date)
     values (prj, c1, '__0054_K_' || suffix, '0054 probe K', today - 10, today + 30)
     returning id into pk;
-    insert into gt_package_accounts (package_id, user_id) values (pk, u1);
+    insert into gt_package_accounts (package_id, user_id) values (pk, u1), (pk, u4);
 
     -- Stamps and audit.
     if not exists (
@@ -1824,7 +1841,7 @@ begin
          + (select count(*) from gt_drawings where package_id = pk) + (select count(*) from gt_zones where package_id = pk)
          + (select count(*) from gt_zone_states where package_id = pk)
       into n_child;
-    for i in 1 .. 8 loop
+    for i in 1 .. 9 loop
       perform set_config('request.jwt.claims',
                          json_build_object('sub', ids[i], 'role', 'authenticated')::text, true);
       perform set_config('request.jwt.claim.sub', ids[i]::text, true);
@@ -1840,8 +1857,9 @@ begin
            + (select count(*) from gt_zone_states where package_id = pk)
         into g_child;
       select count(*) into g_contr from gt_contractors where id in (c1, c2);
-      select count(*) into g_cacc from gt_contractor_accounts where user_id in (u1, u2, u3);
+      select count(*) into g_cacc from gt_contractor_accounts where user_id in (u1, u2, u3, u4);
       select count(*) into g_pacc from gt_package_accounts where package_id = pk;
+      select count(*) into g_pother from gt_package_accounts where package_id = pk and user_id <> ids[i];
       select count(*) into g_audit from gt_audit_log where package_id = pk;
       if ids[i] = u1 then
         select (select count(*) from projects) + (select count(*) from decks) + (select count(*) from employees)
@@ -1861,7 +1879,8 @@ begin
       if g_writer is distinct from e_writer[i] then
         raise exception '0054: gt_is_progress_writer() is % for the % probe', g_writer, roles[i] || i;
       end if;
-      if g_contr <> e_contr[i] or g_cacc <> e_cacc[i] or g_pacc <> e_pacc[i] then
+      if g_contr <> e_contr[i] or g_cacc <> e_cacc[i] or g_pacc <> e_pacc[i]
+         or (i <> 1 and g_pother <> 0) then
         raise exception '0054: the % probe reads % contractors, % contractor accounts, % package accounts',
           roles[i] || i, g_contr, g_cacc, g_pacc;
       end if;
@@ -1872,6 +1891,46 @@ begin
     -- R-ISO: the contractor reads no project, deck or employee.
     if g_iso <> 0 then
       raise exception '0054: contractor U1 reads % projects / decks / employees', g_iso;
+    end if;
+
+    -- AM-6: storage read policy, on three objects: a file of K, a file of
+    -- K2 (C2's package on a project the gs is not a member of), and a file
+    -- of a package that no longer exists (the admin still reads it, so can
+    -- remove it). Rows are inserted as the admin (goithau_admin_insert); if
+    -- this database does not let the migration role write storage.objects,
+    -- the probe is skipped with a notice rather than failing the migration.
+    perform set_config('request.jwt.claims',
+                       json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claim.sub', admin_id::text, true);
+    insert into projects (name, code) values ('0054 probe 2', '__0054_probe2_' || suffix) returning id into prj2;
+    insert into gt_packages (project_id, contractor_id, code, name, start_date, end_date)
+    values (prj2, c2, '__0054_K2_' || suffix, '0054 probe K2', today, today)
+    returning id into pk2;
+    p_k := pk::text || '/' || gen_random_uuid()::text || '.png';
+    p_k2 := pk2::text || '/' || gen_random_uuid()::text || '.png';
+    p_gone := gen_random_uuid()::text || '/' || gen_random_uuid()::text || '.png';
+    begin
+      insert into storage.objects (bucket_id, name) values ('goithau', p_k), ('goithau', p_k2), ('goithau', p_gone);
+      storage_ok := true;
+    exception when others then
+      raise notice '0054: storage policy probe skipped, storage.objects not writable here (% %)', sqlstate, sqlerrm;
+    end;
+    if storage_ok then
+      for i in 1 .. 9 loop
+        perform set_config('request.jwt.claims',
+                           json_build_object('sub', ids[i], 'role', 'authenticated')::text, true);
+        perform set_config('request.jwt.claim.sub', ids[i]::text, true);
+        perform set_config('role', 'authenticated', true);
+        select string_agg(case when exists (
+                            select 1 from storage.objects o where o.bucket_id = 'goithau' and o.name = x.n)
+                          then '1' else '0' end, '' order by x.o)
+          into g_store
+        from unnest(array[p_k, p_k2, p_gone]) with ordinality as x(n, o);
+        perform set_config('role', me::text, true);
+        if g_store is distinct from e_store[i] then
+          raise exception '0054: the % probe reads goithau files % (expected %)', roles[i] || i, g_store, e_store[i];
+        end if;
+      end loop;
     end if;
 
     -- AM-4: a locked contractor with a live token reads and writes nothing.
@@ -1888,6 +1947,7 @@ begin
          + (select count(*) from gt_contractors where id in (c1, c2))
          + (select count(*) from gt_contractor_accounts where user_id = u1)
          + (select count(*) from gt_package_accounts where user_id = u1)
+         + (select count(*) from storage.objects o where o.bucket_id = 'goithau' and o.name = p_k)
       into g_child;
     perform set_config('role', me::text, true);
     if n <> 0 or g_read or g_writer or g_child <> 0 then
