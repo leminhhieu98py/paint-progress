@@ -384,3 +384,33 @@ describe('the work\'s quantity and unit (RV6-35)', () => {
     expect(within(card).queryByText(/m²/)).toBeNull()
   })
 })
+
+describe('StageRollupCard: optional title, header slot and area caption (Gói thầu seam)', () => {
+  it('keeps the deck\'s title, no header extra and "<unit> sàn" by default', () => {
+    renderRollup()
+    const card = screen.getByTestId('gs-stage-rollup')
+    expect(within(card).getByRole('heading')).toHaveTextContent('Tiến độ theo công đoạn · cộng dồn')
+    expect(within(card).queryByRole('combobox')).toBeNull()
+    expect(within(screen.getByTestId('donut')).getByText('m² sàn')).toBeInTheDocument()
+  })
+
+  it('takes a title, a header extra and the ring\'s area caption from its caller', () => {
+    render(
+      <StageRollupCard
+        stages={STAGES}
+        stageProgress={progressOf().stages}
+        cells={CELLS}
+        totalAreaM2={DECK.totalAreaM2}
+        title="Tiến độ theo bước · cộng dồn"
+        extra={<select aria-label="Hạng mục" />}
+        areaCaption="m²"
+      />,
+    )
+    const card = screen.getByTestId('gs-stage-rollup')
+    expect(within(card).getByRole('heading')).toHaveTextContent('Tiến độ theo bước · cộng dồn')
+    expect(within(card).getByRole('combobox', { name: 'Hạng mục' })).toBeInTheDocument()
+    const donut = screen.getByTestId('donut')
+    expect(within(donut).getByText('m²')).toBeInTheDocument()
+    expect(within(donut).queryByText('m² sàn')).toBeNull()
+  })
+})
