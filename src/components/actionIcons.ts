@@ -5,7 +5,7 @@ import {
   MessageOutlined, MinusOutlined, PieChartOutlined, PlusOutlined, RollbackOutlined, SaveOutlined,
   TableOutlined, ThunderboltOutlined, UndoOutlined, UnlockOutlined,
   DisconnectOutlined, LinkOutlined, TagsOutlined,
-  HistoryOutlined,
+  HistoryOutlined, PictureOutlined, SnippetsOutlined, SubnodeOutlined,
 } from '@ant-design/icons'
 import type { ComponentType } from 'react'
 
@@ -45,6 +45,9 @@ export const ACTION_ICONS = {
   link: LinkOutlined, // Gắn nhà thầu
   unlink: DisconnectOutlined, // Gỡ khỏi nhà thầu
   undoEvent: HistoryOutlined, // Hoàn tác (Gói thầu progress)
+  addChild: SubnodeOutlined, // Thêm hạng mục con (Gói thầu)
+  copyConfig: SnippetsOutlined, // Sao chép cấu hình từ gói khác
+  copyFromDeck: PictureOutlined, // Sao chép bản vẽ từ màn Sàn
 } satisfies Record<string, ComponentType>
 
 export type ActionVerb = keyof typeof ACTION_ICONS

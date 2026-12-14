@@ -12,6 +12,8 @@ import { GoiThauApp } from './GoiThauApp'
 
 /** Lazy screens load their chunks first; under a full parallel run that takes longer than findBy's 1 s. */
 const LAZY = { timeout: 5000 }
+/** A test that waits on two lazy steps in a row needs more than the default 5 s. */
+const SLOW = 15000
 
 const role = vi.hoisted(() => ({ value: 'admin' as Role }))
 vi.mock('../../auth/AuthProvider', () => ({
@@ -113,11 +115,17 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
   it('gives a contractor with several packages the way back to the list on a desktop', async () => {
     role.value = 'contractor'
     api.countPackages.mockResolvedValue(2)
+    // Two in the list too: with one, the list sends the contractor straight back to it (GT-NAV-3).
+    api.listPackages.mockResolvedValue([PKG, { ...PKG, id: 'pk-2', code: 'P2', name: 'Gói 2' }])
     renderAt(`/${ID}/tien-do`)
     await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)
-    await userEvent.click(await screen.findByRole('button', { name: 'Gói thầu' }))
+    // The count arrives after the package: wait for the crumb as long as for a lazy chunk.
+    await userEvent.click(await screen.findByRole('button', { name: 'Gói thầu' }, LAZY))
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(new RegExp(`^${GT}$`)), LAZY)
-  })
+    // And it stays on the list.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Gói thầu' }, LAZY)).toBeInTheDocument()
+    expect(screen.getByTestId('path')).toHaveTextContent(new RegExp(`^${GT}$`))
+  }, SLOW)
 
   it('opens Nhà thầu for the admin only', async () => {
     const { unmount } = renderAt('/nha-thau')
@@ -158,9 +166,10 @@ describe('GoiThauApp on a phone', () => {
     role.value = 'contractor'
     api.loadPackageData.mockResolvedValue({ ...DAILY_RP, pkg: { ...PKG, status: 'done' } })
     renderAt(`/${ID}/tien-do`)
+    // The bottom tabs follow the package being read (setPackageReady): wait for them, not only for the badge.
+    expect(await screen.findByRole('navigation', { name: 'Điều hướng' }, LAZY)).toBeInTheDocument()
     expect(await screen.findByText('Hoàn thành', undefined, LAZY)).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: 'Điều hướng' })).toBeInTheDocument()
-  })
+  }, SLOW)
 
   it('gives no bottom tabs to a package that cannot be read', async () => {
     api.loadPackageData.mockRejectedValue(new Error(GT_MSG.packageNotFound))
