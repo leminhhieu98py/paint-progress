@@ -153,3 +153,46 @@ describe('DeckTodayCard: the work\'s unit (RV6-35)', () => {
     expect(within(card()).getByText('0,00 m²')).toBeInTheDocument()
   })
 })
+
+describe('DeckTodayCard seams for another module (R-MODAL)', () => {
+  const HOURS = [
+    'Mhr thực hiện hôm nay', 'Mhr hao phí hôm nay',
+    'Tổng Mhr đã thực hiện đến hôm nay', 'Tổng Mhr hao phí đến hôm nay',
+  ]
+
+  it('prints no man-hour block and no divider under the coats when hours are off', () => {
+    render(<DeckTodayCard todayKey="2026-09-09" rows={ONE_WORK} totals={TOTALS} showHours={false} />)
+    expect(within(card()).getByText('320,50 m²')).toBeInTheDocument()
+    for (const label of HOURS) expect(within(card()).queryByText(label)).toBeNull()
+    expect(within(card()).queryByText('12,50')).toBeNull()
+    expect(card().querySelector('.pp-card [style*="border-top"]')).toBeNull()
+  })
+
+  it('draws no hours skeleton either when hours are off', () => {
+    render(
+      <DeckTodayCard
+        status="ready" totalsStatus="loading" todayKey="2026-09-09" rows={ONE_WORK} totals={ZERO}
+        showHours={false}
+      />,
+    )
+    expect(within(card()).queryByRole('status')).toBeNull()
+  })
+
+  it('keeps the hours and their divider by default', () => {
+    render(<DeckTodayCard todayKey="2026-09-09" rows={ONE_WORK} totals={TOTALS} />)
+    for (const label of HOURS) expect(within(card()).getByText(label)).toBeInTheDocument()
+    expect(card().querySelector('.pp-card [style*="border-top"]')).not.toBeNull()
+  })
+
+  it('takes the caller\'s title and header extra in place of the date', () => {
+    render(
+      <DeckTodayCard
+        todayKey="2026-09-09" rows={ONE_WORK} totals={TOTALS} showHours={false}
+        title="Thông tin nhanh" extra={<button type="button">08/09/2026</button>}
+      />,
+    )
+    expect(within(card()).getByRole('heading', { level: 2, name: 'Thông tin nhanh' })).toBeInTheDocument()
+    expect(within(card()).getByRole('button', { name: '08/09/2026' })).toBeInTheDocument()
+    expect(within(card()).queryByText('09/09/2026')).toBeNull()
+  })
+})

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { InfoTip } from '../../components/InfoTip'
 import { SectionCard } from '../../components/SectionCard'
 import type { DeckEffortTotals } from '../../domain/effort'
@@ -48,6 +49,9 @@ export function DeckTodayCard({
   totals,
   emptyText = 'Sàn này chưa có công đoạn nào. Quản trị viên cần khai báo công đoạn trước khi ghi tiến độ.',
   totalsStatus = status,
+  showHours = true,
+  title = 'Thông tin nhanh — Hôm nay',
+  extra,
 }: {
   /**
    * See DeckFigureStatus. Loading until both the deck's works (the rows) and
@@ -77,6 +81,15 @@ export function DeckTodayCard({
    * readable (R2). Defaults to `status`.
    */
   totalsStatus?: DeckFigureStatus
+  /**
+   * The four man-hour rows and the divider above them. Off for a module that
+   * records no man-hours (Gói thầu), where `totals` is then not read.
+   */
+  showHours?: boolean
+  /** The card's title; the deck's by default. */
+  title?: string
+  /** The header's right-hand side; the day's date by default (a caller with a date picker puts it here). */
+  extra?: ReactNode
 }) {
   /** Preserves `rows`' order; the caller owns seq order. */
   const groups: { workName: string; rows: (TodayStageArea & { unit?: string })[] }[] = []
@@ -110,8 +123,8 @@ export function DeckTodayCard({
   return (
     <div data-testid="gs-deck-today">
       <SectionCard
-        title="Thông tin nhanh — Hôm nay"
-        extra={<span style={{ ...fieldType.caption, color: palette.textTertiary }}>{asVNDate(todayKey)}</span>}
+        title={title}
+        extra={extra ?? <span style={{ ...fieldType.caption, color: palette.textTertiary }}>{asVNDate(todayKey)}</span>}
       >
         {status === 'loading' ? (
           <CardSkeleton label="Đang tải thông tin hôm nay" />
@@ -156,7 +169,7 @@ export function DeckTodayCard({
           </div>
         )}
 
-        {status !== 'loading' && (
+        {showHours && status !== 'loading' && (
           <div
             style={{
               display: 'flex',

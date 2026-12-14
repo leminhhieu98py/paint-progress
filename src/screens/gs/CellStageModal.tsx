@@ -1,7 +1,7 @@
 import { Alert, Button, Input, InputNumber, Modal, Select, Space, Typography } from 'antd'
 import { modalProps } from '../../components/modalChrome'
 import { fieldError, fieldType, palette } from '../../theme'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { describeZone } from '../../domain/plan'
 import { WASTE_REASONS, wasteReasonLabel } from '../../domain/effort'
 import { isBackwards } from '../../domain/stageFlow'
@@ -21,6 +21,36 @@ import { viNumberInputProps } from '../../components/viNumberInput'
 export const NOT_STARTED_VALUE = '__not-started__'
 
 const NOT_STARTED_LABEL = 'Chưa bắt đầu'
+
+/**
+ * The dialog's own words. Another module that records progress through this
+ * dialog (Gói thầu: zones, steps) names things its own way; the defaults are
+ * the deck's, and a caller replaces only the labels it passes.
+ */
+export interface CellStageCopy {
+  title: (code: string, workName?: string) => string
+  codeLabel: string
+  currentLabel: string
+  stageLabel: string
+  pickStageError: string
+  backwardsTitle: string
+  backwardsDescription: string
+  noteLabel: string
+}
+
+// Exported beside the dialog so a wrapping caller can build on these words;
+// the cost is a full reload of this file on a dev hot update, nothing at runtime.
+// eslint-disable-next-line react/only-export-components
+export const DEFAULT_CELL_STAGE_COPY: CellStageCopy = {
+  title: (code, workName) => `Ô ${code}${workName ? ` · ${workName}` : ''}`,
+  codeLabel: 'Mã ô',
+  currentLabel: 'Công đoạn hiện tại',
+  stageLabel: 'Công đoạn',
+  pickStageError: 'Chọn công đoạn cho ô này.',
+  backwardsTitle: 'Đang chuyển ô về công đoạn trước',
+  backwardsDescription: 'Lưu lần này hạ tiến độ đã ghi của ô về công đoạn đã chọn.',
+  noteLabel: 'Ghi chú cho quản trị viên',
+}
 
 const EMPTY_NAMES = { leadName: '', painterName: '' }
 /** Every field's label, one step for all of them (TYP-01 on the field scale, GS-10). */
@@ -64,6 +94,12 @@ export function CellStageModal({
   readOnly = false,
   defaultEffortNames = EMPTY_NAMES,
   employees = [],
+  loadNotes = listCellNotes,
+  effort: effortMode = 'required',
+  extraFields,
+  copy: copyOverrides,
+  currentText,
+  compare,
 }: {
   cell: Cell | null
   stages: Stage[]
@@ -119,7 +155,34 @@ export function CellStageModal({
    * yet -- and the dialog says so rather than offering an empty box.
    */
   employees?: string[]
+  /**
+   * Reads the bay's earlier notes. The deck's own `listCellNotes` by default;
+   * another module hands its own reader. Read once per bay: a new function on
+   * a later render is used from the next bay on, not re-fetched.
+   */
+  loadNotes?: (cellId: string) => Promise<CellNote[]>
+  /**
+   * 'off' for a module that records no man-hours: no Giờ công block (nor its
+   * roster warning), none of its complaints, and `EMPTY_EFFORT` sent.
+   */
+  effort?: 'required' | 'off'
+  /** The caller's own fields, right after the stage picker; not for a viewer. */
+  extraFields?: ReactNode
+  /** Labels to replace; the rest stay `DEFAULT_CELL_STAGE_COPY`. */
+  copy?: Partial<CellStageCopy>
+  /** Said in place of the current stage's name (several zones on different stages: "Khác nhau"). */
+  currentText?: string
+  /**
+   * Replaces the two judgements made against the bay's own stage, for a
+   * caller whose "current" is not one stage id (several zones at once).
+   */
+  compare?: {
+    isBackwards: (chosen: string | null) => boolean
+    isUnchanged: (chosen: string | null) => boolean
+  }
 }) {
+  const copy: CellStageCopy = { ...DEFAULT_CELL_STAGE_COPY, ...copyOverrides }
+  const effortOff = effortMode === 'off'
   const [choice, setChoice] = useState<string>(NOT_STARTED_VALUE)
   const [note, setNote] = useState('')
   /**
@@ -179,10 +242,16 @@ export function CellStageModal({
   const [thread, setThread] = useState<{ cellId: string; notes: CellNote[] } | null>(null)
   const [threadFailedFor, setThreadFailedFor] = useState<string | null>(null)
   const cellId = cell?.id ?? null
+  // Held aside, so a caller passing a new function each render does not
+  // re-fetch the thread on every render -- only a new bay does.
+  const loadNotesRef = useRef(loadNotes)
+  useEffect(() => {
+    loadNotesRef.current = loadNotes
+  })
   useEffect(() => {
     if (cellId === null) return
     let cancelled = false
-    listCellNotes(cellId)
+    loadNotesRef.current(cellId)
       .then((notes) => {
         if (!cancelled) setThread({ cellId, notes })
       })
@@ -215,8 +284,12 @@ export function CellStageModal({
   const ordered = useMemo(() => [...stages].sort((a, b) => a.seq - b.seq), [stages])
   const chosenStageId = choice === NOT_STARTED_VALUE ? null : choice
   const currentStage = stages.find((s) => s.id === cell?.stageId) ?? null
-  const backwards = cell !== null && isBackwards(stages, cell.stageId, chosenStageId)
-  const unchanged = cell !== null && chosenStageId === cell.stageId
+  const backwards = cell !== null && (
+    compare ? compare.isBackwards(chosenStageId) : isBackwards(stages, cell.stageId, chosenStageId)
+  )
+  const unchanged = cell !== null && (
+    compare ? compare.isUnchanged(chosenStageId) : chosenStageId === cell.stageId
+  )
   /**
    * Taking the coat off a bay rather than recording one (Feedback Rv5, Q10).
    *
@@ -245,8 +318,8 @@ export function CellStageModal({
   // Outside the `removal` gate below, deliberately: this is not an effort rule.
   // null -> null is not a stage change, and a removal on a bay that never
   // started would put a meaningless row in the history.
-  if (unchanged) errors.stage = 'Chọn công đoạn cho ô này.'
-  if (!removal) {
+  if (unchanged) errors.stage = copy.pickStageError
+  if (!removal && !effortOff) {
     if (effort.leadName.trim() === '') errors.lead = 'Chọn nhóm trưởng.'
     if (effort.painterName.trim() === '') errors.painter = 'Chọn thợ chính.'
     if (effort.workHours === null) errors.workHours = 'Nhập số giờ công.'
@@ -266,7 +339,7 @@ export function CellStageModal({
    * no hours were lost, so a sentence typed for lost hours the foreman then
    * cleared does not travel alone.
    */
-  const effortToSend: Effort = removal
+  const effortToSend: Effort = removal || effortOff
     ? EMPTY_EFFORT
     : (effort.wasteHours ?? 0) > 0
       ? effort
@@ -283,7 +356,7 @@ export function CellStageModal({
   return (
     <Modal
       open={open}
-      title={cell ? `Ô ${cell.code}${workName ? ` · ${workName}` : ''}` : ''}
+      title={cell ? copy.title(cell.code, workName) : ''}
       onCancel={onClose}
       onOk={submit}
       okText="Xác nhận"
@@ -306,9 +379,9 @@ export function CellStageModal({
             data-testid="cell-stage-info"
             style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
           >
-            <Field label="Mã ô">{cell.code}</Field>
+            <Field label={copy.codeLabel}>{cell.code}</Field>
             <Field label={quantityLabel}>{`${formatAreaM2(cell.areaM2)} ${unit}`}</Field>
-            <Field label="Công đoạn hiện tại">{currentStage?.name ?? NOT_STARTED_LABEL}</Field>
+            <Field label={copy.currentLabel}>{currentText ?? currentStage?.name ?? NOT_STARTED_LABEL}</Field>
             {zones.length > 0 && (
               <Field label="Kế hoạch">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -331,11 +404,11 @@ export function CellStageModal({
           {!readOnly && (
           <div>
             <label htmlFor="cell-stage" style={fieldLabel}>
-              Công đoạn <Required />
+              {copy.stageLabel} <Required />
             </label>
             <Select
               id="cell-stage"
-              aria-label="Công đoạn"
+              aria-label={copy.stageLabel}
               {...searchSelectProps}
               style={{ width: '100%' }}
               status={errorOf('stage') ? 'error' : undefined}
@@ -349,6 +422,7 @@ export function CellStageModal({
             <FieldError text={errorOf('stage')} />
           </div>
           )}
+          {!readOnly && extraFields}
 
           {/*
             Giờ công. Optional in Rv2 ("nếu có"); compulsory in Rv4, because
@@ -362,7 +436,7 @@ export function CellStageModal({
             a field that is on screen gets filled in, and what it collects is
             hours against no coat.
           */}
-          {!readOnly && !removal && (
+          {!readOnly && !removal && !effortOff && (
             <div data-testid="cell-effort">
               <div style={{ marginBottom: 6 }}>
                 <Typography.Text strong>Giờ công</Typography.Text>
@@ -534,7 +608,7 @@ export function CellStageModal({
               htmlFor="cell-note"
               style={fieldLabel}
             >
-              Ghi chú cho quản trị viên{' '}
+              {copy.noteLabel}{' '}
               <Typography.Text type="secondary" style={{ fontWeight: fieldType.body.fontWeight }}>
                 không bắt buộc
               </Typography.Text>
@@ -554,8 +628,8 @@ export function CellStageModal({
             <Alert
               type="error"
               showIcon
-              message="Đang chuyển ô về công đoạn trước"
-              description="Lưu lần này hạ tiến độ đã ghi của ô về công đoạn đã chọn."
+              message={copy.backwardsTitle}
+              description={copy.backwardsDescription}
             />
           )}
         </Space>
