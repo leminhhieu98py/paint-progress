@@ -13,11 +13,14 @@ import type { MeshCell } from '../../domain/types'
  * The stacks are refs, not state. Nothing on screen renders from them (there is
  * no undo BUTTON -- the gesture is Cmd+Z), and holding them in state would
  * re-render the whole mesh on every commit for a value nobody displays.
+ *
+ * Generic over the cell so a caller whose cells carry more than geometry (a
+ * Gói thầu zone and its item) gets its own type back; the default is the deck's.
  */
-export interface MeshHistory {
-  cells: MeshCell[]
+export interface MeshHistory<T extends MeshCell = MeshCell> {
+  cells: T[]
   /** Replaces the mesh and pushes what it replaced onto the undo stack. */
-  commit: (next: MeshCell[]) => void
+  commit: (next: T[]) => void
   /**
    * Replaces the mesh WITHOUT recording a step.
    *
@@ -25,7 +28,7 @@ export interface MeshHistory {
    * admin made, and offering to undo back past one would offer to restore a
    * mesh the database never held.
    */
-  reset: (next: MeshCell[]) => void
+  reset: (next: T[]) => void
   undo: () => boolean
   redo: () => boolean
   /**
@@ -38,10 +41,10 @@ export interface MeshHistory {
   clearHistory: () => void
 }
 
-export function useMeshHistory(initial: MeshCell[] = []): MeshHistory {
-  const [cells, setCells] = useState<MeshCell[]>(initial)
-  const past = useRef<MeshCell[][]>([])
-  const future = useRef<MeshCell[][]>([])
+export function useMeshHistory<T extends MeshCell = MeshCell>(initial: T[] = []): MeshHistory<T> {
+  const [cells, setCells] = useState<T[]>(initial)
+  const past = useRef<T[][]>([])
+  const future = useRef<T[][]>([])
 
   return {
     cells,
