@@ -35,16 +35,19 @@ function Caller({ onChange, allowEmpty, wholeOnly = false }: {
       value={value}
       onChange={(dates, strings) => {
         onChange(dates as Range, strings)
-        if (!wholeOnly || (dates?.[0] && dates[1])) setValue(dates as Range)
+        if (!wholeOnly || dates === null || (dates[0] && dates[1])) setValue(dates as Range)
       }}
     />
   )
 }
 
+/** Picks a day the way a phone does: the field takes no typing, so tap it and tap the day. */
 async function typeDay(label: string, text: string) {
-  const input = screen.getByRole('textbox', { name: label })
-  await userEvent.click(input)
-  await userEvent.type(input, `${text}{Enter}`)
+  await userEvent.click(screen.getByRole('textbox', { name: label }))
+  const [d, m, y] = text.split('/')
+  const cell = openCell(`${y}-${m}-${d}`)
+  if (!cell) throw new Error(`no ${text} in the open calendar`)
+  await userEvent.click(cell)
 }
 
 beforeEach(() => {
@@ -104,6 +107,28 @@ describe('PhoneRangePicker', () => {
     expect(onChange).toHaveBeenCalled()
     for (const [dates] of onChange.mock.calls) expect(keys(dates)).toEqual(['2026-12-03', '2026-12-10'])
     expect(onChange.mock.calls[0][1]).toEqual(['03/12/2026', '10/12/2026'])
+  })
+
+  it('takes no typing on a phone: each field opens its calendar without the keyboard', () => {
+    render(
+      <PhoneRangePicker phone aria-label="Khoảng ngày" format="DD/MM/YYYY" placeholder={['Từ ngày', 'Đến ngày']} value={null} />,
+    )
+    expect(screen.getByRole('textbox', { name: 'Khoảng ngày – từ ngày' })).toHaveAttribute('readonly')
+    expect(screen.getByRole('textbox', { name: 'Khoảng ngày – đến ngày' })).toHaveAttribute('readonly')
+  })
+
+  it('clears the whole range, as the RangePicker\'s clear does, where an end may not stay empty', async () => {
+    const onChange = vi.fn()
+    render(<Caller onChange={onChange} wholeOnly />)
+    await typeDay('Khoảng ngày – từ ngày', '03/12/2026')
+    await typeDay('Khoảng ngày – đến ngày', '10/12/2026')
+    onChange.mockClear()
+    const from = screen.getByRole('textbox', { name: 'Khoảng ngày – từ ngày' })
+    await userEvent.hover(from.closest('.ant-picker') as HTMLElement)
+    await userEvent.click(from.closest('.ant-picker')!.querySelector('.ant-picker-clear') as HTMLElement)
+    expect(onChange).toHaveBeenCalledWith(null, ['', ''])
+    expect(from).toHaveValue('')
+    expect(screen.getByRole('textbox', { name: 'Khoảng ngày – đến ngày' })).toHaveValue('')
   })
 
   it('hands one end over alone where an end may stay empty', async () => {

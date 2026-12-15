@@ -21,8 +21,14 @@ const keyOf = (p: Pair) => p.map((d) => (d === null ? '' : d.valueOf())).join('|
  * days after the end, on top of the caller's `disabledDate`. `onChange` gets
  * the pair when the RangePicker would give it -- both ends set, or an end
  * left empty where `allowEmpty` lets it -- and `onCalendarChange` every edit.
+ * Clearing an end that may not stay empty clears the range: `onChange(null)`.
  * An end picked before its pair is whole stays in its field until the
- * caller's value changes.
+ * caller's value changes. The fields take no typing unless `inputReadOnly`
+ * is false.
+ *
+ * The phone path honours only value, onChange, onCalendarChange,
+ * disabledDate, allowClear, allowEmpty, format, placeholder, aria-label,
+ * inputReadOnly, disabled, status, style.
  */
 export function PhoneRangePicker({ phone, ...props }: RangePickerProps & { phone: boolean }) {
   return phone ? <TwoDateFields {...props} /> : <DatePicker.RangePicker {...props} />
@@ -48,6 +54,13 @@ function TwoDateFields({
     : [placeholder?.[0], placeholder?.[1]]
 
   const set = (i: 0 | 1, d: End) => {
+    if (d === null && !empty(i)) {
+      // Cleared where this end may not stay empty: the whole range goes, as with the RangePicker's one clear.
+      setDraft(null)
+      onCalendarChange?.([null, null], ['', ''], { range: i === 0 ? 'start' : 'end' })
+      onChange?.(null, ['', ''])
+      return
+    }
     const next: Pair = i === 0 ? [d, pair[1]] : [pair[0], d]
     const strings: [string, string] = [text(next[0]), text(next[1])]
     onCalendarChange?.(next, strings, { range: i === 0 ? 'start' : 'end' })
@@ -65,7 +78,8 @@ function TwoDateFields({
       allowClear={allowClear === false ? false : undefined}
       format={format}
       placeholder={placeholder?.[i]}
-      inputReadOnly={inputReadOnly}
+      // No keyboard on a phone: it would cover the calendar at the foot of the screen.
+      inputReadOnly={inputReadOnly ?? true}
       disabled={Array.isArray(disabled) ? disabled[i] : disabled}
       status={status}
       style={{ width: '100%' }}
