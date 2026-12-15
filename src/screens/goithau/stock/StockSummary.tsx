@@ -17,6 +17,7 @@ import type { GtMaterial, GtMaterialGroup } from '../../../domain/goithau/types'
 import { MISSING } from '../../../lib/format'
 import { matchesSearch } from '../../../lib/search'
 import { useFieldPhone } from '../../gs/fieldSections'
+import { VtLongText } from '../../vattu/components/VtLongText'
 import { ALL, fixedText, groupBadge, pctText, qtyText } from './stockCells'
 
 const GROUPS: GtMaterialGroup[] = ['paint', 'thinner', 'solvent', 'other']
@@ -54,32 +55,39 @@ export function StockSummary({ materials, rows, plans, split }: {
   }), [rows, byId, grp, query])
   const pagination = useTablePagination(shown.length, `${grp}|${query}`)
 
+  // Fixed widths for every figure, so the admin's twelve columns fit a 1280 px
+  // card without scrolling: headers wrap, the name takes what is left (two
+  // lines, the full text in its tooltip). Phones scroll sideways with headers
+  // on one line, so no width there (MOB-01).
+  const colW = (px: number) => (phone ? undefined : px)
   const planColumn = (title: string, key: keyof GtMaterialPlan) => ({
     title,
     key,
+    width: colW(104),
     align: 'center' as const,
     render: (_v: unknown, r: Row) => qtyText(plans.get(r.materialId)?.[key]),
   })
-  const number = (title: string, key: string, value: (r: Row) => string) => ({
-    title, key, align: 'center' as const, render: (_v: unknown, r: Row) => value(r),
+  const number = (title: string, key: string, width: number, value: (r: Row) => string) => ({
+    title, key, width: colW(width), align: 'center' as const, render: (_v: unknown, r: Row) => value(r),
   })
   const columns: ColumnsType<Row> = [
     {
       title: 'Vật tư', key: 'name', fixed: phone ? 'left' : undefined,
-      render: (_v, r) => fixedText(r.material.name, phone),
+      render: (_v, r) => (phone ? fixedText(r.material.name, phone) : <VtLongText text={r.material.name} />),
     },
-    { title: 'ĐVT', key: 'unit', render: (_v, r) => r.material.unit },
-    { title: 'Nhóm', key: 'grp', align: 'center', render: (_v, r) => groupBadge(r.material.grp) },
+    { title: 'ĐVT', key: 'unit', width: colW(64), render: (_v, r) => r.material.unit },
+    { title: 'Nhóm', key: 'grp', width: colW(96), align: 'center', render: (_v, r) => groupBadge(r.material.grp) },
     ...(split ? [planColumn('Tính theo định mức', 'computed'), planColumn('PMC chốt', 'override')] : []),
     planColumn('PMC dự kiến cấp', 'effective'),
-    number('Đã nhận', 'received', (r) => formatGtQty(r.received)),
-    number('% nhận', 'receivedPct', (r) => pctText(r.receivedPct)),
-    number('Đã xuất', 'issued', (r) => formatGtQty(r.issued)),
-    number('Tồn kho', 'stock', (r) => formatGtQty(r.stock)),
-    number('Còn phải cấp', 'toSupply', (r) => qtyText(r.toSupply)),
+    number('Đã nhận', 'received', 96, (r) => formatGtQty(r.received)),
+    number('% nhận', 'receivedPct', 84, (r) => pctText(r.receivedPct)),
+    number('Đã xuất', 'issued', 96, (r) => formatGtQty(r.issued)),
+    number('Tồn kho', 'stock', 96, (r) => formatGtQty(r.stock)),
+    number('Còn phải cấp', 'toSupply', 104, (r) => qtyText(r.toSupply)),
     {
       title: 'Trạng thái',
       key: 'status',
+      width: colW(150),
       align: 'center',
       render: (_v, r) => (r.status === null
         ? MISSING
@@ -129,7 +137,7 @@ export function StockSummary({ materials, rows, plans, split }: {
               dataSource={shown}
               columns={columns}
               pagination={pagination}
-              scroll={{ x: 'max-content' }}
+              scroll={phone ? { x: 'max-content' } : undefined}
               locale={{ emptyText: <EmptyState title="Không có vật tư phù hợp bộ lọc" /> }}
             />
           )}
