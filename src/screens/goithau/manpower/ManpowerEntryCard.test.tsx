@@ -344,6 +344,25 @@ describe('ManpowerEntryCard (GT-MP-2, GT-MP-4)', () => {
     expectOneHeight(bar)
   })
 
+  it('at 390 px keeps the save bar on one row once there is a change: the totals wrap, the buttons never do', async () => {
+    restore()
+    restore = setViewport(390)
+    renderCard()
+    await screen.findByRole('spinbutton', { name: 'Foreman' })
+    await typeInto('Foreman', '2')
+    const bar = screen.getByTestId('mp-save-bar')
+    const total = within(bar).getByTestId('mp-total')
+    // A zero basis: the totals take what the buttons leave and wrap inside it, never pushing them down.
+    expect([total.style.flex, total.style.minWidth]).toEqual(['1 1 0px', '0px'])
+    const actions = within(bar).getByTestId('mp-save-actions')
+    expect(actions).toHaveStyle({ display: 'flex', flexWrap: 'nowrap', flexShrink: '0' })
+    const discard = within(actions).getByRole('button', { name: 'Huỷ thay đổi' })
+    expect(discard).toHaveTextContent('')
+    await userEvent.hover(discard)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Huỷ thay đổi')
+    expect(within(actions).getByRole('button', { name: 'Lưu' })).toBeInTheDocument()
+  })
+
   it('at 390 px a refused save says why in the save bar, where the thumb is', async () => {
     restore()
     restore = setViewport(390)

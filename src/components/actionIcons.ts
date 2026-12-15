@@ -8,6 +8,7 @@ import {
   HistoryOutlined, OrderedListOutlined, PictureOutlined, SnippetsOutlined, SubnodeOutlined,
   SlidersOutlined,
   VerticalAlignTopOutlined,
+  ReloadOutlined,
 } from '@ant-design/icons'
 import type { ComponentType } from 'react'
 
@@ -53,6 +54,7 @@ export const ACTION_ICONS = {
   orderCodes: OrderedListOutlined, // Đặt mã theo thứ tự (Gói thầu zones)
   settings: SlidersOutlined, // Sửa thông số gói (Gói thầu 4.1.0)
   setActual: VerticalAlignTopOutlined, // Cập nhật cả zone kế hoạch lên lớp này (Gói thầu 4.1.0)
+  discard: ReloadOutlined, // Huỷ thay đổi (Gói thầu Nhân lực save bar on a phone)
 } satisfies Record<string, ComponentType>
 
 export type ActionVerb = keyof typeof ACTION_ICONS
