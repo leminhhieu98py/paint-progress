@@ -1568,8 +1568,8 @@ begin
     anon_exec);
 end $$;
 
--- Rows 52-57: the Gói thầu module (4.0.0, migrations 0053-0056; 4.1.0,
--- 0057-0058). Catalog-only, no fixtures; each reports FAIL until its migration
+-- Rows 52-58: the Gói thầu module (4.0.0, migrations 0053-0056; 4.1.0,
+-- 0057-0059). Catalog-only, no fixtures; each reports FAIL until its migration
 -- is applied. Like every row here they prove shape, not decisions: each
 -- migration's own verify block probes the rules as impersonated callers
 -- and rolls back.
@@ -1582,6 +1582,7 @@ declare
   bucket_ok boolean; pol_names int; pol_total int; read_ok boolean; write_ok int;
   unpinned text; overloads text; rpcs int; exec_ok int; exec_extra text; anon_exec int;
   p2_views int; pkv_tail boolean; seed_ok boolean; p2_audit int; no_role int;
+  stock_ok boolean; p3_audit int;
   rpc_names text[] := array[
     -- 0055, admin
     'gt_save_contractor', 'gt_delete_contractor', 'gt_link_account', 'gt_unlink_account',
@@ -1632,9 +1633,9 @@ begin
          then 'PASS' else 'FAIL' end,
     preds, preds_anon, emp_ok, cow_ok, trg, trg_fns);
 
-  -- 53. 0054, 0057: every gt_ table has RLS on and exactly one policy, a
-  -- SELECT: <table>_read through gt_my_packages() on the 15 tables under a
-  -- package (0054: 8, 0057: 7), gt_packages and gt_contractors; the
+  -- 53. 0054, 0057, 0059: every gt_ table has RLS on and exactly one policy,
+  -- a SELECT: <table>_read through gt_my_packages() on the 19 tables under a
+  -- package (0054: 8, 0057: 7, 0059: 4), gt_packages and gt_contractors; the
   -- caller's own rows of an active contractor on the 2 account tables;
   -- gt_audit_log_admin_read through is_admin(). No client role holds a
   -- write grant (writes go through the definer functions), anon holds
@@ -1680,8 +1681,8 @@ begin
        and not 'security_invoker=true' = any (coalesce(reloptions, '{}'))
        and has_table_privilege('authenticated', oid, 'select'));
   return next format(
-    '%s 0054 gt_ RLS: tables %s (need 20), rls off: %s, not exactly one policy: %s, gt_my_packages reads %s (need 17), own-row reads %s (need 2), admin-only reads %s (need 1), authenticated write grants %s (need 0), anon grants %s (need 0), gt_packages_v security_barrier and readable %s',
-    case when tables = 20 and rls_off is null and policy_bad is null and pkg_pol = 17 and own_pol = 2
+    '%s 0054 gt_ RLS: tables %s (need 24), rls off: %s, not exactly one policy: %s, gt_my_packages reads %s (need 21), own-row reads %s (need 2), admin-only reads %s (need 1), authenticated write grants %s (need 0), anon grants %s (need 0), gt_packages_v security_barrier and readable %s',
+    case when tables = 24 and rls_off is null and policy_bad is null and pkg_pol = 21 and own_pol = 2
               and admin_pol = 1 and write_grants = 0 and anon_grants = 0 and view_ok
          then 'PASS' else 'FAIL' end,
     tables, coalesce(rls_off, 'none'), coalesce(policy_bad, 'none'), pkg_pol, own_pol, admin_pol,
@@ -1801,6 +1802,22 @@ begin
     case when p2_views = 2 and pkv_tail and seed_ok and p2_audit = 4 and no_role = 0
          then 'PASS' else 'FAIL' end,
     p2_views, pkv_tail, seed_ok, p2_audit, coalesce(no_role::text, 'no gt_roles'));
+
+  -- 58. 0059: the phase 3 stock view gt_stock is security_invoker and
+  -- authenticated reads it; the four tables of 0059 (materials, paint
+  -- systems, receipts, issues) carry their gt_audit trigger (CR3-5).
+  stock_ok := exists (select 1 from pg_class
+                       where relnamespace = 'public'::regnamespace and relkind = 'v' and relname = 'gt_stock'
+                         and 'security_invoker=true' = any (coalesce(reloptions, '{}'))
+                         and has_table_privilege('authenticated', oid, 'select'));
+  select count(*) into p3_audit from pg_trigger tg join pg_class c on c.oid = tg.tgrelid
+   where not tg.tgisinternal and tg.tgenabled = 'O' and c.relnamespace = 'public'::regnamespace
+     and c.relname in ('gt_materials', 'gt_paint_systems', 'gt_receipts', 'gt_issues')
+     and tg.tgname = c.relname || '_audit';
+  return next format(
+    '%s 0059 gt_ phase 3 schema: gt_stock security_invoker and authenticated reads it %s, audit triggers %s (need 4)',
+    case when stock_ok and p3_audit = 4 then 'PASS' else 'FAIL' end,
+    stock_ok, p3_audit);
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
