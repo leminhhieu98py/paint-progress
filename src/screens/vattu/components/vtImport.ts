@@ -13,14 +13,28 @@ export interface VtImportOption {
 }
 
 /**
+ * What `VtImportFlow` itself reads of the context: the projects the "Mã dự án
+ * lạ" step maps to, and whether the user may create one (CR-8). The rest is
+ * the spec's own (R3-SEAMS: Gói thầu passes a context of its own).
+ */
+export type VtImportFlowContext = Pick<VtImportContext, 'isAdmin' | 'projects'>
+
+/**
  * One Excel import of Vật tư (VT-XLS, contract §5.2), as `VtImportFlow`
  * runs it: the template of `kind`, the pure parser, the preview of what the
  * confirm changes against what is stored, and the write. The flow owns the
  * steps -- errors, "Mã dự án lạ", mode, preview, typed confirm -- and the
  * spec what is specific to its data (the specs live in `vattu/imports/`).
  */
-export interface VtImportSpec<P, R> {
-  kind: VtTemplateKind
+export interface VtImportSpec<P, R, C extends VtImportFlowContext = VtImportContext> {
+  /**
+   * A Vật tư template kind for a spec on the Vật tư context, so its kind
+   * stays checked; any name for a spec on a context of its own, which then
+   * brings its `template`.
+   */
+  kind: C extends VtImportContext ? VtTemplateKind : string
+  /** A template of the caller's own; absent = `buildVtTemplate(kind)` as for every Vật tư import. */
+  template?: () => Promise<{ blob: Blob; fileName: string }>
   /** What is imported, in the preview's title and the success message: "Danh mục". */
   title: string
   /** The upload button's text: "Nhập Danh mục". */
@@ -31,8 +45,8 @@ export interface VtImportSpec<P, R> {
   modes?: ReadonlyArray<{ value: string; label: string }>
   /** Switches offered in the preview, each at its default for every new file; their values go to the write and the log summary. */
   options?: ReadonlyArray<VtImportOption>
-  parse: (wb: VtWorkbook, ctx: VtImportContext, mode: string | null) => VtParseResult<P>
-  preview: (rows: P[], ctx: VtImportContext, mode: string | null, mapping: ProjectMapping) => VtImportPreview | Promise<VtImportPreview>
+  parse: (wb: VtWorkbook, ctx: C, mode: string | null) => VtParseResult<P>
+  preview: (rows: P[], ctx: C, mode: string | null, mapping: ProjectMapping) => VtImportPreview | Promise<VtImportPreview>
   commit: (i: {
     rows: P[]
     mode: string | null

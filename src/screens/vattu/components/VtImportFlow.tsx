@@ -13,9 +13,10 @@ import type {
 import type { VtWorkbook } from '../../../domain/vattu/imports/types'
 import { MISSING } from '../../../domain/vattu/format'
 import { codeKey, similarProjects } from '../../../domain/vattu/text'
+import type { VtTemplateKind } from '../../../lib/vattu/templates'
 import { palette, space } from '../../../theme'
 import { ImportErrorsButton } from './ImportErrorsButton'
-import type { VtImportOption, VtImportPreview, VtImportSpec } from './vtImport'
+import type { VtImportFlowContext, VtImportOption, VtImportPreview, VtImportSpec } from './vtImport'
 import { VtImportPreviewModal } from './VtImportPreviewModal'
 
 const COUNT = new Intl.NumberFormat('vi-VN')
@@ -48,9 +49,9 @@ type Step<P> =
  * for every file. A preview with dangers asks for XOÁ typed. The write is the spec's; the
  * success message carries the preview's counts.
  */
-export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
-  spec: VtImportSpec<P, R>
-  ctx: VtImportContext
+export function VtImportFlow<P, R, C extends VtImportFlowContext = VtImportContext>({ spec, ctx, primary = true, onDone }: {
+  spec: VtImportSpec<P, R, C>
+  ctx: C
   primary?: boolean
   onDone: (r: R) => void
 }) {
@@ -72,11 +73,21 @@ export function VtImportFlow<P, R>({ spec, ctx, primary = true, onDone }: {
   const downloadTemplate = async () => {
     setDownloading(true)
     try {
+      // The spec's own template (CR3-1): the Vật tư templates are not loaded at all.
+      if (spec.template) {
+        const [{ blob, fileName }, { downloadWorkbook }] = await Promise.all([
+          spec.template(),
+          import('../../../lib/projectReport'),
+        ])
+        downloadWorkbook(blob, fileName)
+        return
+      }
       const [{ buildVtTemplate, vtTemplateFileName }, { downloadWorkbook }] = await Promise.all([
         import('../../../lib/vattu/templates'),
         import('../../../lib/projectReport'),
       ])
-      downloadWorkbook(await buildVtTemplate(spec.kind), vtTemplateFileName(spec.kind))
+      const kind = spec.kind as VtTemplateKind
+      downloadWorkbook(await buildVtTemplate(kind), vtTemplateFileName(kind))
     } catch (e) {
       message.error((e as Error).message)
     } finally {
