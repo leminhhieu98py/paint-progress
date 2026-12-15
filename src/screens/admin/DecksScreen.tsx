@@ -35,6 +35,7 @@ import { RulesDisclosure } from '../../components/RulesDisclosure'
 import { SectionCard } from '../../components/SectionCard'
 import { CategoryBadge } from '../../components/CategoryBadge'
 import type { CategoryValue } from '../../components/categoryTone'
+import { loadingEmpty } from '../../components/tableEmpty'
 import { useTablePagination } from '../../components/tablePagination'
 import { roundSharesToTotal } from '../../domain/rounding'
 import { categoricalColor, palette, space, type, visuallyHidden } from '../../theme'
@@ -495,9 +496,9 @@ export function DecksScreen() {
             // two-line header. Now the card scrolls sideways instead.
             scroll={{ x: 'max-content' }}
             locale={{
-              emptyText: (
+              emptyText: loadingEmpty(loading, (
                 <EmptyState title="Dự án này chưa có sàn nào" />
-              ),
+              )),
             }}
             // ORD-01: a row is dragged to its place, the same native drag
             // as Công việc and Cấu hình lớp sơn, saved on drop.

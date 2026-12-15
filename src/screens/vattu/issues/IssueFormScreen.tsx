@@ -256,6 +256,7 @@ export function IssueFormScreen() {
                 </Form.Item>
                 <Form.Item label="Ngày cấp phát">
                   <DatePicker
+                    inputReadOnly={phone}
                     aria-label="Ngày cấp phát"
                     format="DD/MM/YYYY"
                     allowClear={false}
@@ -307,6 +308,7 @@ export function IssueFormScreen() {
                 {hasAssets && (
                   <Form.Item label="Hạn trả">
                     <DatePicker
+                      inputReadOnly={phone}
                       aria-label="Hạn trả"
                       format="DD/MM/YYYY"
                       style={{ width: '100%' }}

@@ -4,7 +4,7 @@ import { supabase } from '../supabase'
 import {
   DRAWING_COLUMNS, ITEM_COLUMNS, PACKAGE_COLUMNS, PCT_COLUMNS, PCT_EVENT_COLUMNS, STATE_COLUMNS, STEP_COLUMNS,
   ZONE_COLUMNS, ZONE_EVENT_COLUMNS, callRpc, chunk, drawingFromRow, itemFromRow, packageFromRow, pctEventFromRow,
-  pctFromRow, readAll, stateFromRow, stepFromRow, toError, zoneEventFromRow, zoneFromRow,
+  pctFromRow, readTable, stateFromRow, stepFromRow, toError, zoneEventFromRow, zoneFromRow,
 } from './shared'
 import { removeGtFiles } from './storage'
 
@@ -16,20 +16,6 @@ import { removeGtFiles } from './storage'
  */
 
 type Row = Record<string, unknown>
-
-/** A read of one gt_ table, filtered by `filter`, ordered by `keys`, every page. */
-function readTable(
-  table: string,
-  columns: string,
-  keys: string[],
-  filter: (q: ReturnType<ReturnType<typeof supabase.from>['select']>) => typeof q,
-): Promise<Row[]> {
-  return readAll<Row>((a, b) => {
-    let q = filter(supabase.from(table).select(columns))
-    for (const key of keys) q = q.order(key, { ascending: true })
-    return q.range(a, b)
-  })
-}
 
 export async function listPackages(): Promise<GtPackage[]> {
   const rows = await readTable('gt_packages_v', PACKAGE_COLUMNS, ['code', 'id'], (q) => q)
@@ -49,6 +35,21 @@ export async function countPackages(): Promise<number> {
   const { count, error } = await supabase.from('gt_packages_v').select('id', { count: 'exact', head: true })
   if (error) throw toError(error)
   return count ?? 0
+}
+
+/** R3-SETTINGS: hours per shift, warning threshold and thinner norm (0..100 numbers). */
+export async function savePackageSettings(input: {
+  packageId: string
+  hoursPerShift: number
+  warnPct: number
+  thinnerNormPct: number
+}): Promise<void> {
+  await callRpc('gt_save_package_settings', {
+    p_package: input.packageId,
+    p_hours_per_shift: input.hoursPerShift,
+    p_warn_pct: input.warnPct,
+    p_thinner_norm_pct: input.thinnerNormPct,
+  })
 }
 
 export async function savePackage(input: {

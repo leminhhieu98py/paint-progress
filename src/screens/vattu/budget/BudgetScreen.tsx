@@ -1,12 +1,14 @@
 import { SearchOutlined } from '@ant-design/icons'
-import { Alert, App, Checkbox, DatePicker, Input, Select, Space, Table } from 'antd'
+import { Alert, App, Checkbox, Input, Select, Space, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { useMemo, useRef, useState } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { vtToday } from '../../../domain/vattu/dates'
@@ -309,7 +311,8 @@ export function BudgetScreen() {
             }}
             style={{ width: w(220) }}
           />
-          <DatePicker.RangePicker
+          <PhoneRangePicker
+            phone={phone}
             aria-label="Khoảng thời gian"
             allowEmpty={[true, true]}
             format="DD/MM/YYYY"
@@ -360,7 +363,7 @@ export function BudgetScreen() {
           columns={columns}
           pagination={pagination}
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyState title="Không có dòng budget nào" /> }}
+          locale={{ emptyText: loadingEmpty((masters.loading && masters.data === null) || data.loading, <EmptyState title="Không có dòng budget nào" />) }}
         />
       </SectionCard>
       {historyOf !== null && historyOf.project !== null && (

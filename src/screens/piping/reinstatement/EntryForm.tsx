@@ -6,6 +6,7 @@ import { checkReinstatementEntry } from '../../../domain/piping/reinstatement'
 import type { DayKey, ReinstatementActualEntry } from '../../../domain/piping/types'
 import { addReinstatementEntry } from '../../../lib/pipingApi'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 
 /**
  * Thêm số lượng (spec §4, Q9A, Q10A): a foreman of the project, or the admin,
@@ -21,6 +22,7 @@ export function EntryForm({ projectId, entries, totalTestPacks, todayKey, onAdde
   todayKey: DayKey
   onAdded: () => void
 }) {
+  const phone = useFieldPhone()
   const { message } = App.useApp()
   const [day, setDay] = useState<Dayjs | null>(() => dayjs(todayKey))
   const [qty, setQty] = useState<number | null>(null)
@@ -60,6 +62,7 @@ export function EntryForm({ projectId, entries, totalTestPacks, todayKey, onAdde
     <div style={{ display: 'flex', flexDirection: 'column', gap: space.sm }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm }}>
         <DatePicker
+          inputReadOnly={phone}
           aria-label="Ngày"
           format="DD/MM/YYYY"
           value={day}

@@ -29,11 +29,12 @@ const MAX_LISTED = 200
  * The preview of a Vật tư import (VT-XLS "kiểm tra lỗi trước khi cập
  * nhật"): the file and its counts, the warnings (which never block), the
  * old → new lines, and what the confirm does -- the file's notes, the
- * spec's consequences, its dangers in the danger tone, the import log line.
+ * spec's consequences, its dangers in the danger tone, the import log line
+ * (where the module keeps one).
  * Nothing is written until `onOk`.
  */
 export function VtImportPreviewModal({
-  open, title, fileName, preview, warnings, notes, controls, saving, error, switching, okText, onOk, onCancel,
+  open, title, fileName, preview, warnings, notes, controls, saving, error, switching, logged = true, okText, onOk, onCancel,
 }: {
   open: boolean
   title: string
@@ -49,6 +50,8 @@ export function VtImportPreviewModal({
   error: string | null
   /** A mode is being computed: no confirm until its preview is in. */
   switching: boolean
+  /** The confirm is written to the import log, said as the last line; false where there is none (Gói thầu). */
+  logged?: boolean
   okText: string
   onOk: () => void
   onCancel: () => void
@@ -139,7 +142,7 @@ export function VtImportPreviewModal({
             {notes.map((n) => <li key={`n:${n}`}>{n}</li>)}
             {(preview.consequences ?? []).map((c) => <li key={`c:${c}`}>{c}</li>)}
             {dangers.map((d) => <li key={`d:${d}`} style={{ ...type.bodyStrong, color: palette.error }}>{d}</li>)}
-            <li>Lần import được ghi vào lịch sử import.</li>
+            {logged && <li>Lần import được ghi vào lịch sử import.</li>}
           </ul>
         </div>
       )}

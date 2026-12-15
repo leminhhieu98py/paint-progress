@@ -61,7 +61,7 @@ import type { Cell } from '../../domain/types'
  * nothing to explain when it fails. Ten palette entries minus at most five
  * coats leaves more zones per coat than any plan sheet has carried.
  */
-function ZoneColorSwatches({
+export function ZoneColorSwatches({
   colors, value, onChange,
 }: {
   colors: string[]
@@ -252,7 +252,7 @@ const VISUALLY_HIDDEN = {
  * itself is described by the same words for a screen reader. No sentence on
  * screen. `tip` is the tooltip at any time; it is the reason while disabled.
  */
-function HintedButton({
+export function HintedButton({
   label, tip, disabled, onClick, verb,
 }: {
   label: string

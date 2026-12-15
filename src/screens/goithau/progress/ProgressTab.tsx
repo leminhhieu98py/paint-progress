@@ -1,4 +1,4 @@
-import { SelectOutlined } from '@ant-design/icons'
+import { CalendarOutlined, SelectOutlined } from '@ant-design/icons'
 import { App, Button, Select } from 'antd'
 import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -15,16 +15,21 @@ import { drawingColors } from '../../../domain/goithau/bands'
 import { latestLive } from '../../../domain/goithau/latestLive'
 import { zoneToMeshCell } from '../../../domain/goithau/mapping'
 import { GT_MSG } from '../../../domain/goithau/messages'
+import { liveMembers, planLinesOfZone, planOverlay } from '../../../domain/goithau/planZones'
 import { flattenTree, itemLabel } from '../../../domain/goithau/tree'
 import type { GtPctEvent, GtZone, GtZoneEvent } from '../../../domain/goithau/types'
 import { cellsInBox } from '../../../domain/geometry'
+import { loadPlanSlice } from '../../../lib/goithauApi/plans'
 import { palette, shadowCard, space } from '../../../theme'
 import { FIELD_TAB_BAR_SPACE, useFieldPhone } from '../../gs/fieldSections'
+import { useGtSlice } from '../package/useGtSlice'
 import { useGtPackage } from '../package/usePackageData'
+import { SetActualModal } from '../plan/SetActualModal'
 import { useGtCan } from '../useGtCan'
 import { GtPercentModal } from './GtPercentModal'
 import { GtZoneModal } from './GtZoneModal'
 import { PercentItemsCard, type PercentItemRow } from './PercentItemsCard'
+import { PlanLegend, type PlanLegendEntry } from './PlanLegend'
 import { ProgressLegend, type LegendEntry } from './ProgressLegend'
 
 const ALL = '__all__'
@@ -42,6 +47,10 @@ const MAX_SELECTION = 500
  * several zones of one item («Chọn nhiều»: taps, or a Shift-drag on a
  * desktop) and update them at once. «Hạng mục theo %» lists every percent
  * item, drawing or not. Read-only roles open the same dialogs to read.
+ * «Kế hoạch» (GT-PLAN-4) outlines and names the drawing's plan zones over
+ * the progress fills, for every role; the admin raises one from its key
+ * (GT-PLAN-5). The plans are read apart from the package (R3-LOAD); a failed
+ * read only leaves the toggle out.
  */
 export function ProgressTab() {
   const { message } = App.useApp()
@@ -49,6 +58,7 @@ export function ProgressTab() {
   const { pkg } = data
   const { can } = useGtCan(pkg)
   const writer = can('progress')
+  const admin = can('plan')
   const phone = useFieldPhone()
   const fullOptions = useFullOptionsProps()
   const type = useTypeScale()
@@ -62,6 +72,10 @@ export function ProgressTab() {
   const opened = useRef(0)
   const [zoneDialog, setZoneDialog] = useState<{ key: number; zoneIds: string[] } | null>(null)
   const [pctDialog, setPctDialog] = useState<{ key: number; itemId: string } | null>(null)
+  const { data: planSlice } = useGtSlice(loadPlanSlice)
+  const [planOn, setPlanOn] = useState(false)
+  const [planStep, setPlanStep] = useState(ALL)
+  const [raising, setRaising] = useState<string | null>(null)
 
   const drawings = useMemo(
     () => [...data.drawings].sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : 1)),
@@ -110,6 +124,27 @@ export function ProgressTab() {
       z.itemId === item && paint.cellBands[z.code] ? [[z.code, paint.cellBands[z.code]]] : []
     )))
   const cells = useMemo(() => zones.map(zoneToMeshCell), [zones])
+
+  // The drawing's plan zones that still hold a zone of their item (CR3-13).
+  const planZones = useMemo(
+    () => (planSlice === null || drawing === null
+      ? []
+      : planSlice.planZones.filter((pz) => pz.drawingId === drawing.id && liveMembers(pz, data.zones).length > 0)),
+    [planSlice, drawing, data.zones],
+  )
+  const planShown = planOn && planZones.length > 0
+  const itemSteps = item === ALL ? [] : stepsOf(item)
+  const step = itemSteps.some((s) => s.id === planStep) ? planStep : ALL
+  const overlay = planShown
+    ? planOverlay({
+      planZones, zones, steps: data.steps, items: data.items,
+      itemId: item === ALL ? null : item, stepId: step === ALL ? null : step,
+    })
+    : null
+  const planLegend: PlanLegendEntry[] = (overlay?.legend ?? []).map((e) => {
+    const node = nodeById.get(e.itemId)
+    return { id: e.id, color: e.color, text: e.text, itemLabel: item === ALL && node ? itemLabel(node) : null }
+  })
   const selectedItem = selection.length === 0 ? null : zoneById.get(selection[0])?.itemId ?? null
   const selectedCodes = selection.flatMap((id) => {
     const z = zoneById.get(id)
@@ -228,15 +263,42 @@ export function ProgressTab() {
       Chọn nhiều
     </Button>
   )
-  const cardExtra = writer
+  const planToggle = planZones.length > 0 && (
+    <>
+      {planShown && item !== ALL && (
+        <Select<string>
+          aria-label="Bước kế hoạch"
+          {...searchSelectProps}
+          {...fullOptions}
+          value={step}
+          onChange={setPlanStep}
+          options={[{ value: ALL, label: 'Tất cả bước' }, ...itemSteps.map((s) => ({ value: s.id, label: s.name }))]}
+          style={{ width: phone ? undefined : 180, flex: phone ? '1 1 auto' : 'none' }}
+        />
+      )}
+      {/* Icon and word on every width (RV7-8), as the GS plan toggle. */}
+      <Button
+        icon={<CalendarOutlined aria-hidden />}
+        aria-label="Hiện kế hoạch"
+        aria-pressed={planShown}
+        type={planShown ? 'primary' : 'default'}
+        onClick={() => setPlanOn((on) => !on)}
+        style={{ flex: 'none' }}
+      >
+        Kế hoạch
+      </Button>
+    </>
+  )
+  const cardExtra = writer || planZones.length > 0
     ? (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: space.sm }}>
-        {multi && !phone && (
+        {writer && multi && !phone && (
           <>
             <InfoTip text="Giữ Shift và kéo trên bản vẽ để chọn nhiều zone" />
             {selectionParts}
           </>
         )}
+        {planToggle}
         {multiToggle}
       </div>
     )
@@ -289,12 +351,17 @@ export function ProgressTab() {
           cellBands={bands}
           hatchedCodes={paint.hatchedCodes}
           cellOpacities={opacities}
+          outlineColors={overlay?.outlineColors}
+          zoneLabels={overlay?.labels}
           panZoom
           onCellClick={tap}
           onSelectDraw={multi && !phone ? box : undefined}
         />
         <div style={{ padding: '16px 20px 20px' }}>
-          <ProgressLegend entries={legend} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }}>
+            <ProgressLegend entries={legend} />
+            {planShown && <PlanLegend legend={planLegend} admin={admin} onSetActual={setRaising} />}
+          </div>
         </div>
       </SectionCard>
     )
@@ -310,6 +377,8 @@ export function ProgressTab() {
     ? undefined
     : nodeById.get(zoneDialogZones[0].itemId)
   const pctDialogNode = pctDialog === null ? undefined : nodeById.get(pctDialog.itemId)
+  const raisingZone = raising === null ? undefined : planSlice?.planZones.find((pz) => pz.id === raising)
+  const raisingNode = raisingZone === undefined ? undefined : nodeById.get(raisingZone.itemId)
   const barShown = phone && multi && writer && drawing !== null && zones.length > 0
 
   return (
@@ -347,6 +416,9 @@ export function ProgressTab() {
           latest={latestZone}
           pkg={pkg}
           readOnly={!writer}
+          planLines={planSlice === null || zoneDialogZones.length !== 1
+            ? undefined
+            : planLinesOfZone(planSlice.planZones, zoneDialogZones[0], data.steps)}
           onClose={() => setZoneDialog(null)}
           onSaved={() => {
             setSelection([])
@@ -367,6 +439,22 @@ export function ProgressTab() {
           readOnly={!writer}
           onClose={() => setPctDialog(null)}
           onSaved={() => void reload()}
+        />
+      )}
+      {admin && raisingZone !== undefined && raisingNode !== undefined && (
+        <SetActualModal
+          key={raisingZone.id}
+          open
+          planZone={raisingZone}
+          item={raisingNode.item}
+          steps={data.steps}
+          zones={data.zones}
+          states={data.states}
+          zoneEvents={data.zoneEvents}
+          pkg={pkg}
+          refresh={reload}
+          onClose={() => setRaising(null)}
+          onDone={() => void reload()}
         />
       )}
     </div>

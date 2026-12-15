@@ -2,6 +2,7 @@ import { DatePicker, Form, Input, Select } from 'antd'
 import dayjs from 'dayjs'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import type { DayKey, Warehouse } from '../../../domain/vattu/types'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { VtQtyInput } from '../components/VtQtyInput'
 import type { DeliveryDraft } from './receiveForm'
 
@@ -19,6 +20,7 @@ export function DeliveryFields({ value, onChange, warehouses, integer, unit, tod
   unit: string
   today: DayKey
 }) {
+  const phone = useFieldPhone()
   const fullOptions = useFullOptionsProps()
   const options = warehouses
     .filter((w) => w.active || w.id === value.warehouseId)
@@ -35,6 +37,7 @@ export function DeliveryFields({ value, onChange, warehouses, integer, unit, tod
       </Form.Item>
       <Form.Item label="Ngày giao">
         <DatePicker
+          inputReadOnly={phone}
           aria-label="Ngày giao"
           format="DD/MM/YYYY"
           allowClear={false}

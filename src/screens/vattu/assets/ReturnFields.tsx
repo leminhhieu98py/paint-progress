@@ -10,6 +10,7 @@ import { useTypeScale } from '../../../components/typeScale'
 import { CONDITION_LABEL } from '../../../domain/vattu/format'
 import type { DayKey, Location, Person, ReturnCondition, VtProject, Warehouse } from '../../../domain/vattu/types'
 import { palette, space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { PersonSelect } from '../components/PersonSelect'
 import { WarehouseLocationSelect } from '../components/WarehouseLocationSelect'
 import { RETURN_CONDITIONS } from './assetRows'
@@ -35,6 +36,7 @@ export function ReturnFields({ value, onChange, count, mixedProjects, people, pr
   locations: Location[]
   today: DayKey
 }) {
+  const phone = useFieldPhone()
   const type = useTypeScale()
   const fullOptions = useFullOptionsProps()
   const [fileError, setFileError] = useState<string | null>(null)
@@ -47,6 +49,7 @@ export function ReturnFields({ value, onChange, count, mixedProjects, people, pr
       </Form.Item>
       <Form.Item label="Ngày trả">
         <DatePicker
+          inputReadOnly={phone}
           aria-label="Ngày trả"
           format="DD/MM/YYYY"
           allowClear={false}

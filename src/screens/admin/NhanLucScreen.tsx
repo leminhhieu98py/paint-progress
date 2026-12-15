@@ -16,6 +16,7 @@ import { PageBody, PageHeader } from '../../components/PageHeader'
 import { RulesDisclosure, type Rule } from '../../components/RulesDisclosure'
 import { SectionCard } from '../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../components/searchSelect'
+import { loadingEmpty } from '../../components/tableEmpty'
 import { useTablePagination } from '../../components/tablePagination'
 import { SEARCH_DEBOUNCE_MS } from '../../components/useDebouncedValue'
 import {
@@ -464,9 +465,9 @@ export function NhanLucScreen() {
             locale={{
               // Two different nothings: a list nobody has filled in yet is a
               // job to do, a filter that matched nothing is not.
-              emptyText: filtered || rows.length > 0
+              emptyText: loadingEmpty(!loaded && loadError === null, filtered || rows.length > 0
                 ? 'Không có dòng nào khớp bộ lọc'
-                : 'Chưa có ai trong danh sách. Thêm nhân viên để GS ghi được tiến độ.',
+                : 'Chưa có ai trong danh sách. Thêm nhân viên để GS ghi được tiến độ.'),
             }}
             columns={[
               {

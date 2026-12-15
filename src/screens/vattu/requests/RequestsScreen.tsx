@@ -1,5 +1,5 @@
 import { DownOutlined } from '@ant-design/icons'
-import { Alert, App, Button, Checkbox, DatePicker, Dropdown, Input, Select, Space, Table } from 'antd'
+import { Alert, App, Button, Checkbox, Dropdown, Input, Select, Space, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
@@ -7,9 +7,11 @@ import { useSearchParams } from 'react-router-dom'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useTypeScale } from '../../../components/typeScale'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
@@ -209,7 +211,8 @@ export function RequestsScreen() {
         value={searchText}
         onChange={(e) => setSearchText(e.target.value)}
       />
-      <DatePicker.RangePicker
+      <PhoneRangePicker
+        phone={phone}
         allowEmpty={[true, true]}
         format="DD/MM/YYYY"
         placeholder={['Từ ngày', 'Đến ngày']}
@@ -426,7 +429,7 @@ export function RequestsScreen() {
             onChange: (keys) => setSelectedKeys(keys.map(String)),
             getCheckboxProps: (r) => ({ disabled: !isGroup(r) && r.line.cancelled }),
           } : undefined}
-          locale={{ emptyText: <EmptyState title={rows.length === 0 ? 'Chưa có phiếu đề xuất' : 'Không có dòng phù hợp'} /> }}
+          locale={{ emptyText: loadingEmpty(loading || masters.loading, <EmptyState title={rows.length === 0 ? 'Chưa có phiếu đề xuất' : 'Không có dòng phù hợp'} />) }}
         />
       </SectionCard>
 

@@ -6,7 +6,7 @@ import { consequenceItems, expectHelperText, expectNoSpecIds, keyFactTexts, rule
 import { expectOnScale, weightOf } from '../../test/typography'
 import { palette, type } from '../../theme'
 import { DECK_RING, figureFits, ringFigureStep } from '../../components/ringFit'
-import { DeckProgressPanel } from './DeckProgressPanel'
+import { DeckProgressPanel, HintedButton, ZoneColorSwatches } from './DeckProgressPanel'
 
 const loadDeckWorks = vi.hoisted(() => vi.fn())
 const listDeckEvents = vi.hoisted(() => vi.fn())
@@ -1953,5 +1953,23 @@ describe('DeckProgressPanel — actions are icons (ACT-01)', () => {
     expect(ready.closest('.ant-badge')?.querySelector('.ant-badge-count')).toHaveTextContent(n ?? 'x')
     await userEvent.hover(ready)
     expect(await screen.findByRole('tooltip')).toHaveTextContent(new RegExp(`^Gộp thành zone \\(${n}\\)`))
+  })
+})
+
+describe('DeckProgressPanel — shared pieces exported (R3-SEAMS)', () => {
+  it('exports ZoneColorSwatches: one radio per colour, the value checked, a pick reported', async () => {
+    const onChange = vi.fn()
+    render(<ZoneColorSwatches colors={['#1677ff', '#52c41a']} value="#1677FF" onChange={onChange} />)
+    const group = screen.getByRole('radiogroup', { name: 'Màu zone' })
+    expect(within(group).getByRole('radio', { name: 'Màu #1677ff' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(within(group).getByRole('radio', { name: 'Màu #52c41a' }))
+    expect(onChange).toHaveBeenCalledWith('#52c41a')
+  })
+
+  it('exports HintedButton: a disabled button whose reason is reachable as a named group', () => {
+    render(<HintedButton label="Ghi thực tế" tip="Chọn zone trước." disabled onClick={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Ghi thực tế' })).toBeDisabled()
+    expect(screen.getByRole('group', { name: 'Ghi thực tế' })).toHaveAttribute('tabindex', '0')
+    expect(screen.getByText('Chọn zone trước.')).toBeInTheDocument()
   })
 })

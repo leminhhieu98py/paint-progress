@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react'
-import { Alert, ConfigProvider, theme } from 'antd'
+import { Alert, ConfigProvider, DatePicker, theme } from 'antd'
 import { describe, expect, it } from 'vitest'
 import { adminTheme, categoricalColor, fieldTheme, fieldType, palette, type } from '.'
 
@@ -172,5 +172,35 @@ describe('table header band (RLP-01)', () => {
     // Darker than the body (white) by a clear step, not a tint of it (review: at least 1.25:1).
     expect(contrast(palette.bgTableHeader, palette.bgContainer)).toBeGreaterThanOrEqual(1.25)
     expect(contrast(palette.textSecondary, palette.bgTableHeader)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe('date picker on a phone (B6)', () => {
+  /** antd's date panel: seven cells and its side padding (`padding + paddingXXS / 2`) twice. */
+  const panelWidth = (t: typeof fieldTheme) => {
+    const token = theme.getDesignToken(t) as unknown as Record<string, number>
+    const cellWidth = (t.components?.DatePicker?.cellWidth as number | undefined) ?? token.controlHeightSM * 1.5
+    return 7 * cellWidth + 2 * (token.padding + token.paddingXXS / 2)
+  }
+
+  it('fits the field theme\'s date panel in a 375 px screen less 16 px a side, its cells still 40 px tappable', () => {
+    expect(fieldTheme.components?.DatePicker).toEqual({ cellWidth: 42, cellHeight: 40 })
+    expect(panelWidth(fieldTheme)).toBeLessThanOrEqual(375 - 2 * 16)
+  })
+
+  it('renders that width: the field date panel is 330 px wide', () => {
+    render(
+      <ConfigProvider theme={fieldTheme}>
+        <DatePicker open />
+      </ConfigProvider>,
+    )
+    const panel = document.querySelector('.ant-picker-date-panel') as HTMLElement
+    expect(getComputedStyle(panel).width).toBe('330px')
+    const inner = document.querySelector('.ant-picker-cell-inner') as HTMLElement
+    expect(getComputedStyle(inner).height).toBe('40px')
+  })
+
+  it('leaves the admin theme\'s picker alone', () => {
+    expect(adminTheme.components?.DatePicker).toBeUndefined()
   })
 })

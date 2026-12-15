@@ -1,4 +1,4 @@
-import { Alert, App, Button, DatePicker, Input, Select, Space, Table, Tooltip } from 'antd'
+import { Alert, App, Button, Input, Select, Space, Table, Tooltip } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -6,9 +6,11 @@ import { useNavigate } from 'react-router-dom'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { APP_BASE_PATH } from '../../../config'
@@ -142,7 +144,8 @@ export function IssuesScreen() {
         value={searchText}
         onChange={(e) => setSearchText(e.target.value)}
       />
-      <DatePicker.RangePicker
+      <PhoneRangePicker
+        phone={phone}
         allowEmpty={[true, true]}
         format="DD/MM/YYYY"
         placeholder={['Từ ngày', 'Đến ngày']}
@@ -309,7 +312,7 @@ export function IssuesScreen() {
           pagination={pagination}
           scroll={{ x: 'max-content' }}
           locale={{
-            emptyText: <EmptyState title={rows.length === 0 ? 'Chưa có phiếu cấp phát' : 'Không có dòng phù hợp'} />,
+            emptyText: loadingEmpty(loading || masters.loading, <EmptyState title={rows.length === 0 ? 'Chưa có phiếu cấp phát' : 'Không có dòng phù hợp'} />),
           }}
         />
       </SectionCard>

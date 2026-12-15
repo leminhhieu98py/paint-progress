@@ -7,6 +7,7 @@ import { InfoTip } from '../../../components/InfoTip'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatCard } from '../../../components/StatCard'
 import { searchSelectProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useTypeScale } from '../../../components/typeScale'
 import { computeVtAlerts, projectsWithoutEndDate } from '../../../domain/vattu/alerts'
@@ -225,7 +226,7 @@ export function OverviewScreen() {
           columns={columns}
           pagination={pagination}
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyState title="Không có dự án nào" /> }}
+          locale={{ emptyText: loadingEmpty(view === null && loadError === null, <EmptyState title="Không có dự án nào" />) }}
           summary={() => (rows.length === 0 ? null : (
             <Table.Summary.Row style={type.bodyStrong}>
               <Table.Summary.Cell index={0}>Tổng</Table.Summary.Cell>

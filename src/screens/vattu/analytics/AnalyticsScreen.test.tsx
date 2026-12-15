@@ -181,6 +181,30 @@ describe('AnalyticsScreen (VT-ANA-1)', () => {
     expect(api.listStock).toHaveBeenCalledTimes(api.listMonthlyFigures.mock.calls.length)
   })
 
+  it('at 390 px takes the time range as two date fields in the filter sheet', async () => {
+    restore()
+    restore = setViewport(390)
+    const user = userEvent.setup()
+    renderApp(<AnalyticsScreen />)
+    await waitFor(() => expect(points('chart-used')).toHaveLength(12))
+    await user.click(screen.getByRole('button', { name: 'Bộ lọc' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
+    expect(sheet.querySelector('.ant-picker-range')).toBeNull()
+    // No typing on a phone (read-only fields): tap the field, page to the month, tap the day.
+    const pickDay = async (name: string, day: string) => {
+      await user.click(within(sheet).getByRole('textbox', { name }))
+      const open = () => [...document.querySelectorAll<HTMLElement>('.ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')].at(-1)!
+      for (let i = 0; i < 24 && !open().querySelector(`td[title="${day}"]`); i++) {
+        const shown = open().querySelector('td.ant-picker-cell-in-view')?.getAttribute('title') ?? ''
+        await user.click(open().querySelector<HTMLElement>(day < shown ? '.ant-picker-header-prev-btn' : '.ant-picker-header-next-btn')!)
+      }
+      await user.click(open().querySelector<HTMLElement>(`td[title="${day}"]`)!)
+    }
+    await pickDay('Khoảng thời gian – từ ngày', '2026-10-01')
+    await pickDay('Khoảng thời gian – đến ngày', '2026-11-30')
+    await waitFor(() => expect(api.listMonthlyFigures).toHaveBeenLastCalledWith('2026-10-01', '2026-11-30'))
+  })
+
   it('shows the monthly table; a viewer has no write control and exports the rows shown', async () => {
     role.value = 'viewer'
     const user = userEvent.setup()

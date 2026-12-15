@@ -10,6 +10,7 @@ import type { DayKey, ManpowerGroup, ManpowerValue } from '../../../domain/pipin
 import { formatDayMonthYear } from '../../../domain/piping/week'
 import { setManpowerActual, type ManpowerActualInput } from '../../../lib/pipingApi'
 import { palette, space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { formatQty } from '../pipingFormat'
 
 /** Why a foreman's filled cell is read-only (R-7); also the InfoTip's aria-label. */
@@ -44,6 +45,7 @@ export function ManpowerEntryForm({ projectId, groups, actual, admin, todayKey, 
   /** After a save or a refusal: the panel reads its data again. */
   onChanged: () => void
 }) {
+  const phone = useFieldPhone()
   // Held here, not in the cells: a refusal's message outlives the re-read that remounts them.
   const [error, setError] = useState<string | null>(null)
   const existing = day === null ? new Map<string, number>() : valuesOnDay(actual, day)
@@ -52,6 +54,7 @@ export function ManpowerEntryForm({ projectId, groups, actual, admin, todayKey, 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: space.md }}>
       <DatePicker
+        inputReadOnly={phone}
         aria-label="Ngày"
         format="DD/MM/YYYY"
         value={day === null ? null : dayjs(day)}

@@ -37,6 +37,12 @@ vi.mock('../../lib/goithauApi/contractors', () => ({
   listContractorAccounts: async () => [],
 }))
 vi.mock('../../lib/projectsApi', () => ({ listProjectNames: async () => [] }))
+// Tổng quan reads the Năng suất slice for its forecast facts: no request leaves the test.
+const productivity = vi.hoisted(() => ({ loadProductivitySlice: vi.fn(async (_packageId: string) => ({ hours: [], plans: [] })) }))
+vi.mock('../../lib/goithauApi/manpower', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/goithauApi/manpower')>(),
+  loadProductivitySlice: (p: string) => productivity.loadProductivitySlice(p),
+}))
 
 const GT = `${APP_BASE_PATH}/goi-thau`
 const ID = '6b1f0c1e-2a4d-4c55-9a51-0e2f2c7d9a10'
@@ -83,7 +89,9 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     renderAt(`/${ID}`)
     expect(await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/tong-quan`))
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Tổng quan', 'Tiến độ', 'Lịch sử', 'Cấu hình'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Tổng quan', 'Tiến độ', 'Kế hoạch', 'KPI', 'Nhân lực', 'Năng suất', 'Vật tư', 'Lịch sử', 'Cấu hình',
+    ])
     expect(screen.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('Đang thi công')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Gói thầu' })).toBeInTheDocument()
@@ -101,6 +109,16 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     // The next tab's chunk loads inside the navigation's transition: the address moves once it has.
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/lich-su`), LAZY)
     expect(screen.getByRole('tab', { name: 'Lịch sử' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it.each([
+    ['ke-hoach', 'Kế hoạch'], ['kpi', 'KPI'], ['nhan-luc', 'Nhân lực'], ['nang-suat', 'Năng suất'], ['vat-tu', 'Vật tư'],
+  ])('routes /%s to its own tab (GT-NAV-5)', async (path, label) => {
+    renderAt(`/${ID}/${path}`)
+    await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)
+    await waitFor(() => expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true'), LAZY)
+    expect(screen.queryByText('Không tìm thấy trang', { selector: 'div' })).toBeNull()
+    expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/${path}`)
   })
 
   it('leaves the way back to the list out for a contractor with one package', async () => {
@@ -176,5 +194,14 @@ describe('GoiThauApp on a phone', () => {
     renderAt(`/${ID}/tong-quan`)
     expect(await notFound()).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Điều hướng' })).toBeNull()
+  })
+})
+
+describe('GoiThauApp: Tổng quan reads its forecast slice through the API module', () => {
+  it('asks the mocked loader for the open package, not the network', async () => {
+    productivity.loadProductivitySlice.mockClear()
+    renderAt(`/${ID}/tong-quan`)
+    expect(await screen.findByTestId('gt-overview-facts', undefined, LAZY)).toBeInTheDocument()
+    await waitFor(() => expect(productivity.loadProductivitySlice).toHaveBeenCalledWith(ID))
   })
 })

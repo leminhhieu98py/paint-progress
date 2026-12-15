@@ -77,13 +77,16 @@ export function EfficiencyLineChart({
 
 export function HoursBarChart({
   data,
+  showWaste = true,
 }: {
   /** Null on a padded day with no record (QA F4): no bar, not a zero-height one. */
   data: Array<{ day: string; hours: number | null; wasteHours: number | null }>
+  /** False draws Thực hiện alone, for a module that records no waste (R3-SEAMS). */
+  showWaste?: boolean
 }) {
   const { legend, opacity, height } = useLegendHighlight()
   return (
-    <div data-testid="hours-chart" style={{ width: '100%', height: height(260, 2) }}>
+    <div data-testid="hours-chart" style={{ width: '100%', height: height(260, showWaste ? 2 : 1) }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
           <CartesianGrid stroke={palette.borderSplit} vertical={false} />
@@ -111,15 +114,17 @@ export function HoursBarChart({
             activeBar={ACTIVE_BAR}
             isAnimationActive={false}
           />
-          <Bar
-            dataKey="wasteHours"
-            name="Hao phí"
-            stackId="h"
-            fill={palette.categorical[3]}
-            fillOpacity={opacity('wasteHours')}
-            activeBar={ACTIVE_BAR}
-            isAnimationActive={false}
-          />
+          {showWaste && (
+            <Bar
+              dataKey="wasteHours"
+              name="Hao phí"
+              stackId="h"
+              fill={palette.categorical[3]}
+              fillOpacity={opacity('wasteHours')}
+              activeBar={ACTIVE_BAR}
+              isAnimationActive={false}
+            />
+          )}
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -166,12 +171,15 @@ export function KpiComboChart({
   data,
   colors,
   unit = DEFAULT_UNIT,
+  barFormat = formatAreaM2,
 }: {
   data: KpiDay[]
   /** The selected deck's stored colours; null or absent means the default for that family. */
   colors?: { plan?: string | null; actual?: string | null }
   /** The one unit the plotted coats share (RV6-35); the left axis and the daily series say it. */
   unit?: string
+  /** The two daily bars' figure in the tooltip (R3-SEAMS); the axes keep theirs. */
+  barFormat?: (v: number) => string
 }) {
   const plan = colors?.plan ?? null
   const actual = colors?.actual ?? null
@@ -208,7 +216,7 @@ export function KpiComboChart({
               if (typeof value !== 'number') return ''
               return name === KPI_PLAN_CUM || name === KPI_ACTUAL_CUM
                 ? formatPercent(value)
-                : formatAreaM2(value)
+                : barFormat(value)
             }}
           />
           <Legend formatter={legendText} {...legend} />

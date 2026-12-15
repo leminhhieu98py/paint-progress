@@ -1,5 +1,6 @@
 import { Alert, Table } from 'antd'
 import { StatusPill, type StatusTone } from '../../../components/StatusPill'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import type { ImportKind } from '../../../domain/piping/types'
 import { formatDateTimeVN, MISSING } from '../../../lib/format'
@@ -40,7 +41,7 @@ export function ImportLogSection({ projectId }: { projectId: string }) {
       loading={list.rows === null}
       dataSource={rows}
       pagination={pagination}
-      locale={{ emptyText: 'Chưa có lần import nào' }}
+      locale={{ emptyText: loadingEmpty(list.rows === null, 'Chưa có lần import nào') }}
       columns={[
         {
           title: 'Loại',

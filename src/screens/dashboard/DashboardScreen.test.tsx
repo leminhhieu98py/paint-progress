@@ -405,6 +405,15 @@ describe('DashboardScreen (gs) on a phone (FLT-04)', () => {
     expect(within(sheet).getByPlaceholderText('Từ ngày').closest('.ant-picker')).toHaveStyle({ width: '100%' })
   })
 
+  it('takes the dates as two date fields in the sheet, not a two-month range', async () => {
+    renderField()
+    await screen.findByText(/^DASHBOARD 2 sự kiện/)
+    const sheet = await openSheet()
+    expect(sheet.querySelector('.ant-picker-range')).toBeNull()
+    expect(within(sheet).getByRole('textbox', { name: 'Từ ngày' }).closest('.ant-picker')).toHaveStyle({ width: '100%' })
+    expect(within(sheet).getByRole('textbox', { name: 'Đến ngày' }).closest('.ant-picker')).toHaveStyle({ width: '100%' })
+  })
+
   it('applies each control of the sheet as it changes, with no footer; the summary and the badge follow (RV7-3)', async () => {
     renderField()
     await screen.findByText(/^DASHBOARD 2 sự kiện/)

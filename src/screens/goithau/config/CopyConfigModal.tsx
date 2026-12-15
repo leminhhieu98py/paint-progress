@@ -8,14 +8,17 @@ import { PackageSelect } from '../components/PackageSelect'
 
 const CONSEQUENCES = [
   'Sao chép hạng mục, tỉ trọng, loại, diện tích hạng mục theo % và các bước',
-  'Không sao chép bản vẽ, zone và số liệu',
+  'Sao chép vai trò nhân lực, số giờ mỗi ca, ngưỡng cảnh báo và định mức thinner',
+  'Sao chép danh sách vật tư (không gồm kế hoạch) và hệ sơn',
+  'Không sao chép bản vẽ, zone, kế hoạch và số liệu',
 ]
 
 /**
- * «Sao chép cấu hình từ gói khác» (GT-PKG-3): another package's items and
- * steps into this one, which has none yet. What is and is not copied is
- * listed before the admin confirms; the server's refusal shows in the
- * dialog, which stays open.
+ * «Sao chép cấu hình từ gói khác» (GT-PKG-3, extended in 4.1.0): another
+ * package's items and steps, manpower roles and settings, materials (without
+ * their plans) and paint systems into this one, which has no items yet. What
+ * is and is not copied is listed before the admin confirms; the server's
+ * refusal shows in the dialog, which stays open.
  */
 export function CopyConfigModal({ open, target, onClose, onCopied }: {
   open: boolean

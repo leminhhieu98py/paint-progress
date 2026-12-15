@@ -8,6 +8,7 @@ import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { APP_BASE_PATH } from '../../../config'
@@ -496,7 +497,7 @@ export function AssetsScreen() {
                 columns={assetColumns}
                 pagination={assetPagination}
                 scroll={{ x: 'max-content' }}
-                locale={{ emptyText: <EmptyState title="Không có tài sản nào" /> }}
+                locale={{ emptyText: loadingEmpty(loading && data === null, <EmptyState title="Không có tài sản nào" />) }}
                 onRow={(r) => ({ onClick: () => setHistoryOf(r.asset.id), style: { cursor: 'pointer' } })}
               />
             ),
@@ -512,7 +513,7 @@ export function AssetsScreen() {
                 columns={returnColumns}
                 pagination={returnPagination}
                 scroll={{ x: 'max-content' }}
-                locale={{ emptyText: <EmptyState title="Không có phiếu trả nào" /> }}
+                locale={{ emptyText: loadingEmpty(loading && data === null, <EmptyState title="Không có phiếu trả nào" />) }}
               />
             ),
           },

@@ -1568,10 +1568,11 @@ begin
     anon_exec);
 end $$;
 
--- Rows 52-56: the Gói thầu module (4.0.0, migrations 0053-0056). Catalog-only,
--- no fixtures; each reports FAIL until its migration is applied. Like every
--- row here they prove shape, not decisions: each migration's own verify
--- block probes the rules as impersonated callers and rolls back.
+-- Rows 52-58: the Gói thầu module (4.0.0, migrations 0053-0056; 4.1.0,
+-- 0057-0060). Catalog-only, no fixtures; each reports FAIL until its migration
+-- is applied. Like every row here they prove shape, not decisions: each
+-- migration's own verify block probes the rules as impersonated callers
+-- and rolls back.
 create or replace function _verify_goithau() returns setof text language plpgsql as $$
 declare
   preds int; preds_anon int; emp_ok boolean; cow_ok boolean; trg int; trg_fns int;
@@ -1580,6 +1581,8 @@ declare
   pred_def int; today_ok boolean; pred_exec int; pred_anon int;
   bucket_ok boolean; pol_names int; pol_total int; read_ok boolean; write_ok int;
   unpinned text; overloads text; rpcs int; exec_ok int; exec_extra text; anon_exec int;
+  p2_views int; pkv_tail boolean; seed_ok boolean; p2_audit int; no_role int;
+  stock_ok boolean; p3_audit int;
   rpc_names text[] := array[
     -- 0055, admin
     'gt_save_contractor', 'gt_delete_contractor', 'gt_link_account', 'gt_unlink_account',
@@ -1587,8 +1590,18 @@ declare
     'gt_copy_config', 'gt_save_item', 'gt_reorder_items', 'gt_delete_item', 'gt_create_drawing',
     'gt_set_drawing_image', 'gt_rename_drawing', 'gt_delete_drawing', 'gt_copy_deck_zones', 'gt_save_zones',
     -- 0056, admin or a contractor of the package
-    'gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event'];
-  -- What authenticated may execute besides the 22 writes: the 0054 predicates.
+    'gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event',
+    -- 0058, admin
+    'gt_save_package_settings', 'gt_save_plan', 'gt_clear_plan_area', 'gt_save_plan_zone', 'gt_delete_plan_zone',
+    'gt_save_role', 'gt_reorder_roles', 'gt_delete_role',
+    -- 0058, admin or a contractor of the package
+    'gt_save_manpower',
+    -- 0060, admin
+    'gt_save_material', 'gt_reorder_materials', 'gt_delete_material', 'gt_import_materials',
+    'gt_save_paint_system', 'gt_delete_paint_system',
+    -- 0060, admin or a contractor of the package
+    'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue'];
+  -- What authenticated may execute besides the 41 writes: the 0054 predicates.
   read_names text[] := array['gt_today', 'gt_my_packages', 'gt_can_read', 'gt_is_progress_writer'];
 begin
   -- 52. 0053: the contractor's isolation. is_contractor() (active) and
@@ -1625,13 +1638,14 @@ begin
          then 'PASS' else 'FAIL' end,
     preds, preds_anon, emp_ok, cow_ok, trg, trg_fns);
 
-  -- 53. 0054: every gt_ table has RLS on and exactly one policy, a SELECT:
-  -- <table>_read through gt_my_packages() on the 8 tables under a package,
-  -- gt_packages and gt_contractors; the caller's own rows of an active
-  -- contractor on the 2 account tables; gt_audit_log_admin_read through
-  -- is_admin(). No client role holds a write grant (writes go through the
-  -- definer functions), anon holds nothing, and gt_packages_v is a
-  -- security_barrier view authenticated reads.
+  -- 53. 0054, 0057, 0059: every gt_ table has RLS on and exactly one policy,
+  -- a SELECT: <table>_read through gt_my_packages() on the 19 tables under a
+  -- package (0054: 8, 0057: 7, 0059: 4), gt_packages and gt_contractors; the
+  -- caller's own rows of an active contractor on the 2 account tables;
+  -- gt_audit_log_admin_read through is_admin(). No client role holds a
+  -- write grant (writes go through the definer functions), anon holds
+  -- nothing, and gt_packages_v is a security_barrier view authenticated
+  -- reads.
   select count(*), string_agg(relname, ', ' order by relname) filter (where not relrowsecurity)
     into tables, rls_off
   from pg_class
@@ -1672,8 +1686,8 @@ begin
        and not 'security_invoker=true' = any (coalesce(reloptions, '{}'))
        and has_table_privilege('authenticated', oid, 'select'));
   return next format(
-    '%s 0054 gt_ RLS: tables %s (need 13), rls off: %s, not exactly one policy: %s, gt_my_packages reads %s (need 10), own-row reads %s (need 2), admin-only reads %s (need 1), authenticated write grants %s (need 0), anon grants %s (need 0), gt_packages_v security_barrier and readable %s',
-    case when tables = 13 and rls_off is null and policy_bad is null and pkg_pol = 10 and own_pol = 2
+    '%s 0054 gt_ RLS: tables %s (need 24), rls off: %s, not exactly one policy: %s, gt_my_packages reads %s (need 21), own-row reads %s (need 2), admin-only reads %s (need 1), authenticated write grants %s (need 0), anon grants %s (need 0), gt_packages_v security_barrier and readable %s',
+    case when tables = 24 and rls_off is null and policy_bad is null and pkg_pol = 21 and own_pol = 2
               and admin_pol = 1 and write_grants = 0 and anon_grants = 0 and view_ok
          then 'PASS' else 'FAIL' end,
     tables, coalesce(rls_off, 'none'), coalesce(policy_bad, 'none'), pkg_pol, own_pol, admin_pol,
@@ -1727,8 +1741,8 @@ begin
          then 'PASS' else 'FAIL' end,
     bucket_ok, pol_names, pol_total, read_ok, write_ok);
 
-  -- 56. 0054-0056: every gt_ function pins search_path and has one
-  -- overload; the 22 write functions are definers authenticated executes;
+  -- 56. 0054-0060: every gt_ function pins search_path and has one
+  -- overload; the 41 write functions are definers authenticated executes;
   -- authenticated executes no other gt_ function than the 4 predicates
   -- (helpers stay revoked; trigger functions cannot be called directly and
   -- are not counted); anon executes none.
@@ -1753,12 +1767,62 @@ begin
    where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
      and has_function_privilege('anon', oid, 'execute');
   return next format(
-    '%s 0054-0056 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 22), authenticated executes %s of 26, beyond those: %s, anon executes %s (need 0)',
-    case when unpinned is null and overloads is null and rpcs = 22 and exec_ok = 26 and exec_extra is null
+    '%s 0054-0060 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 41), authenticated executes %s of 45, beyond those: %s, anon executes %s (need 0)',
+    case when unpinned is null and overloads is null and rpcs = 41 and exec_ok = 45 and exec_extra is null
               and anon_exec = 0
          then 'PASS' else 'FAIL' end,
     coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
     anon_exec);
+
+  -- 57. 0057: the phase 2 aggregate views gt_direct_hours_daily and
+  -- gt_manpower_days are security_invoker and authenticated reads them;
+  -- gt_packages_v ends with the three package settings; every new package
+  -- is seeded with roles by gt_packages_seed_roles; the four configuration
+  -- tables of 0057 carry their gt_audit trigger; no package is left
+  -- without a role (the backfill, CR3-3).
+  select count(*) into p2_views from pg_class
+   where relnamespace = 'public'::regnamespace and relkind = 'v'
+     and relname in ('gt_direct_hours_daily', 'gt_manpower_days')
+     and 'security_invoker=true' = any (coalesce(reloptions, '{}'))
+     and has_table_privilege('authenticated', oid, 'select');
+  pkv_tail := (select array_agg(a.attname::text order by a.attnum desc)
+                 from (select attname, attnum from pg_attribute
+                        where attrelid = to_regclass('public.gt_packages_v') and attnum > 0 and not attisdropped
+                        order by attnum desc limit 3) a)
+              is not distinct from array['thinner_norm_pct', 'warn_pct', 'hours_per_shift'];
+  seed_ok := exists (select 1 from pg_trigger
+                      where not tgisinternal and tgenabled = 'O'
+                        and tgrelid = to_regclass('public.gt_packages') and tgname = 'gt_packages_seed_roles');
+  select count(*) into p2_audit from pg_trigger tg join pg_class c on c.oid = tg.tgrelid
+   where not tg.tgisinternal and tg.tgenabled = 'O' and c.relnamespace = 'public'::regnamespace
+     and c.relname in ('gt_plans', 'gt_plan_zones', 'gt_plan_zone_members', 'gt_roles')
+     and tg.tgname = c.relname || '_audit';
+  no_role := null;
+  if to_regclass('public.gt_roles') is not null then
+    select count(*) into no_role from gt_packages pk
+     where not exists (select 1 from gt_roles r where r.package_id = pk.id);
+  end if;
+  return next format(
+    '%s 0057 gt_ phase 2 schema: security_invoker views authenticated reads %s (need 2), gt_packages_v ends with hours_per_shift, warn_pct, thinner_norm_pct %s, gt_packages_seed_roles enabled %s, audit triggers %s (need 4), packages without a role %s (need 0)',
+    case when p2_views = 2 and pkv_tail and seed_ok and p2_audit = 4 and no_role = 0
+         then 'PASS' else 'FAIL' end,
+    p2_views, pkv_tail, seed_ok, p2_audit, coalesce(no_role::text, 'no gt_roles'));
+
+  -- 58. 0059: the phase 3 stock view gt_stock is security_invoker and
+  -- authenticated reads it; the four tables of 0059 (materials, paint
+  -- systems, receipts, issues) carry their gt_audit trigger (CR3-5).
+  stock_ok := exists (select 1 from pg_class
+                       where relnamespace = 'public'::regnamespace and relkind = 'v' and relname = 'gt_stock'
+                         and 'security_invoker=true' = any (coalesce(reloptions, '{}'))
+                         and has_table_privilege('authenticated', oid, 'select'));
+  select count(*) into p3_audit from pg_trigger tg join pg_class c on c.oid = tg.tgrelid
+   where not tg.tgisinternal and tg.tgenabled = 'O' and c.relnamespace = 'public'::regnamespace
+     and c.relname in ('gt_materials', 'gt_paint_systems', 'gt_receipts', 'gt_issues')
+     and tg.tgname = c.relname || '_audit';
+  return next format(
+    '%s 0059 gt_ phase 3 schema: gt_stock security_invoker and authenticated reads it %s, audit triggers %s (need 4)',
+    case when stock_ok and p3_audit = 4 then 'PASS' else 'FAIL' end,
+    stock_ok, p3_audit);
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last

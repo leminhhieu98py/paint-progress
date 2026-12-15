@@ -10,6 +10,7 @@ import type { DayKey, GtContractor, GtPackage, GtPackageStatus } from '../../../
 import { listContractors } from '../../../lib/goithauApi/contractors'
 import { savePackage } from '../../../lib/goithauApi/packages'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { ContractorModal } from '../contractors/ContractorModal'
 
 interface Values {
@@ -72,6 +73,7 @@ export function PackageModal({ open, initial, contractors, projects, onClose, on
   onClose: () => void
   onSaved: (id: string) => void
 }) {
+  const phone = useFieldPhone()
   const { message } = App.useApp()
   const [values, setValues] = useState<Values>(() => valuesOf(initial))
   const [tried, setTried] = useState(false)
@@ -207,6 +209,7 @@ export function PackageModal({ open, initial, contractors, projects, onClose, on
               {...(datesShown && values.startDate === null ? shown(problems.dates) : {})}
             >
               <DatePicker
+                inputReadOnly={phone}
                 aria-label="Ngày bắt đầu"
                 format="DD/MM/YYYY"
                 style={{ width: '100%' }}
@@ -220,6 +223,7 @@ export function PackageModal({ open, initial, contractors, projects, onClose, on
               {...(datesShown && values.startDate !== null ? shown(problems.dates) : shown(problems.order, true))}
             >
               <DatePicker
+                inputReadOnly={phone}
                 aria-label="Ngày kết thúc"
                 format="DD/MM/YYYY"
                 style={{ width: '100%' }}

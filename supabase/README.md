@@ -77,7 +77,10 @@ applied. Rows 52–56 arrive with the Gói thầu migrations `0053`–`0056` (th
 contractor's isolation, RLS on the thirteen `gt_` tables and the
 `gt_packages_v` view, the read predicates, the `goithau` bucket and its four
 policies, every `gt_` function pinned with the exact execute grants), all
-catalog-only; each reports `FAIL` until its migration is applied.
+catalog-only; each reports `FAIL` until its migration is applied. Since
+`0057`–`0060` (4.1.0) rows 53 and 56 count their tables and functions too and
+rows 57–58 check `0057` and `0059`, so a project with only `0053`–`0056`
+reports those four rows as `FAIL`.
 
 The `0019` note check reports `FAIL` until that migration is applied, and the
 three note tests in `tests/rls.integration.test.ts` are `it.skip`ped for the
@@ -553,6 +556,47 @@ of `db push`: nothing to create by hand. Four policies on `storage.objects`, all
 `goithau_read` (the admin, or a reader of the package in the first folder, through `gt_my_packages()`) and
 `goithau_admin_insert` / `_update` / `_delete` (admin). The admin's read covers the files of a package already deleted,
 so the client can remove them.
+
+Gói thầu phases 2 and 3 (4.1.0, spec `2026-12-14-goithau` §16–§17) are four more migrations, `0057`–`0060`, not yet
+applied to production. Deploy order, each step safe for what is already deployed: `0057` → `0058` → `0059` → `0060`
+→ the 4.1.0 app; no Edge Function changes. All four are additive: the 4.0.0 app keeps working on them
+(`gt_save_package`, `gt_copy_config` and `gt_delete_item` keep their signatures, `gt_packages_v` only appends
+columns). Each ends in a self-verifying `do $$ ... $$` block with rolled-back probes that impersonate callers, and
+`verify_schema.sql` re-checks them on demand: row 53 counts 24 `gt_` tables and 21 package read policies, row 56
+counts 41 write functions and 45 functions `authenticated` executes, row 57 covers `0057` and row 58 covers `0059`;
+each reports `FAIL` until its migrations are applied. Every new table follows `0054`: `package_id` with composite
+foreign keys, one SELECT policy through `gt_my_packages()`, no client write grant (every write is a definer function),
+nothing for `anon`; `gt_stamp` on every table but `gt_manpower` and `gt_overtime` (their sheet is stamped), `gt_audit`
+on every table but the three manpower ones.
+
+- `0057_goithau_p2_schema.sql` — `gt_packages` gains `hours_per_shift` (8), `warn_pct` (5) and `thinner_norm_pct`
+  (10); the tables `gt_plans` (one per step), `gt_plan_zones`, `gt_plan_zone_members`, `gt_roles`,
+  `gt_manpower_sheets` (one per day and shift), `gt_manpower` and `gt_overtime` (non-zero figures only); the
+  `security_invoker` views `gt_direct_hours_daily` and `gt_manpower_days` (hours = headcount × the CURRENT
+  `hours_per_shift`); `gt_packages_v` re-created with the three settings appended. The trigger
+  `gt_packages_seed_roles` gives every new package six roles (Foreman, Line QC, Supervisor indirect; Blaster,
+  Painter, Helper direct), and the migration backfills the same six into every existing package; those inserts reach
+  `gt_audit_log` without an actor, so a 4.0.0 «Nhật ký cấu hình» lists them under the raw name `gt_roles`. Locks:
+  the `alter table gt_packages` holds ACCESS EXCLUSIVE on it until commit (package reads wait, briefly), and the new
+  foreign keys hold SHARE ROW EXCLUSIVE on the tables they reference.
+- `0058_goithau_p2_rpcs.sql` — 9 functions: `gt_save_package_settings`, `gt_save_plan`, `gt_clear_plan_area`,
+  `gt_save_plan_zone`, `gt_delete_plan_zone`, `gt_save_role`, `gt_reorder_roles`, `gt_delete_role` (admin) and
+  `gt_save_manpower` (admin or a contractor of the package, inside the `edit_window_days` window); the internal
+  `gt_assert_entry_date`. `gt_copy_config` also copies roles and settings, `gt_delete_item` refuses an item with
+  manpower, and `gt_items_assert_parent` keeps a leaf with plans, plan zones or manpower a leaf (same signatures).
+  Deploy lock: the trigger is replaced with CREATE OR REPLACE TRIGGER, which holds SHARE ROW EXCLUSIVE on `gt_items`
+  until commit (reads go on, item writes wait).
+- `0059_goithau_p3_schema.sql` — the tables `gt_materials`, `gt_paint_systems` (one per step), `gt_receipts` and
+  `gt_issues`, and the `security_invoker` view `gt_stock` (received and issued per material). Deploy locks: each
+  CREATE TABLE ... REFERENCES holds SHARE ROW EXCLUSIVE on `profiles`, `gt_packages`, `gt_items` and `gt_steps` until
+  commit (reads go on, writes wait).
+- `0060_goithau_p3_rpcs.sql` — 10 functions: `gt_save_material`, `gt_reorder_materials`, `gt_delete_material`,
+  `gt_import_materials`, `gt_save_paint_system`, `gt_delete_paint_system` (admin) and `gt_save_receipt`,
+  `gt_delete_receipt`, `gt_save_issue`, `gt_delete_issue` (admin or a contractor of the package); the internal
+  `gt_fmt_qty`. An issue of a system paint is booked on the step the paint systems resolve, and no write may take a
+  material's stock below 0. `gt_copy_config` also copies materials (without `plan_qty`) and paint systems,
+  `gt_delete_item` refuses an item with issues, and `gt_items_assert_parent` is replaced again with the same lock as
+  `0058`.
 
 ## Vật tư alert email (`vt-digest`)
 

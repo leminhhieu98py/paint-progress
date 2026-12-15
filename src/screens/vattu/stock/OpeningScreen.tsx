@@ -6,6 +6,7 @@ import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { searchSelectProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { vtToday } from '../../../domain/vattu/dates'
@@ -191,7 +192,7 @@ export function OpeningScreen() {
         columns={columns}
         pagination={pagination}
         scroll={{ x: 'max-content' }}
-        locale={{ emptyText: <EmptyState title="Chưa có tồn đầu" /> }}
+        locale={{ emptyText: loadingEmpty(movements === null && loadError === null, <EmptyState title="Chưa có tồn đầu" />) }}
       />
       {editing !== undefined && m !== null && (
         <OpeningDialog

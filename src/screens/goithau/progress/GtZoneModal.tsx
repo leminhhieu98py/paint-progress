@@ -38,7 +38,7 @@ const looser = (a: DayKey | null, b: DayKey | null): DayKey | null => (a === nul
  * refuse is said under the date without a call.
  */
 export function GtZoneModal({
-  open, zones, item, label, steps, states, latest, pkg, readOnly, onClose, onSaved,
+  open, zones, item, label, steps, states, latest, pkg, readOnly, planLines = [], onClose, onSaved,
 }: {
   open: boolean
   zones: GtZone[]
@@ -52,6 +52,8 @@ export function GtZoneModal({
   latest: Map<string, GtZoneEvent>
   pkg: GtPackage
   readOnly: boolean
+  /** The plan zones the zone is in (R3-PZ), shown like the GS dialog's; several zones show none. */
+  planLines?: { name: string; stageName: string; range: string }[]
   onClose: () => void
   /** After a write that landed: the page reads the package again. */
   onSaved: () => void
@@ -245,6 +247,7 @@ export function GtZoneModal({
         copy={copy}
         currentText={multi && !same ? 'Khác nhau' : undefined}
         compare={compare}
+        zones={multi ? [] : planLines}
       />
       {last !== undefined && (
         <ConsequenceModal

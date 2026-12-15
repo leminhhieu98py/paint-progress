@@ -284,3 +284,61 @@ describe('VtImportFlow', () => {
     await waitFor(() => expect(spec.commit).toHaveBeenCalledOnce())
   })
 })
+
+describe('VtImportFlow — a template and a context of the caller\'s own (R3-SEAMS, CR3-1)', () => {
+  it('downloads the spec\'s own template and builds no Vật tư one', async () => {
+    const blob = new Blob(['g'])
+    const template = vi.fn().mockResolvedValue({ blob, fileName: 'Mau_vat_tu_goi_thau.xlsx' })
+    renderFlow(specOf({ template }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tải file mẫu' }))
+    await waitFor(() => expect(download).toHaveBeenCalledWith(blob, 'Mau_vat_tu_goi_thau.xlsx'))
+    expect(template).toHaveBeenCalledTimes(1)
+    expect(buildTemplate).not.toHaveBeenCalled()
+  })
+
+  it('builds the Vật tư template of its kind when the spec has none', async () => {
+    const blob = new Blob(['t'])
+    buildTemplate.mockResolvedValue(blob)
+    renderFlow(specOf({ kind: 'budget' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tải file mẫu' }))
+    await waitFor(() => expect(download).toHaveBeenCalledWith(blob, 'Mau_budget.xlsx'))
+    expect(buildTemplate).toHaveBeenCalledTimes(1)
+    expect(buildTemplate).toHaveBeenCalledWith('budget')
+  })
+
+  it('runs a spec of its own kind against a context holding no more than isAdmin and projects of Vật tư', async () => {
+    type OwnCtx = { isAdmin: boolean; projects: VtProject[]; packageId: string }
+    const ctx: OwnCtx = { isAdmin: true, projects: PROJECTS, packageId: 'pk-1' }
+    const spec: VtImportSpec<Row, string, OwnCtx> = {
+      kind: 'gt_materials',
+      template: vi.fn().mockResolvedValue({ blob: new Blob(['g']), fileName: 'Mau.xlsx' }),
+      title: 'Vật tư gói thầu',
+      importText: 'Nhập vật tư',
+      parse: vi.fn((_wb: unknown, c: OwnCtx) => parsed({ rows: [{ row: 2, code: c.packageId }] })),
+      preview: vi.fn(() => PREVIEW),
+      commit: vi.fn().mockResolvedValue('log-2'),
+    }
+    const onDone = vi.fn()
+    renderApp(<VtImportFlow<Row, string, OwnCtx> spec={spec} ctx={ctx} onDone={onDone} />)
+    await pick()
+    const dialog = await screen.findByRole('dialog')
+    expect(spec.parse).toHaveBeenCalledWith(WORKBOOK, ctx, null)
+    expect(spec.preview).toHaveBeenCalledWith([{ row: 2, code: 'pk-1' }], ctx, null, {})
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận import' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('log-2'))
+  })
+
+  it('says the import is logged unless the spec keeps no import log', async () => {
+    renderFlow(specOf())
+    await pick()
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Lần import được ghi vào lịch sử import.')
+  })
+
+  it('does not claim an import log for a spec that keeps none', async () => {
+    renderFlow(specOf({ logged: false }))
+    await pick()
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Xem trước Danh mục')
+    expect(dialog).not.toHaveTextContent('lịch sử import')
+  })
+})

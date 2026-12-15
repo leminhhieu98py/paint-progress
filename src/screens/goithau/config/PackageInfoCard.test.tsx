@@ -16,10 +16,11 @@ vi.mock('../../../auth/AuthProvider', () => ({
   useAuth: () => ({ profile: { id: 'u1', username: 'linh', fullName: 'Linh', role: role.value, active: true } }),
 }))
 const api = vi.hoisted(() => ({
-  savePackage: vi.fn(), setPackageAccounts: vi.fn(), listContractors: vi.fn(), listProjectNames: vi.fn(),
+  savePackage: vi.fn(), savePackageSettings: vi.fn(), setPackageAccounts: vi.fn(), listContractors: vi.fn(), listProjectNames: vi.fn(),
 }))
 vi.mock('../../../lib/goithauApi/packages', () => ({
   savePackage: (input: unknown) => api.savePackage(input),
+  savePackageSettings: (input: unknown) => api.savePackageSettings(input),
   setPackageAccounts: (p: string, ids: string[]) => api.setPackageAccounts(p, ids),
 }))
 vi.mock('../../../lib/goithauApi/contractors', () => ({ listContractors: () => api.listContractors() }))
@@ -69,6 +70,7 @@ beforeEach(() => {
   api.listProjectNames.mockResolvedValue([{ id: 'pr-bb1', name: 'Dự án BB1', code: 'BB1', active: true }])
   api.savePackage.mockResolvedValue(DAILY_RP.pkg.id)
   api.setPackageAccounts.mockResolvedValue(undefined)
+  api.savePackageSettings.mockResolvedValue(undefined)
 })
 
 describe('PackageInfoCard (GT-CFG-1)', () => {
@@ -105,8 +107,26 @@ describe('PackageInfoCard (GT-CFG-1)', () => {
       'Ngày kết thúc': '31/01/2027',
       'Trạng thái': 'Đang thi công',
       'Số ngày được sửa': '3',
+      'Số giờ mỗi ca': '8,00',
+      'Ngưỡng cảnh báo vật tư (%)': '5,00',
+      'Định mức thinner (%)': '10,00',
       'Tài khoản được giao': 'Nguyễn An (an.tpp)',
     })
+  })
+
+  it('edits the package settings in «Thông số gói» and reloads the package (R3-SETTINGS)', async () => {
+    renderCard()
+    await userEvent.click(screen.getByRole('button', { name: 'Sửa thông số gói' }))
+    expect(dialog()).toHaveTextContent('Thông số gói')
+    expect(within(dialog()).getByRole('spinbutton', { name: 'Số giờ mỗi ca' })).toHaveValue('8,00')
+    expect(within(dialog()).getByRole('spinbutton', { name: 'Ngưỡng cảnh báo vượt / dưới định mức (%)' })).toHaveValue('5,00')
+    expect(within(dialog()).getByRole('spinbutton', { name: 'Định mức thinner so với sơn (%)' })).toHaveValue('10,00')
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(api.savePackageSettings).toHaveBeenCalledWith({
+      packageId: DAILY_RP.pkg.id, hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10,
+    }))
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('shows «-» when no account is given the package', () => {

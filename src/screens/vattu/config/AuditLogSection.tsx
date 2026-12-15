@@ -1,15 +1,18 @@
-import { Alert, DatePicker, Select, Table } from 'antd'
+import { Alert, Select, Table } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useState } from 'react'
 import { FilterBar } from '../../../components/FilterBar'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { addDays, vtToday } from '../../../domain/vattu/dates'
 import { MISSING } from '../../../domain/vattu/format'
 import type { AuditEntry, DayKey, Person } from '../../../domain/vattu/types'
 import { listAuditLog } from '../../../lib/vattuApi'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { ExportButton } from '../components/ExportButton'
 import { compareVt } from '../components/vtCompare'
 import { AUDIT_TABLES, auditChangeText, formatStamp, TABLE_LABEL } from './logFormat'
@@ -29,6 +32,7 @@ export function AuditLogSection({ people, names }: {
   /** A linked row's code or name, by id (materials, projects, places, people). */
   names: ReadonlyMap<string, string>
 }) {
+  const phone = useFieldPhone()
   const today = vtToday()
   const [table, setTable] = useState<string | null>(null)
   const [actorId, setActorId] = useState<string | null>(null)
@@ -89,10 +93,12 @@ export function AuditLogSection({ people, names }: {
           options={[{ value: ALL, label: 'Tất cả người' }, ...actors.map((p) => ({ value: p.id, label: p.name }))]}
           style={{ width: 200 }}
         />
-        <DatePicker.RangePicker
+        <PhoneRangePicker
+          phone={phone}
           aria-label="Khoảng ngày"
           format="DD/MM/YYYY"
           placeholder={['Từ ngày', 'Đến ngày']}
+          style={{ width: phone ? '100%' : undefined }}
           value={range === null ? null : [dayjs(range.from), dayjs(range.to)]}
           onChange={(v) => setRange(v && v[0] && v[1] ? { from: v[0].format('YYYY-MM-DD'), to: v[1].format('YYYY-MM-DD') } : null)}
         />
@@ -127,7 +133,7 @@ export function AuditLogSection({ people, names }: {
             dataSource={rows ?? []}
             pagination={pagination}
             scroll={{ x: 'max-content' }}
-            locale={{ emptyText: 'Không có thay đổi nào' }}
+            locale={{ emptyText: loadingEmpty(rows === null, 'Không có thay đổi nào') }}
             columns={[
               { title: 'Thời gian', dataIndex: 'at', align: 'center', render: (v: string) => formatStamp(v) },
               { title: 'Bảng', dataIndex: 'tableName', render: (v: string) => TABLE_LABEL.get(v) ?? v },

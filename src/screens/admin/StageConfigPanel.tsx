@@ -17,6 +17,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { InfoTip } from '../../components/InfoTip'
 import { RulesDisclosure } from '../../components/RulesDisclosure'
 import { SectionCard } from '../../components/SectionCard'
+import { loadingEmpty } from '../../components/tableEmpty'
 import { viNumberInputProps } from '../../components/viNumberInput'
 import { palette, space, type, visuallyHidden } from '../../theme'
 
@@ -378,12 +379,12 @@ export function StageConfigPanel({
         // is true only before that first load ever completes.
         loading={loading && draft.length === 0}
         locale={{
-          emptyText: (
+          emptyText: loadingEmpty(loading && draft.length === 0, (
             <EmptyState
               title="Sàn này chưa có lớp sơn nào"
               description="Thêm lớp, đặt màu và trọng số."
             />
-          ),
+          )),
         }}
         dataSource={draft}
         pagination={false}

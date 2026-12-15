@@ -44,6 +44,7 @@ function pkg(over: Partial<GtPackage>): GtPackage {
     id: 'pk-x', code: 'X', name: 'Gói X', projectId: 'pr-1', projectCode: 'BB1', projectName: 'BlockB1',
     contractorId: 'ct-1', contractorName: 'Hưng Phát', startDate: '2026-12-01', endDate: '2027-01-31',
     status: 'active', editWindowDays: 3, createdAt: '', createdByName: null, updatedAt: '', updatedByName: null,
+    hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10,
     ...over,
   }
 }
@@ -86,6 +87,13 @@ beforeEach(() => {
 afterEach(() => restore())
 
 describe('PackagesScreen: the list (GT-PKG-1)', () => {
+  it('shows the spinner alone while the list is read, never the no-match text under it', async () => {
+    api.listPackages.mockReturnValue(new Promise(() => {}))
+    renderScreen()
+    await waitFor(() => expect(document.querySelector('.ant-spin-spinning')).not.toBeNull())
+    expect(screen.queryByText('Không có gói thầu phù hợp bộ lọc')).toBeNull()
+  })
+
   it('lists every package with its project, contractor, dates, status and progress in %', async () => {
     renderScreen()
     expect(await screen.findByRole('heading', { level: 1, name: 'Gói thầu' })).toBeInTheDocument()
@@ -231,7 +239,11 @@ describe('PackagesScreen: the admin (GT-PKG-2)', () => {
     await userEvent.click(within(tpp).getByRole('button', { name: 'Xoá gói thầu' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Xoá gói thầu TPP?')).toBeInTheDocument()
-    expect(consequenceItems(dialog)).toEqual(['Xoá mọi hạng mục, bước, bản vẽ và zone của gói', 'Không hoàn tác được'])
+    expect(consequenceItems(dialog)).toEqual([
+      'Xoá mọi hạng mục, bước, bản vẽ và zone của gói',
+      'Xoá cả kế hoạch, nhân lực và vật tư của gói',
+      'Không hoàn tác được',
+    ])
     expect(screen.queryByTestId('path')).toBeNull()
     api.listPackages.mockResolvedValue([RP])
     await userEvent.click(within(dialog).getByRole('button', { name: 'Xoá gói thầu' }))
