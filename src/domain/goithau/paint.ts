@@ -54,8 +54,8 @@ const ceilQty = (x: number): number => Math.max(0, Math.ceil(x - 1e-9))
 /**
  * GT-CALC-P6, keyed by the COMPUTED materials only: a paint named by a system
  * → ⌈Σ Req of its systems⌉; a thinner that is the effective thinner of a
- * system or the default thinner of a non-system paint → ⌈Σ Req × norm of
- * those systems + Σ (plan of those non-system paints) × package norm⌉.
+ * system or the default thinner of a non-system paint WITH a plan → ⌈Σ Req ×
+ * norm of those systems + Σ (plan of those paints) × package norm⌉ (AM3-7).
  */
 export function computedPlans(input: {
   systems: GtPaintSystem[]
@@ -65,6 +65,7 @@ export function computedPlans(input: {
 }): Map<string, number> {
   const byId = new Map(input.materials.map((m) => [m.id, m]))
   const paint = new Map<string, number>()
+  // A thinner is computed only when something contributes to it (AM3-7): a system, or a non-system paint with a plan.
   const thinner = new Map<string, number>()
   const add = (map: Map<string, number>, id: string, value: number) => map.set(id, (map.get(id) ?? 0) + value)
   for (const s of input.systems) {
@@ -74,8 +75,8 @@ export function computedPlans(input: {
     if (t !== null) add(thinner, t, (req * (s.thinnerNormPct ?? input.packageNormPct)) / 100)
   }
   for (const m of input.materials) {
-    if (m.grp !== 'paint' || paint.has(m.id) || m.thinnerId === null) continue
-    add(thinner, m.thinnerId, ((m.planQty ?? 0) * input.packageNormPct) / 100)
+    if (m.grp !== 'paint' || paint.has(m.id) || m.thinnerId === null || m.planQty === null) continue
+    add(thinner, m.thinnerId, (m.planQty * input.packageNormPct) / 100)
   }
   const out = new Map<string, number>()
   for (const [id, value] of [...paint, ...thinner]) out.set(id, ceilQty(value))

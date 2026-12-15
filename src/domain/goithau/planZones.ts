@@ -141,7 +141,8 @@ export function planZoneDraftError(
   d: { name: string; stepId: string | null; startDate: DayKey | null; endDate: DayKey | null; color: string | null; zoneIds: string[] },
   steps: GtStep[],
 ): string | null {
-  const step = d.stepId === null ? undefined : steps.find((s) => s.id === d.stepId)
+  if (d.stepId === null) return GT_MSG.chooseStep
+  const step = steps.find((s) => s.id === d.stepId)
   if (!step) return GT_MSG.stepNotFound
   const name = d.name.trim()
   if (name === '') return GT_MSG.planZoneNameRequired

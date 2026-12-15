@@ -66,9 +66,18 @@ describe('computedPlans (GT-CALC-P6) with the workbook areas (QL_Son D8:D23)', (
     for (const id of ['m-09', 'm-10', 'm-11', 'm-12', 'm-13', 'm-17', 'm-18']) expect(plans.has(id)).toBe(false)
   })
 
-  it('computes a thinner from non-system paints alone', () => {
+  it('computes a thinner from non-system paints alone, only when one of them has a plan (AM3-7)', () => {
     const only = computedPlans({ systems: [], materials: RP_MATERIALS, leafArea: RP_WORKBOOK_AREAS, packageNormPct: 10 })
-    expect(Object.fromEntries(only)).toEqual({ 'm-14': 12, 'm-15': 0, 'm-16': 10 })
+    expect(Object.fromEntries(only)).toEqual({ 'm-14': 12, 'm-16': 10 })
+    const typed = RP_MATERIALS.map((m) => (m.id === 'm-15' ? { ...m, planQty: 50 } : m))
+    const plans = materialPlans(typed, computedPlans({ systems: [], materials: typed, leafArea: RP_WORKBOOK_AREAS, packageNormPct: 10 }), true)
+    expect(plans.get('m-15')).toEqual({ effective: 50, computed: null, override: null })
+  })
+
+  it('keys a thinner of a system even when its Req is 0 (a contributing quantity exists)', () => {
+    const plans = computedPlans({ systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS, leafArea: new Map(), packageNormPct: 10 })
+    expect(plans.get('m-15')).toBe(0)
+    expect(plans.get('m-14')).toBe(12)
   })
 })
 

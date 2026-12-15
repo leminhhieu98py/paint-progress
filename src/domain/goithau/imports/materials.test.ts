@@ -42,6 +42,27 @@ describe('parseGtMaterials (GT-MAT-1)', () => {
     ])
   })
 
+  it('keeps up to 3 decimals and refuses more (numeric(14,3), AM3-6)', () => {
+    const r = parseGtMaterials(wb([
+      [null, 'A', 'Lít', 'Khác', null, 1.235],
+      [null, 'B', 'Lít', 'Khác', null, '0,125'],
+      [null, 'C', 'Lít', 'Khác', null, '1.234,567'],
+    ]), ctx)
+    expect(r.errors).toEqual([])
+    expect(r.rows.map((x) => x.planQty)).toEqual([1.235, 0.125, 1234.567])
+    expect(parseGtMaterials(wb([[null, 'A', 'Lít', 'Khác', null, 12.3456]]), ctx).errors)
+      .toEqual([{ row: 2, message: 'Kế hoạch không hợp lệ' }])
+    expect(parseGtMaterials(wb([[null, 'A', 'Lít', 'Khác', null, '0,0005']]), ctx).errors)
+      .toEqual([{ row: 2, message: 'Kế hoạch không hợp lệ' }])
+  })
+
+  it('checks the plan before the thinner (server §2.7 order, AM3-6)', () => {
+    expect(parseGtMaterials(wb([[null, 'Chì', 'Kg', 'Khác', 'GTA220', -1]]), ctx).errors)
+      .toEqual([{ row: 2, message: 'Kế hoạch không hợp lệ' }])
+    expect(parseGtMaterials(wb([[null, 'Sơn X', 'Lít', 'Sơn', 'GTA999', 'nhiều']]), ctx).errors)
+      .toEqual([{ row: 2, message: 'Kế hoạch không hợp lệ' }])
+  })
+
   it('finds the columns by their aliases', () => {
     const r = parseGtMaterials(wb([['X1', 'Đá', 'Kg', 'Khác', null, 5]], ['Mã vật tư', 'Vật tư', 'Đơn vị tính', 'Loại', 'Thinner', 'PMC dự kiến cấp']), ctx)
     expect(r.rows).toEqual([{ row: 2, code: 'X1', name: 'Đá', unit: 'Kg', grp: 'other', thinner: null, planQty: 5 }])

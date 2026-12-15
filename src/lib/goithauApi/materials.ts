@@ -65,12 +65,16 @@ export async function deleteMaterial(id: string): Promise<void> {
 
 /** The parsed file, all or nothing (CR3-15); thinners by name. */
 export async function importMaterials(packageId: string, rows: GtMaterialImportRow[]): Promise<{ inserted: number; updated: number }> {
-  const data = await callRpc<{ inserted: unknown; updated: unknown } | null>('gt_import_materials', {
-    p_package: packageId,
-    p_rows: rows.map((r) => ({
-      row: r.row, code: r.code, name: r.name, unit: r.unit, grp: r.grp, thinner: r.thinner, plan_qty: r.planQty,
-    })),
-  })
+  const data = await callRpc<{ inserted: unknown; updated: unknown } | null>(
+    'gt_import_materials',
+    {
+      p_package: packageId,
+      p_rows: rows.map((r) => ({
+        row: r.row, code: r.code, name: r.name, unit: r.unit, grp: r.grp, thinner: r.thinner, plan_qty: r.planQty,
+      })),
+    },
+    { unique: GT_MSG.uniqueMaterial },
+  )
   return { inserted: toNumber(data?.inserted ?? 0), updated: toNumber(data?.updated ?? 0) }
 }
 

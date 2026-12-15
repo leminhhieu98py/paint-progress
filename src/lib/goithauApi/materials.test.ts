@@ -86,6 +86,8 @@ describe('material RPCs', () => {
         { row: 3, code: 'X', name: 'Interzinc', unit: 'Lít', grp: 'paint', thinner: 'GTA220', plan_qty: 408 },
       ],
     })
+    rpc.mockResolvedValue({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "gt_materials_name_key"' } })
+    await expect(importMaterials('p1', rows)).rejects.toThrow('Vật tư này đã có')
     rpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: 'Dòng 3: Tên vật tư «X» bị trùng trong file' } })
     await expect(importMaterials('p1', rows)).rejects.toThrow('Dòng 3: Tên vật tư «X» bị trùng trong file')
   })

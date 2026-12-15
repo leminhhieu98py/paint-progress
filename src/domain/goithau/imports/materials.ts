@@ -6,7 +6,7 @@ import {
   findHeader,
   finishResult,
   nfcText,
-  parseVtQty,
+  parseNumberCell,
   type CellValue,
   type ImportIssue,
   type VtColumn,
@@ -85,11 +85,25 @@ const codeKey = (code: string): string => code.trim().toLowerCase()
 const MAX_ROWS = 2000
 const MAX_PLAN = 99_999_999_999.999
 
+/**
+ * A plan quantity, kept as numeric(14,3) keeps it (AM3-6): up to 3 decimals,
+ * more is refused rather than rounded. «1.540» / «1,540» with a non-zero lead
+ * group read as thousands, as `parseVtQty` reads them; otherwise
+ * `parseNumberCell` (vi decimal comma). Blank is null; undefined = invalid.
+ */
 function readPlan(v: CellValue): number | null | undefined {
-  const parsed = parseVtQty(v)
-  if (parsed === null) return null
-  if ('error' in parsed || parsed.value < 0 || parsed.value > MAX_PLAN) return undefined
-  return parsed.value
+  let value: number
+  const text = typeof v === 'string' ? v.replace(/\s+/g, '') : null
+  if (text !== null && (/^[1-9]\d{0,2}(,\d{3})+$/.test(text) || /^[1-9]\d{0,2}(\.\d{3})+$/.test(text))) {
+    value = Number(text.replace(/[.,]/g, ''))
+  } else {
+    const parsed = parseNumberCell(v)
+    if (parsed === null) return null
+    if ('error' in parsed) return undefined
+    value = parsed.value
+  }
+  if (value < 0 || value > MAX_PLAN || Number(value.toFixed(3)) !== value) return undefined
+  return value
 }
 
 export function parseGtMaterials(wb: VtWorkbook, ctx: GtMaterialImportContext): VtParseResult<GtMaterialImportRow> {
@@ -147,9 +161,10 @@ export function parseGtMaterials(wb: VtWorkbook, ctx: GtMaterialImportContext): 
       if (r.name.length > 200) return GT_MSG.materialNameTooLong
       if (r.unit.length > 20) return GT_MSG.materialUnitTooLong
       if (own && own.grp === 'thinner' && r.grp !== 'thinner' && namedAsThinner.has(own.id)) return GT_MSG.materialGroupLockedThinner
+      // The save rules (plan included) before the thinner rules, as gt_import_materials (§2.7, AM3-6).
+      if (r.planQty === undefined) return GT_MSG.materialPlanInvalid
       if (r.thinner !== null && r.grp !== 'paint') return GT_MSG.thinnerPaintOnly
       if (r.thinner !== null && !thinners.has(nameKey(r.thinner))) return GT_MSG.importThinnerUnknown(r.thinner)
-      if (r.planQty === undefined) return GT_MSG.materialPlanInvalid
       return null
     })()
     if (error !== null) {

@@ -51,6 +51,8 @@ export function gtLeafForecast(input: {
       vsPlanDays: finishDate === null || planEnd === null ? null : daysBetween(planEnd, finishDate),
     }
   }
+  // AM3-5: a leaf without area (not entered yet) has no data, whatever its figures; never "done".
+  if (areaM2 <= ZERO) return out('none', null)
   if (remaining <= ZERO) return out('done', 0)
   const own = leafProductivity(input.hours, new Map(), today)
   if (own.totalHours > 0 && c > 0) {
@@ -75,18 +77,23 @@ export function gtLeafForecast(input: {
   return out('none', null)
 }
 
-/** The package: its latest leaf finish against its end date; `missing` = leaves without data. */
+/**
+ * The package: its latest leaf finish against its end date; `missing` = leaves
+ * without data. All done (AM3-5) = at least one leaf with area and every such
+ * leaf done; a leaf without area is a `none` with nothing remaining.
+ */
 export function gtPackageForecast(
   leaves: GtLeafForecast[],
   endDate: DayKey,
 ): { finishDate: DayKey | null; vsEndDays: number | null; missing: number; allDone: boolean } {
   let finishDate: DayKey | null = null
   for (const l of leaves) if (l.finishDate !== null && (finishDate === null || l.finishDate > finishDate)) finishDate = l.finishDate
+  const withArea = leaves.filter((l) => !(l.basis === 'none' && l.remainingM2 <= ZERO))
   return {
     finishDate,
     vsEndDays: finishDate === null ? null : daysBetween(endDate, finishDate),
     missing: leaves.filter((l) => l.basis === 'none').length,
-    allDone: leaves.length > 0 && leaves.every((l) => l.basis === 'done'),
+    allDone: withArea.length > 0 && withArea.every((l) => l.basis === 'done'),
   }
 }
 

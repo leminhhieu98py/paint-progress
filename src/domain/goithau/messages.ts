@@ -200,6 +200,8 @@ export const GT_MSG = {
   zoneInOtherPlanZone: (code: string, name: string) => `Zone ${code} đã thuộc zone kế hoạch «${name}» của bước này`,
   /** Client info: «Cập nhật cả zone kế hoạch lên lớp này» with nothing below the step. */
   planZoneAllReached: 'Các zone đã đạt lớp này',
+  /** Client: a plan-zone draft without a step (AM3-8). */
+  chooseStep: 'Chọn bước',
 
   // §2.4 Roles.
   roleNotFound: 'Không tìm thấy vai trò',

@@ -75,7 +75,8 @@ describe('planZoneDraftError (§2.3 steps 5–8, client part)', () => {
 
   it('accepts a valid draft and refuses in the server’s order', () => {
     expect(planZoneDraftError(ok, RP_STEPS)).toBeNull()
-    expect(planZoneDraftError({ ...ok, stepId: null }, RP_STEPS)).toBe('Không tìm thấy bước')
+    expect(planZoneDraftError({ ...ok, stepId: null }, RP_STEPS)).toBe('Chọn bước')
+    expect(planZoneDraftError({ ...ok, stepId: 'st-gone' }, RP_STEPS)).toBe('Không tìm thấy bước')
     expect(planZoneDraftError({ ...ok, name: '  ' }, RP_STEPS)).toBe('Nhập tên zone kế hoạch')
     expect(planZoneDraftError({ ...ok, name: 'x'.repeat(101) }, RP_STEPS)).toBe('Tên zone kế hoạch tối đa 100 ký tự')
     expect(planZoneDraftError({ ...ok, startDate: null }, RP_STEPS)).toBe('Chọn ngày bắt đầu và ngày kết thúc')

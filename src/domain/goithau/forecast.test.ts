@@ -53,6 +53,15 @@ describe('gtLeafForecast (GT-CALC-14, R3-3, R3-SPEED)', () => {
     expect(gtLeafForecast({ ...base, itemId: 'n', areaM2: 100, convertedM2: 0, hours: new Map([['2026-12-14', 8]]), firstEventDay: null, planEnd: null }))
       .toMatchObject({ basis: 'none', daysNeeded: null, finishDate: null, vsPlanDays: null, remainingM2: 100 })
   })
+
+  it('gives a leaf without area no data, before the done test (AM3-5)', () => {
+    expect(gtLeafForecast({ ...base, itemId: 'z', areaM2: 0, convertedM2: 0, hours: none, firstEventDay: null, planEnd: null }))
+      .toEqual({ itemId: 'z', remainingM2: 0, basis: 'none', daysNeeded: null, finishDate: null, planEnd: null, vsPlanDays: null })
+    expect(gtLeafForecast({
+      ...base, itemId: 'h', areaM2: 0, convertedM2: 0, hours: new Map([['2026-12-14', 16]]), firstEventDay: '2026-12-14',
+      planEnd: '2026-12-20',
+    })).toMatchObject({ basis: 'none', daysNeeded: null, finishDate: null, vsPlanDays: null })
+  })
 })
 
 describe('gtPackageForecast / forecastVsText', () => {
@@ -72,5 +81,19 @@ describe('gtPackageForecast / forecastVsText', () => {
 
   it('says on time for 0', () => {
     expect(forecastVsText(0)).toBe('Đúng hạn')
+  })
+})
+
+describe('gtPackageForecast with leaves without area (AM3-5)', () => {
+  const zero = gtLeafForecast({ ...base, itemId: 'z', areaM2: 0, convertedM2: 0, hours: none, firstEventDay: null, planEnd: null })
+  const done = gtLeafForecast({ ...base, itemId: 'd', areaM2: 100, convertedM2: 100, hours: none, firstEventDay: '2026-12-01', planEnd: null })
+
+  it('is not all done when every leaf has area 0, and counts them as missing', () => {
+    expect(gtPackageForecast([zero, { ...zero, itemId: 'z2' }], RP_PACKAGE.endDate))
+      .toEqual({ finishDate: null, vsEndDays: null, missing: 2, allDone: false })
+  })
+
+  it('is all done when every leaf with area is done', () => {
+    expect(gtPackageForecast([done, zero], RP_PACKAGE.endDate)).toEqual({ finishDate: null, vsEndDays: null, missing: 1, allDone: true })
   })
 })
