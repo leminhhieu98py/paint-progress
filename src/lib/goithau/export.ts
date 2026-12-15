@@ -1,4 +1,4 @@
-import { formatDay } from '../../domain/goithau/dates'
+import { addDays, formatDay } from '../../domain/goithau/dates'
 import { convertedByItem } from '../../domain/goithau/convertedArea'
 import {
   ITEM_MODE_LABEL, MATERIAL_GROUP_LABEL, PACKAGE_STATUS_LABEL, PAINT_STATUS_LABEL, RECEIPT_STATUS_LABEL, SHIFT_LABEL,
@@ -43,8 +43,8 @@ const AREA_FMT = '#,##0.00'
 const DATE_FMT = 'dd/mm/yyyy'
 /** The history's moment as an Excel date cell, «dd/mm/yyyy hh:mm» (the screen prints «HH:mm dd/mm/yyyy»). */
 const MOMENT_FMT = 'dd/mm/yyyy hh:mm'
-/** Quantities of materials, up to 3 decimals as numeric(14,3) keeps them. */
-const QTY_FMT = '#,##0.###'
+/** Quantities of materials: one decimal at least, up to 3 as numeric(14,3) keeps them (AM3-18: «32,0», not «32.»). */
+const QTY_FMT = '#,##0.0##'
 const HOURS_FMT = '#,##0.00'
 /** Giờ/m², three decimals as the screen prints it (formatMhrPerM2). */
 const RATIO_FMT = '0.000'
@@ -496,20 +496,24 @@ function addReportSheets(wb: ExcelWorkbook, data: GtPackageData, f: Figures, tod
     ]),
   ], kpiRows)
 
-  // 5. KPI theo bước: the main KPI series of each planned leaf × step, its days inside the range.
+  // 5. KPI theo bước: the main KPI series of each planned leaf × step, its days inside the range. The series
+  // leaves out the work before the plan start (RV5-36), so both cumulative columns start from Aᵢ(start − 1):
+  // they are Aᵢ(d) and PAᵢ(d) (clamped at the leaf area, CR3-7), the curves of the «KPI» sheet (CR3-18).
   const stepKpiRows: StepKpiRow[] = leafList.flatMap((node) => stepsOf(node.item.id).flatMap((step) => {
-    const entries = stepKpiEntries({
-      node, steps: data.steps, plans: extra.plans, rows: rowsByLeaf.get(node.item.id) ?? [],
-      leafAreaM2: areaOf(node.item.id), stepId: step.id,
-    })
-    let planCum = 0
-    let actualCum = 0
+    const plan = planOf.get(step.id)
+    if (!plan) return []
+    const rows = rowsByLeaf.get(node.item.id) ?? []
+    const leafAreaM2 = areaOf(node.item.id)
+    const entries = stepKpiEntries({ node, steps: data.steps, plans: extra.plans, rows, leafAreaM2, stepId: step.id })
+    let planCum = cumulativeStepArea(rows, step.id, addDays(plan.startDate, -1))
+    let actualCum = planCum
     return kpiSeries(entries, to).flatMap((d) => {
       planCum += d.planM2
       actualCum += d.actualM2 ?? 0
       if (!inRange(d.day)) return []
       return [{
-        day: d.day, label: itemLabel(node), step: step.name, planM2: d.planM2, actualM2: d.actualM2 ?? 0, planCum, actualCum,
+        day: d.day, label: itemLabel(node), step: step.name, planM2: d.planM2, actualM2: d.actualM2 ?? 0,
+        planCum: Math.min(leafAreaM2, planCum), actualCum,
       }]
     })
   })).sort(byDay)
@@ -571,7 +575,7 @@ function addReportSheets(wb: ExcelWorkbook, data: GtPackageData, f: Figures, tod
     { header: 'Giờ gián tiếp', value: (r) => r.indirectHours, width: 14, numFmt: HOURS_FMT },
     ...leafList.flatMap((n, i): Column<ManpowerRow>[] => [
       { header: `${itemLabel(n)} (người)`, value: (r) => r.leaves[i].people, width: 18 },
-      { header: `${itemLabel(n)} (giờ)`, value: (r) => r.leaves[i].hours, width: 18, numFmt: HOURS_FMT },
+      { header: `${itemLabel(n)} (giờ, gồm tăng ca)`, value: (r) => r.leaves[i].hours, width: 18, numFmt: HOURS_FMT },
     ]),
     { header: 'Tăng ca (giờ)', value: (r) => r.otHours, width: 14, numFmt: HOURS_FMT },
     { header: 'Tổng giờ', value: (r) => r.totalHours, width: 14, numFmt: HOURS_FMT },

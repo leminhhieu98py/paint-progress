@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DAILY_RP, RP_DIRECT_HOURS, RP_ISSUES, RP_MANPOWER, RP_MANPOWER_DAYS, RP_MATERIALS, RP_OVERTIME, RP_PAINT_SYSTEMS,
-  RP_PLANS, RP_RECEIPTS, RP_ROLES, RP_TODAY,
+  RP_PLANS, RP_RECEIPTS, RP_ROLES, RP_TODAY, RP_ZONE_EVENTS,
 } from '../../domain/goithau/__fixtures__/dailyRp'
 import type { GtPackageData, GtReportExtra } from '../../domain/goithau/types'
 import { buildGtWorkbook, gtExportFileName, gtReportFileName } from './export'
@@ -312,12 +312,30 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18)',
     expect(ws.getCell('D3').numFmt).toBe('#,##0.00')
   })
 
+  it('KPI theo bước: cumulative from the package start, work before the plan start included (CR3-18)', async () => {
+    // S4 (100 m²) reached Lớp 1 on 05/12, before the Structure Lớp 1 plan (09/12–13/12, 500 m²).
+    const s4 = { ...RP_ZONE_EVENTS[0], id: 8, zoneId: 'z-s4', zoneCode: 'S4', fromStepId: null, fromStepName: null,
+      fromSeq: 0, toStepId: 'st-s1', toStepName: 'Lớp 1', toSeq: 1, workDate: '2026-12-05', note: '',
+      createdAt: '2026-12-05T03:00:00Z', batchId: 'b-z8' }
+    const data: GtPackageData = { ...DAILY_RP, zoneEvents: [...DAILY_RP.zoneEvents, s4] }
+    const wb = await readFull({ to: '2026-12-12' }, data)
+    const progress = wb.getWorksheet('Tiến độ lũy kế')!
+    expect(rowValues(progress, 3, 6)).toEqual(['1.1.1', 'Structure', 'Lớp 1', close(0.25), close(1), close(500)])
+    const rows = bodyRows(wb.getWorksheet('KPI theo bước')!, 7)
+    const structure = (d: string) => rows.find((r) => (r[0] as Date).getTime() === day(d).getTime() && r[1] === '1.1.1 Structure')
+    // Plan: Aᵢ(08/12) = 100 m², then 100 m² a day, as the «KPI» sheet's curve.
+    expect(structure('2026-12-09')).toEqual([day('2026-12-09'), '1.1.1 Structure', 'Lớp 1', close(100), close(100), close(200), close(200)])
+    expect(structure('2026-12-12')![6]).toBeCloseTo(progress.getCell('F3').value as number, 6)
+    expect(structure('2026-12-12')).toEqual([day('2026-12-12'), '1.1.1 Structure', 'Lớp 1', close(100), close(0), close(500), close(500)])
+  })
+
   it('Nhân lực: per day and shift, indirect, each leaf, OT, totals and cumulative hours from the package start', async () => {
     const ws = (await readFull()).getWorksheet('Nhân lực')!
     expect(headers(ws)).toEqual([
       'Ngày', 'Ca', 'Gián tiếp (người)', 'Giờ gián tiếp',
-      '1.1.1 Structure (người)', '1.1.1 Structure (giờ)', '1.1.2 Truss Row (người)', '1.1.2 Truss Row (giờ)',
-      '1.2 Floor CD (người)', '1.2 Floor CD (giờ)',
+      '1.1.1 Structure (người)', '1.1.1 Structure (giờ, gồm tăng ca)',
+      '1.1.2 Truss Row (người)', '1.1.2 Truss Row (giờ, gồm tăng ca)',
+      '1.2 Floor CD (người)', '1.2 Floor CD (giờ, gồm tăng ca)',
       'Tăng ca (giờ)', 'Tổng giờ', 'Giờ trực tiếp lũy kế', 'Tổng giờ lũy kế', 'Ghi chú',
     ])
     const rows = bodyRows(ws, 15)
@@ -389,7 +407,7 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18)',
       [day('2026-12-09'), 'GTA220', 'Lít', 0, 13, 20, 13],
       [day('2026-12-10'), 'Acetone', 'Lít', 0, 50, 200, 50],
     ])
-    expect(ws.getCell('D3').numFmt).toBe('#,##0.###')
+    expect(ws.getCell('D3').numFmt).toBe('#,##0.0##')
     const late = (await readFull({ from: '2026-12-10' })).getWorksheet('Vật tư theo ngày')!
     expect(bodyRows(late, 7)).toEqual([[day('2026-12-10'), 'Acetone', 'Lít', 0, 50, 200, 50]])
   })
@@ -409,7 +427,7 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18)',
     expect(rowValues(ws, 16, 10)).toEqual(['GTA220', 'Lít', 'Thinner', 126, 20, close(20 / 126), 13, 7, 106, 'Đang nhận'])
     expect(rowValues(ws, 17, 10)).toEqual(['GTA007', 'Lít', 'Thinner', 504, 0, 0, 0, 0, 504, 'Chưa nhận'])
     expect(ws.getCell('F3').numFmt).toBe('0.00%')
-    expect(ws.getCell('D3').numFmt).toBe('#,##0.###')
+    expect(ws.getCell('D3').numFmt).toBe('#,##0.0##')
   })
 
   it('Tổng hợp vật tư: the admin also gets Tính theo định mức and PMC chốt', async () => {
@@ -445,7 +463,7 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18)',
     expect(ws.getCell('A7').font?.bold).toBe(true)
     expect([ws.getCell('B7').value, ws.getCell('D7').value, ws.getCell('G7').value]).toEqual([null, null, 28])
     expect(ws.getCell('D3').numFmt).toBe('#,##0.00')
-    expect(ws.getCell('E3').numFmt).toBe('#,##0.###')
+    expect(ws.getCell('E3').numFmt).toBe('#,##0.0##')
     expect(ws.getCell('H3').numFmt).toBe('0.00%')
     const early = (await readFull({ to: '2026-12-08' })).getWorksheet('Kiểm soát sơn')!
     expect(rowValues(early, 3, 11).slice(3, 7)).toEqual([0, close(10625 / 325), 0, 0])
