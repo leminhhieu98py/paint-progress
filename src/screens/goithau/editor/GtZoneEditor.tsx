@@ -1,21 +1,27 @@
-import { Alert, App } from 'antd'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Alert, App, Segmented, Select, Spin } from 'antd'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { DrawingCanvas } from '../../../canvas/DrawingCanvas'
 import { fromBays, mergeSelection, toggleSelection, withDrawn, withoutCodes } from '../../../canvas/meshOps'
 import { detectBaysFromImage } from '../../../canvas/rgbFromImage'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
+import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { nameBays } from '../../../domain/bayDetect'
 import { cellsInBox } from '../../../domain/geometry'
+import { drawingColors } from '../../../domain/goithau/bands'
+import { zoneToMeshCell } from '../../../domain/goithau/mapping'
 import { GT_MSG } from '../../../domain/goithau/messages'
+import { planOverlay } from '../../../domain/goithau/planZones'
+import { zoneColorMap } from '../../../domain/lens'
 import { itemLabel, leafNodes } from '../../../domain/goithau/tree'
-import type { GtDrawing, GtEditorZone, GtPackageData } from '../../../domain/goithau/types'
+import type { GtDrawing, GtEditorZone, GtPackageData, GtPlanZone } from '../../../domain/goithau/types'
 import { normalizeText, textLength } from '../../../domain/goithau/validation'
 import { prorateItemZones } from '../../../domain/goithau/zoneAreas'
 import { nextZoneCode, renumberCodes } from '../../../domain/goithau/zoneCodes'
 import type { MeshCell } from '../../../domain/types'
+import { loadPlanSlice } from '../../../lib/goithauApi/plans'
 import { saveZones } from '../../../lib/goithauApi/zones'
 import { formatAreaM2 } from '../../../lib/format'
 import { categoricalColor, palette, space, type } from '../../../theme'
@@ -26,8 +32,12 @@ import { useMeshShortcuts } from '../../admin/useMeshShortcuts'
 import { GtNotFound } from '../GtGate'
 import { GtPage } from '../components/GtPage'
 import { GT_HREF } from '../gtSections'
+import { useGtSlice } from '../package/useGtSlice'
 import { useGtPackage } from '../package/usePackageData'
+import { SetActualModal } from '../plan/SetActualModal'
 import { AssignItemPopover, type AssignOption } from './AssignItemPopover'
+import { PlanZoneModal } from './PlanZoneModal'
+import { PlanZonePanel } from './PlanZonePanel'
 import { RenameCodesModal } from './RenameCodesModal'
 import { ZoneSidePanel, type EditorItemRow } from './ZoneSidePanel'
 
@@ -43,6 +53,32 @@ const deleteLocked = (codes: string[]) => `Zone đã có tiến độ, không xo
 const ASSIGN_LOCKED = 'Zone đã có tiến độ, không đổi hạng mục được'
 const RELOAD_FAILED = 'Không tải lại được bản vẽ, hãy tải lại trang trước khi lưu tiếp'
 const SAVE_BUSY = 'Đang lưu zone, thử lại sau khi lưu xong'
+/** The Kế hoạch mode's refusals (contract-p23 §5.4). */
+const SAVE_FIRST = 'Lưu zone trước khi chuyển sang Kế hoạch'
+const OTHER_ITEM = 'Chỉ chọn zone của hạng mục đang chọn'
+const NO_ZONES_ITEM = 'Bản vẽ chưa có hạng mục theo zone'
+/** The fill of another item's zones in the Kế hoạch mode. */
+const DIMMED = 0.25
+/** `?che-do=ke-hoach`: the editor's Kế hoạch mode (GT-PLAN-3). */
+const MODE_PARAM = 'che-do'
+const PLAN_MODE = 'ke-hoach'
+type EditorMode = 'zones' | 'plan'
+
+/** The count of a selection, beside the drawing's tools. */
+function SelectionPill({ count }: { count: number }) {
+  if (count === 0) return null
+  return (
+    <span
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: space.sm, ...type.micro,
+        color: palette.accent, background: palette.accentTint, padding: '7px 12px', borderRadius: 999,
+      }}
+    >
+      <span aria-hidden style={{ width: 6, height: 6, borderRadius: '50%', background: palette.accent }} />
+      {`${count} zone đang chọn`}
+    </span>
+  )
+}
 
 /**
  * The geometry's refusals (merge, draw) in zone words. The deck editor's
@@ -82,7 +118,9 @@ function editorZonesOf(data: GtPackageData, drawingId: string): GtEditorZone[] {
  * §6.6), admin only (GtGate), desktop only: the drawing's zones, edited the
  * way the deck editor edits bays -- detect, draw (I), merge (M), box select,
  * undo, the same keys -- then assigned to leaf items, coded and given their
- * m². Nothing is written until «Lưu zone».
+ * m². Nothing is written until «Lưu zone». Its «Kế hoạch» mode
+ * (`?che-do=ke-hoach`, GT-PLAN-3, CR3-21) groups saved zones into plan zones,
+ * with no mesh tool; it is refused while zone changes are unsaved.
  */
 export function GtZoneEditor() {
   const { drawingId = '' } = useParams()
@@ -97,6 +135,8 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
   const navigate = useNavigate()
   const { data, urls, nodes, reload } = useGtPackage()
   const { pkg } = data
+  const [params, setParams] = useSearchParams()
+  const planMode = params.get(MODE_PARAM) === PLAN_MODE
   const [initial] = useState(() => editorZonesOf(data, drawing.id))
   const { cells, commit: record, reset, undo, redo, clearHistory } = useMeshHistory<GtEditorZone>(initial)
   const [selected, setSelected] = useState<string[]>([])
@@ -108,11 +148,14 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
    * still carry no id here, so saving again would insert them twice.
    */
   const [stale, setStale] = useState(false)
+  /** A commit since the last load or save: the Kế hoạch mode works on saved zones only. */
+  const [dirty, setDirty] = useState(false)
   if (loadedFrom !== data) {
     setLoadedFrom(data)
     reset(editorZonesOf(data, drawing.id))
     setSelected([])
     setStale(false)
+    setDirty(false)
   }
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -121,6 +164,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
   const commit = (next: GtEditorZone[]): boolean => {
     if (saving.current) return false
     record(next)
+    setDirty(true)
     return true
   }
   const [detecting, setDetecting] = useState(false)
@@ -312,6 +356,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     try {
       await saveZones(drawing.id, cells)
       clearHistory()
+      setDirty(false)
       setSelected([])
       message.success('Đã lưu zone')
       // Cleared when the package read back arrives (above); a failed reload leaves it set.
@@ -347,7 +392,40 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     }, 0)
   }
 
-  useMeshShortcuts(shortcuts, {
+  const switchMode = (next: EditorMode) => {
+    if (next === 'plan') {
+      if (dirty || saving.current) {
+        message.warning(SAVE_FIRST)
+        return
+      }
+      // Saved but not read back: the zones on the server are not the ones the mode would show.
+      if (stale) {
+        message.warning(RELOAD_FAILED)
+        return
+      }
+      setShortcuts(false)
+      setDrawingZone(false)
+      setSelected([])
+      setError(null)
+    }
+    setParams((p) => {
+      const q = new URLSearchParams(p)
+      if (next === 'plan') q.set(MODE_PARAM, PLAN_MODE)
+      else q.delete(MODE_PARAM)
+      return q
+    }, { replace: true })
+  }
+  const modeSwitch = (
+    // A view toggle, not a filter (FLT-07).
+    <Segmented<EditorMode>
+      aria-label="Chế độ"
+      value={planMode ? 'plan' : 'zones'}
+      onChange={switchMode}
+      options={[{ value: 'zones', label: 'Phân zone' }, { value: 'plan', label: 'Kế hoạch' }]}
+    />
+  )
+
+  useMeshShortcuts(shortcuts && !planMode, {
     onSave: requestSave,
     onClear: () => setSelected([]),
     onSelectAll: () => setSelected(cells.map((c) => c.code)),
@@ -361,17 +439,8 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
 
   const toolbar = (
     <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
-      {selected.length > 0 && (
-        <span
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: space.sm, ...type.micro,
-            color: palette.accent, background: palette.accentTint, padding: '7px 12px', borderRadius: 999,
-          }}
-        >
-          <span aria-hidden style={{ width: 6, height: 6, borderRadius: '50%', background: palette.accent }} />
-          {`${selected.length} zone đang chọn`}
-        </span>
-      )}
+      {modeSwitch}
+      <SelectionPill count={selected.length} />
       <IconAction
         verb="detect"
         label="Tự động dò zone từ bản vẽ"
@@ -445,7 +514,8 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         { label: pkg.code, onClick: () => navigate(`${GT_HREF}/${pkg.id}/cau-hinh`) },
       ]}
     >
-      {/* Side by side on a wide desktop; the panel goes under the drawing where both would be cramped. */}
+      {planMode ? <PlanZoneEditor drawing={drawing} modeSwitch={modeSwitch} /> : (
+      /* Side by side on a wide desktop; the panel goes under the drawing where both would be cramped. */
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: space.xl, alignItems: 'flex-start', minWidth: 0 }}>
         <div style={{ flex: '3 1 560px', minWidth: 0 }}>
           <SectionCard
@@ -480,6 +550,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
           />
         </div>
       </div>
+      )}
       {renaming !== null && (
         <RenameCodesModal
           key={renaming}
@@ -490,5 +561,233 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         />
       )}
     </GtPage>
+  )
+}
+
+/**
+ * The editor's «Kế hoạch» mode (GT-PLAN-3, contract-p23 §5.4): the drawing's
+ * saved zones, those of the chosen zones item filled by their current step
+ * and the others dimmed, the plan zones outlined and named. A tap toggles a
+ * zone of the chosen item (a Shift-drag adds the item's zones under it);
+ * «Gộp thành zone kế hoạch» makes the selection a plan zone. The panel lists
+ * the item's plan zones to edit, raise to their step or delete. The plan
+ * zones are this mode's own read (R3-LOAD).
+ */
+function PlanZoneEditor({ drawing, modeSwitch }: { drawing: GtDrawing; modeSwitch: ReactNode }) {
+  const { message } = App.useApp()
+  const fullOptions = useFullOptionsProps()
+  const { data, urls, nodes, reload: reloadPackage } = useGtPackage()
+  const { data: slice, error, reload } = useGtSlice(loadPlanSlice)
+  const zones = useMemo(() => data.zones.filter((z) => z.drawingId === drawing.id), [data.zones, drawing.id])
+  const cells = useMemo(() => zones.map(zoneToMeshCell), [zones])
+  // The zones leaves with a zone on this drawing; the first is chosen until another is.
+  const leaves = useMemo(
+    () => leafNodes(nodes).filter((n) => n.item.mode === 'zones' && zones.some((z) => z.itemId === n.item.id)),
+    [nodes, zones],
+  )
+  const [picked, setPicked] = useState<string | null>(null)
+  const node = leaves.find((n) => n.item.id === picked) ?? leaves[0]
+  const itemId = node?.item.id ?? null
+  // Zone ids of the chosen item, in the order picked.
+  const [selection, setSelection] = useState<string[]>([])
+  const opened = useRef(0)
+  const [dialog, setDialog] = useState<{ key: number; initial: GtPlanZone | null } | null>(null)
+  const [raising, setRaising] = useState<GtPlanZone | null>(null)
+
+  const planZones = useMemo(
+    () => (slice === null ? [] : slice.planZones.filter((pz) => pz.drawingId === drawing.id)),
+    [slice, drawing.id],
+  )
+  const paint = useMemo(
+    () => drawingColors(zones, data.states, data.items, data.steps, data.pcts),
+    [zones, data.states, data.items, data.steps, data.pcts],
+  )
+  const overlay = useMemo(
+    () => planOverlay({ planZones, zones, steps: data.steps, items: data.items, itemId, stepId: null }),
+    [planZones, zones, data.steps, data.items, itemId],
+  )
+  // No zones item to choose: every zone is another item's.
+  const opacities = Object.fromEntries(
+    zones.filter((z) => itemId === null || z.itemId !== itemId).map((z) => [z.code, DIMMED]),
+  )
+  // The colours the drawing's plan zones wear, every item's: a new one starts on a free one.
+  const planColors = useMemo(() => {
+    const items = new Set(planZones.map((pz) => pz.itemId))
+    return zoneColorMap(planZones, data.steps.filter((s) => items.has(s.itemId)).map((s) => s.color))
+  }, [planZones, data.steps])
+  const zoneByCode = new Map(zones.map((z) => [z.code, z]))
+  const codeOf = new Map(zones.map((z) => [z.id, z.code]))
+  const selectedCodes = selection.flatMap((id) => {
+    const code = codeOf.get(id)
+    return code === undefined ? [] : [code]
+  })
+
+  const tap = (code: string) => {
+    if (itemId === null) {
+      message.warning(NO_ZONES_ITEM)
+      return
+    }
+    const zone = zoneByCode.get(code)
+    if (!zone) return
+    if (zone.itemId !== itemId) {
+      message.warning(OTHER_ITEM)
+      return
+    }
+    setSelection((prev) => (prev.includes(zone.id) ? prev.filter((id) => id !== zone.id) : [...prev, zone.id]))
+  }
+  const box = (rect: { x: number; y: number; w: number; h: number }) => {
+    if (itemId === null) {
+      message.warning(NO_ZONES_ITEM)
+      return
+    }
+    const codes = new Set(cellsInBox(cells, rect))
+    const mine = zones.filter((z) => codes.has(z.code) && z.itemId === itemId).map((z) => z.id)
+    setSelection((prev) => [...prev, ...mine.filter((id) => !prev.includes(id))])
+  }
+  const open = (initial: GtPlanZone | null) => {
+    opened.current += 1
+    setDialog({ key: opened.current, initial })
+  }
+
+  const toolbar = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
+      {modeSwitch}
+      <SelectionPill count={selection.length} />
+      <Select<string>
+        aria-label="Hạng mục"
+        {...searchSelectProps}
+        {...fullOptions}
+        value={itemId ?? undefined}
+        onChange={(id) => {
+          setPicked(id)
+          setSelection([])
+        }}
+        options={leaves.map((n) => ({ value: n.item.id, label: itemLabel(n) }))}
+        style={{ width: 220 }}
+      />
+      <IconAction verb="deselect" label="Bỏ chọn" disabled={selection.length === 0} onClick={() => setSelection([])} />
+      <IconAction
+        verb="mergeZone"
+        label="Gộp thành zone kế hoạch"
+        type="primary"
+        disabled={selection.length === 0 || node === undefined}
+        onClick={() => open(null)}
+      />
+    </div>
+  )
+
+  const url = urls[drawing.id] as string | undefined
+  let canvas
+  if (drawing.imagePath === null || drawing.imageW === null || drawing.imageH === null) {
+    canvas = <EmptyState title="Bản vẽ chưa có ảnh" />
+  } else if (url === undefined) {
+    canvas = <EmptyState tone="error" title="Không tải được bản vẽ" />
+  } else {
+    canvas = (
+      <DrawingCanvas
+        imageUrl={url}
+        imageW={drawing.imageW}
+        imageH={drawing.imageH}
+        cells={cells}
+        selectedCodes={selectedCodes}
+        cellColors={paint.cellColors}
+        hatchedCodes={paint.hatchedCodes}
+        cellOpacities={opacities}
+        outlineColors={overlay.outlineColors}
+        zoneLabels={overlay.labels}
+        panZoom
+        onSelectDraw={box}
+        onCellClick={tap}
+      />
+    )
+  }
+
+  let panel
+  if (error !== null) {
+    panel = (
+      <SectionCard title="Zone kế hoạch">
+        <EmptyState tone="error" title="Không tải được dữ liệu" description={error} />
+      </SectionCard>
+    )
+  } else if (slice === null) {
+    panel = (
+      <SectionCard title="Zone kế hoạch">
+        <Spin style={{ display: 'block', margin: `${space.xl}px auto` }} />
+      </SectionCard>
+    )
+  } else {
+    panel = (
+      <PlanZonePanel
+        planZones={planZones}
+        itemId={itemId}
+        zones={data.zones}
+        steps={data.steps}
+        drawings={data.drawings}
+        nodes={nodes}
+        onEdit={open}
+        onSetActual={setRaising}
+        onDelete={() => void reload()}
+      />
+    )
+  }
+
+  const dialogNode = dialog === null
+    ? undefined
+    : dialog.initial === null ? node : leaves.find((n) => n.item.id === dialog.initial?.itemId)
+  const raisingNode = raising === null ? undefined : leafNodes(nodes).find((n) => n.item.id === raising.itemId)
+
+  return (
+    <>
+      {/* Side by side on a wide desktop; the panel goes under the drawing where both would be cramped. */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: space.xl, alignItems: 'flex-start', minWidth: 0 }}>
+        <div style={{ flex: '3 1 560px', minWidth: 0 }}>
+          <SectionCard
+            title="Zone kế hoạch"
+            facts={[{ value: planZones.length, label: 'zone kế hoạch' }]}
+            extra={toolbar}
+            bodyPadding={0}
+          >
+            {canvas}
+          </SectionCard>
+        </div>
+        <div style={{ flex: '1 1 440px', minWidth: 0 }}>{panel}</div>
+      </div>
+      {dialog !== null && dialogNode !== undefined && (
+        <PlanZoneModal
+          key={dialog.key}
+          open
+          mode={dialog.initial === null ? 'create' : 'edit'}
+          drawingId={drawing.id}
+          item={dialogNode.item}
+          steps={data.steps}
+          initial={dialog.initial}
+          selectedZoneIds={selection}
+          zones={zones}
+          usedColors={planZones.filter((pz) => pz.id !== dialog.initial?.id).map((pz) => planColors[pz.id])}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null)
+            setSelection([])
+            void reload()
+          }}
+        />
+      )}
+      {raising !== null && raisingNode !== undefined && (
+        <SetActualModal
+          key={raising.id}
+          open
+          planZone={raising}
+          item={raisingNode.item}
+          steps={data.steps}
+          zones={data.zones}
+          states={data.states}
+          zoneEvents={data.zoneEvents}
+          pkg={data.pkg}
+          refresh={reloadPackage}
+          onClose={() => setRaising(null)}
+          onDone={() => void reloadPackage()}
+        />
+      )}
+    </>
   )
 }
