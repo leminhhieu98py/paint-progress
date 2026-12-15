@@ -15,6 +15,12 @@ const PackageDataProvider = lazy(() =>
 const PackageScreen = lazy(() => import('./package/PackageScreen').then((m) => ({ default: m.PackageScreen })))
 const OverviewTab = lazy(() => import('./overview/OverviewTab').then((m) => ({ default: m.OverviewTab })))
 const ProgressTab = lazy(() => import('./progress/ProgressTab').then((m) => ({ default: m.ProgressTab })))
+const PlanTab = lazy(() => import('./plan/PlanTab').then((m) => ({ default: m.PlanTab })))
+const KpiTab = lazy(() => import('./kpi/KpiTab').then((m) => ({ default: m.KpiTab })))
+const ManpowerTab = lazy(() => import('./manpower/ManpowerTab').then((m) => ({ default: m.ManpowerTab })))
+const ProductivityTab = lazy(() =>
+  import('./productivity/ProductivityTab').then((m) => ({ default: m.ProductivityTab })))
+const StockTab = lazy(() => import('./stock/StockTab').then((m) => ({ default: m.StockTab })))
 const HistoryTab = lazy(() => import('./history/HistoryTab').then((m) => ({ default: m.HistoryTab })))
 const ConfigTab = lazy(() => import('./config/ConfigTab').then((m) => ({ default: m.ConfigTab })))
 const GtZoneEditor = lazy(() => import('./editor/GtZoneEditor').then((m) => ({ default: m.GtZoneEditor })))
@@ -43,6 +49,11 @@ export function GoiThauApp() {
             <Route index element={<DefaultTab />} />
             <Route path="tong-quan" element={<OverviewTab />} />
             <Route path="tien-do" element={<ProgressTab />} />
+            <Route path="ke-hoach" element={<PlanTab />} />
+            <Route path="kpi" element={<KpiTab />} />
+            <Route path="nhan-luc" element={<ManpowerTab />} />
+            <Route path="nang-suat" element={<ProductivityTab />} />
+            <Route path="vat-tu" element={<StockTab />} />
             <Route path="lich-su" element={<HistoryTab />} />
             <Route path="cau-hinh" element={<ConfigTab />} />
           </Route>

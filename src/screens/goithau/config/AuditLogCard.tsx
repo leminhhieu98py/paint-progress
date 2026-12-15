@@ -7,10 +7,15 @@ import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
 import { useTablePagination } from '../../../components/tablePagination'
 import { formatDay } from '../../../domain/goithau/dates'
-import { ITEM_MODE_LABEL, PACKAGE_STATUS_LABEL } from '../../../domain/goithau/format'
-import type { GtAuditRow, GtContractorAccount, GtItemMode, GtPackageData, GtPackageStatus } from '../../../domain/goithau/types'
+import {
+  ACTIVE_LABEL, COMMON_TARGET_LABEL, ITEM_MODE_LABEL, MATERIAL_GROUP_LABEL, PACKAGE_STATUS_LABEL, ROLE_KIND_LABEL,
+} from '../../../domain/goithau/format'
+import { formatGtQty } from '../../../domain/goithau/stock'
+import type {
+  GtAuditRow, GtContractorAccount, GtItemMode, GtMaterialGroup, GtPackageData, GtPackageStatus, GtRoleKind,
+} from '../../../domain/goithau/types'
 import { listAuditLog } from '../../../lib/goithauApi/audit'
-import { MISSING, formatAreaM2, formatDateTimeVN, formatPercent } from '../../../lib/format'
+import { MISSING, formatAreaM2, formatDateTimeVN, formatHours, formatPercent } from '../../../lib/format'
 import { useGtPackage } from '../package/usePackageData'
 
 /** What each configuration table is called on screen. */
@@ -23,6 +28,15 @@ const GT_TABLE_LABEL: Record<string, string> = {
   gt_steps: 'Bước',
   gt_drawings: 'Bản vẽ',
   gt_zones: 'Zone',
+  // 4.1.0 (contract-p23 §5.8): configuration, and receipts and issues (hard-deleted, so audited, CR3-5).
+  gt_roles: 'Vai trò',
+  gt_plans: 'Kế hoạch',
+  gt_plan_zones: 'Zone kế hoạch',
+  gt_plan_zone_members: 'Zone trong zone kế hoạch',
+  gt_materials: 'Vật tư',
+  gt_paint_systems: 'Hệ sơn',
+  gt_receipts: 'Phiếu nhận',
+  gt_issues: 'Phiếu xuất',
 }
 
 const OP_LABEL: Record<GtAuditRow['op'], string> = { INSERT: 'Thêm', UPDATE: 'Sửa', DELETE: 'Xoá' }
@@ -36,20 +50,45 @@ type Lookup = { data: GtPackageData; accounts: Map<string, string> }
 const str = (v: unknown): string => (v === null || v === undefined || v === '' ? MISSING : String(v))
 const num = (v: unknown, f: (n: number) => string): string => (v === null || v === undefined ? MISSING : f(Number(v)))
 const yesNo = (v: unknown): string => (v === null || v === undefined ? MISSING : v ? 'Có' : 'Không')
+const day = (v: unknown): string => formatDay((v as string | null) ?? null)
+/** A two-decimal figure whose unit the label carries (%, µm, giờ). */
+const dec2 = (v: unknown): string => num(v, formatAreaM2)
+const qty = (v: unknown): string => num(v, formatGtQty)
+/** A contractor is «đang hợp tác» (4.0.0 wording); a role or a material is «Đang dùng» / «Ngưng dùng». */
+const isContractor = (table: string) => table === 'gt_contractors'
 
 /**
- * The fields a reader is shown, in this order, with how each value reads.
- * Ids become names where the package still has them; keys not listed here
- * (stamps, ids, image paths and sizes) are not shown.
+ * The fields a reader is shown, in this order, with how each value reads;
+ * `on` limits a field to the tables it reads right for. Ids become names
+ * where the package still has them; keys not listed here (stamps, ids the
+ * package cannot name -- materials --, image paths and sizes) are not shown.
  */
-const FIELDS: Array<{ keys: string[]; label: string; value: (v: unknown, l: Lookup) => string }> = [
+const FIELDS: Array<{
+  keys: string[]
+  label: string
+  value: (v: unknown, l: Lookup) => string
+  on?: (table: string) => boolean
+}> = [
   { keys: ['name'], label: 'tên', value: str },
   { keys: ['code'], label: 'mã', value: str },
   { keys: ['status'], label: 'trạng thái', value: (v) => PACKAGE_STATUS_LABEL[v as GtPackageStatus] ?? str(v) },
   { keys: ['mode'], label: 'loại', value: (v) => ITEM_MODE_LABEL[v as GtItemMode] ?? MISSING },
   { keys: ['drawing_id'], label: 'bản vẽ', value: (v, l) => l.data.drawings.find((d) => d.id === v)?.name ?? MISSING },
-  { keys: ['item_id'], label: 'hạng mục', value: (v, l) => l.data.items.find((i) => i.id === v)?.name ?? MISSING },
+  {
+    keys: ['item_id'],
+    label: 'hạng mục',
+    value: (v, l) => l.data.items.find((i) => i.id === v)?.name ?? MISSING,
+    on: (t) => t !== 'gt_issues',
+  },
+  {
+    keys: ['item_id'],
+    label: 'hạng mục',
+    // An issue without a leaf is the package's (GT-STK-2).
+    value: (v, l) => (v === null || v === undefined ? COMMON_TARGET_LABEL : l.data.items.find((i) => i.id === v)?.name ?? MISSING),
+    on: (t) => t === 'gt_issues',
+  },
   { keys: ['parent_id'], label: 'hạng mục cha', value: (v, l) => l.data.items.find((i) => i.id === v)?.name ?? MISSING },
+  { keys: ['step_id'], label: 'bước', value: (v, l) => l.data.steps.find((s) => s.id === v)?.name ?? MISSING },
   { keys: ['weight'], label: 'tỉ trọng', value: (v) => num(v, formatPercent) },
   { keys: ['seq'], label: 'thứ tự', value: str },
   { keys: ['color'], label: 'màu', value: str },
@@ -63,19 +102,43 @@ const FIELDS: Array<{ keys: string[]; label: string; value: (v: unknown, l: Look
     value: (v, l) => (v === l.data.pkg.projectId ? `${l.data.pkg.projectName} (${l.data.pkg.projectCode})` : MISSING),
   },
   { keys: ['contractor_id'], label: 'nhà thầu', value: (v, l) => (v === l.data.pkg.contractorId ? l.data.pkg.contractorName : MISSING) },
-  { keys: ['start_date'], label: 'ngày bắt đầu', value: (v) => formatDay((v as string | null) ?? null) },
-  { keys: ['end_date'], label: 'ngày kết thúc', value: (v) => formatDay((v as string | null) ?? null) },
+  { keys: ['start_date'], label: 'ngày bắt đầu', value: day },
+  { keys: ['end_date'], label: 'ngày kết thúc', value: day },
+  // 4.1.0 (contract-p23 §1): plans, receipts and issues, package settings, paint systems.
+  { keys: ['planned_area_m2'], label: 'diện tích kế hoạch', value: (v) => (v === null || v === undefined ? 'Còn lại' : dec2(v)) },
+  { keys: ['work_date'], label: 'ngày', value: day },
+  { keys: ['qty'], label: 'số lượng', value: qty },
+  { keys: ['slip_no'], label: 'số phiếu', value: str },
+  { keys: ['hours_per_shift'], label: 'số giờ mỗi ca', value: (v) => num(v, formatHours) },
+  { keys: ['warn_pct'], label: 'ngưỡng cảnh báo vật tư (%)', value: dec2 },
+  { keys: ['ndft_um'], label: 'NDFT (µm)', value: dec2 },
+  { keys: ['vs_pct'], label: 'VS (%)', value: dec2 },
+  { keys: ['lf_pct'], label: 'LF (%)', value: dec2 },
+  { keys: ['coef_pct'], label: 'hệ số (%)', value: dec2 },
+  // A paint system without its own norm takes the package's.
+  { keys: ['thinner_norm_pct'], label: 'định mức thinner (%)', value: (v) => (v === null || v === undefined ? 'Theo gói' : dec2(v)) },
   { keys: ['edit_window_days'], label: 'số ngày được sửa', value: str },
   { keys: ['note'], label: 'ghi chú', value: str },
-  { keys: ['active'], label: 'đang hợp tác', value: yesNo },
+  { keys: ['active'], label: 'đang hợp tác', value: yesNo, on: isContractor },
+  {
+    keys: ['active'],
+    label: 'trạng thái',
+    value: (v) => (v === null || v === undefined ? MISSING : ACTIVE_LABEL(Boolean(v))),
+    on: (t) => !isContractor(t),
+  },
+  { keys: ['kind'], label: 'loại vai trò', value: (v) => ROLE_KIND_LABEL[v as GtRoleKind] ?? MISSING },
+  { keys: ['unit'], label: 'đơn vị tính', value: str },
+  { keys: ['grp'], label: 'nhóm', value: (v) => MATERIAL_GROUP_LABEL[v as GtMaterialGroup] ?? MISSING },
+  { keys: ['plan_qty'], label: 'kế hoạch', value: qty },
   { keys: ['drawing_name'], label: 'tệp bản vẽ', value: str },
   { keys: ['drawing_page'], label: 'trang', value: str },
 ]
 
 /** «tên: A → B» per shown field that differs; one '~' value hides its change. */
-function changesOf(before: Row, after: Row, l: Lookup): string[] {
+function changesOf(table: string, before: Row, after: Row, l: Lookup): string[] {
   const out: string[] = []
   for (const f of FIELDS) {
+    if (f.on !== undefined && !f.on(table)) continue
     const differs = f.keys.some((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null))
     if (!differs || f.keys.some((k) => isTemp(before[k]) || isTemp(after[k]))) continue
     if (f.keys.length > 1) out.push(`${f.label}: ${f.value(null, l)}`)
@@ -121,7 +184,7 @@ function linesOf(rows: GtAuditRow[], l: Lookup): Line[] {
         parked.delete(r.rowId)
       }
     }
-    const changes = r.op === 'UPDATE' ? changesOf(before, after, l) : []
+    const changes = r.op === 'UPDATE' ? changesOf(r.tableName, before, after, l) : []
     if (r.op === 'UPDATE' && changes.length === 0) continue
     out.push({ row: r, subject: subjectOf(r, before, after, l), changes })
   }
@@ -144,24 +207,26 @@ function WhenShown({ onShown }: { onShown: (shown: boolean) => void }) {
  * «Nhật ký cấu hình» (GT-AUD, CR-13), the admin's: every configuration change
  * of the package -- who, when, what, and the fields that changed. Closed by
  * default and read on its first opening, then again when the package is read
- * again while it is open (or at the next opening after that).
+ * again or `version` moves (a write of a card whose rows are not in the
+ * package read: roles) while it is open, or at the next opening after that.
  */
-export function AuditLogCard({ accounts }: { accounts: GtContractorAccount[] }) {
+export function AuditLogCard({ accounts, version = 0 }: { accounts: GtContractorAccount[]; version?: number }) {
   const { data } = useGtPackage()
   const [open, setOpen] = useState(false)
   const [log, setLog] = useState<{ rows: GtAuditRow[] | null; error: string | null }>({ rows: null, error: null })
-  // The package read the log was last asked for: a new one (after a reload) asks again.
-  const readFor = useRef<typeof data | null>(null)
+  // The package read and version the log was last asked for: a new one (after a write) asks again.
+  const readFor = useRef<{ data: typeof data; version: number } | null>(null)
 
   useEffect(() => {
-    if (!open || readFor.current === data) return
-    readFor.current = data
+    if (!open || (readFor.current?.data === data && readFor.current.version === version)) return
+    const asked = { data, version }
+    readFor.current = asked
     // Kept when the card closes meanwhile; dropped once a newer read was asked for.
     listAuditLog(data.pkg.id).then(
-      (rows) => { if (readFor.current === data) setLog({ rows, error: null }) },
-      (e: unknown) => { if (readFor.current === data) setLog((l) => ({ rows: l.rows, error: (e as Error).message })) },
+      (rows) => { if (readFor.current === asked) setLog({ rows, error: null }) },
+      (e: unknown) => { if (readFor.current === asked) setLog((l) => ({ rows: l.rows, error: (e as Error).message })) },
     )
-  }, [open, data])
+  }, [open, data, version])
 
   const lines = useMemo(() => linesOf(log.rows ?? [], {
     data,

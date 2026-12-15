@@ -23,6 +23,9 @@ export const CATEGORY_TONE = {
   gtContractorStatus: { 'Đang hợp tác': 'ok', 'Ngưng hợp tác': 'off' },
   gtUndone: { 'Đã hoàn tác': 'warn' },
   gtAuditOp: { Thêm: 'ok', Sửa: 'info', Xoá: 'danger' },
+  // Gói thầu 4.1.0 (contract-p23 §6): a manpower role's kind, a configuration row in use or not.
+  gtRoleKind: { 'Trực tiếp': 'accent', 'Gián tiếp': 'info' },
+  gtActive: { 'Đang dùng': 'ok', 'Ngưng dùng': 'off' },
 } as const satisfies Record<string, Record<string, StatusTone>>
 
 export type Category = keyof typeof CATEGORY_TONE

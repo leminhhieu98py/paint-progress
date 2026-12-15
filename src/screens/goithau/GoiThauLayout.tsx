@@ -1,5 +1,5 @@
-import { ArrowLeftOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons'
-import { Button, ConfigProvider, Layout, Menu, Spin, Tooltip } from 'antd'
+import { ArrowLeftOutlined, EllipsisOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons'
+import { Button, ConfigProvider, Drawer, Layout, Menu, Spin, Tooltip } from 'antd'
 import { Suspense, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth, type Role } from '../../auth/AuthProvider'
@@ -13,7 +13,7 @@ import { FieldAccountTrigger } from '../gs/FieldAccountTrigger'
 import { FIELD_SAFE_AREA_BOTTOM, FIELD_TAB_BAR_SPACE, useFieldPhone } from '../gs/fieldSections'
 import { GtShellContext } from './gtShell'
 import {
-  GT_HREF, GT_TABS, gtBackLink, gtPackageIdOf, gtPhoneTabs, gtSectionOf, gtSectionsFor, gtSinglePackage, gtTabOf,
+  GT_HREF, gtBackLink, gtMoreTabs, gtPackageIdOf, gtPhoneTabs, gtSectionOf, gtSectionsFor, gtSinglePackage, gtTabOf,
   type GtSection,
 } from './gtSections'
 
@@ -110,7 +110,7 @@ export function GoiThauLayout() {
               </Suspense>
             </GtShellContext.Provider>
           </Layout.Content>
-          {tabBar && <GtTabBar packageId={packageId as string} pathname={pathname} />}
+          {tabBar && <GtTabBar role={role} packageId={packageId as string} pathname={pathname} />}
         </Layout>
       </TypeScaleProvider>
     </ConfigProvider>
@@ -280,11 +280,29 @@ function tabStyle(active: boolean): CSSProperties {
     justifyContent: 'center',
     gap: 2,
     padding: 0,
+    // The "Thêm" item is a button: no frame of its own, as VatTuLayout's.
+    background: 'none',
+    border: 0,
+    cursor: 'pointer',
     textDecoration: 'none',
     whiteSpace: 'nowrap',
     ...type.caption,
     color: active ? palette.accent : palette.textSecondary,
     borderTop: `2px solid ${active ? palette.accent : 'transparent'}`,
+  }
+}
+
+/** One link of the "Thêm" sheet: a 48 px row, the open tab in the accent. */
+function sheetLinkStyle(active: boolean): CSSProperties {
+  return {
+    display: 'flex',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 48,
+    paddingInline: space.xl,
+    ...(active ? fieldType.bodyStrong : fieldType.body),
+    color: active ? palette.accent : palette.text,
+    textDecoration: 'none',
   }
 }
 
@@ -329,45 +347,97 @@ function GtTopBar({ title, back }: { title: string; back: BackLink }) {
 }
 
 /**
- * The phone's bottom bar of a package's tabs (GT-NAV-4). P1 has four, so no
- * "Thêm"; gtPhoneTabs adds one when a later release brings more.
+ * The phone's bottom bar of a package's tabs (GT-NAV-5, R3-PHONE): the
+ * role's four, then "Thêm" opening a bottom sheet of the other five -- the
+ * VatTuLayout pattern. "Thêm" reads as the open page while one of those is.
  */
-function GtTabBar({ packageId, pathname }: { packageId: string; pathname: string }) {
+function GtTabBar({ role, packageId, pathname }: { role: Role; packageId: string; pathname: string }) {
+  const [moreOpen, setMoreOpen] = useState(false)
   const open = gtTabOf(pathname)
+  const rest = gtMoreTabs(role)
+  const onRest = open !== undefined && rest.some((t) => t.key === open.key)
+  const tabHref = (path: string) => `${GT_HREF}/${packageId}/${path}`
+
   return (
-    <nav
-      aria-label="Điều hướng"
-      style={{
-        position: 'fixed',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 10,
-        display: 'flex',
-        height: FIELD_TAB_BAR_SPACE,
-        paddingBottom: `calc(${FIELD_SAFE_AREA_BOTTOM})`,
-        boxSizing: 'border-box',
-        background: palette.bgContainer,
-        borderTop: `1px solid ${palette.borderCard}`,
-      }}
-    >
-      {gtPhoneTabs(GT_TABS).map((t) => {
-        // P1 never has more than four tabs (gtPhoneTabs).
-        if (t === 'more') return null
-        const active = open?.key === t.key
-        const Icon = t.icon
-        return (
-          <Link
-            key={t.key}
-            to={`${GT_HREF}/${packageId}/${t.path}`}
-            aria-current={active ? 'page' : undefined}
-            style={tabStyle(active)}
-          >
-            <span aria-hidden style={{ fontSize: 20, lineHeight: 1 }}><Icon /></span>
-            <span style={{ ...ellipsis, maxWidth: '100%' }}>{t.label}</span>
-          </Link>
-        )
-      })}
-    </nav>
+    <>
+      <nav
+        aria-label="Điều hướng"
+        style={{
+          position: 'fixed',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 10,
+          display: 'flex',
+          height: FIELD_TAB_BAR_SPACE,
+          paddingBottom: `calc(${FIELD_SAFE_AREA_BOTTOM})`,
+          boxSizing: 'border-box',
+          background: palette.bgContainer,
+          borderTop: `1px solid ${palette.borderCard}`,
+        }}
+      >
+        {gtPhoneTabs(role).map((t) => {
+          if (t === 'more') {
+            return (
+              <button
+                key="more"
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={moreOpen}
+                aria-current={onRest ? 'page' : undefined}
+                onClick={() => setMoreOpen(true)}
+                style={tabStyle(onRest)}
+              >
+                <EllipsisOutlined aria-hidden style={{ fontSize: 20 }} />
+                Thêm
+              </button>
+            )
+          }
+          const active = open?.key === t.key
+          const Icon = t.icon
+          return (
+            <Link key={t.key} to={tabHref(t.path)} aria-current={active ? 'page' : undefined} style={tabStyle(active)}>
+              <span aria-hidden style={{ fontSize: 20, lineHeight: 1 }}><Icon /></span>
+              <span style={{ ...ellipsis, maxWidth: '100%' }}>{t.label}</span>
+            </Link>
+          )
+        })}
+      </nav>
+
+      <Drawer
+        title="Thêm"
+        placement="bottom"
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        height="auto"
+        destroyOnHidden
+        styles={{
+          content: { maxHeight: '80vh', display: 'flex', flexDirection: 'column' },
+          body: {
+            flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: `${space.sm}px 0`,
+            paddingBottom: `calc(${space.lg}px + env(safe-area-inset-bottom, 0px))`,
+          },
+        }}
+      >
+        <nav aria-label="Các mục khác" style={{ display: 'flex', flexDirection: 'column' }}>
+          {rest.map((t) => {
+            const Icon = t.icon
+            const active = open?.key === t.key
+            return (
+              <Link
+                key={t.key}
+                to={tabHref(t.path)}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setMoreOpen(false)}
+                style={sheetLinkStyle(active)}
+              >
+                <span aria-hidden style={{ fontSize: 18, lineHeight: 1 }}><Icon /></span>
+                {t.label}
+              </Link>
+            )
+          })}
+        </nav>
+      </Drawer>
+    </>
   )
 }
