@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { Link } from 'react-router-dom'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
-import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps } from '../../../components/searchSelect'
 import { useTypeScale } from '../../../components/typeScale'
@@ -361,16 +360,28 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
       {phone && saveError !== null && (
         <span role="alert" style={{ ...type.caption, color: palette.error, flex: '1 1 100%', minWidth: 0 }}>{saveError}</span>
       )}
-      {/* A zero basis: the totals wrap inside what the buttons leave, never pushing them to a row of their own. */}
-      <span data-testid="mp-total" style={{ ...type.bodyStrong, flex: '1 1 0px', minWidth: 0 }}>
+      {/* A phone: the totals on one row, the two buttons side by side on the next, so nothing moves on a change. */}
+      <span data-testid="mp-total" style={{ ...type.bodyStrong, flex: phone ? '1 1 100%' : '1 1 auto', minWidth: 0 }}>
         {totalLine(totals.indirectPeople + totals.directPeople, totals.totalHours)}
       </span>
-      <div data-testid="mp-save-actions" style={{ display: 'flex', flexWrap: 'nowrap', gap: space.sm, flex: '0 0 auto' }}>
-        {dirty && (phone
-          // A phone has room for one text button beside the totals: the discard is an icon (ACT-01).
-          ? <IconAction verb="discard" label="Huỷ thay đổi" disabled={saving} onClick={discard} />
-          : <Button disabled={saving} onClick={discard}>Huỷ thay đổi</Button>)}
-        <Button type="primary" loading={saving} disabled={!dirty} onClick={() => void save()}>Lưu</Button>
+      <div
+        data-testid="mp-save-actions"
+        style={{ display: 'flex', flexWrap: 'nowrap', gap: space.sm, flex: phone ? '1 1 100%' : '0 0 auto' }}
+      >
+        {(phone || dirty) && (
+          <Button disabled={saving || !dirty} onClick={discard} style={phone ? { flex: '1 1 0px' } : undefined}>
+            Huỷ thay đổi
+          </Button>
+        )}
+        <Button
+          type="primary"
+          loading={saving}
+          disabled={!dirty}
+          onClick={() => void save()}
+          style={phone ? { flex: '1 1 0px' } : undefined}
+        >
+          Lưu
+        </Button>
       </div>
     </div>
   )
