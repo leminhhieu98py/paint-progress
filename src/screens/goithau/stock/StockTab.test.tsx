@@ -173,14 +173,14 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       expect(cellsOf(rowWith('Tổng hợp', 'Interzinc 52E, Grey')).slice(3, 6)).toEqual(['59', '-', '59'])
     })
 
-    it('fits the admin\'s twelve columns in a 1280 px card: no sideways scroll, narrow figures, a capped name', async () => {
+    it('fits the admin\'s twelve columns in a 1280 px card, narrow figures, a capped name; narrower scrolls', async () => {
       role.value = 'admin'
       renderTab()
       await waitFor(() => expect(rowsOf('Tổng hợp').length).toBeGreaterThan(0))
       const card = cardOf('Tổng hợp') as HTMLElement
+      // The card's width, at least: it scrolls sideways only below what its columns need (a tablet), never clips.
       const table = card.querySelector('.ant-table-content table') as HTMLElement
-      expect(table.style.width).not.toBe('max-content')
-      expect(card.querySelector('.ant-table-content')).not.toHaveStyle({ overflowX: 'auto' })
+      expect([table.style.width, table.style.minWidth]).toEqual(['auto', '100%'])
       const widths = [...card.querySelectorAll('colgroup col')].map((c) => (c as HTMLElement).style.width)
       expect(widths).toEqual(['', '64px', '96px', '104px', '104px', '104px', '96px', '84px', '96px', '96px', '104px', '150px'])
       const fixed = widths.slice(1).reduce((sum, w) => sum + Number.parseInt(w, 10), 0)

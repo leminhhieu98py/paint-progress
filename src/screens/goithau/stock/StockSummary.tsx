@@ -57,8 +57,9 @@ export function StockSummary({ materials, rows, plans, split }: {
 
   // Fixed widths for every figure, so the admin's twelve columns fit a 1280 px
   // card without scrolling: headers wrap, the name takes what is left (two
-  // lines, the full text in its tooltip). Phones scroll sideways with headers
-  // on one line, so no width there (MOB-01).
+  // lines, the full text in its tooltip); a narrower card (a tablet) scrolls
+  // rather than clips. Phones scroll sideways with headers on one line, so no
+  // width there (MOB-01).
   const colW = (px: number) => (phone ? undefined : px)
   const planColumn = (title: string, key: keyof GtMaterialPlan) => ({
     title,
@@ -137,7 +138,7 @@ export function StockSummary({ materials, rows, plans, split }: {
               dataSource={shown}
               columns={columns}
               pagination={pagination}
-              scroll={phone ? { x: 'max-content' } : undefined}
+              scroll={phone ? { x: 'max-content' } : { x: true }}
               locale={{ emptyText: <EmptyState title="Không có vật tư phù hợp bộ lọc" /> }}
             />
           )}
