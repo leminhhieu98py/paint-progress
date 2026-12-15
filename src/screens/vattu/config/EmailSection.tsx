@@ -1,6 +1,7 @@
 import { Alert, App, Button, Input, Switch, Table } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { IconAction } from '../../../components/IconAction'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { listAlertRecipients, saveSettings, setAlertRecipients } from '../../../lib/vattuApi'
 import { palette, space } from '../../../theme'
 import { DigestStatus } from './DigestStatus'
@@ -110,7 +111,7 @@ export function EmailSection({ digestEnabled, onSettingsChanged }: {
         loading={emails === null}
         dataSource={(emails ?? []).map((email) => ({ email }))}
         pagination={false}
-        locale={{ emptyText: 'Chưa có email nào' }}
+        locale={{ emptyText: loadingEmpty(emails === null, 'Chưa có email nào') }}
         columns={[
           { title: 'Email', dataIndex: 'email' },
           {

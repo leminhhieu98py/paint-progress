@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { FilterBar } from '../../../components/FilterBar'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { addDays, vtToday } from '../../../domain/vattu/dates'
 import { MISSING } from '../../../domain/vattu/format'
@@ -127,7 +128,7 @@ export function AuditLogSection({ people, names }: {
             dataSource={rows ?? []}
             pagination={pagination}
             scroll={{ x: 'max-content' }}
-            locale={{ emptyText: 'Không có thay đổi nào' }}
+            locale={{ emptyText: loadingEmpty(rows === null, 'Không có thay đổi nào') }}
             columns={[
               { title: 'Thời gian', dataIndex: 'at', align: 'center', render: (v: string) => formatStamp(v) },
               { title: 'Bảng', dataIndex: 'tableName', render: (v: string) => TABLE_LABEL.get(v) ?? v },

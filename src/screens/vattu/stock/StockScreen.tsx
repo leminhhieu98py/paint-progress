@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { EmptyState } from '../../../components/EmptyState'
 import { searchSelectProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { APP_BASE_PATH } from '../../../config'
@@ -295,7 +296,7 @@ export function StockScreen() {
             expandedRowRender: (r) => <StockDetail row={r} />,
             rowExpandable: (r) => r.warehouses.length > 0,
           }}
-          locale={{ emptyText: <EmptyState title="Không có vật tư nào" /> }}
+          locale={{ emptyText: loadingEmpty(loading && loadError === null, <EmptyState title="Không có vật tư nào" />) }}
         />
       )}
       {view === 'project' && (
@@ -306,7 +307,7 @@ export function StockScreen() {
           columns={projectColumns}
           pagination={pagination}
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyState title="Không có số liệu dự án" /> }}
+          locale={{ emptyText: loadingEmpty(loading && loadError === null, <EmptyState title="Không có số liệu dự án" />) }}
         />
       )}
       {view === 'lookup' && <StockLookup rows={query.trim() === '' ? [] : rows} search={search} onSearch={setSearch} />}

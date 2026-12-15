@@ -9,6 +9,7 @@ import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { APP_BASE_PATH } from '../../../config'
@@ -309,7 +310,7 @@ export function IssuesScreen() {
           pagination={pagination}
           scroll={{ x: 'max-content' }}
           locale={{
-            emptyText: <EmptyState title={rows.length === 0 ? 'Chưa có phiếu cấp phát' : 'Không có dòng phù hợp'} />,
+            emptyText: loadingEmpty(loading || masters.loading, <EmptyState title={rows.length === 0 ? 'Chưa có phiếu cấp phát' : 'Không có dòng phù hợp'} />),
           }}
         />
       </SectionCard>

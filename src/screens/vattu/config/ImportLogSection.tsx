@@ -1,6 +1,7 @@
 import { Alert, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { StatusPill } from '../../../components/StatusPill'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { IMPORT_KIND_LABEL, MISSING } from '../../../domain/vattu/format'
 import type { ImportLogEntry } from '../../../domain/vattu/types'
@@ -60,7 +61,7 @@ export function ImportLogSection({ version }: { version: number }) {
         dataSource={rows ?? []}
         pagination={pagination}
         scroll={{ x: 'max-content' }}
-        locale={{ emptyText: 'Chưa có lần import nào' }}
+        locale={{ emptyText: loadingEmpty(rows === null, 'Chưa có lần import nào') }}
         columns={[
           { title: 'Thời gian', dataIndex: 'createdAt', align: 'center', render: (v: string) => formatStamp(v) },
           {

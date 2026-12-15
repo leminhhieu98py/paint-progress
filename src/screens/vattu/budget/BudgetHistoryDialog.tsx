@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
 import { modalProps } from '../../../components/modalChrome'
 import { StatusPill } from '../../../components/StatusPill'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { formatQty, MISSING } from '../../../domain/vattu/format'
 import type { BudgetHistoryEntry } from '../../../domain/vattu/types'
@@ -58,7 +59,7 @@ export function BudgetHistoryDialog({ projectId, materialId, title, onClose }: {
         dataSource={entries ?? []}
         pagination={pagination}
         scroll={{ x: 'max-content' }}
-        locale={{ emptyText: <EmptyState title="Chưa có thay đổi" /> }}
+        locale={{ emptyText: loadingEmpty(entries === null && error === null, <EmptyState title="Chưa có thay đổi" />) }}
         columns={[
           { title: 'Thời gian', key: 'at', align: 'center', render: (_v, e) => formatDateTimeVN(e.createdAt) || MISSING },
           { title: 'Người thực hiện', key: 'by', render: (_v, e) => e.createdByName ?? MISSING },
