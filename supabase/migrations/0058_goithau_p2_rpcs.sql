@@ -66,7 +66,9 @@
 --   * gt_items_assert_parent also refuses a first child under a leaf with
 --     plans, plan zones, manpower or overtime, and now fires on UPDATE OF
 --     mode as well, refusing a mode change of a leaf with plan zones. A
---     4.0.0 client cannot have written any of those rows.
+--     4.0.0 client cannot have written any of those rows. Replacing the
+--     trigger (CREATE OR REPLACE TRIGGER) holds SHARE ROW EXCLUSIVE on
+--     gt_items until commit: reads are not blocked, item writes wait.
 -- Otherwise purely additive: new functions only; no table or policy
 -- changes.
 
@@ -971,9 +973,10 @@ $$;
 revoke all on function gt_items_assert_parent() from public, anon, authenticated;
 
 -- Same name, so the BEFORE triggers of gt_items keep their order
--- (assert_leaf_fields, assert_parent, set_level, stamp).
-drop trigger gt_items_assert_parent on gt_items;
-create trigger gt_items_assert_parent
+-- (assert_leaf_fields, assert_parent, set_level, stamp). CREATE OR REPLACE
+-- (Postgres >= 14) rather than drop + create: SHARE ROW EXCLUSIVE on
+-- gt_items, not ACCESS EXCLUSIVE, so reads go on during the deploy.
+create or replace trigger gt_items_assert_parent
   before insert or update of mode on gt_items
   for each row execute function gt_items_assert_parent();
 
