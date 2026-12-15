@@ -1,0 +1,145 @@
+import { App, DatePicker } from 'antd'
+import dayjs from 'dayjs'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ConsequenceModal } from '../../../components/ConsequenceModal'
+import { useTypeScale } from '../../../components/typeScale'
+import { gtToday, latestZoneUpdate, workDateError, workDateWindow } from '../../../domain/goithau/dates'
+import { GT_MSG } from '../../../domain/goithau/messages'
+import { zonesBelowStep } from '../../../domain/goithau/planZones'
+import type {
+  DayKey, GtItem, GtPackage, GtPlanZone, GtStep, GtZone, GtZoneEvent, GtZoneState,
+} from '../../../domain/goithau/types'
+import { setZoneSteps } from '../../../lib/goithauApi/progress'
+import { formatAreaM2 } from '../../../lib/format'
+import { palette, space } from '../../../theme'
+
+/** gt_set_zone_steps takes at most 500 zones a call (§2.5). */
+const MAX_ZONES = 500
+
+/**
+ * «Cập nhật cả zone kế hoạch lên lớp này» (GT-PLAN-5, R3-PZ), admin only: one
+ * gt_set_zone_steps call for the plan zone's live members still BELOW its
+ * step, so no zone is ever lowered; the ones at or past it are skipped and
+ * counted. The work date is the admin's (any day from the package start, not
+ * before the zones' latest update). Nothing below the step: an info, no
+ * dialog. The server's refusal is said inside the dialog, which stays open.
+ */
+export function SetActualModal({
+  open, planZone, item, steps, zones, states, zoneEvents, pkg, onClose, onDone,
+}: {
+  open: boolean
+  planZone: GtPlanZone
+  item: GtItem
+  /** The package's steps; the plan zone's is picked out. */
+  steps: GtStep[]
+  zones: GtZone[]
+  states: GtZoneState[]
+  zoneEvents: GtZoneEvent[]
+  pkg: GtPackage
+  onClose: () => void
+  /** After the write landed: the page reads the package again. */
+  onDone: () => void
+}) {
+  const { message } = App.useApp()
+  const type = useTypeScale()
+  const [today] = useState(gtToday)
+  const [day, setDay] = useState<DayKey>(today)
+  const [dateError, setDateError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
+
+  const itemSteps = useMemo(() => steps.filter((s) => s.itemId === item.id), [steps, item.id])
+  const stepName = itemSteps.find((s) => s.id === planZone.stepId)?.name ?? ''
+  const below = useMemo(() => zonesBelowStep(planZone, zones, states, itemSteps), [planZone, zones, states, itemSteps])
+  const none = below.zoneIds.length === 0
+  const tooMany = below.zoneIds.length > MAX_ZONES
+
+  // Nothing to raise: said once, and the dialog never shows.
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
+  const said = useRef(false)
+  useEffect(() => {
+    if (!open || !none || said.current) return
+    said.current = true
+    message.info(GT_MSG.planZoneAllReached)
+    closeRef.current()
+  }, [open, none, message])
+
+  const belowZones = useMemo(() => {
+    const ids = new Set(below.zoneIds)
+    return zones.filter((z) => ids.has(z.id))
+  }, [below, zones])
+  const { latest, latestLabel } = latestZoneUpdate(belowZones, states, zoneEvents, planZone.stepId)
+  const dateWindow = { isAdmin: true, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, latest }
+  const { min, max } = workDateWindow(dateWindow)
+
+  const submit = async () => {
+    if (busyRef.current || tooMany || none) return
+    const error = workDateError({ ...dateWindow, latestLabel, day })
+    if (error !== null) {
+      setDateError(error)
+      return
+    }
+    busyRef.current = true
+    setBusy(true)
+    setSaveError(null)
+    try {
+      const { changed } = await setZoneSteps({ zoneIds: below.zoneIds, stepId: planZone.stepId, workDate: day, note: '' })
+      message.success(`Đã cập nhật ${changed} zone`)
+      onDone()
+      onClose()
+    } catch (e) {
+      setSaveError((e as Error).message)
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  const consequences = [`${below.zoneIds.length} zone · ${formatAreaM2(below.areaM2)} m² lên ${stepName}`]
+  if (below.skipped > 0) consequences.push(`Bỏ qua ${below.skipped} zone đã đạt hoặc vượt ${stepName}`)
+
+  return (
+    <ConsequenceModal
+      open={open && !none}
+      tone="accent"
+      title="Cập nhật cả zone kế hoạch lên lớp này?"
+      description={(
+        <span style={{ display: 'flex', flexDirection: 'column', gap: space.sm }}>
+          <span>{`«${planZone.name}» · ${stepName}`}</span>
+          <DatePicker
+            aria-label="Ngày thi công"
+            placeholder="Ngày thi công"
+            format="DD/MM/YYYY"
+            allowClear={false}
+            inputReadOnly
+            style={{ width: '100%' }}
+            status={dateError !== null ? 'error' : undefined}
+            value={dayjs(day)}
+            disabledDate={(d) => {
+              const key = d.format('YYYY-MM-DD')
+              return key < min || key > max
+            }}
+            onChange={(d) => {
+              if (d) setDay(d.format('YYYY-MM-DD'))
+              setDateError(null)
+            }}
+          />
+          {dateError !== null && (
+            <span role="alert" style={{ ...type.caption, color: palette.error }}>{dateError}</span>
+          )}
+        </span>
+      )}
+      consequences={consequences}
+      okText="Cập nhật"
+      confirmLoading={busy}
+      // More than one call's worth is refused before any call, said where the server's refusal would be.
+      error={tooMany ? GT_MSG.zonesTooMany : saveError}
+      onOk={() => void submit()}
+      onCancel={() => !busyRef.current && onClose()}
+    />
+  )
+}
