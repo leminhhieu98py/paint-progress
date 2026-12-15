@@ -38,6 +38,10 @@ describe('gtMaterialImportSpec (GT-MAT-1)', () => {
     expect(spec.options).toBeUndefined()
   })
 
+  it('keeps no import log, so its preview claims none', () => {
+    expect(gtMaterialImportSpec('pk-rp').logged).toBe(false)
+  })
+
   it('brings its own template, never a Vật tư one', async () => {
     const own = { blob: new Blob(['t']), fileName: 'Mau_VatTu_GoiThau.xlsx' }
     api.buildTemplate.mockResolvedValue(own)

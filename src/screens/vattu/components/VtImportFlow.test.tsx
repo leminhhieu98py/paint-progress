@@ -327,4 +327,17 @@ describe('VtImportFlow — a template and a context of the caller\'s own (R3-SEA
     await userEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận import' }))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('log-2'))
   })
+  it('says the import is logged unless the spec keeps no import log', async () => {
+    renderFlow(specOf())
+    await pick()
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Lần import được ghi vào lịch sử import.')
+  })
+
+  it('does not claim an import log for a spec that keeps none', async () => {
+    renderFlow(specOf({ logged: false }))
+    await pick()
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Xem trước Danh mục')
+    expect(dialog).not.toHaveTextContent('lịch sử import')
+  })
 })
