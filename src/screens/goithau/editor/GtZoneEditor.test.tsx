@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DAILY_RP, RP_ZONES } from '../../../domain/goithau/__fixtures__/dailyRp'
+import { DAILY_RP, RP_PLANS, RP_PLAN_ZONES, RP_ZONES } from '../../../domain/goithau/__fixtures__/dailyRp'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { GtEditorZone, GtItem, GtPackageData, GtZone } from '../../../domain/goithau/types'
+import type { ZoneLabel } from '../../../domain/plan'
 import { formatAreaM2 } from '../../../lib/format'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption, optionTitles } from '../../../test/select'
@@ -17,6 +18,16 @@ import { GtZoneEditor } from './GtZoneEditor'
 const saveZones = vi.hoisted(() => vi.fn())
 vi.mock('../../../lib/goithauApi/zones', () => ({
   saveZones: (drawingId: string, zones: unknown) => saveZones(drawingId, zones),
+}))
+const plansApi = vi.hoisted(() => ({ loadPlanSlice: vi.fn(), savePlanZone: vi.fn(), deletePlanZone: vi.fn() }))
+vi.mock('../../../lib/goithauApi/plans', () => ({
+  loadPlanSlice: (packageId: string) => plansApi.loadPlanSlice(packageId),
+  savePlanZone: (input: unknown) => plansApi.savePlanZone(input),
+  deletePlanZone: (id: string) => plansApi.deletePlanZone(id),
+}))
+const setZoneSteps = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/goithauApi/progress', () => ({
+  setZoneSteps: (input: unknown) => setZoneSteps(input),
 }))
 const detectBaysFromImage = vi.hoisted(() => vi.fn())
 vi.mock('../../../canvas/rgbFromImage', () => ({
@@ -33,6 +44,9 @@ interface CanvasProps {
   selectedCodes: string[]
   cellColors?: Record<string, string>
   hatchedCodes?: string[]
+  cellOpacities?: Record<string, number>
+  outlineColors?: Record<string, string>
+  zoneLabels?: ZoneLabel[]
   panZoom?: boolean
   onCellClick?: (code: string, additive: boolean) => void
   onCellDraw?: (rect: Rect) => void
@@ -79,14 +93,23 @@ const WITH_FREE: GtPackageData = {
 /** Nothing recorded on any zone: the drawing may be detected again. */
 const NO_PROGRESS: GtPackageData = { ...DAILY_RP, zoneEvents: [] }
 
-function renderEditor(data: GtPackageData = DAILY_RP, urls: Record<string, string> = { 'dr-1': 'https://img/dr-1' }) {
+/** The query string the editor keeps its mode in. */
+function Search() {
+  return <div data-testid="search">{useLocation().search}</div>
+}
+
+function renderEditor(
+  data: GtPackageData = DAILY_RP,
+  urls: Record<string, string> = { 'dr-1': 'https://img/dr-1' },
+  path = '/goi-thau/pk-rp/cau-hinh/ban-ve/dr-1',
+) {
   const value = { data, urls, ...derivePackage(data), reload }
   return renderApp(
-    <MemoryRouter initialEntries={['/goi-thau/pk-rp/cau-hinh/ban-ve/dr-1']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
           path="/goi-thau/:packageId/cau-hinh/ban-ve/:drawingId"
-          element={<GtPackageContext.Provider value={value}><GtZoneEditor /></GtPackageContext.Provider>}
+          element={<GtPackageContext.Provider value={value}><GtZoneEditor /><Search /></GtPackageContext.Provider>}
         />
       </Routes>
     </MemoryRouter>,
@@ -581,5 +604,147 @@ describe('GtZoneEditor (contract §6.6, GT-DRW-1..6, R-MERGE)', () => {
     expect(screen.getByRole('button', { name: 'Thoát hiệu chỉnh zone' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'quét hàng trên' }))
     expect(screen.getByTestId('selection')).toHaveTextContent('S1,S2,S3,S4')
+  })
+})
+
+describe('GtZoneEditor «Kế hoạch» mode (GT-PLAN-3, CR3-21)', () => {
+  const PLAN_PATH = '/goi-thau/pk-rp/cau-hinh/ban-ve/dr-1?che-do=ke-hoach'
+  const mode = (label: 'Phân zone' | 'Kế hoạch') => screen.getByRole('radio', { name: label })
+  /** antd's Segmented takes the click on its label; the radio itself is hidden. */
+  const switchTo = (label: 'Phân zone' | 'Kế hoạch') => userEvent.click(mode(label).closest('label') as HTMLElement)
+  const panel = () => within(screen.getByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' }).closest('section') as HTMLElement)
+
+  beforeEach(() => {
+    plansApi.loadPlanSlice.mockReset().mockResolvedValue({ plans: RP_PLANS, planZones: RP_PLAN_ZONES })
+    plansApi.savePlanZone.mockReset().mockResolvedValue('pz-new')
+    plansApi.deletePlanZone.mockReset().mockResolvedValue(undefined)
+    setZoneSteps.mockReset().mockResolvedValue({ changed: 2, skipped: 0 })
+  })
+
+  it('opens in Kế hoạch from ?che-do=ke-hoach: the item\'s zones by step, the others dimmed, plan zones outlined', async () => {
+    renderEditor(DAILY_RP, undefined, PLAN_PATH)
+    expect(await screen.findByRole('heading', { name: 'Zone kế hoạch' })).toBeInTheDocument()
+    expect(mode('Kế hoạch')).toBeChecked()
+    await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' })
+    expect(plansApi.loadPlanSlice).toHaveBeenCalledWith('pk-rp')
+    const p = canvas.props!
+    expect(p.cellColors).toEqual({ S1: '#722ed1', S2: '#52c41a', S3: '#fadb14', T1: '#bfbfbf' })
+    expect(p.cellOpacities).toEqual({ T1: 0.25, T2: 0.25, F1: 0.25, U1: 0.25 })
+    expect(p.outlineColors).toEqual({ S2: '#eb2f96', S3: '#eb2f96', S4: '#eb2f96' })
+    expect(p.zoneLabels?.map((l) => l.name)).toEqual(['Khu A'])
+    // The zones leaves on this drawing; Floor CD is a percent item.
+    expect(await optionTitles('Hạng mục')).toEqual(['1.1.1 Structure', '1.1.2 Truss Row'])
+    // The panel: the item's plan zones, compact, with the admin's actions.
+    expect(panel().getByText('Khu A')).toBeInTheDocument()
+    expect(panel().queryByText('Bản vẽ')).toBeNull()
+    expect(panel().getByRole('button', { name: 'Sửa zone kế hoạch' })).toBeInTheDocument()
+    expect(panel().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' })).toBeInTheDocument()
+    // No mesh tool in this mode.
+    expect(screen.queryByRole('button', { name: 'Lưu zone' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Hiệu chỉnh zone' })).toBeNull()
+    expect(p.onCellDraw).toBeUndefined()
+  })
+
+  it('switches modes through the URL, and refuses Kế hoạch while zone changes are unsaved', async () => {
+    renderEditor()
+    await screen.findByRole('heading', { name: 'Phân zone' })
+    expect(plansApi.loadPlanSlice).not.toHaveBeenCalled()
+    await switchTo('Kế hoạch')
+    expect(await screen.findByRole('heading', { name: 'Zone kế hoạch' })).toBeInTheDocument()
+    expect(screen.getByTestId('search')).toHaveTextContent('?che-do=ke-hoach')
+    await switchTo('Phân zone')
+    expect(await screen.findByRole('heading', { name: 'Phân zone' })).toBeInTheDocument()
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/)
+
+    // An edit not saved yet: U1 deleted on the drawing.
+    await arm()
+    await pick('U1')
+    press('Delete')
+    expect(codes()).not.toContain('U1')
+    await switchTo('Kế hoạch')
+    expect(await screen.findByText('Lưu zone trước khi chuyển sang Kế hoạch')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Phân zone' })).toBeInTheDocument()
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/)
+
+    // Saved, it may go.
+    await save()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu zone' })).toBeEnabled())
+    await switchTo('Kế hoạch')
+    expect(await screen.findByRole('heading', { name: 'Zone kế hoạch' })).toBeInTheDocument()
+  })
+
+  it('selects only zones of the chosen item, then saves them as a plan zone', async () => {
+    renderEditor(DAILY_RP, undefined, PLAN_PATH)
+    await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' })
+    const merge = () => screen.getByRole('button', { name: 'Gộp thành zone kế hoạch' })
+    expect(merge()).toBeDisabled()
+    await pick('T1')
+    expect(await screen.findByText('Chỉ chọn zone của hạng mục đang chọn')).toBeInTheDocument()
+    await pick('U1')
+    await pick('S3')
+    await pick('S4')
+    expect(screen.getByTestId('selection')).toHaveTextContent('S3,S4')
+    await pick('S4')
+    await pick('S4')
+    expect(screen.getByTestId('selection')).toHaveTextContent('S3,S4')
+
+    const reads = plansApi.loadPlanSlice.mock.calls.length
+    await userEvent.click(merge())
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('2 zone · 200,00 m²')).toBeInTheDocument()
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Tên zone kế hoạch' }), 'Khu B')
+    await chooseOption('Bước', 'Lớp 4')
+    for (const [placeholder, day] of [['Từ ngày', '17/12/2026'], ['Đến ngày', '24/12/2026']]) {
+      await userEvent.type(dialog.getByPlaceholderText(placeholder), day)
+      await userEvent.keyboard('{Enter}')
+    }
+    await userEvent.click(dialog.getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(plansApi.savePlanZone).toHaveBeenCalledWith(expect.objectContaining({
+      id: null, drawingId: 'dr-1', stepId: 'st-s4', name: 'Khu B', zoneIds: ['z-s3', 'z-s4'],
+      startDate: '2026-12-17', endDate: '2026-12-24',
+    })))
+    // Khu A wears the first free colour: a new one starts on the next.
+    expect(plansApi.savePlanZone.mock.calls[0][0]).toMatchObject({ color: '#13c2c2' })
+    // The plan zones read again once.
+    await waitFor(() => expect(plansApi.loadPlanSlice).toHaveBeenCalledTimes(reads + 1))
+    expect(screen.getByTestId('selection')).toHaveTextContent(/^$/)
+  })
+
+  it('a new item clears the selection and dims the other items', async () => {
+    renderEditor(DAILY_RP, undefined, PLAN_PATH)
+    await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' })
+    await pick('S3')
+    await chooseOption('Hạng mục', '1.1.2 Truss Row')
+    expect(screen.getByTestId('selection')).toHaveTextContent(/^$/)
+    expect(canvas.props!.cellOpacities).toEqual({ S1: 0.25, S2: 0.25, S3: 0.25, S4: 0.25, F1: 0.25, U1: 0.25 })
+    expect(canvas.props!.outlineColors).toEqual({})
+    expect(await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.2 Truss Row' })).toBeInTheDocument()
+    expect(screen.getByText('Chưa có zone kế hoạch')).toBeInTheDocument()
+  })
+
+  it('edits, raises and deletes a plan zone from the panel', async () => {
+    renderEditor(DAILY_RP, undefined, PLAN_PATH)
+    await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' })
+    await userEvent.click(panel().getByRole('button', { name: 'Sửa zone kế hoạch' }))
+    const edit = within(await screen.findByRole('dialog'))
+    expect(edit.getByRole('textbox', { name: 'Tên zone kế hoạch' })).toHaveValue('Khu A')
+    await userEvent.click(edit.getByRole('button', { name: 'Huỷ' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await userEvent.click(panel().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' }))
+    const raise = within(await screen.findByRole('dialog'))
+    await userEvent.click(raise.getByRole('button', { name: 'Cập nhật' }))
+    await waitFor(() => expect(setZoneSteps).toHaveBeenCalledWith(expect.objectContaining({
+      zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', note: '',
+    })))
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    const reads = plansApi.loadPlanSlice.mock.calls.length
+    await userEvent.click(panel().getByRole('button', { name: 'Xoá zone kế hoạch' }))
+    const del = within(await screen.findByRole('dialog'))
+    await userEvent.click(del.getByRole('button', { name: 'Xoá zone kế hoạch' }))
+    await waitFor(() => expect(plansApi.deletePlanZone).toHaveBeenCalledWith('pz-a'))
+    await waitFor(() => expect(plansApi.loadPlanSlice).toHaveBeenCalledTimes(reads + 1))
   })
 })
