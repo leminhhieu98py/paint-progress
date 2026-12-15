@@ -1,12 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { DAILY_RP } from '../../../domain/goithau/__fixtures__/dailyRp'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { GtContractorAccount } from '../../../domain/goithau/types'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption } from '../../../test/select'
+import { setViewport } from '../../../test/viewport'
 import { GtPackageContext, derivePackage } from '../package/usePackageData'
 import { PackageInfoCard } from './PackageInfoCard'
 
@@ -71,6 +72,27 @@ beforeEach(() => {
 })
 
 describe('PackageInfoCard (GT-CFG-1)', () => {
+  let restoreViewport: (() => void) | null = null
+  afterEach(() => {
+    restoreViewport?.()
+    restoreViewport = null
+  })
+
+  /** How many facts each row of the Descriptions holds. */
+  const perRow = () => [...document.querySelectorAll('.ant-descriptions-row')]
+    .map((row) => row.querySelectorAll('.ant-descriptions-item-label').length)
+
+  it('lays the facts out 3 to a row on a wide screen and 2 at 1024 px, so no value breaks mid-word', () => {
+    restoreViewport = setViewport(1512)
+    const { unmount } = renderCard()
+    expect(Math.max(...perRow())).toBe(3)
+    unmount()
+    restoreViewport()
+    restoreViewport = setViewport(1024)
+    renderCard()
+    expect(Math.max(...perRow())).toBe(2)
+  })
+
   it('shows the package\'s facts and, to the admin, the accounts it is given to', () => {
     renderCard()
     expect(screen.getByText('Thông tin gói')).toBeInTheDocument()

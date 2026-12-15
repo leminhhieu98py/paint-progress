@@ -161,7 +161,8 @@ export function PackageInfoCard({ accounts, accountsError = false, onAccountsCha
         </span>
       )}
     >
-      <Descriptions bordered column={phone ? 1 : 3} items={items} />
+      {/* 2 to a row at lg: 3 at 1024 px break the values mid-word. */}
+      <Descriptions bordered column={phone ? 1 : { md: 1, lg: 2, xl: 3, xxl: 3 }} items={items} />
 
       {admin && editing && (
         <PackageModal

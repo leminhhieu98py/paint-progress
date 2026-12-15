@@ -199,6 +199,12 @@ describe('HistoryTab (contract §6.8, GT-UPD-8)', () => {
       expect(reload).not.toHaveBeenCalled()
     })
 
+    it('gives «Thao tác» room for its header on one line (MOB-01)', async () => {
+      renderTab()
+      await screen.findByText('Lớp 1 → Lớp 3')
+      expect(document.querySelector('col[style*="width: 110px"]')).not.toBeNull()
+    })
+
     it('offers the admin every zone\'s latest update, whatever its date', async () => {
       role.current = 'admin'
       renderTab()
