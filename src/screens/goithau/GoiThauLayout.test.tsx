@@ -144,18 +144,61 @@ describe('GoiThauLayout on a phone (GT-NAV-4)', () => {
     expect(bottomBar()).toBeNull()
   })
 
-  it('gives a package page the four tabs at the bottom, the open one marked', async () => {
-    renderAt('/p1/lich-su')
+  it('gives a package page the role\'s four tabs and Thêm at the bottom, the open one marked (R3-PHONE)', async () => {
+    renderAt('/p1/kpi')
     await within(topBar()).findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })
     const bar = bottomBar() as HTMLElement
     const links = within(bar).getAllByRole('link')
-    expect(links.map((l) => l.textContent)).toEqual(['Tổng quan', 'Tiến độ', 'Lịch sử', 'Cấu hình'])
+    expect(links.map((l) => l.textContent)).toEqual(['Tổng quan', 'Tiến độ', 'KPI', 'Vật tư'])
     expect(links.map((l) => l.getAttribute('href'))).toEqual(
-      ['tong-quan', 'tien-do', 'lich-su', 'cau-hinh'].map((t) => `${GT}/p1/${t}`),
+      ['tong-quan', 'tien-do', 'kpi', 'vat-tu'].map((t) => `${GT}/p1/${t}`),
     )
-    expect(within(bar).getByRole('link', { name: 'Lịch sử' })).toHaveAttribute('aria-current', 'page')
+    expect(within(bar).getByRole('link', { name: 'KPI' })).toHaveAttribute('aria-current', 'page')
     expect(within(bar).getByRole('link', { name: 'Tổng quan' })).not.toHaveAttribute('aria-current')
-    expect(within(bar).queryByRole('button', { name: 'Thêm' })).toBeNull()
+    const more = within(bar).getByRole('button', { name: 'Thêm' })
+    expect(more).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(more).not.toHaveAttribute('aria-current')
+  })
+
+  it('gives a contractor Tiến độ, Nhân lực, Vật tư, Tổng quan and Thêm', async () => {
+    role.value = 'contractor'
+    renderAt('/p1/tien-do')
+    await within(topBar()).findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })
+    const bar = bottomBar() as HTMLElement
+    expect(within(bar).getAllByRole('link').map((l) => l.textContent)).toEqual(['Tiến độ', 'Nhân lực', 'Vật tư', 'Tổng quan'])
+    expect(within(bar).getByRole('button', { name: 'Thêm' })).toBeInTheDocument()
+  })
+
+  it('opens the other tabs from Thêm in a sheet whose links close it', async () => {
+    renderAt('/p1/tong-quan')
+    await within(topBar()).findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })
+    const more = within(bottomBar() as HTMLElement).getByRole('button', { name: 'Thêm' })
+    await userEvent.click(more)
+    expect(more).toHaveAttribute('aria-expanded', 'true')
+    const sheet = await screen.findByRole('navigation', { name: 'Các mục khác' })
+    const links = within(sheet).getAllByRole('link')
+    expect(links.map((l) => l.textContent)).toEqual(['Kế hoạch', 'Nhân lực', 'Năng suất', 'Lịch sử', 'Cấu hình'])
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(
+      ['ke-hoach', 'nhan-luc', 'nang-suat', 'lich-su', 'cau-hinh'].map((t) => `${GT}/p1/${t}`),
+    )
+    await userEvent.click(within(sheet).getByRole('link', { name: 'Năng suất' }))
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Các mục khác' })).toBeNull())
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(more).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('marks Thêm as the open page on a tab behind it, and that tab in the sheet', async () => {
+    renderAt('/p1/cau-hinh/ban-ve/d1')
+    await within(topBar()).findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })
+    const bar = bottomBar() as HTMLElement
+    const more = within(bar).getByRole('button', { name: 'Thêm' })
+    expect(more).toHaveAttribute('aria-current', 'page')
+    for (const l of within(bar).getAllByRole('link')) expect(l).not.toHaveAttribute('aria-current')
+    await userEvent.click(more)
+    const sheet = await screen.findByRole('navigation', { name: 'Các mục khác' })
+    expect(within(sheet).getByRole('link', { name: 'Cấu hình' })).toHaveAttribute('aria-current', 'page')
+    expect(within(sheet).getByRole('link', { name: 'Lịch sử' })).not.toHaveAttribute('aria-current')
   })
 
   it('gives no bottom bar to a package page whose package was not found', async () => {

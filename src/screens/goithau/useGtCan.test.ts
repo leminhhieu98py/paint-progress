@@ -11,9 +11,9 @@ const ACTIVE = { status: 'active' as const }
 const DONE = { status: 'done' as const }
 
 /**
- * GT-ROLE-4 and CR-12: who may do what. A contractor writes progress (and
- * undoes it) only on an active package; everybody exports; the rest is the
- * admin's.
+ * GT-ROLE-4, CR-12 and contract-p23 §5.2: who may do what. A contractor
+ * writes progress (and undoes it), manpower and stock only on an active
+ * package; everybody exports; the rest is the admin's.
  */
 const CONTRACTOR: Record<GtAction, { active: boolean; done: boolean; none: boolean }> = {
   packageWrite: { active: false, done: false, none: false },
@@ -23,6 +23,11 @@ const CONTRACTOR: Record<GtAction, { active: boolean; done: boolean; none: boole
   undo: { active: true, done: false, none: false },
   export: { active: true, done: true, none: true },
   auditLog: { active: false, done: false, none: false },
+  plan: { active: false, done: false, none: false },
+  manpower: { active: true, done: false, none: false },
+  stock: { active: true, done: false, none: false },
+  materialsConfig: { active: false, done: false, none: false },
+  seePlanSplit: { active: false, done: false, none: false },
 }
 
 beforeEach(() => {
@@ -49,7 +54,17 @@ describe('gtCan (GT-ROLE-4, CR-12)', () => {
   })
 
   it.each(['gs', 'viewer', 'storekeeper'] as const)('lets a %s export and nothing else', (role) => {
-    for (const action of GT_ACTIONS) expect(gtCan(role, action, ACTIVE)).toBe(action === 'export')
+    for (const action of GT_ACTIONS) {
+      expect(gtCan(role, action, ACTIVE)).toBe(action === 'export')
+      expect(gtCan(role, action, DONE)).toBe(action === 'export')
+    }
+  })
+
+  it('names the P1 seven and the five of 4.1.0', () => {
+    expect(GT_ACTIONS).toEqual([
+      'packageWrite', 'contractors', 'config', 'progress', 'undo', 'export', 'auditLog',
+      'plan', 'manpower', 'stock', 'materialsConfig', 'seePlanSplit',
+    ])
   })
 })
 
@@ -66,6 +81,9 @@ describe('useGtCan', () => {
     profile.current = { role: 'contractor' }
     expect(renderHook(() => useGtCan(ACTIVE)).result.current.can('progress')).toBe(true)
     expect(renderHook(() => useGtCan(DONE)).result.current.can('progress')).toBe(false)
+    expect(renderHook(() => useGtCan(ACTIVE)).result.current.can('manpower')).toBe(true)
+    expect(renderHook(() => useGtCan(DONE)).result.current.can('stock')).toBe(false)
+    expect(renderHook(() => useGtCan(ACTIVE)).result.current.can('seePlanSplit')).toBe(false)
     profile.current = { role: 'admin' }
     const admin = renderHook(() => useGtCan()).result.current
     expect(admin.isAdmin).toBe(true)

@@ -83,7 +83,9 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     renderAt(`/${ID}`)
     expect(await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/tong-quan`))
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Tổng quan', 'Tiến độ', 'Lịch sử', 'Cấu hình'])
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Tổng quan', 'Tiến độ', 'Kế hoạch', 'KPI', 'Nhân lực', 'Năng suất', 'Vật tư', 'Lịch sử', 'Cấu hình',
+    ])
     expect(screen.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('Đang thi công')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Gói thầu' })).toBeInTheDocument()
@@ -101,6 +103,16 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     // The next tab's chunk loads inside the navigation's transition: the address moves once it has.
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/lich-su`), LAZY)
     expect(screen.getByRole('tab', { name: 'Lịch sử' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it.each([
+    ['ke-hoach', 'Kế hoạch'], ['kpi', 'KPI'], ['nhan-luc', 'Nhân lực'], ['nang-suat', 'Năng suất'], ['vat-tu', 'Vật tư'],
+  ])('routes /%s to its own tab (GT-NAV-5)', async (path, label) => {
+    renderAt(`/${ID}/${path}`)
+    await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)
+    await waitFor(() => expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true'), LAZY)
+    expect(screen.queryByText('Không tìm thấy trang', { selector: 'div' })).toBeNull()
+    expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/${path}`)
   })
 
   it('leaves the way back to the list out for a contractor with one package', async () => {
