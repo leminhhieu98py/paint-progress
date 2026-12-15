@@ -175,7 +175,7 @@ What changes for packages and screens already in use:
   tall), so the calendar is 330 px, and calendars open at the foot of the
   screen on phones (a field mid-dialog lost the calendar's header or last
   week); on phones, date ranges are picked with two date fields (Từ ngày /
-  Đến ngày).
+  Đến ngày), and date fields open the calendar without the keyboard.
 
 ### Security
 
