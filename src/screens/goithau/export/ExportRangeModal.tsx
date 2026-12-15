@@ -1,7 +1,8 @@
-import { Button, DatePicker, Form, Modal } from 'antd'
+import { Button, Form, Modal } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { modalProps } from '../../../components/modalChrome'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { gtToday } from '../../../domain/goithau/dates'
 import type { DayKey, GtPackage } from '../../../domain/goithau/types'
 import { useFieldPhone } from '../../gs/fieldSections'
@@ -51,7 +52,8 @@ export function ExportRangeModal({ open, pkg, onClose, onExport }: {
     >
       <Form layout="vertical" component="div">
         <Form.Item label="Khoảng ngày" required style={{ marginBottom: 0 }}>
-          <DatePicker.RangePicker
+          <PhoneRangePicker
+            phone={phone}
             aria-label="Khoảng ngày"
             allowClear={false}
             format="DD/MM/YYYY"

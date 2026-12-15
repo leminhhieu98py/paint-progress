@@ -1,4 +1,5 @@
-import { DatePicker, Select } from 'antd'
+import { Select } from 'antd'
+import { PhoneRangePicker } from '../../components/PhoneRangePicker'
 import { WORK_SELECT_WIDTH, searchSelectProps, useFullOptionsProps } from '../../components/searchSelect'
 import { resolveWork, workLabel, type ProductivityFilters } from './productivityFilters'
 
@@ -47,7 +48,8 @@ export function ProductivityFilterControls({
         onChange={(deck: string) => onChange({ ...value, deck })}
         options={[{ value: '', label: 'Tất cả sàn' }, ...deckNames.map((name) => ({ value: name, label: name }))]}
       />
-      <DatePicker.RangePicker
+      <PhoneRangePicker
+        phone={block}
         allowEmpty={[true, true]}
         format="DD/MM/YYYY"
         placeholder={['Từ ngày', 'Đến ngày']}

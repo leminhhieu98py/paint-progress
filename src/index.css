@@ -195,15 +195,29 @@ body {
   }
 
   /*
-    A RangePicker's two month panels side by side are twice a phone's width;
-    antd has no one-panel option, so they stack: the first keeps the
-    previous-month arrows, the second the next-month ones. Stacked they are
-    taller than a phone, so the popup scrolls within 460 px.
+    A RangePicker's two month panels side by side are twice a phone's width.
+    Phones pick a range with two date fields (PhoneRangePicker); this is the
+    fallback for a desktop-only screen opened narrow: the panels stack, the
+    first keeping the previous-month arrows, the second the next-month ones.
   */
   .ant-picker-dropdown .ant-picker-panels {
     flex-direction: column;
-    max-height: 460px;
-    overflow-y: auto;
+  }
+
+  /*
+    A date calendar is about 500 px tall on the field theme: a field mid-screen
+    (a dialog's) had room for it neither below nor above, and flipped up it lost
+    its month header. Every single-date calendar opens at the foot of the
+    screen, 16 px in, wherever its field sits. `!important` because the trigger
+    writes the popup's position inline. Range popups are left alone: phones
+    pick a range with two date fields (PhoneRangePicker).
+  */
+  .ant-picker-dropdown:not(.ant-picker-dropdown-range) {
+    position: fixed !important;
+    top: auto !important;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 16px !important;
+    right: auto !important;
   }
 }
 

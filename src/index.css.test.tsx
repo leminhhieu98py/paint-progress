@@ -128,8 +128,8 @@ describe('index.css Select popup on a phone (M6b)', () => {
   })
 })
 
-describe('index.css range picker on a phone (B6)', () => {
-  it('stacks the two month panels under 768 px, so the popup is one panel wide', () => {
+describe('index.css range picker on a narrow screen (B6)', () => {
+  it('stacks the two month panels under 768 px, so the popup is one panel wide, and leaves their height alone', () => {
     const media = Array.from(sheet.sheet!.cssRules)
       .filter((r): r is CSSMediaRule => r instanceof CSSMediaRule)
       .find((r) => /max-width:\s*767\.98px/.test(r.conditionText))
@@ -138,9 +138,28 @@ describe('index.css range picker on a phone (B6)', () => {
       .find((r) => r.selectorText === '.ant-picker-dropdown .ant-picker-panels')
     expect(rule).toBeDefined()
     expect(rule!.style.getPropertyValue('flex-direction')).toBe('column')
-    // Two stacked months are 882 px on the field theme: the popup scrolls within a phone's height instead.
-    expect(rule!.style.getPropertyValue('max-height')).toBe('460px')
-    expect(rule!.style.getPropertyValue('overflow-y')).toBe('auto')
+    // Phones pick a range with two date fields (PhoneRangePicker); a fixed scroll box served none of them.
+    expect(rule!.style.getPropertyValue('max-height')).toBe('')
+    expect(rule!.style.getPropertyValue('overflow-y')).toBe('')
+  })
+})
+
+describe('index.css date calendar on a phone (B6)', () => {
+  it('opens every single-date calendar at the foot of the screen under 768 px, over the position the trigger sets', () => {
+    const media = Array.from(sheet.sheet!.cssRules)
+      .filter((r): r is CSSMediaRule => r instanceof CSSMediaRule)
+      .find((r) => /max-width:\s*767\.98px/.test(r.conditionText))
+    const rule = Array.from(media!.cssRules)
+      .filter((r): r is CSSStyleRule => r instanceof CSSStyleRule)
+      .find((r) => r.selectorText === '.ant-picker-dropdown:not(.ant-picker-dropdown-range)')
+    expect(rule).toBeDefined()
+    const s = rule!.style
+    const prop = (name: string) => [s.getPropertyValue(name), s.getPropertyPriority(name)]
+    expect(prop('position')).toEqual(['fixed', 'important'])
+    expect(prop('top')).toEqual(['auto', 'important'])
+    expect(prop('bottom')).toEqual(['calc(16px + env(safe-area-inset-bottom, 0px))', 'important'])
+    expect(prop('left')).toEqual(['16px', 'important'])
+    expect(prop('right')).toEqual(['auto', 'important'])
   })
 })
 

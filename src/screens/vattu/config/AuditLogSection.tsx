@@ -1,7 +1,8 @@
-import { Alert, DatePicker, Select, Table } from 'antd'
+import { Alert, Select, Table } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useState } from 'react'
 import { FilterBar } from '../../../components/FilterBar'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps } from '../../../components/searchSelect'
 import { loadingEmpty } from '../../../components/tableEmpty'
@@ -11,6 +12,7 @@ import { MISSING } from '../../../domain/vattu/format'
 import type { AuditEntry, DayKey, Person } from '../../../domain/vattu/types'
 import { listAuditLog } from '../../../lib/vattuApi'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { ExportButton } from '../components/ExportButton'
 import { compareVt } from '../components/vtCompare'
 import { AUDIT_TABLES, auditChangeText, formatStamp, TABLE_LABEL } from './logFormat'
@@ -30,6 +32,7 @@ export function AuditLogSection({ people, names }: {
   /** A linked row's code or name, by id (materials, projects, places, people). */
   names: ReadonlyMap<string, string>
 }) {
+  const phone = useFieldPhone()
   const today = vtToday()
   const [table, setTable] = useState<string | null>(null)
   const [actorId, setActorId] = useState<string | null>(null)
@@ -90,7 +93,8 @@ export function AuditLogSection({ people, names }: {
           options={[{ value: ALL, label: 'Tất cả người' }, ...actors.map((p) => ({ value: p.id, label: p.name }))]}
           style={{ width: 200 }}
         />
-        <DatePicker.RangePicker
+        <PhoneRangePicker
+          phone={phone}
           aria-label="Khoảng ngày"
           format="DD/MM/YYYY"
           placeholder={['Từ ngày', 'Đến ngày']}
