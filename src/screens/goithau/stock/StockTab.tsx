@@ -135,6 +135,7 @@ export function StockTab() {
         <ReceiptsList
           receipts={slice.receipts}
           materials={slice.materials}
+          stock={slice.stock}
           canEdit={canEdit}
           onEdit={(r) => open({ kind: 'receipt', initial: r })}
           onChanged={() => void reload()}

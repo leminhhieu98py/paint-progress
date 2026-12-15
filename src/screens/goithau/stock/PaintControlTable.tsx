@@ -137,6 +137,7 @@ export function PaintControlTable({ leaves, labelOf }: {
               rowKey="key"
               dataSource={rows}
               columns={columns}
+              // No pager (UI-05 exception): a page break would split a leaf's steps from its «Cộng» total.
               pagination={false}
               scroll={{ x: 'max-content' }}
             />

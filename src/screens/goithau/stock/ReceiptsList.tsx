@@ -11,8 +11,9 @@ import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { useTablePagination } from '../../../components/tablePagination'
 import { formatDay } from '../../../domain/goithau/dates'
+import { GT_MSG } from '../../../domain/goithau/messages'
 import { formatGtQty } from '../../../domain/goithau/stock'
-import type { DayKey, GtMaterial, GtReceipt } from '../../../domain/goithau/types'
+import type { DayKey, GtMaterial, GtReceipt, GtStockRow } from '../../../domain/goithau/types'
 import { deleteReceipt } from '../../../lib/goithauApi/stock'
 import { MISSING } from '../../../lib/format'
 import { space } from '../../../theme'
@@ -73,12 +74,15 @@ export function ListFilters({ phone, count, summary, children }: {
  * «Sổ nhận» (GT-STK-1, GT-STK-6): every receipt of the package, newest
  * first, filtered by days and material as the filters change. A writer
  * edits or deletes a receipt whose stored day is still inside the window
- * (`canEdit`; the admin always), a delete after a confirmation; the server
- * refuses one that would take the stock below 0, and says so as it is.
+ * (`canEdit`; the admin always), a delete after a confirmation. A delete
+ * that would take the stock below 0 is refused before asking; the server's
+ * own refusals are said as they are.
  */
-export function ReceiptsList({ receipts, materials, canEdit, onEdit, onChanged }: {
+export function ReceiptsList({ receipts, materials, stock, canEdit, onEdit, onChanged }: {
   receipts: GtReceipt[]
   materials: GtMaterial[]
+  /** Received / issued per material: a delete that would leave less than was issued is refused before asking. */
+  stock: GtStockRow[]
   /** Whether the caller may edit or delete an entry of that stored day; false for a read-only role. */
   canEdit: (workDate: DayKey) => boolean
   onEdit: (receipt: GtReceipt) => void
@@ -97,6 +101,16 @@ export function ReceiptsList({ receipts, materials, canEdit, onEdit, onChanged }
     .sort(newestFirst), [receipts, range, materialId])
   const pagination = useTablePagination(rows.length, `${range.from}|${range.to}|${materialId}`)
   const anyEditable = receipts.some((r) => canEdit(r.workDate))
+
+  /** GT-STK-5 as gt_delete_receipt checks it (totals, R3-STOCK): received − this receipt − issued ≥ 0. */
+  const askDelete = (r: GtReceipt) => {
+    const row = stock.find((s) => s.materialId === r.materialId)
+    if ((row?.received ?? 0) - r.qty - (row?.issued ?? 0) < -1e-9) {
+      message.error(GT_MSG.receiptNegative)
+      return
+    }
+    setDeleting(r)
+  }
 
   const confirmDelete = async () => {
     if (deleting === null || busy) return
@@ -134,7 +148,7 @@ export function ReceiptsList({ receipts, materials, canEdit, onEdit, onChanged }
       render: (_v: unknown, r: GtReceipt) => canEdit(r.workDate) && (
         <span style={{ display: 'inline-flex', gap: space.sm }}>
           <IconAction verb="edit" label="Sửa phiếu nhận" onClick={() => onEdit(r)} />
-          <IconAction verb="delete" label="Xoá phiếu nhận" danger onClick={() => setDeleting(r)} />
+          <IconAction verb="delete" label="Xoá phiếu nhận" danger onClick={() => askDelete(r)} />
         </span>
       ),
     }] : []),

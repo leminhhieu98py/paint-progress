@@ -34,6 +34,12 @@ vi.mock('../../../lib/goithauApi/stock', () => ({
 const SLICE: GtStockSlice = {
   materials: RP_MATERIALS, systems: RP_PAINT_SYSTEMS, stock: RP_STOCK, receipts: RP_RECEIPTS, issues: RP_ISSUES,
 }
+/** A second Interzinc receipt (40 L): the first one (60 L) can go, 100 − 60 − 28 ≥ 0. */
+const MORE_INTERZINC: GtStockSlice = {
+  ...SLICE,
+  receipts: [...RP_RECEIPTS, { ...RP_RECEIPTS[0], id: 'r-5', qty: 40, slipNo: 'PN-003' }],
+  stock: RP_STOCK.map((r) => (r.materialId === 'm-01' ? { ...r, received: 100 } : r)),
+}
 const labels = new Map(leafNodes(buildItemTree(RP_ITEMS)).map((n) => [n.item.id, itemLabel(n)]))
 const label = (id: string) => labels.get(id) as string
 
@@ -232,6 +238,16 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
     expect(CATEGORY_TONE.gtThinnerStatus).toMatchObject({ 'Vượt định mức thinner': 'danger', 'Trong định mức': 'ok' })
   })
 
+  it('«Thinner» pages its rows like any list (UI-05)', async () => {
+    const extra = ['it-struct', 'it-truss', 'it-floor'].flatMap((itemId) => ['m-14', 'm-15', 'm-16']
+      .map((materialId) => ({ ...RP_ISSUES[2], id: `t-${itemId}-${materialId}`, itemId, materialId, qty: 1 })))
+    api.loadStockSlice.mockResolvedValue({ ...SLICE, issues: extra })
+    renderTab({ url: '/?muc=thinner' })
+    // 9 leaf × thinner rows and 3 package rows: 10 on the first page.
+    await waitFor(() => expect(rowsOf('Thinner')).toHaveLength(10))
+    expect(cardOf('Thinner')!.querySelector('.ant-pagination')).not.toBeNull()
+  })
+
   it('«Vật tư khác»: solvents, other materials and paints no system computes, plan against issued', async () => {
     renderTab({ url: '/?muc=khac' })
     await waitFor(() => expect(rowsOf('Vật tư khác').length).toBeGreaterThan(0))
@@ -258,10 +274,22 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       expect(within(cardOf('Sổ nhận')!).queryByRole('button', { name: 'Xoá phiếu nhận' })).toBeNull()
     })
 
-    it('lets the admin delete a receipt after the confirmation, then reads the slice again', async () => {
+    it('refuses before asking a delete that would take the stock below 0 (GT-STK-5)', async () => {
       role.value = 'admin'
       renderTab({ url: '/?muc=nhan' })
       await waitFor(() => expect(rowsOf('Sổ nhận')).toHaveLength(4))
+      // r-1: 60 L of Interzinc received, 28 L issued: without it the stock is −28.
+      await userEvent.click(within(rowsOf('Sổ nhận')[0]).getByRole('button', { name: 'Xoá phiếu nhận' }))
+      expect(await screen.findByText('Không thể giảm phiếu nhận: tồn sẽ âm')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(api.deleteReceipt).not.toHaveBeenCalled()
+    })
+
+    it('lets the admin delete a receipt after the confirmation, then reads the slice again', async () => {
+      role.value = 'admin'
+      api.loadStockSlice.mockResolvedValue(MORE_INTERZINC)
+      renderTab({ url: '/?muc=nhan' })
+      await waitFor(() => expect(rowsOf('Sổ nhận')).toHaveLength(5))
       await userEvent.click(within(rowsOf('Sổ nhận')[0]).getByRole('button', { name: 'Xoá phiếu nhận' }))
       const dialog = await screen.findByRole('dialog')
       expect(within(dialog).getByText('Xoá phiếu nhận ngày 08/12/2026?')).toBeInTheDocument()
@@ -275,12 +303,13 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
 
     it('shows the server\'s refusal of a delete as it is', async () => {
       role.value = 'admin'
-      api.deleteReceipt.mockRejectedValue(new Error('Không thể giảm phiếu nhận: tồn sẽ âm'))
+      api.loadStockSlice.mockResolvedValue(MORE_INTERZINC)
+      api.deleteReceipt.mockRejectedValue(new Error('Không tìm thấy phiếu nhận'))
       renderTab({ url: '/?muc=nhan' })
-      await waitFor(() => expect(rowsOf('Sổ nhận')).toHaveLength(4))
+      await waitFor(() => expect(rowsOf('Sổ nhận')).toHaveLength(5))
       await userEvent.click(within(rowsOf('Sổ nhận')[0]).getByRole('button', { name: 'Xoá phiếu nhận' }))
       await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xoá phiếu nhận' }))
-      expect(await screen.findByText('Không thể giảm phiếu nhận: tồn sẽ âm')).toBeInTheDocument()
+      expect(await screen.findByText('Không tìm thấy phiếu nhận')).toBeInTheDocument()
     })
 
     it('lists issues with their target and step; «Chưa rõ lớp» for a system paint without one (AM3-11)', async () => {

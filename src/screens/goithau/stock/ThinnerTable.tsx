@@ -5,6 +5,7 @@ import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
+import { useTablePagination } from '../../../components/tablePagination'
 import { THINNER_STATUS_LABEL, formatPoints, round2 } from '../../../domain/goithau/format'
 import type { ThinnerRow } from '../../../domain/goithau/paint'
 import { formatGtQty } from '../../../domain/goithau/stock'
@@ -33,6 +34,7 @@ export function ThinnerTable({ rows, materials, labelOf }: {
   const phone = useFieldPhone()
   const names = useMemo(() => new Map(materials.map((m) => [m.id, m.name])), [materials])
   const shown = useMemo(() => [...rows.leaf, ...rows.package], [rows])
+  const pagination = useTablePagination(shown.length, null)
 
   const number = (title: string, key: string, value: (r: ThinnerRow) => string) => ({
     title, key, align: 'center' as const, render: (_v: unknown, r: ThinnerRow) => value(r),
@@ -67,7 +69,7 @@ export function ThinnerTable({ rows, materials, labelOf }: {
             rowKey={(r) => `${r.itemId ?? 'package'}|${r.thinnerId}`}
             dataSource={shown}
             columns={columns}
-            pagination={false}
+            pagination={pagination}
             scroll={{ x: 'max-content' }}
           />
         )}
