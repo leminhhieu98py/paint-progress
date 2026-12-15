@@ -1569,7 +1569,7 @@ begin
 end $$;
 
 -- Rows 52-57: the Gói thầu module (4.0.0, migrations 0053-0056; 4.1.0,
--- 0057). Catalog-only, no fixtures; each reports FAIL until its migration
+-- 0057-0058). Catalog-only, no fixtures; each reports FAIL until its migration
 -- is applied. Like every row here they prove shape, not decisions: each
 -- migration's own verify block probes the rules as impersonated callers
 -- and rolls back.
@@ -1589,8 +1589,13 @@ declare
     'gt_copy_config', 'gt_save_item', 'gt_reorder_items', 'gt_delete_item', 'gt_create_drawing',
     'gt_set_drawing_image', 'gt_rename_drawing', 'gt_delete_drawing', 'gt_copy_deck_zones', 'gt_save_zones',
     -- 0056, admin or a contractor of the package
-    'gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event'];
-  -- What authenticated may execute besides the 22 writes: the 0054 predicates.
+    'gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event',
+    -- 0058, admin
+    'gt_save_package_settings', 'gt_save_plan', 'gt_clear_plan_area', 'gt_save_plan_zone', 'gt_delete_plan_zone',
+    'gt_save_role', 'gt_reorder_roles', 'gt_delete_role',
+    -- 0058, admin or a contractor of the package
+    'gt_save_manpower'];
+  -- What authenticated may execute besides the 31 writes: the 0054 predicates.
   read_names text[] := array['gt_today', 'gt_my_packages', 'gt_can_read', 'gt_is_progress_writer'];
 begin
   -- 52. 0053: the contractor's isolation. is_contractor() (active) and
@@ -1730,8 +1735,8 @@ begin
          then 'PASS' else 'FAIL' end,
     bucket_ok, pol_names, pol_total, read_ok, write_ok);
 
-  -- 56. 0054-0056: every gt_ function pins search_path and has one
-  -- overload; the 22 write functions are definers authenticated executes;
+  -- 56. 0054-0058: every gt_ function pins search_path and has one
+  -- overload; the 31 write functions are definers authenticated executes;
   -- authenticated executes no other gt_ function than the 4 predicates
   -- (helpers stay revoked; trigger functions cannot be called directly and
   -- are not counted); anon executes none.
@@ -1756,8 +1761,8 @@ begin
    where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
      and has_function_privilege('anon', oid, 'execute');
   return next format(
-    '%s 0054-0056 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 22), authenticated executes %s of 26, beyond those: %s, anon executes %s (need 0)',
-    case when unpinned is null and overloads is null and rpcs = 22 and exec_ok = 26 and exec_extra is null
+    '%s 0054-0058 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 31), authenticated executes %s of 35, beyond those: %s, anon executes %s (need 0)',
+    case when unpinned is null and overloads is null and rpcs = 31 and exec_ok = 35 and exec_extra is null
               and anon_exec = 0
          then 'PASS' else 'FAIL' end,
     coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
