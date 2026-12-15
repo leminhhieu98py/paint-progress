@@ -30,6 +30,8 @@ export const CATEGORY_TONE = {
   gtShift: { 'Ca ngày': 'info', 'Ca đêm': 'accent' },
   // A material's group (contract-p23 §6); Dung môi slate, not the grey of Khác: every value its own colour.
   gtMaterialGroup: { Sơn: 'accent', Thinner: 'info', 'Dung môi': 'slate', Khác: 'off' },
+  // How a leaf's finish is forecast (T30).
+  gtForecastBasis: { 'Giờ công': 'accent', 'Tốc độ': 'info', 'Chưa đủ dữ liệu': 'warn', 'Hoàn thành': 'ok' },
 } as const satisfies Record<string, Record<string, StatusTone>>
 
 export type Category = keyof typeof CATEGORY_TONE
