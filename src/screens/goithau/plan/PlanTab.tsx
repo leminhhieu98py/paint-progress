@@ -1,5 +1,5 @@
 import { App, Spin } from 'antd'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
 import { GT_MSG } from '../../../domain/goithau/messages'
@@ -53,6 +53,8 @@ export function PlanTab() {
   const admin = can('plan')
   const { data: slice, error, reload } = useGtSlice(loadPlanSlice)
   const [saving, setSaving] = useState(false)
+  // One write at a time: a second click before the first answers is dropped.
+  const busy = useRef(false)
   const [raising, setRaising] = useState<GtPlanZone | null>(null)
 
   const rows = useMemo(
@@ -68,7 +70,8 @@ export function PlanTab() {
   )
 
   const save = async (row: StagePlanRow, window: StagePlanWindow) => {
-    if (saving) return
+    if (busy.current) return
+    busy.current = true
     setSaving(true)
     try {
       await savePlan({
@@ -80,6 +83,7 @@ export function PlanTab() {
     } catch (e) {
       message.error((e as Error).message)
     } finally {
+      busy.current = false
       setSaving(false)
     }
   }
@@ -87,7 +91,8 @@ export function PlanTab() {
   /** «Tự động tính»: the server holds a typed area only on a stored plan; otherwise only the draft resets. */
   const clearArea = async (stepId: string) => {
     const stored = slice?.plans.find((p) => p.stepId === stepId)
-    if (stored === undefined || stored.plannedAreaM2 === null || saving) return
+    if (stored === undefined || stored.plannedAreaM2 === null || busy.current) return
+    busy.current = true
     setSaving(true)
     try {
       await clearPlanArea(stepId)
@@ -96,6 +101,7 @@ export function PlanTab() {
     } catch (e) {
       message.error((e as Error).message)
     } finally {
+      busy.current = false
       setSaving(false)
     }
   }

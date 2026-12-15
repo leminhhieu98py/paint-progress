@@ -167,6 +167,20 @@ describe('PlanTab (GT-PLAN-1..5)', () => {
     expect(await screen.findByText('Ngày bắt đầu kế hoạch không được trước ngày bắt đầu gói (01/12/2026)')).toBeInTheDocument()
   })
 
+  it('admin: a second save before the first answers is dropped', async () => {
+    let answer: (id: string) => void = () => {}
+    api.savePlan.mockReturnValueOnce(new Promise<string>((resolve) => { answer = resolve }))
+    renderTab()
+    await screen.findByTestId('stage-plan-table')
+    const w = { startDate: '2026-12-11', endDate: '2026-12-20', plannedAreaM2: null }
+    const first = table.props!.onSave(rowOf('st-s2'), w)
+    await waitFor(() => expect(screen.getByTestId('stage-plan-table')).toHaveTextContent('saving'))
+    await table.props!.onSave(rowOf('st-s2'), w)
+    answer('pl-new')
+    await first
+    expect(api.savePlan).toHaveBeenCalledTimes(1)
+  })
+
   it('admin: «Tự động tính» clears a stored typed area; a step with nothing stored calls nothing', async () => {
     renderTab()
     await screen.findByTestId('stage-plan-table')
