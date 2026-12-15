@@ -299,4 +299,17 @@ describe('ConfigScreen (VT-CFG)', () => {
     // A person no longer among the accounts is still offered, from the log.
     expect(await optionTitles('Người thay đổi', panel())).toEqual(['Tất cả người', 'Đoàn Linh', 'Thủ kho cũ'])
   })
+
+  it('at 390 px takes the log\'s days as two full-width date fields with no keyboard', async () => {
+    restore()
+    restore = setViewport(390)
+    api.listAuditLog.mockResolvedValue([])
+    renderApp(<ConfigScreen />)
+    await tab('Nhật ký thay đổi')
+    const from = await within(panel()).findByRole('textbox', { name: 'Khoảng ngày – từ ngày' })
+    const to = within(panel()).getByRole('textbox', { name: 'Khoảng ngày – đến ngày' })
+    expect(from).toHaveAttribute('readonly')
+    expect(to).toHaveAttribute('readonly')
+    expect(from.closest('.ant-picker')?.parentElement).toHaveStyle({ width: '100%' })
+  })
 })
