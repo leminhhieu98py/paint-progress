@@ -30,6 +30,17 @@ export const CATEGORY_TONE = {
   gtShift: { 'Ca ngày': 'info', 'Ca đêm': 'accent' },
   // A material's group (contract-p23 §6); Dung môi slate, not the grey of Khác: every value its own colour.
   gtMaterialGroup: { Sơn: 'accent', Thinner: 'info', 'Dung môi': 'slate', Khác: 'off' },
+  // Vật tư (T32): a material's receipt status, a paint and a thinner check's verdict. Below the norm is gold, not
+  // the amber of an issue before any area or a thinner without paint: every value its own colour.
+  gtReceiptStatus: { 'Chưa nhận': 'off', 'Đang nhận': 'info', 'Đã nhận đủ': 'ok', 'Nhận vượt dự kiến': 'warn' },
+  gtPaintStatus: {
+    'Chưa có phiếu xuất': 'off', 'Xuất trước khi có KL': 'warn', 'Vượt định mức': 'danger', 'Dưới định mức': 'gold',
+    'Trong định mức': 'ok',
+  },
+  gtThinnerStatus: {
+    'Chưa có phiếu xuất': 'off', 'Chưa xuất sơn': 'warn', 'Vượt định mức thinner': 'danger',
+    'Dưới định mức thinner': 'gold', 'Trong định mức': 'ok',
+  },
 } as const satisfies Record<string, Record<string, StatusTone>>
 
 export type Category = keyof typeof CATEGORY_TONE
