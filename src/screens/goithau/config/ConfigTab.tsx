@@ -8,13 +8,15 @@ import { AuditLogCard } from './AuditLogCard'
 import { DrawingsCard } from './DrawingsCard'
 import { ItemsCard } from './ItemsCard'
 import { PackageInfoCard } from './PackageInfoCard'
+import { RolesCard } from './RolesCard'
 
 /** One empty list while the accounts are on their way (a new one each render would redo the log's lines). */
 const NO_ACCOUNTS: GtContractorAccount[] = []
 
 /**
- * Cấu hình, a package's tab (GT-CFG, contract §6.5): the package, its item
- * tree, its drawings and -- for the admin -- the configuration log. Everybody
+ * Cấu hình, a package's tab (GT-CFG, contract §6.5, contract-p23 §5.8): the
+ * package, its item tree, its drawings, its manpower roles and -- for the
+ * admin -- the configuration log. Everybody
  * who reads the package reads this; only the admin gets a write control
  * (absent, not disabled, for every other role: AC-2). The contractor accounts
  * are the admin's (the accounts given the package and the log's names).
@@ -57,6 +59,7 @@ export function ConfigTab() {
       />
       <ItemsCard />
       <DrawingsCard />
+      <RolesCard />
       {can('auditLog') && <AuditLogCard accounts={accounts ?? NO_ACCOUNTS} />}
     </>
   )
