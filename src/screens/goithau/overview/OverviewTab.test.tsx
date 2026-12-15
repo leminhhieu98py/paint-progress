@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DAILY_RP, RP_DRAWINGS } from '../../../domain/goithau/__fixtures__/dailyRp'
-import type { GtPackageData } from '../../../domain/goithau/types'
+import {
+  DAILY_RP, RP_DIRECT_HOURS, RP_DRAWINGS, RP_PLANS, RP_STEPS,
+} from '../../../domain/goithau/__fixtures__/dailyRp'
+import type { GtPackageData, GtPctEvent, GtProductivitySlice } from '../../../domain/goithau/types'
+import { palette } from '../../../theme'
 import { keyFactTexts } from '../../../test/copy'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption, optionTitles } from '../../../test/select'
@@ -15,6 +20,12 @@ const role = vi.hoisted(() => ({ current: 'viewer' }))
 vi.mock('../../../auth/AuthProvider', () => ({
   useAuth: () => ({ profile: { id: 'u1', username: 'u', fullName: 'U', role: role.current, active: true } }),
 }))
+// The forecast and the missing-manpower count read the Năng suất slice; pending unless a test resolves it.
+const api = vi.hoisted(() => ({ loadProductivitySlice: vi.fn() }))
+vi.mock('../../../lib/goithauApi/manpower', () => ({
+  loadProductivitySlice: (p: string) => api.loadProductivitySlice(p),
+}))
+const SLICE: GtProductivitySlice = { hours: RP_DIRECT_HOURS, plans: RP_PLANS }
 
 interface CanvasProps {
   imageUrl: string
@@ -71,6 +82,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-14T03:00:00Z'))
   role.current = 'viewer'
   canvases.props = []
+  api.loadProductivitySlice.mockReset()
+  api.loadProductivitySlice.mockReturnValue(new Promise(() => {}))
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -265,5 +278,122 @@ describe('OverviewTab (GT-VIEW-1, contract §6.9)', () => {
     const picker = screen.getByRole('combobox', { name: 'Hạng mục' }).closest('.ant-select') as HTMLElement
     expect(picker).toHaveStyle({ width: '100%' })
     expect(picker.parentElement).toHaveStyle({ flex: '1 1 auto' })
+  })
+})
+
+describe('OverviewTab forecast and missing manpower (GT-FC-1, GT-FC-2)', () => {
+  const facts = () => keyFactTexts(screen.getByTestId('gt-overview-facts'))
+  const BASE = [
+    'Tiến độ gói 53,04%', 'm² quy đổi 2.732,50', 'Zone đang thi công 3', 'Zone hoàn thành 1', 'Ngày kết thúc 31/01/2027',
+    'còn 47 ngày',
+  ]
+
+  beforeEach(() => {
+    // 2026-12-15 10:00 in UTC+7 (RP_TODAY): the forecast's worked figures.
+    vi.setSystemTime(new Date('2026-12-15T03:00:00Z'))
+    api.loadProductivitySlice.mockResolvedValue(SLICE)
+  })
+
+  it('reads the slice of the package and adds the package forecast against the end date', async () => {
+    renderTab()
+    expect(api.loadProductivitySlice).toHaveBeenCalledWith('pk-rp')
+    await waitFor(() => expect(facts()).toEqual([...BASE, 'Dự kiến xong 20/12/2026', 'Sớm 42 ngày']))
+    expect(screen.queryByRole('link', { name: /Chưa nhập nhân lực/ })).toBeNull()
+  })
+
+  it('shows no forecast fact while the slice is on its way, and "-" when it could not be read', async () => {
+    api.loadProductivitySlice.mockReturnValue(new Promise(() => {}))
+    const { unmount } = renderTab()
+    expect(facts()).toEqual(BASE)
+    unmount()
+    api.loadProductivitySlice.mockRejectedValue(new Error('Mất kết nối'))
+    renderTab()
+    await waitFor(() => expect(facts()).toEqual([...BASE, 'Dự kiến xong -']))
+  })
+
+  it('counts the leaves without data in amber', async () => {
+    // Floor without its % events: neither hours nor progress to go on.
+    renderTab({ ...DAILY_RP, pctEvents: [] })
+    await waitFor(() => expect(facts()).toContain('1 hạng mục chưa đủ dữ liệu'))
+    expect(facts()).toContain('Dự kiến xong 18/12/2026')
+    const pill = screen.getAllByTestId('key-fact').find((f) => f.textContent === '1 hạng mục chưa đủ dữ liệu') as HTMLElement
+    expect(pill).toHaveStyle({ color: palette.warning })
+  })
+
+  it('says the package is done when every leaf with area is', async () => {
+    const steps = RP_STEPS.filter((s) => s.itemId === 'it-floor')
+    const full: GtPctEvent[] = DAILY_RP.pctEvents.slice(0, 1).flatMap((e) => steps.map((s, i) => ({
+      ...e, id: 100 + i, stepId: s.id, stepName: s.name, stepSeq: s.seq, fromPct: 0, toPct: 100,
+    })))
+    renderTab({
+      ...DAILY_RP,
+      items: DAILY_RP.items.filter((i) => i.id === 'it-root' || i.id === 'it-floor'),
+      steps,
+      zones: [],
+      states: [],
+      zoneEvents: [],
+      pctEvents: full,
+      pcts: steps.map((s) => ({ ...DAILY_RP.pcts[0], stepId: s.id, pct: 100 })),
+    })
+    await waitFor(() => expect(facts()).toContain('Đã hoàn thành'))
+    expect(facts().some((f) => f.startsWith('Dự kiến xong'))).toBe(false)
+  })
+
+  for (const r of ['admin', 'contractor']) {
+    it(`links ${r} to Nhân lực with the days of progress without manpower, in amber`, async () => {
+      role.current = r
+      renderTab()
+      const link = await screen.findByRole('link', { name: 'Chưa nhập nhân lực: 2 ngày' })
+      expect(link).toHaveAttribute('href', '/goi-thau/pk-rp/nhan-luc')
+      expect(link.closest('[data-testid="key-fact"]')).toHaveStyle({ color: palette.warning })
+      expect(facts()).toEqual([
+        ...BASE, 'Dự kiến xong 20/12/2026', 'Sớm 42 ngày', 'Chưa nhập nhân lực: 2 ngày',
+      ])
+    })
+  }
+
+  it('gives no missing-manpower link to a read-only role or to the contractor of a done package', async () => {
+    for (const r of ['gs', 'viewer', 'storekeeper']) {
+      role.current = r
+      const { unmount } = renderTab()
+      await waitFor(() => expect(facts()).toContain('Sớm 42 ngày'))
+      expect(screen.queryByRole('link', { name: /Chưa nhập nhân lực/ })).toBeNull()
+      unmount()
+    }
+    role.current = 'contractor'
+    renderTab({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, status: 'done' } })
+    await waitFor(() => expect(facts()).toContain('Sớm 42 ngày'))
+    expect(screen.queryByRole('link', { name: /Chưa nhập nhân lực/ })).toBeNull()
+  })
+
+  it('shows no link when every day with progress has manpower', async () => {
+    role.current = 'contractor'
+    const floorHours = ['2026-12-09', '2026-12-11'].map((workDate) => ({
+      packageId: DAILY_RP.pkg.id, itemId: 'it-floor', workDate, hours: 8, otHours: 0,
+    }))
+    api.loadProductivitySlice.mockResolvedValue({ ...SLICE, hours: [...RP_DIRECT_HOURS, ...floorHours] })
+    renderTab()
+    await waitFor(() => expect(facts().some((f) => f.startsWith('Dự kiến xong'))).toBe(true))
+    expect(screen.queryByRole('link', { name: /Chưa nhập nhân lực/ })).toBeNull()
+  })
+
+  it('keeps Recharts out of Tổng quan: nothing it imports reaches dashboard/charts (R3-BUNDLE)', () => {
+    const seen = new Set<string>()
+    const visit = (file: string) => {
+      if (seen.has(file)) return
+      seen.add(file)
+      const source = readFileSync(file, 'utf8')
+      expect(source, file).not.toMatch(/from 'recharts'/)
+      for (const [, spec] of source.matchAll(/^import [^;]*?from '(\.[^']+)'/gm)) {
+        const base = resolve(dirname(file), spec)
+        expect(base, file).not.toMatch(/dashboard\/charts$/)
+        const next = [`${base}.tsx`, `${base}.ts`, `${base}/index.ts`].find((f) => {
+          try { readFileSync(f); return true } catch { return false }
+        })
+        if (next) visit(next)
+      }
+    }
+    visit(resolve(import.meta.dirname, 'OverviewTab.tsx'))
+    expect([...seen].some((f) => f.endsWith('productivityFigures.ts'))).toBe(true)
   })
 })

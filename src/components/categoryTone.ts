@@ -28,6 +28,8 @@ export const CATEGORY_TONE = {
   gtActive: { 'Đang dùng': 'ok', 'Ngưng dùng': 'off' },
   // A manpower sheet's shift (T29).
   gtShift: { 'Ca ngày': 'info', 'Ca đêm': 'accent' },
+  // How a leaf's finish is forecast (T30).
+  gtForecastBasis: { 'Giờ công': 'accent', 'Tốc độ': 'info', 'Chưa đủ dữ liệu': 'warn', 'Hoàn thành': 'ok' },
 } as const satisfies Record<string, Record<string, StatusTone>>
 
 export type Category = keyof typeof CATEGORY_TONE
