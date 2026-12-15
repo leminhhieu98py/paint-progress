@@ -327,6 +327,7 @@ describe('VtImportFlow — a template and a context of the caller\'s own (R3-SEA
     await userEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận import' }))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('log-2'))
   })
+
   it('says the import is logged unless the spec keeps no import log', async () => {
     renderFlow(specOf())
     await pick()
