@@ -1,0 +1,396 @@
+import { Alert, App, Button, DatePicker, Input, InputNumber, Select, Spin } from 'antd'
+import dayjs from 'dayjs'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { ConsequenceModal } from '../../../components/ConsequenceModal'
+import { EmptyState } from '../../../components/EmptyState'
+import { SectionCard } from '../../../components/SectionCard'
+import { searchSelectProps } from '../../../components/searchSelect'
+import { useTypeScale } from '../../../components/typeScale'
+import { viIntegerInputProps, viNumberInputProps } from '../../../components/viNumberInput'
+import { entryDateError, formatDay, workDateWindow } from '../../../domain/goithau/dates'
+import { SHIFT_LABEL } from '../../../domain/goithau/format'
+import {
+  draftOf, isDraftEmpty, manpowerDraftError, rowsOfDraft, sheetTotals, type ManpowerDraft,
+} from '../../../domain/goithau/manpower'
+import { formatGtQty } from '../../../domain/goithau/stock'
+import { leafNodes, itemLabel } from '../../../domain/goithau/tree'
+import type { DayKey, GtManpowerSheetData, GtRole, GtShift } from '../../../domain/goithau/types'
+import { loadManpowerSheet, saveManpowerSheet } from '../../../lib/goithauApi/manpower'
+import { formatHours } from '../../../lib/format'
+import { palette, space } from '../../../theme'
+import { FIELD_TAB_BAR_SPACE, useFieldPhone } from '../../gs/fieldSections'
+import { GT_HREF } from '../gtSections'
+import { useGtPackage } from '../package/usePackageData'
+import { useGtCan } from '../useGtCan'
+
+/** A (day, shift) the list or the missing panel asks the form to open; a new `seq` is a new ask. */
+export interface ManpowerRequest {
+  day: DayKey
+  shift: GtShift
+  seq: number
+}
+
+interface Target {
+  day: DayKey
+  shift: GtShift
+}
+
+const SHIFTS: GtShift[] = ['day', 'night']
+const INACTIVE_SUFFIX = ' (ngưng dùng)'
+
+/** What a save would send, in one comparable string: two drafts that save the same are the same. */
+function draftKey(d: ManpowerDraft, roles: GtRole[]): string {
+  const { rows, overtime } = rowsOfDraft(d, roles)
+  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+  return JSON.stringify({
+    rows: rows.map((r) => `${r.itemId ?? ''}|${r.roleId}|${r.headcount}`).sort(order),
+    overtime: overtime.map((o) => `${o.itemId}|${o.hours}`).sort(order),
+    note: d.note,
+  })
+}
+
+const totalLine = (people: number, hours: number): string => `Tổng: ${formatGtQty(people)} người · ${formatHours(hours)} giờ`
+
+/**
+ * «Nhập nhân lực» (GT-MP-2, GT-MP-4), designed at 390 px first: a day in
+ * the caller's window and a shift; the headcount of each indirect role, and
+ * per leaf (one card each, tree order) the headcount of each direct role and
+ * its OT hours; a note. The sheet is read for that (day, shift) alone and
+ * saved whole -- it replaces what was stored, and nothing at all deletes it.
+ * Inactive roles show only where they still hold a figure. Leaving a sheet
+ * with unsaved figures asks first, also when the list or the missing panel
+ * opens another one (`request`).
+ */
+export function ManpowerEntryCard({ roles, today, request, onSaved }: {
+  roles: GtRole[]
+  today: DayKey
+  request: ManpowerRequest | null
+  onSaved: () => void
+}) {
+  const { message } = App.useApp()
+  const type = useTypeScale()
+  const phone = useFieldPhone()
+  const { data, nodes } = useGtPackage()
+  const { pkg } = data
+  const { isAdmin, can } = useGtCan(pkg)
+  const leaves = useMemo(() => leafNodes(nodes), [nodes])
+  const [target, setTarget] = useState<Target>({ day: today, shift: 'day' })
+  const key = `${pkg.id}|${target.day}|${target.shift}`
+  // The stored sheet and the draft with the (package, day, shift) they are of; another one's never shows.
+  const [stored, setStored] = useState<{ key: string; data: GtManpowerSheetData | null; error: string | null } | null>(null)
+  const [edited, setEdited] = useState<{ key: string; draft: ManpowerDraft } | null>(null)
+  const [pending, setPending] = useState<Target | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  /** Set synchronously: a fast double tap saves once. */
+  const running = useRef(false)
+  const seqRef = useRef(0)
+  const cardRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let live = true
+    const seq = ++seqRef.current
+    loadManpowerSheet(pkg.id, target.day, target.shift).then(
+      (sheet) => {
+        if (!live || seq !== seqRef.current) return
+        setStored({ key, data: sheet, error: null })
+      },
+      (e: unknown) => {
+        if (!live || seq !== seqRef.current) return
+        setStored({ key, data: null, error: (e as Error).message })
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [pkg.id, target.day, target.shift, key])
+
+  const sheet = stored?.key === key ? stored : null
+  const base = useMemo(() => (sheet?.data ? draftOf(sheet.data) : null), [sheet])
+  const draft = edited?.key === key ? edited.draft : null
+  const shown = draft ?? base
+  const dirty = draft !== null && base !== null && draftKey(draft, roles) !== draftKey(base, roles)
+
+  const go = (next: Target) => {
+    setPending(null)
+    setSaveError(null)
+    setEdited(null)
+    setTarget(next)
+  }
+  /** Another (day, shift): at once when nothing is unsaved, else after the confirmation. */
+  const choose = (next: Target) => {
+    if (next.day === target.day && next.shift === target.shift) return
+    if (dirty) setPending(next)
+    else go(next)
+  }
+
+  // A request from the list or the missing panel, taken once per `seq` (state from a prop, during render).
+  const [seenRequest, setSeenRequest] = useState(0)
+  if (request !== null && request.seq !== seenRequest) {
+    setSeenRequest(request.seq)
+    choose({ day: request.day, shift: request.shift })
+  }
+  useEffect(() => {
+    if (request !== null) cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }, [request])
+
+  const allowed = workDateWindow({
+    isAdmin, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, latest: null,
+  })
+  const dateError = entryDateError({
+    isAdmin, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, day: target.day,
+  })
+  const draftError = shown === null ? null : manpowerDraftError(shown, roles)
+  const formError = dateError ?? draftError ?? saveError
+  const totals = shown === null ? null : sheetTotals(shown, roles, pkg.hoursPerShift)
+  const label = `${formatDay(target.day)} · ${SHIFT_LABEL[target.shift]}`
+
+  const edit = (change: (d: ManpowerDraft) => ManpowerDraft) => {
+    setSaveError(null)
+    setEdited((e) => {
+      const from = e?.key === key ? e.draft : base
+      return from === null ? null : { key, draft: change(from) }
+    })
+  }
+
+  const save = async () => {
+    if (shown === null || !dirty || running.current || dateError !== null || draftError !== null) return
+    running.current = true
+    setSaving(true)
+    setSaveError(null)
+    const deleting = isDraftEmpty(shown) && sheet?.data?.sheet != null
+    try {
+      const { rows, overtime } = rowsOfDraft(shown, roles)
+      await saveManpowerSheet({ packageId: pkg.id, workDate: target.day, shift: target.shift, rows, overtime, note: shown.note })
+      message.success(`${deleting ? 'Đã xoá' : 'Đã lưu'} nhân lực ngày ${label}`)
+      onSaved()
+    } catch (e) {
+      setSaveError((e as Error).message)
+      running.current = false
+      setSaving(false)
+      return
+    }
+    // The stored sheet, read again, is the form from now on (dropped if another (day, shift) was chosen meanwhile).
+    const seq = ++seqRef.current
+    try {
+      const fresh = await loadManpowerSheet(pkg.id, target.day, target.shift)
+      if (seq === seqRef.current) {
+        setStored({ key, data: fresh, error: null })
+        setEdited(null)
+      }
+    } catch (e) {
+      if (seq === seqRef.current) setStored({ key, data: null, error: (e as Error).message })
+    } finally {
+      running.current = false
+      setSaving(false)
+    }
+  }
+
+  /** The roles of a section: the active ones, and an inactive one only while it holds a figure here. */
+  const rolesOf = (kind: GtRole['kind'], holds: (roleId: string) => boolean) =>
+    roles.filter((r) => r.kind === kind && (r.active || holds(r.id)))
+  const roleName = (r: GtRole) => (r.active ? r.name : `${r.name}${INACTIVE_SUFFIX}`)
+  const has = (v: number | null | undefined) => typeof v === 'number' && v > 0
+
+  const caption: CSSProperties = { ...type.caption, color: palette.textSecondary }
+  const box: CSSProperties = {
+    display: 'flex', flexDirection: 'column', gap: space.md, padding: space.lg, minWidth: 0,
+    border: `1px solid ${palette.borderCard}`, borderRadius: 12, background: palette.bgSubtle,
+  }
+  const boxTitle: CSSProperties = { margin: 0, ...type.bodyStrong }
+
+  const line = (name: string, ariaLabel: string, field: ReactNode, note: string) => (
+    <div key={ariaLabel} style={{ display: 'flex', alignItems: 'center', gap: space.sm, minWidth: 0 }}>
+      <span style={{ ...type.body, flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{name}</span>
+      {field}
+      <span style={{ ...caption, flex: '0 0 auto', minWidth: 72, textAlign: 'right' }}>{note}</span>
+    </div>
+  )
+  const headcountField = (ariaLabel: string, value: number | null | undefined, onChange: (v: number | null) => void) => (
+    <InputNumber<number>
+      aria-label={ariaLabel}
+      {...viIntegerInputProps}
+      min={0}
+      max={1000}
+      placeholder="0"
+      inputMode="numeric"
+      value={value ?? null}
+      onChange={(v) => onChange(v ?? null)}
+      style={{ width: 96, flex: '0 0 auto' }}
+    />
+  )
+
+  let body: ReactNode
+  if (roles.length === 0) {
+    body = (
+      <EmptyState
+        title="Chưa có vai trò nhân lực"
+        action={can('config') ? <Link to={`${GT_HREF}/${pkg.id}/cau-hinh`}>Mở Cấu hình</Link> : undefined}
+      />
+    )
+  } else if (sheet?.error != null) {
+    body = <EmptyState tone="error" title="Không tải được dữ liệu" description={sheet.error} />
+  } else if (shown === null || totals === null) {
+    body = <Spin style={{ display: 'block', margin: `${space.xl}px auto` }} />
+  } else {
+    const d = shown
+    const indirect = rolesOf('indirect', (id) => has(d.indirect[id]) || has(base?.indirect[id]))
+    body = (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }}>
+        <div style={box}>
+          <h3 style={boxTitle}>Gián tiếp</h3>
+          {indirect.map((r) => line(
+            roleName(r),
+            roleName(r),
+            headcountField(roleName(r), d.indirect[r.id], (v) => edit((x) => ({ ...x, indirect: { ...x.indirect, [r.id]: v } }))),
+            `${formatHours((has(d.indirect[r.id]) ? d.indirect[r.id] as number : 0) * pkg.hoursPerShift)} giờ`,
+          ))}
+        </div>
+        <div
+          style={{
+            display: 'grid', gap: space.lg, minWidth: 0,
+            gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'repeat(auto-fill, minmax(320px, 1fr))',
+          }}
+        >
+          {leaves.map((n) => {
+            const leafId = n.item.id
+            const byRole = d.direct[leafId] ?? {}
+            const direct = rolesOf('direct', (id) => has(byRole[id]) || has(base?.direct[leafId]?.[id]))
+            const sum = totals.byLeaf.get(leafId) ?? { people: 0, hours: 0, otHours: 0 }
+            const leafLabel = itemLabel(n)
+            return (
+              <div key={leafId} data-testid="mp-leaf" style={box}>
+                <h3 style={boxTitle}>{leafLabel}</h3>
+                {direct.map((r) => line(
+                  roleName(r),
+                  `${roleName(r)} · ${leafLabel}`,
+                  headcountField(`${roleName(r)} · ${leafLabel}`, byRole[r.id], (v) => edit((x) => ({
+                    ...x, direct: { ...x.direct, [leafId]: { ...x.direct[leafId], [r.id]: v } },
+                  }))),
+                  `${formatHours((has(byRole[r.id]) ? byRole[r.id] as number : 0) * pkg.hoursPerShift)} giờ`,
+                ))}
+                {line(
+                  'Tăng ca (giờ)',
+                  `Tăng ca (giờ) · ${leafLabel}`,
+                  <InputNumber<number>
+                    aria-label={`Tăng ca (giờ) · ${leafLabel}`}
+                    {...viNumberInputProps}
+                    min={0}
+                    max={9999.99}
+                    precision={2}
+                    placeholder="0"
+                    inputMode="decimal"
+                    value={d.overtime[leafId] ?? null}
+                    onChange={(v) => edit((x) => ({ ...x, overtime: { ...x.overtime, [leafId]: v ?? null } }))}
+                    style={{ width: 96, flex: '0 0 auto' }}
+                  />,
+                  '',
+                )}
+                <span style={caption}>{totalLine(sum.people, sum.hours + sum.otHours)}</span>
+              </div>
+            )
+          })}
+        </div>
+        <Input.TextArea
+          aria-label="Ghi chú"
+          placeholder="Ghi chú"
+          value={d.note}
+          maxLength={1000}
+          autoSize={{ minRows: 2, maxRows: 6 }}
+          onChange={(e) => {
+            const note = e.target.value
+            edit((x) => ({ ...x, note }))
+          }}
+        />
+        {formError !== null && <Alert type="error" showIcon message={formError} />}
+      </div>
+    )
+  }
+
+  const ready = roles.length > 0 && shown !== null && totals !== null
+  const saveBar = ready && (
+    <div
+      data-testid="mp-save-bar"
+      style={{
+        display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, minWidth: 0,
+        ...(phone
+          ? {
+            // Outside the card, whose overflow clips: it rides above the bottom tab bar while the form scrolls.
+            position: 'sticky', bottom: FIELD_TAB_BAR_SPACE, zIndex: 2,
+            margin: `0 -${space.lg}px`, padding: `${space.md}px ${space.lg}px`,
+            background: palette.bgContainer, borderTop: `1px solid ${palette.borderSplit}`,
+          }
+          : { padding: `${space.md}px ${space.xl}px` }),
+      }}
+    >
+      <span data-testid="mp-total" style={{ ...type.bodyStrong, flex: '1 1 auto', minWidth: 0 }}>
+        {totalLine(totals.indirectPeople + totals.directPeople, totals.totalHours)}
+      </span>
+      {dirty && (
+        <Button
+          disabled={saving}
+          onClick={() => {
+            setSaveError(null)
+            setEdited(null)
+          }}
+        >
+          Huỷ thay đổi
+        </Button>
+      )}
+      <Button type="primary" loading={saving} disabled={!dirty} onClick={() => void save()}>Lưu</Button>
+    </div>
+  )
+
+  return (
+    // The card and its phone save bar: the bar sticks only while the form is on screen.
+    <div ref={cardRef} style={{ display: 'flex', flexDirection: 'column', minWidth: 0, scrollMarginTop: space.lg }}>
+      <SectionCard
+        title="Nhập nhân lực"
+        footer={phone || !saveBar ? undefined : saveBar}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }}>
+          <div style={{ display: 'flex', gap: space.sm, minWidth: 0 }}>
+            <DatePicker
+              aria-label="Ngày"
+              format="DD/MM/YYYY"
+              allowClear={false}
+              inputReadOnly={phone}
+              value={dayjs(target.day)}
+              disabledDate={(x) => {
+                const k = x.format('YYYY-MM-DD')
+                return k < allowed.min || k > allowed.max
+              }}
+              onChange={(x) => {
+                if (x) choose({ day: x.format('YYYY-MM-DD'), shift: target.shift })
+              }}
+              style={{ flex: '1 1 auto', minWidth: 0, maxWidth: phone ? undefined : 200 }}
+            />
+            <Select<GtShift>
+              aria-label="Ca"
+              {...searchSelectProps}
+              value={target.shift}
+              onChange={(shift) => choose({ day: target.day, shift })}
+              options={SHIFTS.map((s) => ({ value: s, label: SHIFT_LABEL[s] }))}
+              style={{ flex: phone ? '1 1 auto' : '0 0 160px', minWidth: 0 }}
+            />
+          </div>
+          {body}
+        </div>
+      </SectionCard>
+      {phone && saveBar}
+
+      <ConsequenceModal
+        open={pending !== null}
+        tone="warn"
+        title="Bỏ thay đổi chưa lưu?"
+        consequences={[`Số liệu vừa nhập của ngày ${label} chưa được lưu`]}
+        okText="Bỏ thay đổi"
+        onOk={() => {
+          if (pending !== null) go(pending)
+        }}
+        onCancel={() => setPending(null)}
+      />
+    </div>
+  )
+}
