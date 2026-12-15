@@ -173,6 +173,13 @@ describe('NhanLucScreen — one list (NL-01)', () => {
     expect(within(employee).getByText('Đang làm')).toBeInTheDocument()
   })
 
+  it('shows the spinner alone while the list is read, never «Chưa có ai trong danh sách» under it', async () => {
+    listEmployees.mockReturnValue(new Promise(() => {}))
+    renderScreen()
+    await waitFor(() => expect(document.querySelector('.ant-spin-spinning')).not.toBeNull())
+    expect(screen.queryByText(/Chưa có ai trong danh sách/)).toBeNull()
+  })
+
   it('shows either read failing as an error with a retry', async () => {
     listEmployees.mockRejectedValueOnce(new Error('mất kết nối'))
     renderScreen()

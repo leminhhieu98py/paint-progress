@@ -4,6 +4,7 @@ import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { IconAction } from '../../../components/IconAction'
 import { RulesDisclosure } from '../../../components/RulesDisclosure'
 import { StatusPill } from '../../../components/StatusPill'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import type { ManpowerGroup } from '../../../domain/piping/types'
 import {
   addManpowerGroup, deleteManpowerGroup, listManpowerGroups, renameManpowerGroup, reorderManpowerGroups,
@@ -129,6 +130,8 @@ export function GroupsSection({ projectId, onChanged }: { projectId: string; onC
         loading={list.rows === null}
         dataSource={groups}
         pagination={false}
+        // antd's own empty text once read; nothing under the spinner while reading.
+        locale={{ emptyText: loadingEmpty(list.rows === null, undefined) }}
         onRow={drag.onRow}
         columns={[
           drag.handleColumn,

@@ -5,6 +5,7 @@ import { SectionCard } from '../../components/SectionCard'
 import { InfoTip } from '../../components/InfoTip'
 import { WORK_SELECT_WIDTH, searchSelectProps, useFullOptionsProps } from '../../components/searchSelect'
 import { StatCard } from '../../components/StatCard'
+import { loadingEmpty } from '../../components/tableEmpty'
 import { useTablePagination } from '../../components/tablePagination'
 import {
   dailyEffort, deckEffortTotals, effortDayKey, stageEfficiency, stageOrder,
@@ -273,7 +274,7 @@ export function DeckForecastPanel({
             pagination={pagination}
             loading={events === null}
             dataSource={forecast?.stages ?? []}
-            locale={{ emptyText: 'Công việc này chưa có công đoạn nào trên sàn' }}
+            locale={{ emptyText: loadingEmpty(events === null, 'Công việc này chưa có công đoạn nào trên sàn') }}
             columns={[
               { title: 'Công đoạn', dataIndex: 'stageName' },
               {

@@ -6,6 +6,7 @@ import { IconAction } from '../../components/IconAction'
 import { SectionCard } from '../../components/SectionCard'
 import { modalProps } from '../../components/modalChrome'
 import { searchSelectProps } from '../../components/searchSelect'
+import { loadingEmpty } from '../../components/tableEmpty'
 import { useTablePagination } from '../../components/tablePagination'
 import { viNumberInputProps } from '../../components/viNumberInput'
 import { effortCoverage, WASTE_REASONS, wasteReasonLabel } from '../../domain/effort'
@@ -191,7 +192,9 @@ export function EffortHistoryPanel({
         pagination={pagination}
         // Eleven columns: sideways, never a name squeezed to a word per line (I3, MOB-01).
         scroll={{ x: 'max-content' }}
-        locale={{ emptyText: onlyMissing ? 'Mọi lần cập nhật đã có giờ công' : 'Sàn này chưa có lần cập nhật nào' }}
+        locale={{
+          emptyText: loadingEmpty(events === null && !error, onlyMissing ? 'Mọi lần cập nhật đã có giờ công' : 'Sàn này chưa có lần cập nhật nào'),
+        }}
         columns={[
           { title: 'Mã ô', dataIndex: 'cellCode', width: 80 },
           { title: 'Công việc', dataIndex: 'workName', width: 120, render: (v: string | null) => text(v) },

@@ -11,6 +11,7 @@ import { SectionCard } from '../../components/SectionCard'
 import { modalProps } from '../../components/modalChrome'
 import { StatCard } from '../../components/StatCard'
 import { StatusPill } from '../../components/StatusPill'
+import { loadingEmpty } from '../../components/tableEmpty'
 import { tablePagination } from '../../components/tablePagination'
 import { MISSING, formatAreaM2, formatPercent } from '../../lib/format'
 import { latestProgressEvent, type ProgressEvent } from '../../lib/progressApi'
@@ -246,6 +247,8 @@ export function ProjectsScreen() {
             loading={loading}
             dataSource={rows}
             pagination={tablePagination(rows.length)}
+            // antd's own empty text once read; nothing under the spinner while reading.
+            locale={{ emptyText: loadingEmpty(loading, undefined) }}
             /*
               The whole row opens the project. The decks screen has its own
               project picker, so the id travels in the query string rather than
