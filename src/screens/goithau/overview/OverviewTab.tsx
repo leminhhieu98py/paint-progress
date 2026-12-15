@@ -30,7 +30,8 @@ export function OverviewTab() {
   const { data, urls, nodes, leaves } = useGtPackage()
   const { pkg } = data
   const phone = useFieldPhone()
-  const wide = Boolean(Grid.useBreakpoint().lg)
+  // Side cards beside the tree from xl only: at lg (1024 px with the sidebar) they leave the tree ~340 px.
+  const wide = Boolean(Grid.useBreakpoint().xl)
   const fullOptions = useFullOptionsProps()
   const [today] = useState(gtToday)
   const [day, setDay] = useState<DayKey>(today)

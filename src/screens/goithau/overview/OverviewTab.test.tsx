@@ -246,6 +246,16 @@ describe('OverviewTab (GT-VIEW-1, contract §6.9)', () => {
     }
   })
 
+  it('keeps the item table full width at 1024 px and puts the side cards beside it from 1200 px', () => {
+    setViewport(1024)
+    const { unmount } = renderTab()
+    expect(screen.getByTestId('gt-overview')).toHaveStyle({ gridTemplateColumns: 'minmax(0,1fr)' })
+    unmount()
+    setViewport(1200)
+    renderTab()
+    expect(screen.getByTestId('gt-overview')).toHaveStyle({ gridTemplateColumns: 'minmax(0,1fr) minmax(320px,372px)' })
+  })
+
   it('stacks the cards in one column on a phone, the leaf picker filling its header', () => {
     setViewport(390)
     renderTab()

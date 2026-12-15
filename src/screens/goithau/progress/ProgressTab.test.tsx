@@ -228,6 +228,12 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
     expect(await screen.findByText('Nhập % · 1.2 Floor CD')).toBeInTheDocument()
   })
 
+  it('gives the percent card\'s «Thao tác» room for its header on one line (MOB-01)', async () => {
+    renderTab()
+    const card = await screen.findByTestId('gt-percent-items')
+    expect(card.querySelector('col[style*="width: 110px"]')).not.toBeNull()
+  })
+
   it('opens the drawing named in ?ban-ve=', async () => {
     const second = { ...RP_DRAWINGS[0], id: 'dr-2', seq: 2, name: 'Mặt bằng tầng 2', imagePath: 'pk-rp/dr-2.png' }
     renderTab(

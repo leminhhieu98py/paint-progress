@@ -142,7 +142,7 @@ export function HistoryTab() {
       key: 'actions',
       align: 'center' as const,
       fixed: 'right' as const,
-      width: 90,
+      width: 110,
       render: (_v: unknown, r: Row) => (r.undo === null ? null : (
         <IconAction
           verb="undoEvent"

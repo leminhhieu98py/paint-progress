@@ -48,7 +48,7 @@ export function PercentItemsCard({ rows, writer, onOpen }: {
       key: 'actions',
       align: 'center',
       fixed: 'right',
-      width: 90,
+      width: 110,
       render: (_v, r) => (writer
         ? <IconAction verb="edit" label="Nhập %" onClick={() => onOpen(r.itemId)} />
         : <IconAction verb="open" label="Xem" onClick={() => onOpen(r.itemId)} />),
