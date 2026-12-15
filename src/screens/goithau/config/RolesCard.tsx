@@ -27,9 +27,10 @@ const LAST_ROLE = 'Gói phải còn ít nhất một vai trò'
  * deactivate), deletes after a confirmation -- the server refuses a role
  * with headcounts and says so -- and drags a row to reorder (saved on drop
  * with the whole set, ORD-01). Everybody else reads the list only. The roles
- * are this card's own read (R3-LOAD), never the package's core read.
+ * are this card's own read (R3-LOAD), never the package's core read, so a
+ * write that went through is told to `onChanged` (the configuration log).
  */
-export function RolesCard() {
+export function RolesCard({ onChanged }: { onChanged?: () => void }) {
   const { message } = App.useApp()
   const phone = useFieldPhone()
   const { data } = useGtPackage()
@@ -51,6 +52,7 @@ export function RolesCard() {
     setDropped({ base: roles, rows: next })
     setReordering(true)
     reorderRoles(data.pkg.id, next.map((r) => r.id))
+      .then(() => onChanged?.())
       .catch((e: unknown) => {
         message.error((e as Error).message)
       })
@@ -70,6 +72,7 @@ export function RolesCard() {
     try {
       await deleteRole(target.id)
       message.success(`Đã xoá vai trò ${target.name}`)
+      onChanged?.()
       void reload()
     } catch (e) {
       message.error((e as Error).message)
@@ -152,6 +155,7 @@ export function RolesCard() {
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)
+            onChanged?.()
             void reload()
           }}
         />

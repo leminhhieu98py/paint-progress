@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
@@ -14,13 +15,18 @@ const role = vi.hoisted(() => ({ value: 'admin' as Role }))
 vi.mock('../../../auth/AuthProvider', () => ({
   useAuth: () => ({ profile: { id: 'u1', username: 'linh', fullName: 'Linh', role: role.value, active: true } }),
 }))
-const api = vi.hoisted(() => ({ listContractorAccounts: vi.fn(), listAuditLog: vi.fn(), listRoles: vi.fn() }))
+const api = vi.hoisted(() => ({
+  listContractorAccounts: vi.fn(), listAuditLog: vi.fn(), listRoles: vi.fn(), deleteRole: vi.fn(),
+}))
 vi.mock('../../../lib/goithauApi/contractors', () => ({
   listContractorAccounts: () => api.listContractorAccounts(),
   listContractors: vi.fn().mockResolvedValue([]),
 }))
 vi.mock('../../../lib/goithauApi/audit', () => ({ listAuditLog: (p: string) => api.listAuditLog(p) }))
-vi.mock('../../../lib/goithauApi/roles', () => ({ listRoles: (p: string) => api.listRoles(p) }))
+vi.mock('../../../lib/goithauApi/roles', () => ({
+  listRoles: (p: string) => api.listRoles(p),
+  deleteRole: (id: string) => api.deleteRole(id),
+}))
 
 function renderTab(data: GtPackageData = DAILY_RP) {
   return renderApp(
@@ -49,6 +55,8 @@ beforeEach(() => {
   api.listAuditLog.mockResolvedValue([])
   api.listRoles.mockReset()
   api.listRoles.mockResolvedValue(RP_ROLES)
+  api.deleteRole.mockReset()
+  api.deleteRole.mockResolvedValue(undefined)
 })
 afterEach(() => restore())
 
@@ -62,6 +70,18 @@ describe('ConfigTab (GT-CFG, contract §6.5)', () => {
     expect(screen.getByRole('button', { name: 'Thêm hạng mục' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Thêm bản vẽ' })).toBeInTheDocument()
     expectNoSpecIds()
+  })
+
+  it('reads the open configuration log again after a role write, which the package read does not see', async () => {
+    renderTab()
+    await userEvent.click(screen.getByRole('button', { name: 'Nhật ký cấu hình' }))
+    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(1))
+    const helper = (await screen.findByText('Helper')).closest('tr') as HTMLElement
+    await userEvent.click(within(helper).getByRole('button', { name: 'Xoá vai trò' }))
+    const confirm = screen.getAllByRole('dialog').at(-1) as HTMLElement
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Xoá vai trò' }))
+    await waitFor(() => expect(api.deleteRole).toHaveBeenCalledWith('ro-hp'))
+    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(2))
   })
 
   it('says «Không tải được» for the given accounts when they cannot be read', async () => {

@@ -24,11 +24,13 @@ vi.mock('../../../lib/goithauApi/roles', () => ({
 
 const PKG_ID = DAILY_RP.pkg.id
 
+const onChanged = vi.fn()
+
 function renderCard(pkg = DAILY_RP.pkg) {
   const data = { ...DAILY_RP, pkg }
   return renderApp(
     <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: vi.fn() }}>
-      <RolesCard />
+      <RolesCard onChanged={onChanged} />
     </GtPackageContext.Provider>,
   )
 }
@@ -52,6 +54,7 @@ beforeEach(() => {
   restore = setViewport(1280)
   role.value = 'admin'
   for (const fn of Object.values(api)) fn.mockReset()
+  onChanged.mockReset()
   api.listRoles.mockResolvedValue(RP_ROLES)
   api.saveRole.mockResolvedValue('ro-new')
   api.reorderRoles.mockResolvedValue(undefined)
@@ -98,6 +101,7 @@ describe('RolesCard (GT-MP-1)', () => {
     await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Lưu' }))
     await waitFor(() => expect(api.saveRole).toHaveBeenCalledWith(expect.objectContaining({ id: null, packageId: PKG_ID, name: 'Scaffolder' })))
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
+    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('edits a role from its row', async () => {
@@ -124,6 +128,7 @@ describe('RolesCard (GT-MP-1)', () => {
     await waitFor(() => expect(api.deleteRole).toHaveBeenCalledWith('ro-hp'))
     expect(await screen.findByText('Đã xoá vai trò Helper')).toBeInTheDocument()
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
+    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('shows the server\'s refusal to delete a role with headcounts as is', async () => {
@@ -133,6 +138,7 @@ describe('RolesCard (GT-MP-1)', () => {
     await userEvent.click(within(bodyRows()[3]).getByRole('button', { name: 'Xoá vai trò' }))
     await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Xoá vai trò' }))
     expect(await screen.findByText(GT_MSG.roleHasHeadcounts)).toBeInTheDocument()
+    expect(onChanged).not.toHaveBeenCalled()
   })
 
   it('offers no delete of the package\'s last role, and says why', async () => {
@@ -155,6 +161,7 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(api.reorderRoles).toHaveBeenCalledWith(PKG_ID, ['ro-hp', 'ro-fm', 'ro-qc', 'ro-sv', 'ro-bl', 'ro-pt'])
     finish()
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
+    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('says a refused reorder and reads the stored order again', async () => {
@@ -165,6 +172,7 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(await screen.findByText(GT_MSG.rolesChanged)).toBeInTheDocument()
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(names()).toEqual(['Foreman', 'Line QC', 'Supervisor', 'Blaster', 'Painter', 'Helper']))
+    expect(onChanged).not.toHaveBeenCalled()
   })
 
   it.each(['gs', 'viewer', 'storekeeper', 'contractor'] as Role[])('%s reads the roles with no control at all (AC-2)', async (r) => {

@@ -29,6 +29,8 @@ export function ConfigTab() {
   const [accounts, setAccounts] = useState<GtContractorAccount[] | null>(null)
   const [accountsError, setAccountsError] = useState(false)
   const [version, setVersion] = useState(0)
+  // Moves on every write of a card outside the package read (roles), so the log reads again.
+  const [logVersion, setLogVersion] = useState(0)
 
   useEffect(() => {
     if (!admin) return
@@ -59,8 +61,8 @@ export function ConfigTab() {
       />
       <ItemsCard />
       <DrawingsCard />
-      <RolesCard />
-      {can('auditLog') && <AuditLogCard accounts={accounts ?? NO_ACCOUNTS} />}
+      <RolesCard onChanged={() => setLogVersion((v) => v + 1)} />
+      {can('auditLog') && <AuditLogCard accounts={accounts ?? NO_ACCOUNTS} version={logVersion} />}
     </>
   )
 }
