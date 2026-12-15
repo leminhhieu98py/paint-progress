@@ -61,6 +61,9 @@
 --   * Nothing a 4.0.0 client reads or writes: four new tables and one new
 --     view. A package delete also deletes its materials, paint systems,
 --     receipts and issues (all cascade).
+--   * Deploy locks: each CREATE TABLE ... REFERENCES holds SHARE ROW
+--     EXCLUSIVE on the referenced tables (profiles, gt_packages, gt_items,
+--     gt_steps) until commit: reads are not blocked, writes to them wait.
 -- Purely additive: no existing column, policy or function changes. Safe to
 -- apply ahead of the app; the reverse order is not.
 
