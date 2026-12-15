@@ -23,7 +23,9 @@ export function ExportRangeModal({ open, pkg, onClose, onExport }: {
 }) {
   const phone = useFieldPhone()
   const [today] = useState(gtToday)
-  const [range, setRange] = useState<[DayKey, DayKey]>(() => [pkg.startDate < today ? pkg.startDate : today, today])
+  // A package not started yet: today alone, still offered.
+  const first = pkg.startDate < today ? pkg.startDate : today
+  const [range, setRange] = useState<[DayKey, DayKey]>([first, today])
   const [running, setRunning] = useState(false)
 
   const run = async () => {
@@ -58,7 +60,7 @@ export function ExportRangeModal({ open, pkg, onClose, onExport }: {
             style={{ width: '100%' }}
             disabledDate={(d: Dayjs) => {
               const key = d.format(KEY)
-              return key < pkg.startDate || key > today
+              return key < first || key > today
             }}
             value={[dayjs(range[0]), dayjs(range[1])]}
             onChange={(dates) => {

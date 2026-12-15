@@ -67,10 +67,14 @@ describe('ExportRangeModal (GT-XLS-2, contract-p23 §5.10)', () => {
     expect(onExport).toHaveBeenCalledWith('2026-12-05', '2026-12-10')
   })
 
-  it('a package not started yet defaults to today alone', () => {
+  it('a package not started yet defaults to today alone, today still offered', async () => {
     renderModal({ ...RP_PACKAGE, startDate: '2026-12-20' })
     expect(within(dialog()).getByPlaceholderText('Từ ngày')).toHaveValue('14/12/2026')
     expect(within(dialog()).getByPlaceholderText('Đến ngày')).toHaveValue('14/12/2026')
+    await userEvent.click(within(dialog()).getByPlaceholderText('Từ ngày'))
+    expect(await pickerCell('2026-12-14')).not.toHaveClass('ant-picker-cell-disabled')
+    expect(await pickerCell('2026-12-13')).toHaveClass('ant-picker-cell-disabled')
+    expect(await pickerCell('2026-12-15')).toHaveClass('ant-picker-cell-disabled')
   })
 
   it('Huỷ closes without exporting', async () => {
