@@ -173,6 +173,25 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       expect(cellsOf(rowWith('Tổng hợp', 'Interzinc 52E, Grey')).slice(3, 6)).toEqual(['59', '-', '59'])
     })
 
+    it('fits the admin\'s twelve columns in a 1280 px card, narrow figures, a capped name; narrower scrolls', async () => {
+      role.value = 'admin'
+      renderTab()
+      await waitFor(() => expect(rowsOf('Tổng hợp').length).toBeGreaterThan(0))
+      const card = cardOf('Tổng hợp') as HTMLElement
+      // The card's width, at least: it scrolls sideways only below what its columns need (a tablet), never clips.
+      const table = card.querySelector('.ant-table-content table') as HTMLElement
+      expect([table.style.width, table.style.minWidth]).toEqual(['auto', '100%'])
+      const widths = [...card.querySelectorAll('colgroup col')].map((c) => (c as HTMLElement).style.width)
+      expect(widths).toEqual(['', '64px', '96px', '104px', '104px', '104px', '96px', '84px', '96px', '96px', '104px', '150px'])
+      const fixed = widths.slice(1).reduce((sum, w) => sum + Number.parseInt(w, 10), 0)
+      // What is left of a 1280 px card for the name, which wraps to two lines and keeps the rest in its tooltip.
+      expect(1280 - fixed).toBeGreaterThanOrEqual(160)
+      const name = rowWith('Tổng hợp', 'Interzinc 52E, Grey').querySelector('td div') as HTMLElement
+      expect(name).toHaveAttribute('title', 'Interzinc 52E, Grey')
+      expect(name).toHaveStyle({ overflow: 'hidden', whiteSpace: 'normal' })
+      expect(card.querySelectorAll('td.ant-table-cell-fix-left')).toHaveLength(0)
+    })
+
     it('filters by group and by name as they change; no plan → no status', async () => {
       api.loadStockSlice.mockResolvedValue({
         ...SLICE, materials: RP_MATERIALS.map((m) => (m.id === 'm-18' ? { ...m, planQty: null } : m)),
@@ -215,6 +234,14 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
     await pick('Hạng mục', label('it-floor'), filterBar())
     expect(rowsOf('Kiểm soát sơn')).toHaveLength(5)
     expect(CATEGORY_TONE.gtPaintStatus).toMatchObject({ 'Vượt định mức': 'danger', 'Trong định mức': 'ok' })
+  })
+
+  it('«Kiểm soát sơn» shows «-» for the actual LF when less was issued than the area done needs', async () => {
+    api.loadStockSlice.mockResolvedValue({ ...SLICE, issues: RP_ISSUES.map((i) => (i.id === 'i-1' ? { ...i, qty: 10 } : i)) })
+    renderTab({ url: '/?muc=son' })
+    await waitFor(() => expect(rowsOf('Kiểm soát sơn').length).toBeGreaterThan(0))
+    expect(cellsOf(rowsOf('Kiểm soát sơn')[0]).slice(6, 9)).toEqual(['10', '50,00%', '-'])
+    expect(cellsOf(rowsOf('Kiểm soát sơn')[4]).slice(6, 9)).toEqual(['10', '', '-'])
   })
 
   it('«Kiểm soát sơn» says so when no paint system is declared', async () => {
@@ -400,6 +427,9 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       const name = rowsOf('Tổng hợp')[0].querySelector('td.ant-table-cell-fix-left span') as HTMLElement
       expect(name).toHaveAttribute('title', 'Interzinc 52E, Grey')
       expect(name).toHaveStyle({ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
+      const summary = cardOf('Tổng hợp') as HTMLElement
+      expect((summary.querySelector('.ant-table-content table') as HTMLElement).style.width).toBe('max-content')
+      expect([...summary.querySelectorAll('colgroup col')].filter((c) => (c as HTMLElement).style.width !== '')).toEqual([])
       await userEvent.click(add)
       await waitFor(() => expect(document.querySelector('.ant-drawer-bottom .ant-drawer-title')).toHaveTextContent('Thêm phiếu nhận'))
       expect(document.querySelector('.ant-modal')).toBeNull()

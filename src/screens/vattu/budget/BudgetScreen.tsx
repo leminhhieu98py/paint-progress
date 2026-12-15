@@ -7,6 +7,7 @@ import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { vtToday } from '../../../domain/vattu/dates'
@@ -360,7 +361,7 @@ export function BudgetScreen() {
           columns={columns}
           pagination={pagination}
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyState title="Không có dòng budget nào" /> }}
+          locale={{ emptyText: loadingEmpty((masters.loading && masters.data === null) || data.loading, <EmptyState title="Không có dòng budget nào" />) }}
         />
       </SectionCard>
       {historyOf !== null && historyOf.project !== null && (

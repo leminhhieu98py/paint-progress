@@ -10,6 +10,7 @@ import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { formatDay } from '../../../domain/goithau/dates'
@@ -280,7 +281,7 @@ export function PackagesScreen() {
             pagination={pagination}
             scroll={{ x: 'max-content' }}
             onRow={(p) => ({ onClick: () => navigate(`${GT_HREF}/${p.id}`), style: { cursor: 'pointer' } })}
-            locale={{ emptyText: <EmptyState title="Không có gói thầu phù hợp bộ lọc" /> }}
+            locale={{ emptyText: loadingEmpty(packages === null, <EmptyState title="Không có gói thầu phù hợp bộ lọc" />) }}
           />
         </SectionCard>
       )}

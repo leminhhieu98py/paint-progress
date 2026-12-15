@@ -35,6 +35,12 @@ describe('paint formulas (GT-CALC-P1..P4, R3-8)', () => {
     expect(actualLossFactor(1000, 25, 85, 65, 0)).toBeNull()
   })
 
+  it('has no actual LF when less was issued than the area done needs (a negative LF means nothing); 0 stays 0', () => {
+    // Net paint for 1000 m² is 1000 × 0,25 × 85 / 650 = 32,6923 L: 10 L issued would read −227 %.
+    expect(actualLossFactor(1000, 25, 85, 65, 10)).toBeNull()
+    expect(actualLossFactor(1000, 25, 85, 65, (1000 * 0.25 * 85) / 650)).toBe(0)
+  })
+
   it('reads the status in order: no issue, before work, over, under, within', () => {
     const t = theoreticalForDoneL(1000, 25, 85, 65, 50)
     expect(paintStatus(0, t, 1000, 5)).toBe('noIssue')
@@ -133,6 +139,18 @@ describe('paintControl (GT-CALC-P3/P4, GT-STK-6 Kiểm soát sơn)', () => {
     expect(total.status).toBe(paintStatus(28, t, 1100, 5))
     expect(total.lfActual).toBeCloseTo(0.53297, 5)
     expect(control[1].total).toMatchObject({ issuedL: 0, status: 'noIssue', lfActual: null })
+  })
+
+  it('leaves the actual LF out, row and leaf total, when less was issued than the area done needs', () => {
+    // Structure Lớp 1: done 400 m², net 400 × 0,25 × 85 / 650 = 13,0769 L; 10 L issued would read −30,77 %.
+    const under = paintControl({
+      nodes: tree, steps: RP_STEPS, systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS,
+      issues: RP_ISSUES.map((i) => (i.id === 'i-1' ? { ...i, qty: 10 } : i)),
+      doneByStep: DONE, leafArea: FIXTURE_AREAS, warnPct: 5, upTo: '2026-12-15',
+    })
+    expect(under[0].rows[0]).toMatchObject({ issuedL: 10, lfActual: null, status: 'under' })
+    expect(under[0].rows[0].deltaL).toBeCloseTo(10 - under[0].rows[0].theoreticalL, 9)
+    expect(under[0].total).toMatchObject({ issuedL: 10, lfActual: null, status: 'under' })
   })
 
   it('counts issues up to upTo only, and flags an issue before any work', () => {

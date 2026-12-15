@@ -162,6 +162,20 @@ What changes for packages and screens already in use:
   (another importer and its template). ZoneColorSwatches and HintedButton
   moved out of DeckProgressPanel unchanged.
 
+### Fixed
+
+- **Lists while they load** (Gói thầu from 4.0.0; Vật tư, Piping and admin
+  from before): lists no longer show the empty message under the loading
+  spinner ("Không có gói thầu phù hợp bộ lọc", "Chưa có tồn đầu", "Chưa có ai
+  trong danh sách" and the like); the spinner shows alone until the rows
+  arrive.
+- **Date pickers on phones** (field screens of every module, from before
+  4.0.0): the calendar was 456 px wide on a 375 px phone, cut off on the right
+  and widening the page while open. Day cells are now 42 px wide (still 40 px
+  tall), so the calendar is 330 px; a date range's two months stack under
+  each other on a phone instead of sitting side by side, and scroll within
+  460 px.
+
 ### Security
 
 - Every new table and view is read per package through `gt_my_packages()`

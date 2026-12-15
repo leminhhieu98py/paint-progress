@@ -381,6 +381,10 @@ export const fieldTheme: ThemeConfig = {
       contentBg: palette.bgContainer,
     },
     Select: { optionSelectedBg: palette.accentTint, optionHeight: 48, optionPadding: '12px 13px' },
+    // antd derives a day cell from controlHeightSM (40): 60 px wide, a 456 px
+    // panel that a 375 px phone clipped and widened. 42 px cells make it
+    // 7 x 42 + 2 x 18 = 330 px (375 less 16 px a side), still 40 px tappable.
+    DatePicker: { cellWidth: 42, cellHeight: 40 },
     Tabs: { horizontalItemPadding: '12px 0' },
     Table: {
       // The admin's header band, on the field too (RLP-01).

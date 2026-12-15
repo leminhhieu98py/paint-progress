@@ -375,6 +375,7 @@ export function VtImportFlow<P, R, C extends VtImportFlowContext = VtImportConte
         saving={saving}
         error={saveError}
         switching={switching !== null}
+        logged={spec.logged !== false}
         okText={OK_TEXT}
         onOk={() => (dangers.length > 0 ? setArming(true) : void confirm())}
         onCancel={close}

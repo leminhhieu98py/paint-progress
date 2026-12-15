@@ -10,6 +10,7 @@ import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useTypeScale } from '../../../components/typeScale'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
@@ -426,7 +427,7 @@ export function RequestsScreen() {
             onChange: (keys) => setSelectedKeys(keys.map(String)),
             getCheckboxProps: (r) => ({ disabled: !isGroup(r) && r.line.cancelled }),
           } : undefined}
-          locale={{ emptyText: <EmptyState title={rows.length === 0 ? 'Chưa có phiếu đề xuất' : 'Không có dòng phù hợp'} /> }}
+          locale={{ emptyText: loadingEmpty(loading || masters.loading, <EmptyState title={rows.length === 0 ? 'Chưa có phiếu đề xuất' : 'Không có dòng phù hợp'} />) }}
         />
       </SectionCard>
 

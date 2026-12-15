@@ -337,6 +337,10 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
     )
   }
 
+  const discard = () => {
+    setSaveError(null)
+    setEdited(null)
+  }
   const ready = roles.length > 0 && shown !== null && totals !== null
   const saveBar = ready && (
     <div
@@ -356,21 +360,29 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
       {phone && saveError !== null && (
         <span role="alert" style={{ ...type.caption, color: palette.error, flex: '1 1 100%', minWidth: 0 }}>{saveError}</span>
       )}
-      <span data-testid="mp-total" style={{ ...type.bodyStrong, flex: '1 1 auto', minWidth: 0 }}>
+      {/* A phone: the totals on one row, the two buttons side by side on the next, so nothing moves on a change. */}
+      <span data-testid="mp-total" style={{ ...type.bodyStrong, flex: phone ? '1 1 100%' : '1 1 auto', minWidth: 0 }}>
         {totalLine(totals.indirectPeople + totals.directPeople, totals.totalHours)}
       </span>
-      {dirty && (
+      <div
+        data-testid="mp-save-actions"
+        style={{ display: 'flex', flexWrap: 'nowrap', gap: space.sm, flex: phone ? '1 1 100%' : '0 0 auto' }}
+      >
+        {(phone || dirty) && (
+          <Button disabled={saving || !dirty} onClick={discard} style={phone ? { flex: '1 1 0px' } : undefined}>
+            Huỷ thay đổi
+          </Button>
+        )}
         <Button
-          disabled={saving}
-          onClick={() => {
-            setSaveError(null)
-            setEdited(null)
-          }}
+          type="primary"
+          loading={saving}
+          disabled={!dirty}
+          onClick={() => void save()}
+          style={phone ? { flex: '1 1 0px' } : undefined}
         >
-          Huỷ thay đổi
+          Lưu
         </Button>
-      )}
-      <Button type="primary" loading={saving} disabled={!dirty} onClick={() => void save()}>Lưu</Button>
+      </div>
     </div>
   )
 

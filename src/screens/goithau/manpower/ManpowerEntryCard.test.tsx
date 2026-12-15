@@ -344,6 +344,28 @@ describe('ManpowerEntryCard (GT-MP-2, GT-MP-4)', () => {
     expectOneHeight(bar)
   })
 
+  it('at 390 px lays the save bar out in two fixed rows: the totals, then «Huỷ thay đổi» and «Lưu» side by side', async () => {
+    restore()
+    restore = setViewport(390)
+    renderCard()
+    await screen.findByRole('spinbutton', { name: 'Foreman' })
+    const bar = screen.getByTestId('mp-save-bar')
+    // Row 1, the totals; row 2, the buttons: nothing moves when a change makes «Huỷ thay đổi» usable.
+    expect(within(bar).getByTestId('mp-total').style.flex).toBe('1 1 100%')
+    const actions = within(bar).getByTestId('mp-save-actions')
+    expect(actions.style.flex).toBe('1 1 100%')
+    expect(actions).toHaveStyle({ display: 'flex', flexWrap: 'nowrap' })
+    const discard = within(actions).getByRole('button', { name: 'Huỷ thay đổi' })
+    const save = within(actions).getByRole('button', { name: 'Lưu' })
+    expect(discard).toHaveTextContent('Huỷ thay đổi')
+    expect([discard, save].map((b) => b.style.flex)).toEqual(['1 1 0px', '1 1 0px'])
+    expect(discard).toBeDisabled()
+    expect(save).toBeDisabled()
+    await typeInto('Foreman', '2')
+    expect(within(actions).getByRole('button', { name: 'Huỷ thay đổi' })).toBeEnabled()
+    expect(within(actions).getByRole('button', { name: 'Lưu' })).toBeEnabled()
+  })
+
   it('at 390 px a refused save says why in the save bar, where the thumb is', async () => {
     restore()
     restore = setViewport(390)

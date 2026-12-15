@@ -7,6 +7,7 @@ import { InfoTip } from '../../../components/InfoTip'
 import type { KeyFact } from '../../../components/KeyFacts'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { monthKeys, vtToday } from '../../../domain/vattu/dates'
 import { GROUP_LABEL, MISSING, PROJECT_STATUS_LABEL } from '../../../domain/vattu/format'
@@ -337,7 +338,7 @@ export function AnalyticsScreen() {
           columns={columns}
           pagination={pagination}
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyState title="Chưa có số liệu" /> }}
+          locale={{ emptyText: loadingEmpty(monthly === null && error === null, <EmptyState title="Chưa có số liệu" />) }}
         />
       </SectionCard>
     </VtPage>

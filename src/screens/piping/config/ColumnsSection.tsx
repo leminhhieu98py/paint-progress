@@ -4,6 +4,7 @@ import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { IconAction } from '../../../components/IconAction'
 import { RulesDisclosure } from '../../../components/RulesDisclosure'
 import { searchSelectProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { builtInSpoolHeader } from '../../../domain/piping/imports'
 import type { Spool, SpoolColumn, SpoolColumnKind } from '../../../domain/piping/types'
 import {
@@ -198,7 +199,7 @@ export function ColumnsSection({ projectId, onChanged }: { projectId: string; on
         dataSource={columns}
         pagination={false}
         onRow={drag.onRow}
-        locale={{ emptyText: 'Chưa có cột thêm' }}
+        locale={{ emptyText: loadingEmpty(list.rows === null, 'Chưa có cột thêm') }}
         columns={[
           drag.handleColumn,
           {

@@ -5,6 +5,7 @@ import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { formatDay } from '../../../domain/goithau/dates'
 import {
@@ -270,7 +271,7 @@ export function AuditLogCard({ accounts, version = 0 }: { accounts: GtContractor
           columns={columns}
           pagination={pagination}
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyState title="Chưa có thay đổi cấu hình nào" /> }}
+          locale={{ emptyText: loadingEmpty(log.rows === null, <EmptyState title="Chưa có thay đổi cấu hình nào" />) }}
         />
       )}
     </SectionCard>

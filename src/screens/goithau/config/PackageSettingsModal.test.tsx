@@ -46,6 +46,13 @@ describe('PackageSettingsModal (R3-SETTINGS)', () => {
     expect(within(dialog()).getByRole('button', { name: 'Huỷ' })).toBeInTheDocument()
   })
 
+  it('shows a figure typed with a dot in the vi form once the field is left', async () => {
+    renderModal()
+    await retype(HOURS, '7.5')
+    await userEvent.tab()
+    expect(field(HOURS)).toHaveValue('7,50')
+  })
+
   it('saves the three figures as numbers, says so and hands back', async () => {
     renderModal()
     await retype(HOURS, '7,5')

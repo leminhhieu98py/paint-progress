@@ -8,6 +8,7 @@ import { NameWithCode } from '../../../components/NameWithCode'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { vtToday } from '../../../domain/vattu/dates'
@@ -267,7 +268,7 @@ export function VtProjectsScreen() {
                 columns={columns}
                 pagination={pagination}
                 scroll={{ x: 'max-content' }}
-                locale={{ emptyText: <EmptyState title="Không có dự án nào" /> }}
+                locale={{ emptyText: loadingEmpty(masters.loading && masters.data === null, <EmptyState title="Không có dự án nào" />) }}
               />
             </SectionCard>
           </>

@@ -280,6 +280,7 @@ describe('MaterialsCard: Excel import (GT-MAT-1)', () => {
     const preview = await screen.findByRole('dialog')
     expect(preview).toHaveTextContent('Xem trước Vật tư')
     expect(preview).toHaveTextContent('Interseal 670HS')
+    expect(preview).not.toHaveTextContent('lịch sử import')
     await userEvent.click(within(preview).getByRole('button', { name: 'Xác nhận import' }))
     await waitFor(() => expect(api.importMaterials).toHaveBeenCalledWith(PKG_ID, [
       { row: 2, code: null, name: 'Interseal 670HS', unit: 'Lít', grp: 'paint', thinner: 'GTA220', planQty: 120 },

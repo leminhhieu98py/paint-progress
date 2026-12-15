@@ -85,6 +85,13 @@ describe('OpeningScreen (STK-3)', () => {
     expectOneHeight(document.body)
   })
 
+  it('shows the spinner alone while the rows are read, never «Chưa có tồn đầu» under it', async () => {
+    api.listMovements.mockReturnValue(new Promise(() => {}))
+    renderApp(<OpeningScreen />)
+    await waitFor(() => expect(document.querySelector('.ant-spin-spinning')).not.toBeNull())
+    expect(screen.queryByText('Chưa có tồn đầu')).toBeNull()
+  })
+
   it('adds a row of a stored batch with its own dates, never offering CCDC/MMTB (B9, B16)', async () => {
     renderApp(<OpeningScreen />)
     await userEvent.click(await screen.findByRole('button', { name: 'Thêm tồn đầu' }))

@@ -118,6 +118,9 @@ describe('PackageInfoCard (GT-CFG-1)', () => {
     renderCard()
     await userEvent.click(screen.getByRole('button', { name: 'Sửa thông số gói' }))
     expect(dialog()).toHaveTextContent('Thông số gói')
+    expect(within(dialog()).getByRole('spinbutton', { name: 'Số giờ mỗi ca' })).toHaveValue('8,00')
+    expect(within(dialog()).getByRole('spinbutton', { name: 'Ngưỡng cảnh báo vượt / dưới định mức (%)' })).toHaveValue('5,00')
+    expect(within(dialog()).getByRole('spinbutton', { name: 'Định mức thinner so với sơn (%)' })).toHaveValue('10,00')
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Lưu' }))
     await waitFor(() => expect(api.savePackageSettings).toHaveBeenCalledWith({
       packageId: DAILY_RP.pkg.id, hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10,

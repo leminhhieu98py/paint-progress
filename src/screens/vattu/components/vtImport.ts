@@ -39,6 +39,8 @@ export interface VtImportSpec<P, R, C extends VtImportFlowContext = VtImportCont
   title: string
   /** The upload button's text: "Nhập Danh mục". */
   importText: string
+  /** False for an import of a module with no import log (Gói thầu): its preview claims none. Absent = logged. */
+  logged?: boolean
   /** Read the images embedded in the sheets (the catalogue's Hình ảnh column). */
   withImages?: boolean
   /** A mode switch offered with the file (budget: Plan | Update Plan); the first is the default. */
