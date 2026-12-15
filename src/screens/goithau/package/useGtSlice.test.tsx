@@ -150,4 +150,32 @@ describe('useGtSlice (R3-LOAD)', () => {
     expect(result.current.error).toBeNull()
     expect(await screen.findByText('Không tải lại được')).toBeInTheDocument()
   })
+
+  it('leaves the spinner with the error when a reload fails before any read of the package landed', async () => {
+    load.mockReturnValueOnce(new Promise(() => {}))
+    const { result } = renderHook(() => useGtSlice(load), { wrapper: Wrapper })
+    load.mockRejectedValueOnce(new Error('Mất kết nối'))
+    await act(async () => {
+      await result.current.reload()
+    })
+    expect(result.current.data).toBeNull()
+    expect(result.current.error).toBe('Mất kết nối')
+  })
+
+  it('reads once per package with an inline loader, however often the tab renders', async () => {
+    const fn = vi.fn(async (id: string, opt: string) => `${id}:${opt}`)
+    const { result, rerender } = renderHook(() => useGtSlice((id) => fn(id, 'opt')), { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.data).toBe('pk-1:opt'))
+    rerender()
+    rerender()
+    await act(async () => {})
+    expect(fn).toHaveBeenCalledTimes(1)
+    current.id = 'pk-2'
+    rerender()
+    await waitFor(() => expect(result.current.data).toBe('pk-2:opt'))
+    rerender()
+    await act(async () => {})
+    expect(fn).toHaveBeenCalledTimes(2)
+    expect(fn).toHaveBeenLastCalledWith('pk-2', 'opt')
+  })
 })
