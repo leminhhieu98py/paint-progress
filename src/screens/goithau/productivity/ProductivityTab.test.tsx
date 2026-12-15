@@ -111,14 +111,17 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
       await waitFor(() => expect(bodyRows(treeCard())).toHaveLength(5))
       expect(headers(treeCard())).toEqual(['STT', 'Hạng mục', 'Giờ công trực tiếp', 'm² quy đổi', 'Giờ/m²'])
       expect(bodyRows(treeCard()).map(cellTexts)).toEqual([
-        ['1', 'DailyRP', '570,00', '302,50', '1,884'],
+        // AM3-16: a group's m² over all its leaves (as Tổng quan); its giờ/m² over the leaves with hours (AM3-1).
+        ['1', 'DailyRP', '570,00', '2.732,50', '1,884'],
         ['1.1', 'Structure & Truss Row', '570,00', '302,50', '1,884'],
         ['1.1.1', 'Structure', '550,00', '275,00', '2,000'],
         ['1.1.2', 'Truss Row', '20,00', '27,50', '0,727'],
         ['1.2', 'Floor CD', '0,00', '2.430,00', '-'],
       ])
       const total = within(treeCard()).getByTestId('productivity-total')
-      expect(cellTexts(total)).toEqual(['', 'Cả gói', '570,00', '302,50', '1,884'])
+      expect(cellTexts(total)).toEqual(['', 'Cả gói', '570,00', '2.732,50', '1,884'])
+      expect(within(treeCard()).getByRole('img', { name: 'Chỉ tính các hạng mục đã nhập giờ công trực tiếp' }))
+        .toBeInTheDocument()
       for (const span of total.querySelectorAll('td span')) expect(span).toHaveStyle({ fontWeight: '600' })
       expectLeft(treeCard().querySelectorAll('thead th')[1])
       expectLeft(bodyRows(treeCard())[2].querySelectorAll('td')[1])
@@ -209,12 +212,21 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
       expect(cellTexts(bodyRows(forecastCard())[2])).toEqual(['1.2 Floor CD', '4.500,00', 'Chưa đủ dữ liệu', '-', '-', '18/12/2026', '-'])
     })
 
-    it('says the package is done when every leaf with area is', () => {
-      const figures = leafFigures(DAILY_RP, derivePackage(DAILY_RP).nodes, derivePackage(DAILY_RP).leaves, SLICE, RP_TODAY)
+    it('says the package is done when every leaf with area is, a leaf without area counting for nothing', () => {
+      const done = leafFigures(DAILY_RP, derivePackage(DAILY_RP).nodes, derivePackage(DAILY_RP).leaves, SLICE, RP_TODAY)
         .map((f) => ({
           ...f,
           forecast: { ...f.forecast, remainingM2: 0, basis: 'done' as const, daysNeeded: 0, finishDate: null, vsPlanDays: null },
         }))
+      const zero = {
+        ...done[0],
+        node: { ...done[0].node, stt: '1.3', item: { ...done[0].node.item, id: 'it-zero', name: 'Zero', areaM2: 0 } },
+        forecast: {
+          itemId: 'it-zero', remainingM2: 0, basis: 'none' as const, daysNeeded: null, finishDate: null, planEnd: null,
+          vsPlanDays: null,
+        },
+      }
+      const figures = [...done, zero]
       renderApp(<ForecastCard figures={figures} endDate={DAILY_RP.pkg.endDate} />)
       expect(keyFactTexts(forecastCard())).toEqual(['Đã hoàn thành'])
       expect(cellTexts(bodyRows(forecastCard())[0])).toEqual(['1.1.1 Structure', '0,00', 'Hoàn thành', '0', '-', '13/12/2026', '-'])

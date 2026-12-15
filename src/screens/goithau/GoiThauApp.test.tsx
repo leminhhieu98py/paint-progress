@@ -37,6 +37,12 @@ vi.mock('../../lib/goithauApi/contractors', () => ({
   listContractorAccounts: async () => [],
 }))
 vi.mock('../../lib/projectsApi', () => ({ listProjectNames: async () => [] }))
+// Tổng quan reads the Năng suất slice for its forecast facts: no request leaves the test.
+const productivity = vi.hoisted(() => ({ loadProductivitySlice: vi.fn(async (_packageId: string) => ({ hours: [], plans: [] })) }))
+vi.mock('../../lib/goithauApi/manpower', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/goithauApi/manpower')>(),
+  loadProductivitySlice: (p: string) => productivity.loadProductivitySlice(p),
+}))
 
 const GT = `${APP_BASE_PATH}/goi-thau`
 const ID = '6b1f0c1e-2a4d-4c55-9a51-0e2f2c7d9a10'
@@ -188,5 +194,14 @@ describe('GoiThauApp on a phone', () => {
     renderAt(`/${ID}/tong-quan`)
     expect(await notFound()).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Điều hướng' })).toBeNull()
+  })
+})
+
+describe('GoiThauApp: Tổng quan reads its forecast slice through the API module', () => {
+  it('asks the mocked loader for the open package, not the network', async () => {
+    productivity.loadProductivitySlice.mockClear()
+    renderAt(`/${ID}/tong-quan`)
+    expect(await screen.findByTestId('gt-overview-facts', undefined, LAZY)).toBeInTheDocument()
+    await waitFor(() => expect(productivity.loadProductivitySlice).toHaveBeenCalledWith(ID))
   })
 })

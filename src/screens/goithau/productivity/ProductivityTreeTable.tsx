@@ -2,6 +2,7 @@ import { Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useMemo, useState } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
+import { InfoTip } from '../../../components/InfoTip'
 import { SectionCard } from '../../../components/SectionCard'
 import { useTypeScale } from '../../../components/typeScale'
 import { itemProductivity } from '../../../domain/goithau/productivity'
@@ -32,8 +33,9 @@ const ratioText = (ratio: number | null) => (ratio === null ? MISSING : formatMh
 /**
  * «Năng suất theo hạng mục» (GT-PROD-1, GT-CALC-13): each item's direct hours,
  * m² quy đổi and giờ/m² to today, the package last. A leaf its own figures; a
- * group and the package Σ / Σ over their leaves with hours (AM3-1). Every
- * group starts open; no pager (a tree).
+ * group and the package: m² over ALL their leaves, as Tổng quan (AM3-16), but
+ * hours and giờ/m² over their leaves with hours only (AM3-1). Every group
+ * starts open; no pager (a tree).
  */
 export function ProductivityTreeTable({ nodes, figures }: { nodes: GtItemNode[]; figures: GtLeafFigures[] }) {
   const phone = useFieldPhone()
@@ -43,6 +45,17 @@ export function ProductivityTreeTable({ nodes, figures }: { nodes: GtItemNode[];
     () => itemProductivity(nodes, new Map(figures.map((f) => [f.node.item.id, f]))),
     [nodes, figures],
   )
+  const allM2 = useMemo(() => {
+    const own = new Map(figures.map((f) => [f.node.item.id, f.convertedM2]))
+    const out = new Map<string, number>()
+    const visit = (node: GtItemNode): number => {
+      const value = node.isLeaf ? (own.get(node.item.id) ?? 0) : node.children.reduce((sum, c) => sum + visit(c), 0)
+      out.set(node.item.id, value)
+      return value
+    }
+    const total = nodes.reduce((sum, n) => sum + visit(n), 0)
+    return { byItem: out, total }
+  }, [nodes, figures])
   const parents = useMemo(() => flattenTree(nodes).filter((n) => n.children.length > 0), [nodes])
   // Groups the reader has closed; every other group is open.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -57,9 +70,14 @@ export function ProductivityTreeTable({ nodes, figures }: { nodes: GtItemNode[];
     },
     {
       title: 'm² quy đổi', key: 'converted', align: 'center',
-      render: (_v, { node }) => formatAreaM2(of(node).convertedM2),
+      render: (_v, { node }) => formatAreaM2(allM2.byItem.get(node.item.id) ?? 0),
     },
-    { title: 'Giờ/m²', key: 'ratio', align: 'center', render: (_v, { node }) => ratioText(of(node).ratio) },
+    {
+      title: <>Giờ/m²<InfoTip text="Chỉ tính các hạng mục đã nhập giờ công trực tiếp" /></>,
+      key: 'ratio',
+      align: 'center',
+      render: (_v, { node }) => ratioText(of(node).ratio),
+    },
   ]
   const strong = (text: string) => <span style={type.bodyStrong}>{text}</span>
 
@@ -85,7 +103,7 @@ export function ProductivityTreeTable({ nodes, figures }: { nodes: GtItemNode[];
               <Table.Summary.Cell index={0} />
               <Table.Summary.Cell index={1}>{strong('Cả gói')}</Table.Summary.Cell>
               <Table.Summary.Cell index={2} align="center">{strong(formatHours(sums.package.totalHours))}</Table.Summary.Cell>
-              <Table.Summary.Cell index={3} align="center">{strong(formatAreaM2(sums.package.convertedM2))}</Table.Summary.Cell>
+              <Table.Summary.Cell index={3} align="center">{strong(formatAreaM2(allM2.total))}</Table.Summary.Cell>
               <Table.Summary.Cell index={4} align="center">{strong(ratioText(sums.package.ratio))}</Table.Summary.Cell>
             </Table.Summary.Row>
           )}

@@ -320,14 +320,18 @@ describe('OverviewTab forecast and missing manpower (GT-FC-1, GT-FC-2)', () => {
     expect(pill).toHaveStyle({ color: palette.warning })
   })
 
-  it('says the package is done when every leaf with area is', async () => {
+  it('says the package is done when every leaf with area is, a leaf without area counting for nothing', async () => {
     const steps = RP_STEPS.filter((s) => s.itemId === 'it-floor')
     const full: GtPctEvent[] = DAILY_RP.pctEvents.slice(0, 1).flatMap((e) => steps.map((s, i) => ({
       ...e, id: 100 + i, stepId: s.id, stepName: s.name, stepSeq: s.seq, fromPct: 0, toPct: 100,
     })))
     renderTab({
       ...DAILY_RP,
-      items: DAILY_RP.items.filter((i) => i.id === 'it-root' || i.id === 'it-floor'),
+      items: [
+        ...DAILY_RP.items.filter((i) => i.id === 'it-root' || i.id === 'it-floor'),
+        // A leaf whose area is not entered yet: no data (AM3-5), but nothing left to do either.
+        { ...DAILY_RP.items[0], id: 'it-zero', seq: 3, name: 'Zero', weight: 0, areaM2: 0 },
+      ],
       steps,
       zones: [],
       states: [],
@@ -337,6 +341,7 @@ describe('OverviewTab forecast and missing manpower (GT-FC-1, GT-FC-2)', () => {
     })
     await waitFor(() => expect(facts()).toContain('Đã hoàn thành'))
     expect(facts().some((f) => f.startsWith('Dự kiến xong'))).toBe(false)
+    expect(facts().some((f) => f.includes('chưa đủ dữ liệu'))).toBe(false)
   })
 
   for (const r of ['admin', 'contractor']) {

@@ -91,7 +91,8 @@ export function OverviewTab() {
       { value: endFact(pkg.endDate, today) },
       ...finish,
       unbalanced.length > 0 && { value: 'Tỉ trọng chưa đủ 100%', tone: 'warning', info: unbalanced.join('; ') },
-      forecast !== null && forecast.missing > 0
+      // A done package's leaves without area are nothing left to forecast (as ForecastCard).
+      forecast !== null && !forecast.allDone && forecast.missing > 0
         && { value: `${forecast.missing} hạng mục chưa đủ dữ liệu`, tone: 'warning' },
       missingDays > 0 && {
         value: <Link to={`${GT_HREF}/${pkg.id}/nhan-luc`}>{`Chưa nhập nhân lực: ${missingDays} ngày`}</Link>,
