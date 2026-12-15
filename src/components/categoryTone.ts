@@ -26,6 +26,8 @@ export const CATEGORY_TONE = {
   // Gói thầu 4.1.0 (contract-p23 §6): a manpower role's kind, a configuration row in use or not.
   gtRoleKind: { 'Trực tiếp': 'accent', 'Gián tiếp': 'info' },
   gtActive: { 'Đang dùng': 'ok', 'Ngưng dùng': 'off' },
+  // A material's group (contract-p23 §6); Dung môi slate, not the grey of Khác: every value its own colour.
+  gtMaterialGroup: { Sơn: 'accent', Thinner: 'info', 'Dung môi': 'slate', Khác: 'off' },
 } as const satisfies Record<string, Record<string, StatusTone>>
 
 export type Category = keyof typeof CATEGORY_TONE
