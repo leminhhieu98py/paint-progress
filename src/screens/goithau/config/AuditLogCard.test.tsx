@@ -239,16 +239,30 @@ describe('AuditLogCard (GT-AUD)', () => {
       row('gt_materials', 'UPDATE',
         { id: 'm-1', code: null, name: 'Interzinc 52E', unit: 'L', grp: 'paint', thinner_id: null, plan_qty: null, active: true },
         { id: 'm-1', code: 'VT01', name: 'Interzinc 52E', unit: 'Lít', grp: 'thinner', thinner_id: null, plan_qty: 408, active: false }),
-      // Only a material id changed: nothing a reader is shown, so no line.
+      // Only a material id changed: said without the id (AM3-13), never invisible.
       row('gt_receipts', 'UPDATE', { id: 'rc-2', material_id: 'm-1', qty: 1 }, { id: 'rc-2', material_id: 'm-2', qty: 1 }),
     )).toEqual([
-      ['hạng mục: Chung cả gói → Structure', 'bước: - → Lớp 3', 'số lượng: 4 → 4,5', 'ghi chú: - → bù'],
+      ['hạng mục: Chung cả gói → Structure', 'bước: - → Lớp 3', 'số lượng: 4 → 4,5', 'ghi chú: - → bù', 'vật tư: đã đổi'],
       ['ngày: 02/12/2026 → 03/12/2026', 'số lượng: 28 → 1.540,5', 'số phiếu: - → PN-01'],
       ['NDFT (µm): 75,00 → 80,00', 'VS (%): 60,00 → 58,00', 'LF (%): 40,00 → 35,00', 'hệ số (%): 100,00 → 110,00',
-        'định mức thinner (%): Theo gói → 12,00'],
+        'định mức thinner (%): Theo gói → 12,00', 'sơn: đã đổi', 'thinner: đã đổi'],
       ['mã: - → VT01', 'trạng thái: Đang dùng → Ngưng dùng', 'đơn vị tính: L → Lít', 'nhóm: Sơn → Thinner',
         'kế hoạch: - → 408'],
+      ['vật tư: đã đổi'],
     ])
+    expect(document.body.textContent).not.toMatch(/\bm-\d/)
+  })
+
+  it('says a swapped material, paint or thinner without its id (AM3-13)', async () => {
+    expect(await detailsOf(
+      row('gt_materials', 'UPDATE',
+        { id: 'm-1', name: 'Interzinc 52E', grp: 'paint', thinner_id: 'm-14' },
+        { id: 'm-1', name: 'Interzinc 52E', grp: 'paint', thinner_id: 'm-15' }),
+      row('gt_paint_systems', 'UPDATE',
+        { id: 'ps-1', step_id: 'st-s1', paint_id: 'm-1', thinner_id: 'm-14' },
+        { id: 'ps-1', step_id: 'st-s1', paint_id: 'm-1', thinner_id: null }),
+      row('gt_issues', 'UPDATE', { id: 'is-1', material_id: 'm-13', qty: 5 }, { id: 'is-1', material_id: 'm-14', qty: 5 }),
+    )).toEqual([['thinner: đã đổi'], ['thinner: đã đổi'], ['vật tư: đã đổi']])
     expect(document.body.textContent).not.toMatch(/\bm-\d/)
   })
 

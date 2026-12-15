@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { App as AntApp } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { DAILY_RP, RP_ROLES } from '../../../domain/goithau/__fixtures__/dailyRp'
@@ -77,6 +78,24 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(within(card()).getByText('vai trò')).toBeInTheDocument()
     expect(document.querySelector('.ant-pagination')).toBeNull()
     expectNoSpecIds()
+  })
+
+  it('reads the roles again when the package is read again (a copied configuration copies roles)', async () => {
+    const card = (data: typeof DAILY_RP) => (
+      <AntApp>
+        <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: vi.fn() }}>
+          <RolesCard onChanged={onChanged} />
+        </GtPackageContext.Provider>
+      </AntApp>
+    )
+    const view = render(card(DAILY_RP))
+    await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(1))
+    view.rerender(card({ ...DAILY_RP }))
+    await act(async () => {})
+    expect(api.listRoles).toHaveBeenCalledTimes(1)
+    view.rerender(card({ ...DAILY_RP, steps: [...DAILY_RP.steps] }))
+    await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
+    expect(onChanged).not.toHaveBeenCalled()
   })
 
   it('shows «Chưa có vai trò nào» for a package without roles', async () => {

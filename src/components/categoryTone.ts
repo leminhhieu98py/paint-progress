@@ -28,6 +28,8 @@ export const CATEGORY_TONE = {
   gtActive: { 'Đang dùng': 'ok', 'Ngưng dùng': 'off' },
   // A manpower sheet's shift (T29).
   gtShift: { 'Ca ngày': 'info', 'Ca đêm': 'accent' },
+  // A material's group (contract-p23 §6); Dung môi slate, not the grey of Khác: every value its own colour.
+  gtMaterialGroup: { Sơn: 'accent', Thinner: 'info', 'Dung môi': 'slate', Khác: 'off' },
 } as const satisfies Record<string, Record<string, StatusTone>>
 
 export type Category = keyof typeof CATEGORY_TONE

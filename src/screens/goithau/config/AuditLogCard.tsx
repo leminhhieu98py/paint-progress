@@ -132,6 +132,12 @@ const FIELDS: Array<{
   { keys: ['plan_qty'], label: 'kế hoạch', value: qty },
   { keys: ['drawing_name'], label: 'tệp bản vẽ', value: str },
   { keys: ['drawing_page'], label: 'trang', value: str },
+  // AM3-13: a material the package read cannot name still shows that it changed (a receipt's or an issue's material,
+  // a paint system's paint or thinner, a paint's default thinner), never its id. Each key is listed twice so it reads
+  // as one «…: đã đổi», like a zone's shape.
+  { keys: ['material_id', 'material_id'], label: 'vật tư', value: () => 'đã đổi' },
+  { keys: ['paint_id', 'paint_id'], label: 'sơn', value: () => 'đã đổi' },
+  { keys: ['thinner_id', 'thinner_id'], label: 'thinner', value: () => 'đã đổi' },
 ]
 
 /** «tên: A → B» per shown field that differs; one '~' value hides its change. */
