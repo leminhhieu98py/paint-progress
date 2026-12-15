@@ -7,6 +7,7 @@ import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
+import { loadingEmpty } from '../../../components/tableEmpty'
 import { useTablePagination } from '../../../components/tablePagination'
 import { CONTRACTOR_STATUS_LABEL } from '../../../domain/goithau/format'
 import type { GtContractor, GtContractorAccount, GtPackage } from '../../../domain/goithau/types'
@@ -211,8 +212,7 @@ export function ContractorsScreen() {
                 columns={contractorColumns}
                 pagination={contractorPagination}
                 scroll={{ x: 'max-content' }}
-                // The spinner alone while the lists are read: no verdict under it.
-                locale={{ emptyText: lists === null ? ' ' : <EmptyState title="Chưa có nhà thầu nào" /> }}
+                locale={{ emptyText: loadingEmpty(lists === null, <EmptyState title="Chưa có nhà thầu nào" />) }}
               />
             </SectionCard>
             <SectionCard
@@ -227,7 +227,7 @@ export function ContractorsScreen() {
                 columns={accountColumns}
                 pagination={accountPagination}
                 scroll={{ x: 'max-content' }}
-                locale={{ emptyText: lists === null ? ' ' : <EmptyState title="Chưa có tài khoản nhà thầu nào" /> }}
+                locale={{ emptyText: loadingEmpty(lists === null, <EmptyState title="Chưa có tài khoản nhà thầu nào" />) }}
               />
             </SectionCard>
           </>
