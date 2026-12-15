@@ -190,7 +190,7 @@ export function cellReshaped(fromAreaM2: number, toAreaM2: number): boolean {
  * The deck records `area_source: 'prorated'` when this is used, so a report can
  * disclose that its per-cell figures are estimates rather than measured spans.
  */
-export function prorateCellAreas(totalAreaM2: number, cells: MeshCell[]): MeshCell[] {
+export function prorateCellAreas<T extends MeshCell>(totalAreaM2: number, cells: T[]): T[] {
   const totalPixelArea = cells.reduce((sum, c) => sum + c.w * c.h, 0)
   if (totalPixelArea <= 0) return cells.map((c) => ({ ...c, areaM2: 0 }))
   return cells.map((c) => ({

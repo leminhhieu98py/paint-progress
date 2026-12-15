@@ -1267,3 +1267,85 @@ describe('DrawingCanvas note markers', () => {
     expect(screen.queryByTestId('line:note-R1C2')).toBeNull()
   })
 })
+
+describe('DrawingCanvas progress bands', () => {
+  // x 0.2..0.6 of the drawing, y 0.25..0.75. At the 900 px fallback width and a
+  // 1000 x 800 image the stage is 900 x 720, so the cell is 360 px wide at x 180.
+  const CELLS = [
+    { code: 'Z1', x: 0.2, y: 0.25, w: 0.4, h: 0.5, areaM2: 10 },
+    { code: 'Z2', x: 0.6, y: 0, w: 0.4, h: 1, areaM2: 10 },
+  ]
+
+  const renderWith = (cellBands?: Record<string, { color: string; fraction: number }[]>) =>
+    render(
+      <DrawingCanvas
+        imageUrl="x.png"
+        imageW={1000}
+        imageH={800}
+        cells={CELLS}
+        selectedCodes={[]}
+        cellBands={cellBands}
+      />,
+    )
+
+  const attrs = (testId: string) => {
+    const el = screen.getByTestId(testId)
+    return ['data-x', 'data-y', 'data-width', 'data-height', 'data-fill', 'data-opacity']
+      .map((a) => Number.isNaN(Number(el.getAttribute(a))) ? el.getAttribute(a) : Number(el.getAttribute(a)))
+  }
+
+  it('mounts no band layer at all for a caller that passes no bands', () => {
+    // Every screen that existed before bands keeps the Konva tree it had.
+    renderWith()
+    expect(screen.queryByTestId('layer:bands')).toBeNull()
+  })
+
+  it('lays the bands left to right across their bay, at the coat fill opacity', () => {
+    renderWith({ Z1: [{ color: '#fadb14', fraction: 0.5 }, { color: '#52c41a', fraction: 0.25 }] })
+    const [x0, y0, w0, h0, fill0, op0] = attrs('rect:band-Z1-0')
+    expect(x0).toBeCloseTo(180, 6)
+    expect(y0).toBeCloseTo(180, 6)
+    expect(w0).toBeCloseTo(180, 6)
+    expect(h0).toBeCloseTo(360, 6)
+    expect([fill0, op0]).toEqual(['#fadb14', 0.45])
+    const [x1, y1, w1, h1, fill1] = attrs('rect:band-Z1-1')
+    expect(x1).toBeCloseTo(360, 6)
+    expect(y1).toBeCloseTo(180, 6)
+    expect(w1).toBeCloseTo(90, 6)
+    expect(h1).toBeCloseTo(360, 6)
+    expect(fill1).toBe('#52c41a')
+    expect(screen.queryByTestId('rect:band-Z2-0')).toBeNull()
+  })
+
+  it('sits right above the bays, out of the hit graph, so a tap still opens the bay', () => {
+    renderWith({ Z1: [{ color: '#fadb14', fraction: 1 }] })
+    const layers = screen.getAllByTestId(/^layer:/).map((l) => l.getAttribute('data-testid'))
+    expect(layers.indexOf('layer:bands')).toBe(layers.indexOf('layer:cells') + 1)
+    expect(screen.getByTestId('layer:bands')).toHaveAttribute('data-listening', 'false')
+    // The bay underneath keeps its own plain fill and its click.
+    expect(screen.getByTestId('rect:cell-Z1')).toHaveAttribute('data-fill', '#0000000A')
+  })
+
+  it('never starts a band outside its bay, whatever the fractions add up to', () => {
+    renderWith({ Z2: [{ color: '#fadb14', fraction: 1.5 }, { color: '#52c41a', fraction: 0.2 }] })
+    // Cell Z2 spans x 540..900; the running start is held at its right edge.
+    expect(Number(screen.getByTestId('rect:band-Z2-1').getAttribute('data-x'))).toBeCloseTo(900, 6)
+  })
+
+  it('never lets a band run past its bay\'s right edge', () => {
+    // Z1 spans x 180..540 (360 px). 0.8 fills 288 px; 0.5 would reach 666 px,
+    // so it is cut to the 0.2 of the bay that is left: 72 px.
+    renderWith({ Z1: [{ color: '#fadb14', fraction: 0.8 }, { color: '#52c41a', fraction: 0.5 }] })
+    const [x0, , w0] = attrs('rect:band-Z1-0')
+    expect(x0).toBeCloseTo(180, 6)
+    expect(w0).toBeCloseTo(288, 6)
+    const [x1, , w1] = attrs('rect:band-Z1-1')
+    expect(x1).toBeCloseTo(468, 6)
+    expect(w1).toBeCloseTo(72, 6)
+  })
+
+  it('ignores bands for a code the drawing does not hold', () => {
+    renderWith({ GONE: [{ color: '#fadb14', fraction: 1 }] })
+    expect(screen.getByTestId('layer:bands')).toBeEmptyDOMElement()
+  })
+})

@@ -1,5 +1,13 @@
--- Purge one GS / viewer / storekeeper (Thủ kho) account and everything it
--- wrote.
+-- Purge one GS / viewer / storekeeper (Thủ kho) / contractor (Nhà thầu)
+-- account and everything it wrote.
+--
+-- GÓI THẦU (0053-0056). What an account wrote in the Gói thầu module is
+-- progress and configuration history and is NOT deleted here: every gt_
+-- actor foreign key onto profiles is ON DELETE SET NULL, so the rows keep
+-- their *_name snapshots. A contractor's company link (gt_contractor_accounts)
+-- and its package list (gt_package_accounts) go with the profile (ON DELETE
+-- CASCADE). Those deletes, and each such SET NULL on a configuration table,
+-- add gt_audit_log rows.
 --
 -- VẬT TƯ (0045-0051). What an account wrote in the Vật tư module is stock
 -- history (requests, deliveries, put-away, issues, returns) and is NOT

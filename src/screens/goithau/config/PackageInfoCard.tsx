@@ -1,0 +1,194 @@
+import { Alert, App, Button, Descriptions, Form, Modal, Select } from 'antd'
+import { useEffect, useRef, useState } from 'react'
+import { CategoryBadge } from '../../../components/CategoryBadge'
+import type { CategoryValue } from '../../../components/categoryTone'
+import { IconAction } from '../../../components/IconAction'
+import { SectionCard } from '../../../components/SectionCard'
+import { modalProps } from '../../../components/modalChrome'
+import { searchSelectProps } from '../../../components/searchSelect'
+import { formatDay } from '../../../domain/goithau/dates'
+import { PACKAGE_STATUS_LABEL } from '../../../domain/goithau/format'
+import type { GtContractor, GtContractorAccount, GtPackage } from '../../../domain/goithau/types'
+import { listContractors } from '../../../lib/goithauApi/contractors'
+import { setPackageAccounts } from '../../../lib/goithauApi/packages'
+import { MISSING } from '../../../lib/format'
+import { listProjectNames } from '../../../lib/projectsApi'
+import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
+import { PackageModal } from '../packages/PackageModal'
+import { useGtPackage } from '../package/usePackageData'
+import { useGtCan } from '../useGtCan'
+
+const accountText = (a: GtContractorAccount) => `${a.fullName} (${a.username})`
+
+/**
+ * «Giao tài khoản» (CR-19): the accounts of the package's contractor that may
+ * record its progress. Saving replaces the package's set.
+ */
+function PackageAccountsModal({ pkg, accounts, onClose, onSaved }: {
+  pkg: GtPackage
+  accounts: GtContractorAccount[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const { message } = App.useApp()
+  const own = accounts.filter((a) => a.contractorId === pkg.contractorId)
+  const [chosen, setChosen] = useState<string[]>(own.filter((a) => a.packageIds.includes(pkg.id)).map((a) => a.userId))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const busy = useRef(false)
+
+  const save = async () => {
+    if (busy.current) return
+    busy.current = true
+    setSaving(true)
+    setError(null)
+    try {
+      await setPackageAccounts(pkg.id, chosen)
+      message.success(`Đã giao tài khoản cho gói ${pkg.code}`)
+      onSaved()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      busy.current = false
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      title="Giao tài khoản"
+      onCancel={() => !saving && onClose()}
+      {...modalProps}
+      footer={[
+        <Button key="cancel" disabled={saving} onClick={onClose}>Huỷ</Button>,
+        <Button key="ok" type="primary" loading={saving} onClick={() => void save()}>Lưu</Button>,
+      ]}
+    >
+      <Form layout="vertical" component="div">
+        {error !== null && <Alert type="error" showIcon message={error} style={{ marginBottom: space.md }} />}
+        <Form.Item label={`Tài khoản của ${pkg.contractorName}`}>
+          <Select<string[]>
+            aria-label="Tài khoản"
+            {...searchSelectProps}
+            mode="multiple"
+            allowClear
+            placeholder="Chọn tài khoản"
+            value={chosen}
+            onChange={(v) => setChosen(v ?? [])}
+            options={own.map((a) => ({ value: a.userId, label: accountText(a) }))}
+            style={{ width: '100%' }}
+          />
+        </Form.Item>
+      </Form>
+    </Modal>
+  )
+}
+
+/**
+ * «Thông tin gói» of Cấu hình (GT-CFG-1): the package's fields as the list
+ * dialog holds them, and how many days back a contractor may record. The
+ * admin also sees the accounts given the package, edits the package in the
+ * list's dialog and gives it to accounts of its contractor. `accounts` is
+ * every contractor account (admin; null for everybody else).
+ */
+export function PackageInfoCard({ accounts, accountsError = false, onAccountsChanged }: {
+  accounts: GtContractorAccount[] | null
+  /** The accounts could not be read: said so, rather than «-». */
+  accountsError?: boolean
+  onAccountsChanged: () => void
+}) {
+  const phone = useFieldPhone()
+  const { data, reload } = useGtPackage()
+  const { pkg } = data
+  const { can } = useGtCan(pkg)
+  const admin = can('config')
+  const [editing, setEditing] = useState(false)
+  const [assigning, setAssigning] = useState(false)
+  const [contractors, setContractors] = useState<GtContractor[]>([])
+  const [projects, setProjects] = useState<Array<{ id: string; name: string; code: string }>>([])
+
+  // The package dialog's lists, read when it opens.
+  useEffect(() => {
+    if (!editing) return
+    let live = true
+    listContractors().then((rows) => { if (live) setContractors(rows) }, () => {})
+    listProjectNames({ activeOnly: true, includeId: pkg.projectId }).then(
+      (rows) => { if (live) setProjects(rows) },
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [editing, pkg.projectId])
+
+  const given = (accounts ?? []).filter((a) => a.packageIds.includes(pkg.id)).map(accountText)
+  const items = [
+    { key: 'code', label: 'Mã gói', children: pkg.code },
+    { key: 'name', label: 'Tên gói', children: pkg.name },
+    { key: 'project', label: 'Dự án', children: `${pkg.projectName} (${pkg.projectCode})` },
+    { key: 'contractor', label: 'Nhà thầu', children: pkg.contractorName },
+    { key: 'start', label: 'Ngày bắt đầu', children: formatDay(pkg.startDate) },
+    { key: 'end', label: 'Ngày kết thúc', children: formatDay(pkg.endDate) },
+    {
+      key: 'status',
+      label: 'Trạng thái',
+      children: (
+        <CategoryBadge category="gtPackageStatus" value={PACKAGE_STATUS_LABEL[pkg.status] as CategoryValue<'gtPackageStatus'>} />
+      ),
+    },
+    { key: 'window', label: 'Số ngày được sửa', children: String(pkg.editWindowDays) },
+    ...(admin ? [{
+      key: 'accounts',
+      label: 'Tài khoản được giao',
+      children: accounts === null
+        ? (accountsError ? 'Không tải được' : MISSING)
+        : (given.length === 0 ? MISSING : given.join(', ')),
+    }] : []),
+  ]
+
+  return (
+    <SectionCard
+      title="Thông tin gói"
+      extra={admin && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: space.sm }}>
+          {/* Only once the accounts are read: an empty choice saved would take the package from everyone. */}
+          {accounts !== null && (
+            <IconAction verb="assign" label="Giao tài khoản" onClick={() => setAssigning(true)} />
+          )}
+          <IconAction verb="edit" label="Sửa thông tin gói" onClick={() => setEditing(true)} />
+        </span>
+      )}
+    >
+      {/* 2 to a row at lg: 3 at 1024 px break the values mid-word. */}
+      <Descriptions bordered column={phone ? 1 : { md: 1, lg: 2, xl: 3, xxl: 3 }} items={items} />
+
+      {admin && editing && (
+        <PackageModal
+          open
+          initial={pkg}
+          contractors={contractors}
+          projects={projects}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false)
+            void reload()
+          }}
+        />
+      )}
+      {admin && assigning && (
+        <PackageAccountsModal
+          pkg={pkg}
+          accounts={accounts ?? []}
+          onClose={() => setAssigning(false)}
+          onSaved={() => {
+            setAssigning(false)
+            onAccountsChanged()
+            void reload()
+          }}
+        />
+      )}
+    </SectionCard>
+  )
+}

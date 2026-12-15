@@ -4,6 +4,8 @@ import {
   DeleteOutlined, DownloadOutlined, EditOutlined, ExpandOutlined, EyeInvisibleOutlined, EyeOutlined, LockOutlined,
   MessageOutlined, MinusOutlined, PieChartOutlined, PlusOutlined, RollbackOutlined, SaveOutlined,
   TableOutlined, ThunderboltOutlined, UndoOutlined, UnlockOutlined,
+  DisconnectOutlined, LinkOutlined, TagsOutlined,
+  HistoryOutlined, OrderedListOutlined, PictureOutlined, SnippetsOutlined, SubnodeOutlined,
 } from '@ant-design/icons'
 import type { ComponentType } from 'react'
 
@@ -39,6 +41,14 @@ export const ACTION_ICONS = {
   notes: MessageOutlined, // Ghi chú (n)
   mergeZone: MergeCellsOutlined, // Gộp thành zone (n)
   template: DownloadOutlined, // Tải file mẫu (Piping imports)
+  assign: TagsOutlined, // Giao gói thầu (Gói thầu)
+  link: LinkOutlined, // Gắn nhà thầu
+  unlink: DisconnectOutlined, // Gỡ khỏi nhà thầu
+  undoEvent: HistoryOutlined, // Hoàn tác (Gói thầu progress)
+  addChild: SubnodeOutlined, // Thêm hạng mục con (Gói thầu)
+  copyConfig: SnippetsOutlined, // Sao chép cấu hình từ gói khác
+  copyFromDeck: PictureOutlined, // Sao chép bản vẽ từ màn Sàn
+  orderCodes: OrderedListOutlined, // Đặt mã theo thứ tự (Gói thầu zones)
 } satisfies Record<string, ComponentType>
 
 export type ActionVerb = keyof typeof ACTION_ICONS

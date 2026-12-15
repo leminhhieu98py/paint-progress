@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { InfoTip } from '../../components/InfoTip'
 import { SectionCard } from '../../components/SectionCard'
 import type { DeckEffortTotals } from '../../domain/effort'
@@ -48,6 +49,9 @@ export function DeckTodayCard({
   totals,
   emptyText = 'Sàn này chưa có công đoạn nào. Quản trị viên cần khai báo công đoạn trước khi ghi tiến độ.',
   totalsStatus = status,
+  showHours = true,
+  title = 'Thông tin nhanh — Hôm nay',
+  extra,
 }: {
   /**
    * See DeckFigureStatus. Loading until both the deck's works (the rows) and
@@ -63,8 +67,11 @@ export function DeckTodayCard({
    * every work of the deck, so each carries its own; absent reads as m².
    */
   rows: (TodayStageArea & { unit?: string })[]
-  /** The four figures of RV5-19, straight from `deckEffortTotals`. */
-  totals: DeckEffortTotals
+  /**
+   * The four figures of RV5-19, straight from `deckEffortTotals`. Needed only
+   * with `showHours`; absent there, each figure reads as the missing mark.
+   */
+  totals?: DeckEffortTotals
   /**
    * What the card says with no rows. The default is for a deck whose works
    * have no coats; the caller names a failed read or a deck in no work, which
@@ -77,6 +84,16 @@ export function DeckTodayCard({
    * readable (R2). Defaults to `status`.
    */
   totalsStatus?: DeckFigureStatus
+  /**
+   * The four man-hour rows and the divider above them. Off for a module that
+   * records no man-hours (Gói thầu): no hours block, and `totals` is never
+   * read, so it can be left out.
+   */
+  showHours?: boolean
+  /** The card's title; the deck's by default. */
+  title?: string
+  /** The header's right-hand side; the day's date by default (a caller with a date picker puts it here). */
+  extra?: ReactNode
 }) {
   /** Preserves `rows`' order; the caller owns seq order. */
   const groups: { workName: string; rows: (TodayStageArea & { unit?: string })[] }[] = []
@@ -96,12 +113,14 @@ export function DeckTodayCard({
   */
   const sinceNote = `Giờ công chỉ được ghi từ ngày ${EFFORT_SINCE}. Số tổng này là tổng của những lần `
     + 'cập nhật có ghi giờ, không phải toàn bộ công việc đã làm trên sàn.'
-  const hourRows: [string, number, string | undefined][] = [
-    ['Mhr thực hiện hôm nay', totals.todayHours, undefined],
-    ['Mhr hao phí hôm nay', totals.todayWasteHours, undefined],
-    ['Tổng Mhr đã thực hiện đến hôm nay', totals.totalHours, sinceNote],
-    ['Tổng Mhr hao phí đến hôm nay', totals.totalWasteHours, sinceNote],
-  ]
+  const hourRows: [string, number | undefined, string | undefined][] = showHours
+    ? [
+      ['Mhr thực hiện hôm nay', totals?.todayHours, undefined],
+      ['Mhr hao phí hôm nay', totals?.todayWasteHours, undefined],
+      ['Tổng Mhr đã thực hiện đến hôm nay', totals?.totalHours, sinceNote],
+      ['Tổng Mhr hao phí đến hôm nay', totals?.totalWasteHours, sinceNote],
+    ]
+    : []
 
   /** A figure as printed, or the missing mark where the day could not be read. */
   const figure = (text: string) => (status === 'unknown' ? MISSING : text)
@@ -110,8 +129,8 @@ export function DeckTodayCard({
   return (
     <div data-testid="gs-deck-today">
       <SectionCard
-        title="Thông tin nhanh — Hôm nay"
-        extra={<span style={{ ...fieldType.caption, color: palette.textTertiary }}>{asVNDate(todayKey)}</span>}
+        title={title}
+        extra={extra ?? <span style={{ ...fieldType.caption, color: palette.textTertiary }}>{asVNDate(todayKey)}</span>}
       >
         {status === 'loading' ? (
           <CardSkeleton label="Đang tải thông tin hôm nay" />
@@ -156,7 +175,7 @@ export function DeckTodayCard({
           </div>
         )}
 
-        {status !== 'loading' && (
+        {showHours && status !== 'loading' && (
           <div
             style={{
               display: 'flex',
@@ -176,7 +195,7 @@ export function DeckTodayCard({
                   {tip !== undefined && <InfoTip text={tip} />}
                 </span>
                 <span style={{ ...fieldType.bodyStrong, marginLeft: 'auto', flex: 'none' }}>
-                  {hourFigure(formatHours(value))}
+                  {value === undefined ? MISSING : hourFigure(formatHours(value))}
                 </span>
               </div>
             ))}

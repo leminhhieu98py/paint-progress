@@ -45,7 +45,7 @@ describe('vtCan (VT-ROLE-3)', () => {
     expect(vtCan('storekeeper', action as VtAction)).toBe(cell.storekeeper)
   })
 
-  it.each(['gs', 'viewer'] as const)('lets a %s do nothing at all', (role) => {
+  it.each(['gs', 'viewer', 'contractor'] as const)('lets a %s do nothing at all', (role) => {
     for (const action of VT_ACTIONS) expect(vtCan(role, action)).toBe(false)
   })
 })
@@ -56,6 +56,8 @@ describe('useVtCan', () => {
     ['storekeeper', { isAdmin: false, isWriter: true, readOnly: false }],
     ['gs', { isAdmin: false, isWriter: false, readOnly: true }],
     ['viewer', { isAdmin: false, isWriter: false, readOnly: true }],
+    // The route refuses a Nhà thầu (GT-ROLE-5); were one ever here, it would write nothing.
+    ['contractor', { isAdmin: false, isWriter: false, readOnly: true }],
   ] as const)('reads the signed-in %s', (role, flags) => {
     profile.current = { id: 'u', username: 'u', fullName: 'U', role, active: true }
     const { result } = renderHook(() => useVtCan())

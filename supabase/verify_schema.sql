@@ -1324,13 +1324,14 @@ end $$;
 create or replace function _verify_nhan_luc_names() returns setof text language plpgsql as $$
 declare
   fns int; emp_trg boolean; prof_trg boolean; coded int; guarded int; grants_ok boolean;
-  account_clashes int; cross_clashes int; storekeeper int;
+  account_clashes int; cross_clashes int; widened int;
 begin
   -- 46. 0037: one person, one row across GS/Visitor accounts and employees;
-  -- 0043 widens the accounts to GS/Visitor/Thủ kho (storekeeper).
+  -- 0043 widens the accounts to GS/Visitor/Thủ kho (storekeeper), 0053 to
+  -- Nhà thầu (contractor) too.
   -- Both name checks are pinned definers raising PPDUP, both BEFORE row
-  -- triggers sit on the events the rule needs, both name the storekeeper in
-  -- every role list, and the data obeys the rule.
+  -- triggers sit on the events the rule needs, both name the storekeeper and
+  -- the contractor in every role list, and the data obeys the rule.
   select count(*) into fns from pg_proc
    where pronamespace = 'public'::regnamespace
      and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
@@ -1339,11 +1340,12 @@ begin
    where pronamespace = 'public'::regnamespace
      and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
      and prosrc like '%PPDUP%';
-  select count(*) into storekeeper from pg_proc
+  select count(*) into widened from pg_proc
    where pronamespace = 'public'::regnamespace
      and proname in ('employees_assert_unique_name', 'profiles_assert_unique_name')
-     and prosrc like '%(''gs'', ''viewer'', ''storekeeper'')%'
-     and prosrc not like '%(''gs'', ''viewer'')%';
+     and prosrc like '%(''gs'', ''viewer'', ''storekeeper'', ''contractor'')%'
+     and prosrc not like '%(''gs'', ''viewer'')%'
+     and prosrc not like '%(''gs'', ''viewer'', ''storekeeper'')%';
   -- I-1: anon and non-admin sessions never reach the lookup, and cannot insert
   -- where the grant already says no.
   select count(*) into guarded from pg_proc
@@ -1368,17 +1370,17 @@ begin
        and tgenabled = 'O'
        and pg_get_triggerdef(oid) like '%BEFORE INSERT OR UPDATE OF full_name, role, hidden ON %profiles FOR EACH ROW%');
   select count(*) into account_clashes from (
-    select 1 from profiles where role in ('gs', 'viewer', 'storekeeper')
+    select 1 from profiles where role in ('gs', 'viewer', 'storekeeper', 'contractor')
      group by lower(btrim(full_name)) having count(*) > 1) d;
   select count(*) into cross_clashes from employees e
     join profiles p on lower(btrim(p.full_name)) = lower(btrim(e.full_name))
-                   and p.role in ('gs', 'viewer', 'storekeeper') and not p.hidden;
+                   and p.role in ('gs', 'viewer', 'storekeeper', 'contractor') and not p.hidden;
   return next format(
-    '%s 0037/0043 unique person names: pinned definers %s (need 2), raising PPDUP %s (need 2), covering storekeeper %s (need 2), lookup only for admin/service %s (need 2), insert grants narrowed %s, employees trigger %s, profiles trigger %s, account name clashes %s (need 0), employee/visible-account clashes %s (need 0)',
-    case when fns = 2 and coded = 2 and storekeeper = 2 and guarded = 2 and grants_ok and emp_trg and prof_trg
+    '%s 0037/0043/0053 unique person names: pinned definers %s (need 2), raising PPDUP %s (need 2), covering storekeeper and contractor %s (need 2), lookup only for admin/service %s (need 2), insert grants narrowed %s, employees trigger %s, profiles trigger %s, account name clashes %s (need 0), employee/visible-account clashes %s (need 0)',
+    case when fns = 2 and coded = 2 and widened = 2 and guarded = 2 and grants_ok and emp_trg and prof_trg
               and account_clashes = 0 and cross_clashes = 0
          then 'PASS' else 'FAIL' end,
-    fns, coded, storekeeper, guarded, grants_ok, emp_trg, prof_trg, account_clashes, cross_clashes);
+    fns, coded, widened, guarded, grants_ok, emp_trg, prof_trg, account_clashes, cross_clashes);
 end $$;
 
 -- Rows 47-51: the Vật tư module (3.0.0, migrations 0043-0051). Catalog-only,
@@ -1416,10 +1418,14 @@ declare
     'vt_projects', 'vt_people', 'vt_project_material_between', 'vt_monthly_figures'];
   admin_tables text[] := array['vt_alert_recipients', 'vt_import_log', 'vt_audit_log'];
 begin
-  -- 47. 0043: the role check admits 'storekeeper', and is_storekeeper() is a
+  -- 47. 0043: the role check admits 'storekeeper' -- since 0053 exactly
+  -- admin, gs, viewer, storekeeper and contractor -- and is_storekeeper() is a
   -- pinned definer that authenticated (not anon) executes; vt_is_writer()
   -- (0045) is what reads it.
-  select pg_get_constraintdef(oid) like '%storekeeper%' into role_ok
+  select pg_get_constraintdef(oid) like '%''storekeeper''%' and pg_get_constraintdef(oid) like '%''contractor''%'
+         and (length(pg_get_constraintdef(oid)) - length(replace(pg_get_constraintdef(oid), '''::text', '')))
+             / length('''::text') = 5
+    into role_ok
   from pg_constraint where conname = 'profiles_role_check' and conrelid = 'public.profiles'::regclass;
   select prosecdef and proconfig @> array['search_path=public, pg_temp']
          and has_function_privilege('authenticated', oid, 'execute'),
@@ -1430,7 +1436,7 @@ begin
     select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'vt_is_writer'
        and prosrc like '%is_storekeeper()%');
   return next format(
-    '%s 0043 storekeeper role: allowed by profiles_role_check %s, is_storekeeper pinned definer for authenticated read by vt_is_writer %s, anon refused %s',
+    '%s 0043/0053 storekeeper role: profiles_role_check admits exactly the five roles, contractor included, %s, is_storekeeper pinned definer for authenticated read by vt_is_writer %s, anon refused %s',
     case when coalesce(role_ok, false) and pred_ok and coalesce(pred_anon, false) then 'PASS' else 'FAIL' end,
     coalesce(role_ok, false), pred_ok, coalesce(pred_anon, false));
 
@@ -1562,6 +1568,199 @@ begin
     anon_exec);
 end $$;
 
+-- Rows 52-56: the Gói thầu module (4.0.0, migrations 0053-0056). Catalog-only,
+-- no fixtures; each reports FAIL until its migration is applied. Like every
+-- row here they prove shape, not decisions: each migration's own verify
+-- block probes the rules as impersonated callers and rolls back.
+create or replace function _verify_goithau() returns setof text language plpgsql as $$
+declare
+  preds int; preds_anon int; emp_ok boolean; cow_ok boolean; trg int; trg_fns int;
+  tables int; rls_off text; policy_bad text; pkg_pol int; own_pol int; admin_pol int; write_grants int;
+  anon_grants int; view_ok boolean;
+  pred_def int; today_ok boolean; pred_exec int; pred_anon int;
+  bucket_ok boolean; pol_names int; pol_total int; read_ok boolean; write_ok int;
+  unpinned text; overloads text; rpcs int; exec_ok int; exec_extra text; anon_exec int;
+  rpc_names text[] := array[
+    -- 0055, admin
+    'gt_save_contractor', 'gt_delete_contractor', 'gt_link_account', 'gt_unlink_account',
+    'gt_set_account_packages', 'gt_save_package', 'gt_delete_package', 'gt_set_package_accounts',
+    'gt_copy_config', 'gt_save_item', 'gt_reorder_items', 'gt_delete_item', 'gt_create_drawing',
+    'gt_set_drawing_image', 'gt_rename_drawing', 'gt_delete_drawing', 'gt_copy_deck_zones', 'gt_save_zones',
+    -- 0056, admin or a contractor of the package
+    'gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event'];
+  -- What authenticated may execute besides the 22 writes: the 0054 predicates.
+  read_names text[] := array['gt_today', 'gt_my_packages', 'gt_can_read', 'gt_is_progress_writer'];
+begin
+  -- 52. 0053: the contractor's isolation. is_contractor() (active) and
+  -- is_contractor_account() (any) are pinned definers authenticated (not
+  -- anon) executes; employees_read and coworker_names() refuse any
+  -- contractor account; the two membership triggers and the role lock sit
+  -- enabled on their tables, their functions revoked from every client role.
+  select count(*) filter (where prosecdef and proconfig @> array['search_path=public, pg_temp']
+                                and has_function_privilege('authenticated', oid, 'execute')),
+         count(*) filter (where has_function_privilege('anon', oid, 'execute'))
+    into preds, preds_anon
+  from pg_proc
+  where pronamespace = 'public'::regnamespace and proname in ('is_contractor', 'is_contractor_account');
+  emp_ok := exists (select 1 from pg_policies
+                     where schemaname = 'public' and tablename = 'employees' and policyname = 'employees_read'
+                       and cmd = 'SELECT' and qual like '%is_contractor_account()%');
+  cow_ok := exists (select 1 from pg_proc
+                     where pronamespace = 'public'::regnamespace and proname = 'coworker_names'
+                       and prosrc like '%not is_contractor_account()%');
+  select count(*) into trg from pg_trigger
+   where not tgisinternal and tgenabled = 'O'
+     and ((tgrelid = 'public.project_members'::regclass and tgname = 'project_members_refuse_contractor')
+       or (tgrelid = 'public.work_members'::regclass and tgname = 'work_members_refuse_contractor')
+       or (tgrelid = 'public.profiles'::regclass and tgname = 'profiles_lock_contractor_role'));
+  select count(*) into trg_fns from pg_proc
+   where pronamespace = 'public'::regnamespace
+     and proname in ('memberships_refuse_contractor', 'profiles_lock_contractor_role')
+     and proconfig @> array['search_path=public, pg_temp']
+     and not has_function_privilege('authenticated', oid, 'execute')
+     and not has_function_privilege('anon', oid, 'execute');
+  return next format(
+    '%s 0053 contractor isolation: is_contractor / is_contractor_account pinned definers for authenticated %s (need 2), anon executes %s (need 0), employees_read refuses contractors %s, coworker_names refuses contractors %s, membership and role-lock triggers %s (need 3), their functions pinned and revoked %s (need 2)',
+    case when preds = 2 and preds_anon = 0 and emp_ok and cow_ok and trg = 3 and trg_fns = 2
+         then 'PASS' else 'FAIL' end,
+    preds, preds_anon, emp_ok, cow_ok, trg, trg_fns);
+
+  -- 53. 0054: every gt_ table has RLS on and exactly one policy, a SELECT:
+  -- <table>_read through gt_my_packages() on the 8 tables under a package,
+  -- gt_packages and gt_contractors; the caller's own rows of an active
+  -- contractor on the 2 account tables; gt_audit_log_admin_read through
+  -- is_admin(). No client role holds a write grant (writes go through the
+  -- definer functions), anon holds nothing, and gt_packages_v is a
+  -- security_barrier view authenticated reads.
+  select count(*), string_agg(relname, ', ' order by relname) filter (where not relrowsecurity)
+    into tables, rls_off
+  from pg_class
+  where relnamespace = 'public'::regnamespace and relkind = 'r' and relname like 'gt\_%';
+  select string_agg(t.relname || '=' || coalesce(p.n, 0), ', ' order by t.relname)
+    into policy_bad
+  from pg_class t
+  left join (select tablename, count(*) as n from pg_policies where schemaname = 'public' group by tablename) p
+    on p.tablename = t.relname
+  where t.relnamespace = 'public'::regnamespace and t.relkind = 'r' and t.relname like 'gt\_%'
+    and coalesce(p.n, 0) <> 1;
+  select count(*) into pkg_pol from pg_policies
+   where schemaname = 'public' and tablename like 'gt\_%'
+     and tablename not in ('gt_contractor_accounts', 'gt_package_accounts', 'gt_audit_log')
+     and policyname = tablename || '_read' and cmd = 'SELECT' and qual like '%gt_my_packages()%';
+  select count(*) into own_pol from pg_policies
+   where schemaname = 'public' and tablename in ('gt_contractor_accounts', 'gt_package_accounts')
+     and policyname = tablename || '_read' and cmd = 'SELECT'
+     and qual like '%auth.uid()%' and qual like '%is_contractor()%';
+  select count(*) into admin_pol from pg_policies
+   where schemaname = 'public' and tablename = 'gt_audit_log'
+     and policyname = 'gt_audit_log_admin_read' and cmd = 'SELECT' and qual like '%is_admin()%';
+  select count(*) filter (where has_table_privilege('authenticated', c.oid, 'insert')
+                             or has_table_privilege('authenticated', c.oid, 'update')
+                             or has_table_privilege('authenticated', c.oid, 'delete')
+                             or has_table_privilege('authenticated', c.oid, 'truncate')),
+         count(*) filter (where has_table_privilege('anon', c.oid, 'select')
+                             or has_table_privilege('anon', c.oid, 'insert')
+                             or has_table_privilege('anon', c.oid, 'update')
+                             or has_table_privilege('anon', c.oid, 'delete'))
+    into write_grants, anon_grants
+  from pg_class c
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and c.relname like 'gt\_%';
+  view_ok := exists (
+    select 1 from pg_class
+     where relnamespace = 'public'::regnamespace and relkind = 'v' and relname = 'gt_packages_v'
+       and 'security_barrier=true' = any (coalesce(reloptions, '{}'))
+       and not 'security_invoker=true' = any (coalesce(reloptions, '{}'))
+       and has_table_privilege('authenticated', oid, 'select'));
+  return next format(
+    '%s 0054 gt_ RLS: tables %s (need 13), rls off: %s, not exactly one policy: %s, gt_my_packages reads %s (need 10), own-row reads %s (need 2), admin-only reads %s (need 1), authenticated write grants %s (need 0), anon grants %s (need 0), gt_packages_v security_barrier and readable %s',
+    case when tables = 13 and rls_off is null and policy_bad is null and pkg_pol = 10 and own_pol = 2
+              and admin_pol = 1 and write_grants = 0 and anon_grants = 0 and view_ok
+         then 'PASS' else 'FAIL' end,
+    tables, coalesce(rls_off, 'none'), coalesce(policy_bad, 'none'), pkg_pol, own_pol, admin_pol,
+    write_grants, anon_grants, view_ok);
+
+  -- 54. 0054: the read predicates. gt_my_packages(), gt_can_read() and
+  -- gt_is_progress_writer() are stable pinned definers; gt_today() is a
+  -- pinned invoker; authenticated executes all four, anon none.
+  select count(*) into pred_def from pg_proc
+   where pronamespace = 'public'::regnamespace
+     and proname in ('gt_my_packages', 'gt_can_read', 'gt_is_progress_writer')
+     and prosecdef and provolatile = 's' and proconfig @> array['search_path=public, pg_temp'];
+  today_ok := exists (select 1 from pg_proc
+                       where pronamespace = 'public'::regnamespace and proname = 'gt_today'
+                         and not prosecdef and proconfig @> array['search_path=public, pg_temp']);
+  select count(*) filter (where has_function_privilege('authenticated', oid, 'execute')),
+         count(*) filter (where has_function_privilege('anon', oid, 'execute'))
+    into pred_exec, pred_anon
+  from pg_proc where pronamespace = 'public'::regnamespace and proname = any (read_names);
+  return next format(
+    '%s 0054 gt_ predicates: stable pinned definers %s (need 3), gt_today pinned invoker %s, authenticated executes %s (need 4), anon executes %s (need 0)',
+    case when pred_def = 3 and today_ok and pred_exec = 4 and pred_anon = 0 then 'PASS' else 'FAIL' end,
+    pred_def, today_ok, pred_exec, pred_anon);
+
+  -- 55. 0054: the private `goithau` bucket (25 MB, PNG only) and its four
+  -- storage policies -- the admin or a reader of the package in the first
+  -- folder reads, the admin alone writes and deletes.
+  bucket_ok := exists (
+    select 1 from storage.buckets
+     where id = 'goithau' and not public and file_size_limit = 26214400
+       and allowed_mime_types @> array['image/png'] and allowed_mime_types <@ array['image/png']);
+  select count(*) filter (where policyname in ('goithau_read', 'goithau_admin_insert', 'goithau_admin_update',
+                                               'goithau_admin_delete')),
+         count(*)
+    into pol_names, pol_total
+  from pg_policies
+  where schemaname = 'storage' and tablename = 'objects'
+    and (policyname like 'goithau%' or coalesce(qual, '') || coalesce(with_check, '') like '%''goithau''%');
+  read_ok := exists (select 1 from pg_policies
+                      where schemaname = 'storage' and tablename = 'objects' and policyname = 'goithau_read'
+                        and cmd = 'SELECT' and qual like '%is_admin()%' and qual like '%gt_my_packages()%');
+  select count(*) into write_ok from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and ((policyname = 'goithau_admin_insert' and cmd = 'INSERT' and with_check like '%is_admin()%')
+       or (policyname = 'goithau_admin_update' and cmd = 'UPDATE' and qual like '%is_admin()%'
+           and with_check like '%is_admin()%')
+       or (policyname = 'goithau_admin_delete' and cmd = 'DELETE' and qual like '%is_admin()%'));
+  return next format(
+    '%s 0054 goithau bucket private, 25 MB, PNG only %s; storage policies %s of 4 named (%s on the bucket in all), read by admin or package reader %s, admin-only writes %s (need 3)',
+    case when bucket_ok and pol_names = 4 and pol_total = 4 and read_ok and write_ok = 3
+         then 'PASS' else 'FAIL' end,
+    bucket_ok, pol_names, pol_total, read_ok, write_ok);
+
+  -- 56. 0054-0056: every gt_ function pins search_path and has one
+  -- overload; the 22 write functions are definers authenticated executes;
+  -- authenticated executes no other gt_ function than the 4 predicates
+  -- (helpers stay revoked; trigger functions cannot be called directly and
+  -- are not counted); anon executes none.
+  select string_agg(proname, ', ' order by proname) filter (
+           where not coalesce(proconfig @> array['search_path=public, pg_temp'], false))
+    into unpinned
+  from pg_proc where pronamespace = 'public'::regnamespace and proname like 'gt\_%';
+  select string_agg(proname, ', ' order by proname) into overloads
+  from (select proname from pg_proc
+         where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
+         group by proname having count(*) > 1) o;
+  select count(*) into rpcs from pg_proc
+   where pronamespace = 'public'::regnamespace and proname = any (rpc_names) and prosecdef;
+  select count(*) filter (where proname = any (rpc_names || read_names)),
+         string_agg(proname, ', ' order by proname) filter (where proname <> all (rpc_names || read_names))
+    into exec_ok, exec_extra
+  from pg_proc
+  where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
+    and prorettype <> 'trigger'::regtype
+    and has_function_privilege('authenticated', oid, 'execute');
+  select count(*) into anon_exec from pg_proc
+   where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
+     and has_function_privilege('anon', oid, 'execute');
+  return next format(
+    '%s 0054-0056 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 22), authenticated executes %s of 26, beyond those: %s, anon executes %s (need 0)',
+    case when unpinned is null and overloads is null and rpcs = 22 and exec_ok = 26 and exec_extra is null
+              and anon_exec = 0
+         then 'PASS' else 'FAIL' end,
+    coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
+    anon_exec);
+end $$;
+
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
 -- result set a multi-statement file produces, so the checks are combined
 -- here with UNION ALL rather than issued as separate SELECTs.
@@ -1597,7 +1796,9 @@ select * from _verify_employees()
 union all
 select * from _verify_nhan_luc_names()
 union all
-select * from _verify_vattu();
+select * from _verify_vattu()
+union all
+select * from _verify_goithau();
 
 drop function _verify_triggers();
 drop function _verify_rls();
@@ -1614,3 +1815,4 @@ drop function _verify_roles_and_work_members();
 drop function _verify_seed_work(uuid, uuid);
 drop function _verify_nhan_luc_names();
 drop function _verify_vattu();
+drop function _verify_goithau();

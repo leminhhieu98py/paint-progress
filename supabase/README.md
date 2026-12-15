@@ -71,6 +71,12 @@ arrives with `0037` and reports `FAIL` until it is applied. Rows 47–51 arrive
 with the Vật tư migrations `0043`–`0051` (storekeeper role, the project
 columns, RLS on every `vt_` table and view, the `vattu` bucket and its five
 policies, every `vt_` function pinned with the exact execute grants), all
+catalog-only; each reports `FAIL` until its migration is applied. Rows 46 and
+47 name the contractor role since `0053` and report `FAIL` until it is
+applied. Rows 52–56 arrive with the Gói thầu migrations `0053`–`0056` (the
+contractor's isolation, RLS on the thirteen `gt_` tables and the
+`gt_packages_v` view, the read predicates, the `goithau` bucket and its four
+policies, every `gt_` function pinned with the exact execute grants), all
 catalog-only; each reports `FAIL` until its migration is applied.
 
 The `0019` note check reports `FAIL` until that migration is applied, and the
@@ -405,7 +411,8 @@ See spec §12. In short:
 3. Storage: nothing to do. `0009` creates the private `drawings` bucket as
    part of `db push` -- this step used to say "create the bucket by hand" and
    was left behind when the insert moved into the migration. `0045` creates
-   the private `vattu` bucket the same way.
+   the private `vattu` bucket the same way, and `0054` the private `goithau`
+   bucket.
 4. Edge Functions → `admin-users` → Secrets: `CRED_ENC_KEY`.
    `SERVICE_ROLE_KEY` is injected by the platform as `SUPABASE_SERVICE_ROLE_KEY`.
 
@@ -503,6 +510,49 @@ not yet to production. Deploy order, each step safe for what is already deployed
 id>.jpg`, the catalogue photos) and `vattu_repairs_insert` / `_update` (admin or Thủ kho, `repairs/<return
 id>.<ext>`, repair slips). No DELETE policy: a new photo overwrites the old one, nothing is removed. As `0010` notes,
 the policies are the only boundary on `storage.objects`.
+
+The Gói thầu module (4.0.0, spec `2026-12-14-goithau`, phase 1) is four migrations, `0053`–`0056`, not yet applied to
+production. Deploy order, each step safe for what is already deployed: `0053` → redeploy the Edge Function
+`admin-users` → `0054` → `0055` → `0056` → the 4.0.0 app. Every one of them ends in a self-verifying `do $$ ... $$`
+block (shape, grants, caller checks) with rolled-back probes that impersonate callers through the JWT claims, and
+`verify_schema.sql` rows 46–47 and 52–56 re-check the same on demand.
+
+- `0053_contractor_role.sql` — a fifth role, `contractor` ("Nhà thầu"): `profiles_role_check` admits it,
+  `is_contractor()` (an ACTIVE contractor, the shape of `is_storekeeper()`) and `is_contractor_account()` (any
+  contractor account, locked included), and `0043`'s two name triggers re-created with the contractor in every role
+  list. Isolation (R-ISO): `employees_read` and `coworker_names()` refuse any contractor account; the triggers
+  `project_members_refuse_contractor` / `work_members_refuse_contractor` refuse it a membership, so `my_projects()` /
+  `my_works()` (untouched) never hand it paint or Piping reads; `profiles_lock_contractor_role` refuses every role
+  change to or from contractor, whoever writes. `anon` reading `employees` now gets 42501 (it cannot execute
+  `is_contractor_account()`) where it got 0 rows. Redeploy `admin-users` right after it: the function creates Nhà
+  thầu accounts (called from Gói thầu › Nhà thầu) and refuses role changes to or from contractor; before `0053` its
+  create fails on the role check (23514), which is why the migration goes first.
+  `supabase/queries/nhan_luc_duplicates.sql` lists Nhà thầu accounts with the GS/Visitor/Thủ kho ones.
+- `0054_goithau_schema.sql` — the thirteen `gt_` tables (contractors and their accounts, packages and the accounts
+  given each, items, steps, drawings, zones, zone states and events, item percents and events, the configuration
+  log), `package_id` on every child with composite foreign keys (a row cannot point into another package), the
+  predicates `gt_my_packages()` (the packages the caller reads: every package for an active admin, Visitor or Thủ
+  kho, those of `my_projects()` for an active GS, its own for an active contractor), `gt_can_read(package)` and
+  `gt_is_progress_writer(package)`, internal helpers, the stamp, audit (`gt_audit_log`, the eight configuration
+  tables) and shape triggers, and the view `gt_packages_v` (owner rights, `security_barrier`, filtered by
+  `gt_my_packages()`: project and contractor names without a read on `projects`). RLS: one SELECT policy per table,
+  `package_id in (select gt_my_packages())` on everything under a package, own rows of an active contractor on the two
+  account tables, `is_admin()` on `gt_audit_log`; no client write grant (every write is a definer function of
+  `0055`/`0056`), nothing for `anon`. `gt_packages.project_id` is ON DELETE RESTRICT, so a project with a package
+  cannot be deleted (23503; the Projects screen says so).
+- `0055_goithau_config_rpcs.sql` — the 18 admin functions: contractors, linking an account to its contractor, the
+  packages of an account and the accounts of a package, packages (save, delete, copy configuration), items (save with
+  steps, reorder, delete), drawings (create, image, rename, delete, copy zones from a Sàn deck) and the zones of a
+  drawing.
+- `0056_goithau_progress_rpcs.sql` — the 4 progress functions for the admin or a contractor given the package:
+  `gt_set_zone_steps`, `gt_set_item_pcts`, `gt_undo_zone_event`, `gt_undo_pct_event`, with the work-date window
+  (`edit_window_days`) and the "not before the latest update" rule.
+
+`0054` also creates the private storage bucket `goithau` (25 MB, PNG only, path `<packageId>/<drawingId>.png`) as part
+of `db push`: nothing to create by hand. Four policies on `storage.objects`, all scoped to `bucket_id = 'goithau'`:
+`goithau_read` (the admin, or a reader of the package in the first folder, through `gt_my_packages()`) and
+`goithau_admin_insert` / `_update` / `_delete` (admin). The admin's read covers the files of a package already deleted,
+so the client can remove them.
 
 ## Vật tư alert email (`vt-digest`)
 

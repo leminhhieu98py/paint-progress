@@ -3,7 +3,7 @@
  *
  * The database compares names as `lower(btrim(full_name))` -- the rule of
  * `employees_name_key` (0032), which 0037 extends across GS/Visitor accounts
- * (Thủ kho too since 0043) and employees. The screen checks the same key before it writes, so the admin
+ * (Thủ kho too since 0043, Nhà thầu since 0053) and employees. The screen checks the same key before it writes, so the admin
  * sees the clash beside the field; the database remains the one that decides.
  */
 
@@ -26,8 +26,9 @@ export type NameHolder = 'account' | 'hidden_account' | 'employee' | 'retired_em
  */
 export function nameTakenMessage(name: string, holder: NameHolder): string {
   switch (holder) {
-    case 'account': return `Đã có tài khoản GS/Visitor/Thủ kho tên "${name}".`
-    case 'hidden_account': return `Đã có tài khoản GS/Visitor/Thủ kho tên "${name}" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).`
+    // The 0037 checks' DETAIL does not say which role holds the name, so every account role is named (AM-2).
+    case 'account': return `Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "${name}".`
+    case 'hidden_account': return `Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "${name}" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).`
     case 'employee': return `Đã có nhân viên tên "${name}".`
     case 'retired_employee': return `Đã có nhân viên tên "${name}" (đã nghỉ; chọn Trạng thái «Đã nghỉ» để thấy).`
   }

@@ -9,9 +9,10 @@ import { supabase } from '../lib/supabase'
  * bosses' account) reads exactly what a gs on the same projects reads and
  * writes nothing -- enforced by the database, mirrored by the screens.
  * storekeeper (Thủ kho, 0043) runs the Vật tư warehouse and never sees the
- * paint or Piping screens (VT-ROLE-1).
+ * paint or Piping screens (VT-ROLE-1). contractor (Nhà thầu, 0053) updates the
+ * progress of its own Gói thầu packages and reads nothing else (GT-ROLE-5).
  */
-export type Role = 'admin' | 'gs' | 'viewer' | 'storekeeper'
+export type Role = 'admin' | 'gs' | 'viewer' | 'storekeeper' | 'contractor'
 
 export interface Profile {
   id: string

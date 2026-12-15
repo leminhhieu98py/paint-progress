@@ -1,0 +1,246 @@
+import { App, DatePicker, Select, Table } from 'antd'
+import type { ColumnsType } from 'antd/es/table'
+import dayjs from 'dayjs'
+import { useMemo, useState } from 'react'
+import { CategoryBadge } from '../../../components/CategoryBadge'
+import { ConsequenceModal } from '../../../components/ConsequenceModal'
+import { EmptyState } from '../../../components/EmptyState'
+import { FilterBar } from '../../../components/FilterBar'
+import { FilterSheet } from '../../../components/FilterSheet'
+import { IconAction } from '../../../components/IconAction'
+import { SectionCard } from '../../../components/SectionCard'
+import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
+import { useTablePagination } from '../../../components/tablePagination'
+import { canUndo, formatDay, gtToday } from '../../../domain/goithau/dates'
+import { NOT_STARTED_LABEL, historyRows, type GtHistoryRow } from '../../../domain/goithau/historyRows'
+import { latestLive } from '../../../domain/goithau/latestLive'
+import { flattenTree, itemLabel } from '../../../domain/goithau/tree'
+import type { DayKey, GtPctEvent, GtZoneEvent } from '../../../domain/goithau/types'
+import { undoPctEvent, undoZoneEvent } from '../../../lib/goithauApi/progress'
+import { MISSING, formatAreaM2, formatDateTimeVN } from '../../../lib/format'
+import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
+import { useGtPackage } from '../package/usePackageData'
+import { useGtCan } from '../useGtCan'
+
+const ALL = '__all__'
+
+interface Row extends GtHistoryRow {
+  undo: { title: string; run: () => Promise<void> } | null
+}
+
+/**
+ * Lịch sử (GT-UPD-8, contract §6.8): every progress update of the package,
+ * zones and percent steps together, newest first, filtered as the filters
+ * change. Figures use the current areas (CR-14): a zone's area, a percent
+ * step's change × the item's area. A writer undoes a zone's or an item's
+ * latest live update here too (GT-UPD-7); a percent batch is undone whole.
+ */
+export function HistoryTab() {
+  const { message } = App.useApp()
+  const { data, nodes, reload } = useGtPackage()
+  const { pkg } = data
+  const { isAdmin, can } = useGtCan(pkg)
+  const undoer = can('undo')
+  const phone = useFieldPhone()
+  const fullOptions = useFullOptionsProps()
+  const [today] = useState(gtToday)
+  const [itemId, setItemId] = useState(ALL)
+  const [drawingId, setDrawingId] = useState(ALL)
+  const [who, setWho] = useState(ALL)
+  const [range, setRange] = useState<{ from: DayKey | null; to: DayKey | null }>({ from: null, to: null })
+  const [confirming, setConfirming] = useState<Row | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [undoError, setUndoError] = useState<string | null>(null)
+
+  const flat = useMemo(() => flattenTree(nodes), [nodes])
+  const leaves = useMemo(() => flat.filter((n) => n.isLeaf), [flat])
+  const drawings = useMemo(() => [...data.drawings].sort((a, b) => a.seq - b.seq), [data.drawings])
+
+  const all = useMemo<Row[]>(() => {
+    const zoneById = new Map(data.zones.map((z) => [z.id, z]))
+    const latestZone = latestLive<GtZoneEvent>(data.zoneEvents, (e) => e.zoneId)
+    const latestPct = latestLive<GtPctEvent>(data.pctEvents, (e) => e.itemId)
+    const offered = (workDate: DayKey, isLatest: boolean, undone: boolean) => undoer && canUndo({
+      isAdmin, today, editWindowDays: pkg.editWindowDays, workDate, isLatest, undone, pkgStatus: pkg.status,
+    })
+    const undoOf = (r: GtHistoryRow): Row['undo'] => {
+      if (r.source.kind === 'zone') {
+        const e = r.source.event
+        const code = zoneById.get(e.zoneId)?.code ?? e.zoneCode
+        return offered(e.workDate, latestZone.get(e.zoneId)?.id === e.id, r.undone)
+          ? {
+            title: `Zone ${code} trở về ${e.fromStepName ?? NOT_STARTED_LABEL}`,
+            run: () => undoZoneEvent(e.id),
+          }
+          : null
+      }
+      const e = r.source.event
+      const batch = data.pctEvents.filter((b) => b.batchId === e.batchId && b.undoneAt === null)
+      return offered(e.workDate, latestPct.get(e.itemId)?.batchId === e.batchId, r.undone)
+        ? {
+          title: `Hoàn tác cả ${batch.length} bước của lần nhập ngày ${formatDay(e.workDate)}`,
+          run: () => undoPctEvent(Math.min(...batch.map((b) => b.id))),
+        }
+        : null
+    }
+    return historyRows(data, nodes).map((r) => ({ ...r, undo: undoOf(r) }))
+  }, [data, nodes, isAdmin, today, undoer, pkg.editWindowDays, pkg.status])
+
+  const people = useMemo(() => {
+    const seen = new Map<string, string>()
+    for (const r of all) if (!seen.has(r.whoKey)) seen.set(r.whoKey, r.who ?? MISSING)
+    return [...seen].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'vi'))
+  }, [all])
+
+  const filters = useMemo(() => ({ itemId, drawingId, who, ...range }), [itemId, drawingId, who, range])
+  const rows = useMemo(() => all.filter((r) => (
+    (filters.itemId === ALL || r.itemId === filters.itemId)
+    && (filters.drawingId === ALL || r.drawingIds.includes(filters.drawingId))
+    && (filters.who === ALL || r.whoKey === filters.who)
+    && (filters.from === null || r.workDate >= filters.from)
+    && (filters.to === null || r.workDate <= filters.to)
+  )), [all, filters])
+  const pagination = useTablePagination(rows.length, JSON.stringify(filters))
+
+  const runUndo = async () => {
+    if (confirming?.undo == null || busy) return
+    setBusy(true)
+    setUndoError(null)
+    try {
+      await confirming.undo.run()
+      // Busy until the rows are read again: until then the undone row still offers its undo.
+      await reload()
+      message.success('Đã hoàn tác')
+      setConfirming(null)
+    } catch (e) {
+      setUndoError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const columns: ColumnsType<Row> = [
+    {
+      title: 'Ngày thi công', key: 'day', align: 'center', fixed: phone ? 'left' : undefined,
+      render: (_v, r) => formatDay(r.workDate),
+    },
+    { title: 'Zone / Hạng mục', key: 'target', render: (_v, r) => r.target },
+    { title: 'Thay đổi', key: 'change', render: (_v, r) => r.change },
+    { title: 'Diện tích (m²)', key: 'area', align: 'center', render: (_v, r) => formatAreaM2(r.areaM2) },
+    { title: 'Người cập nhật', key: 'who', render: (_v, r) => r.who ?? MISSING },
+    { title: 'Thời điểm', key: 'at', align: 'center', render: (_v, r) => formatDateTimeVN(r.createdAt) },
+    { title: 'Ghi chú', key: 'note', render: (_v, r) => (r.note === '' ? MISSING : r.note) },
+    {
+      title: 'Trạng thái',
+      key: 'status',
+      align: 'center',
+      render: (_v, r) => (r.undone ? <CategoryBadge category="gtUndone" value="Đã hoàn tác" /> : MISSING),
+    },
+    ...(undoer ? [{
+      title: 'Thao tác',
+      key: 'actions',
+      align: 'center' as const,
+      fixed: 'right' as const,
+      width: 110,
+      render: (_v: unknown, r: Row) => (r.undo === null ? null : (
+        <IconAction
+          verb="undoEvent"
+          label="Hoàn tác"
+          onClick={() => {
+            setUndoError(null)
+            setConfirming(r)
+          }}
+        />
+      )),
+    }] : []),
+  ]
+
+  const w = (px: number) => (phone ? '100%' : px)
+  const controls = (
+    <>
+      <Select<string>
+        aria-label="Hạng mục"
+        {...searchSelectProps}
+        {...fullOptions}
+        value={itemId}
+        onChange={setItemId}
+        options={[{ value: ALL, label: 'Tất cả hạng mục' }, ...leaves.map((n) => ({ value: n.item.id, label: itemLabel(n) }))]}
+        style={{ width: w(240) }}
+      />
+      <Select<string>
+        aria-label="Bản vẽ"
+        {...searchSelectProps}
+        {...fullOptions}
+        value={drawingId}
+        onChange={setDrawingId}
+        options={[{ value: ALL, label: 'Tất cả bản vẽ' }, ...drawings.map((d) => ({ value: d.id, label: d.name }))]}
+        style={{ width: w(220) }}
+      />
+      <Select<string>
+        aria-label="Người cập nhật"
+        {...searchSelectProps}
+        {...fullOptions}
+        value={who}
+        onChange={setWho}
+        options={[{ value: ALL, label: 'Tất cả người cập nhật' }, ...people]}
+        style={{ width: w(220) }}
+      />
+      <DatePicker.RangePicker
+        aria-label="Khoảng ngày"
+        allowEmpty={[true, true]}
+        format="DD/MM/YYYY"
+        placeholder={['Từ ngày', 'Đến ngày']}
+        inputReadOnly={phone}
+        style={{ width: w(260) }}
+        value={[range.from === null ? null : dayjs(range.from), range.to === null ? null : dayjs(range.to)]}
+        onChange={(dates) => setRange({
+          from: dates?.[0] ? dates[0].format('YYYY-MM-DD') : null,
+          to: dates?.[1] ? dates[1].format('YYYY-MM-DD') : null,
+        })}
+      />
+    </>
+  )
+  const filterCount = [itemId, drawingId, who].filter((v) => v !== ALL).length
+    + (range.from !== null || range.to !== null ? 1 : 0)
+  const chosenLeaf = leaves.find((n) => n.item.id === itemId)
+  const filterSummary = chosenLeaf ? itemLabel(chosenLeaf) : 'Tất cả hạng mục'
+
+  const none = all.length === 0
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: phone ? space.lg : space.xl, minWidth: 0 }}>
+      {!none && (phone
+        ? <FilterSheet count={filterCount} summary={filterSummary}>{controls}</FilterSheet>
+        : <FilterBar>{controls}</FilterBar>)}
+      {none
+        ? <SectionCard><EmptyState title="Chưa có cập nhật nào" /></SectionCard>
+        : (
+          <SectionCard bodyPadding={0}>
+            <Table<Row>
+              rowKey={(r) => r.key}
+              dataSource={rows}
+              columns={columns}
+              pagination={pagination}
+              scroll={{ x: 'max-content' }}
+              locale={{ emptyText: <EmptyState title="Không có cập nhật phù hợp bộ lọc" /> }}
+            />
+          </SectionCard>
+        )}
+      <ConsequenceModal
+        open={confirming !== null}
+        tone="warn"
+        title="Hoàn tác cập nhật?"
+        consequences={confirming?.undo ? [confirming.undo.title] : []}
+        okText="Hoàn tác"
+        confirmLoading={busy}
+        error={undoError}
+        onOk={() => void runUndo()}
+        onCancel={() => {
+          setConfirming(null)
+          setUndoError(null)
+        }}
+      />
+    </div>
+  )
+}

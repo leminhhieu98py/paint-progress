@@ -17,8 +17,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.112.3'
 import { decryptSecret, encryptSecret, importKey } from './crypto.ts'
 import {
   changeRole,
+  CONVERTIBLE_ROLES,
   duplicateNameMessage,
-  MANAGED_ROLES,
+  MANAGED_ONLY,
   parseChangeRole,
   safeError,
   USERNAME_PATTERN,
@@ -101,8 +102,8 @@ async function callerAdminId(req: Request): Promise<string | null> {
  * neither is something to act on.
  *
  * Since 0028 the managed accounts are GS and viewer (and storekeeper since
- * 0043), so the check is "not an admin" rather than "is a GS". Returns null
- * when the caller may proceed.
+ * 0043, contractor since 0053), so the check is "not an admin" rather than
+ * "is a GS". Returns null when the caller may proceed.
  */
 async function refuseAdminTarget(userId: string): Promise<Response | null> {
   const { data, error } = await admin
@@ -113,13 +114,14 @@ async function refuseAdminTarget(userId: string): Promise<Response | null> {
   if (error) return json({ error: 'Could not read the target account' }, 500)
   if (!data) return json({ error: 'No such account' }, 404)
   if (data.role === 'admin') {
-    return json({ error: 'This action is only available for GS, viewer and storekeeper accounts' }, 403)
+    return json({ error: MANAGED_ONLY }, 403)
   }
   return null
 }
 
-// MANAGED_ROLES, USERNAME_PATTERN, USERNAME_RULE and safeError live in
-// staff.ts since Nhân lực (NL-04), so its unit tests cover them.
+// MANAGED_ROLES, CONVERTIBLE_ROLES, USERNAME_PATTERN, USERNAME_RULE and
+// safeError live in staff.ts since Nhân lực (NL-04), so its unit tests cover
+// them.
 
 /**
  * Locks an account: no new sign-in, and `active = false` so every member
@@ -217,7 +219,8 @@ function staffPorts(key: CryptoKey): StaffPorts {
         .from('profiles')
         .select(ACCOUNT_COLUMNS)
         .eq('hidden', true)
-        .in('role', [...MANAGED_ROLES])
+        // A hidden Nhà thầu is never re-opened as another role (R-ROLECHG).
+        .in('role', [...CONVERTIBLE_ROLES])
       return { rows: (data ?? []).map(toAccount), error }
     },
     async createAuthUser(username, password) {
@@ -327,8 +330,9 @@ Deno.serve(async (req) => {
       case 'create': {
         // Default gs: the app before Feedback Rv2 never sent a role, and a
         // missing field must keep meaning what it always meant. A GS needs a
-        // project; a Visitor or a Thủ kho gets none (NL-05, VT-ROLE-1, see
-        // validateCreate).
+        // project; a Visitor, a Thủ kho or a Nhà thầu gets none (NL-05,
+        // VT-ROLE-1, R-ISO; see validateCreate). Gói thầu links a Nhà thầu to
+        // its company afterwards (gt_link_account).
         const checked = validateCreate(body)
         if (!checked.ok) return json({ error: checked.error }, 400)
         const { username, fullName, password, projectId, role } = checked.value
@@ -591,8 +595,8 @@ Deno.serve(async (req) => {
 
       case 'change_role': {
         // NL-04: Nhân viên ↔ GS/Visitor/Thủ kho, and between those three.
-        // The flow, its ordering around 0037 and its undo steps: staff.ts
-        // changeRole.
+        // A Nhà thầu is refused either way (R-ROLECHG). The flow, its
+        // ordering around 0037 and its undo steps: staff.ts changeRole.
         const parsed = parseChangeRole(body)
         if (!parsed.ok) return json({ error: parsed.error }, 400)
         const outcome = await changeRole(staffPorts(key), parsed.value)

@@ -308,6 +308,15 @@ describe('prorateCellAreas', () => {
     const out = prorateCellAreas(1000, [mesh('A', 0, 0)])
     expect(out[0].areaM2).toBe(0)
   })
+
+  it('keeps a caller\'s own fields on each cell, typed as the caller\'s cell', () => {
+    // A Gói thầu zone carries the item it belongs to; re-sharing an area must
+    // not strip it, and the result has to stay the zone's type so the caller
+    // can read it back without a cast.
+    const out = prorateCellAreas(1000, [{ ...mesh('A', 0.5, 1), itemId: 'i1' }])
+    const itemId: string = out[0].itemId
+    expect(itemId).toBe('i1')
+  })
 })
 
 describe('drawnCell', () => {

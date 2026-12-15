@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Cell } from '../../domain/types'
 import type { CellNote } from '../../lib/progressApi'
-import { CellStageModal } from './CellStageModal'
+import { CellStageModal, DEFAULT_CELL_STAGE_COPY } from './CellStageModal'
 
 const listCellNotes = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/progressApi', () => ({
@@ -945,5 +945,177 @@ describe('CellStageModal — decimal comma', () => {
       leadName: 'Lê Văn A', painterName: 'Nguyễn Văn B', workHours: 4, wasteHours: 1.5,
       wasteReason: '8.1 Thời tiết', wasteOrder: 'LSX-2026-77',
     })
+  })
+})
+
+/**
+ * The seams the Gói thầu zone modal wraps (spec R-MODAL, contract CR-6). Each
+ * is optional and its default is today's dialog, which every block above pins.
+ */
+describe('CellStageModal seams for another module (R-MODAL)', () => {
+  const renderWith = (over: Partial<Parameters<typeof CellStageModal>[0]> = {}) =>
+    render(
+      <AntApp>
+        <CellStageModal
+          cell={CELL}
+          stages={STAGES}
+          open
+          onClose={onClose}
+          onCommit={onCommit}
+          employees={CREW}
+          {...over}
+        />
+      </AntApp>,
+    )
+
+  it('spells today\'s wording out as the default copy', () => {
+    expect(DEFAULT_CELL_STAGE_COPY.title('R3C7', 'Sơn')).toBe('Ô R3C7 · Sơn')
+    expect(DEFAULT_CELL_STAGE_COPY.title('R3C7')).toBe('Ô R3C7')
+    expect({ ...DEFAULT_CELL_STAGE_COPY, title: undefined }).toEqual({
+      title: undefined,
+      codeLabel: 'Mã ô',
+      currentLabel: 'Công đoạn hiện tại',
+      stageLabel: 'Công đoạn',
+      pickStageError: 'Chọn công đoạn cho ô này.',
+      backwardsTitle: 'Đang chuyển ô về công đoạn trước',
+      backwardsDescription: 'Lưu lần này hạ tiến độ đã ghi của ô về công đoạn đã chọn.',
+      noteLabel: 'Ghi chú cho quản trị viên',
+    })
+  })
+
+  describe("effort 'off'", () => {
+    it('shows no Giờ công block and no roster warning, even with no roster', async () => {
+      renderWith({ effort: 'off', employees: [] })
+      expect(await screen.findByTestId('cell-stage-info')).toBeInTheDocument()
+      expect(screen.queryByTestId('cell-effort')).toBeNull()
+      expect(screen.queryByText('Giờ công')).toBeNull()
+      expect(screen.queryByText('Chưa có nhân viên nào trong danh sách')).toBeNull()
+    })
+
+    it('records a coat with no crew and no hours, sending EMPTY_EFFORT', async () => {
+      renderWith({ effort: 'off' })
+      await chooseStage('Coat 3')
+      await userEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+
+      expect(screen.queryByText('Chọn nhóm trưởng.')).toBeNull()
+      expect(screen.queryByText('Nhập số giờ công.')).toBeNull()
+      expect(onCommit).toHaveBeenCalledWith('c1', 's3', '', EMPTY)
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('still refuses to record the coat the bay is already on', async () => {
+      renderWith({ effort: 'off' })
+      await userEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+      expect(await screen.findByText('Chọn công đoạn cho ô này.')).toBeInTheDocument()
+      expect(onCommit).not.toHaveBeenCalled()
+    })
+  })
+
+  it('reads the earlier notes through loadNotes when one is given', async () => {
+    const loadNotes = vi.fn().mockResolvedValue([NOTE({ note: 'Vùng còn ướt' })])
+    renderWith({ loadNotes })
+
+    const thread = await screen.findByTestId('note-thread')
+    expect(loadNotes).toHaveBeenCalledWith('c1')
+    expect(listCellNotes).not.toHaveBeenCalled()
+    expect(within(thread).getByText('Vùng còn ướt')).toBeInTheDocument()
+  })
+
+  it('fetches the thread once per bay, however often the screen re-renders with a new loader', async () => {
+    const first = vi.fn().mockResolvedValue([])
+    const { rerender } = renderWith({ loadNotes: first })
+    const second = vi.fn().mockResolvedValue([])
+    rerender(
+      <AntApp>
+        <CellStageModal cell={CELL} stages={STAGES} open onClose={onClose} onCommit={onCommit} loadNotes={second} />
+      </AntApp>,
+    )
+    await waitFor(() => expect(first).toHaveBeenCalledTimes(1))
+    expect(second).not.toHaveBeenCalled()
+  })
+
+  it('renders the caller\'s extra fields right after the coat picker, and not for a viewer', async () => {
+    const { unmount } = renderWith({ extraFields: <div data-testid="extra">Ngày thi công</div> })
+    const extra = await screen.findByTestId('extra')
+    const picker = screen.getByRole('combobox', { name: 'Công đoạn' })
+    expect(picker.compareDocumentPosition(extra) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(extra.compareDocumentPosition(screen.getByLabelText(/Ghi chú cho quản trị viên/))
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    unmount()
+
+    renderWith({ readOnly: true, extraFields: <div data-testid="extra">Ngày thi công</div> })
+    expect(await screen.findByTestId('cell-stage-info')).toBeInTheDocument()
+    expect(screen.queryByTestId('extra')).toBeNull()
+  })
+
+  it('words the dialog the caller\'s way', async () => {
+    renderWith({
+      workName: 'Sơn',
+      copy: {
+        title: (code, work) => `Vùng ${code} — ${work}`,
+        codeLabel: 'Mã vùng',
+        currentLabel: 'Tiến độ hiện tại',
+        stageLabel: 'Bước',
+        pickStageError: 'Chọn bước cho vùng này.',
+        backwardsTitle: 'Tiến độ giảm so với hiện tại',
+        backwardsDescription: 'Lưu lần này hạ tiến độ của vùng.',
+        noteLabel: 'Ghi chú',
+      },
+    })
+    expect(await screen.findByText('Vùng R3C7 — Sơn')).toBeInTheDocument()
+    expect(info().getByText('Mã vùng')).toBeInTheDocument()
+    expect(info().getByText('Tiến độ hiện tại')).toBeInTheDocument()
+    expect(info().queryByText('Mã ô')).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Bước' })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Ghi chú/)).toHaveAttribute('id', 'cell-note')
+    expect(screen.queryByText(/Ghi chú cho quản trị viên/)).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+    expect(await screen.findByText('Chọn bước cho vùng này.')).toBeInTheDocument()
+
+    await chooseIn('Bước', 'Blast + Coat 1')
+    expect(await screen.findByText('Tiến độ giảm so với hiện tại')).toBeInTheDocument()
+    expect(screen.getByText('Lưu lần này hạ tiến độ của vùng.')).toBeInTheDocument()
+  })
+
+  it('lets one label override the rest of the default copy alone', async () => {
+    renderWith({ copy: { codeLabel: 'Mã vùng' } })
+    expect(await screen.findByText('Ô R3C7')).toBeInTheDocument()
+    expect(info().getByText('Mã vùng')).toBeInTheDocument()
+    expect(info().getByText('Công đoạn hiện tại')).toBeInTheDocument()
+  })
+
+  it('keeps the default for a label passed as undefined', async () => {
+    renderWith({ workName: 'Sơn', copy: { title: undefined, codeLabel: undefined, stageLabel: 'Bước' } })
+    expect(await screen.findByText('Ô R3C7 · Sơn')).toBeInTheDocument()
+    expect(info().getByText('Mã ô')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Bước' })).toBeInTheDocument()
+  })
+
+  it('states the current stage as the caller words it, for several zones at once', async () => {
+    renderWith({ currentText: 'Khác nhau' })
+    expect(await screen.findByTestId('cell-stage-info')).toBeInTheDocument()
+    expect(info().getByText('Khác nhau')).toBeInTheDocument()
+    expect(info().queryByText('Coat 2')).toBeNull()
+  })
+
+  it('asks the caller whether a choice goes backwards or changes nothing', async () => {
+    const isBackwards = vi.fn((chosen: string | null) => chosen === 's4')
+    const isUnchanged = vi.fn(() => false)
+    renderWith({ effort: 'off', compare: { isBackwards, isUnchanged } })
+
+    // s4 is forward by seq; the caller says otherwise and is believed.
+    await chooseStage('Coat 4')
+    expect(await screen.findByText('Đang chuyển ô về công đoạn trước')).toBeInTheDocument()
+    expect(isBackwards).toHaveBeenCalledWith('s4')
+
+    // Choosing the bay's own coat is not "unchanged" when the caller says so
+    // (several zones on different coats share one picker).
+    await chooseStage('Coat 2')
+    expect(screen.queryByText('Đang chuyển ô về công đoạn trước')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+    expect(isUnchanged).toHaveBeenCalledWith('s2')
+    expect(screen.queryByText('Chọn công đoạn cho ô này.')).toBeNull()
+    expect(onCommit).toHaveBeenCalledWith('c1', 's2', '', EMPTY)
   })
 })

@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   changeRole, duplicateNameMessage, parseChangeRole, personNameKey, safeError, validateCreate,
-  MANAGED_ROLES, USERNAME_RULE,
+  CONTRACTOR_ROLE_LOCKED, CONVERTIBLE_ROLES, MANAGED_ONLY, MANAGED_ROLES, USERNAME_RULE,
   type AccountRow, type DbError, type EmployeeRow, type StaffPorts,
 } from '../../supabase/functions/admin-users/staff.ts'
 
@@ -36,8 +36,17 @@ describe('validateCreate (NL-05)', () => {
     expect(sent.ok && sent.value.projectId).toBeNull()
   })
 
-  it('manages the storekeeper (Thủ kho) beside GS and Visitor, never an admin (VT-ROLE-1)', () => {
-    expect([...MANAGED_ROLES]).toEqual(['gs', 'viewer', 'storekeeper'])
+  it('manages the storekeeper (Thủ kho) and the contractor (Nhà thầu) beside GS and Visitor, never an admin (VT-ROLE-1, GT-ROLE-7)', () => {
+    expect([...MANAGED_ROLES]).toEqual(['gs', 'viewer', 'storekeeper', 'contractor'])
+  })
+
+  it('creates a Nhà thầu without a project, and drops one that is sent (GT-ROLE-7, CR-2)', () => {
+    expect(validateCreate({ ...base, role: 'contractor' })).toEqual({
+      ok: true,
+      value: { username: 'gs.hieu', fullName: 'Lê Trung Hiếu', password: base.password, role: 'contractor', projectId: null },
+    })
+    const sent = validateCreate({ ...base, role: 'contractor', projectId: 'p1' })
+    expect(sent.ok && sent.value.projectId).toBeNull()
   })
 
   it('creates a Thủ kho without a project, and drops one that is sent (VT-ROLE-1)', () => {
@@ -58,7 +67,10 @@ describe('validateCreate (NL-05)', () => {
 
   it('refuses a missing field, an unknown role and a login outside the pattern', () => {
     expect(validateCreate({ ...base, fullName: '  ', role: 'viewer' }).ok).toBe(false)
-    expect(validateCreate({ ...base, role: 'admin', projectId: 'p1' })).toEqual({ ok: false, error: 'role must be gs, viewer or storekeeper' })
+    expect(validateCreate({ ...base, role: 'admin', projectId: 'p1' }))
+      .toEqual({ ok: false, error: 'role must be gs, viewer, storekeeper or contractor' })
+    expect(validateCreate({ ...base, role: 'Contractor' }))
+      .toEqual({ ok: false, error: 'role must be gs, viewer, storekeeper or contractor' })
     expect(validateCreate({ ...base, username: 'a b', role: 'viewer' })).toEqual({ ok: false, error: USERNAME_RULE })
     expect(validateCreate({ ...base, username: 42, role: 'viewer' }).ok).toBe(false)
   })
@@ -70,13 +82,13 @@ describe('names', () => {
   })
 
   it('says which list holds a refused name', () => {
-    expect(duplicateNameMessage({ code: 'PPDUP', details: 'account' }, 'A')).toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "A".')
+    expect(duplicateNameMessage({ code: 'PPDUP', details: 'account' }, 'A')).toBe('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "A".')
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'employee' }, 'A')).toBe('Đã có nhân viên tên "A".')
   })
 
   it('says when the holder of the name is hidden or retired', () => {
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'hidden_account' }, 'A'))
-      .toBe('Đã có tài khoản GS/Visitor/Thủ kho tên "A" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
+      .toBe('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "A" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')
     expect(duplicateNameMessage({ code: 'PPDUP', details: 'retired_employee' }, 'A'))
       .toBe('Đã có nhân viên tên "A" (đã nghỉ; chọn Trạng thái «Đã nghỉ» để thấy).')
   })
@@ -116,6 +128,15 @@ describe('parseChangeRole', () => {
       value: { kind: 'account', id: 'u1', role: 'storekeeper', username: '', password: '', projectId: '' },
     })
   })
+
+  it.each(['account', 'employee'])('refuses turning a %s into a Nhà thầu: those are made in Gói thầu (R-ROLECHG)', (kind) => {
+    expect(parseChangeRole({ kind, id: 'u1', role: 'contractor' })).toEqual({ ok: false, error: CONTRACTOR_ROLE_LOCKED })
+  })
+
+  it('converts between GS, Visitor and Thủ kho only, never to or from Nhà thầu (R-ROLECHG)', () => {
+    expect([...CONVERTIBLE_ROLES]).toEqual(['gs', 'viewer', 'storekeeper'])
+    expect(CONTRACTOR_ROLE_LOCKED).toBe('Contractor accounts are created in Goi thau and their role cannot be changed')
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -151,7 +172,7 @@ function makePorts(world: World, failing: Partial<Record<PortName, DbError>> = {
   }
   /** 0037, as the two triggers enforce it. */
   const accountClash = (name: string, selfId: string | null, visibleOnly: boolean) =>
-    world.accounts.some((a) => a.id !== selfId && ['gs', 'viewer', 'storekeeper'].includes(a.role) && (!visibleOnly || !a.hidden) && key(a.fullName) === key(name))
+    world.accounts.some((a) => a.id !== selfId && ['gs', 'viewer', 'storekeeper', 'contractor'].includes(a.role) && (!visibleOnly || !a.hidden) && key(a.fullName) === key(name))
   const employeeClash = (name: string) => world.employees.some((e) => key(e.fullName) === key(name))
 
   // Reads hand out copies, as PostgREST does: a caller holding a row must not
@@ -216,7 +237,7 @@ function makePorts(world: World, failing: Partial<Record<PortName, DbError>> = {
       if (error) return error
       const current = world.accounts.find((a) => a.id === id)!
       const next = { ...current, ...patch }
-      if (('role' in patch || 'hidden' in patch) && ['gs', 'viewer', 'storekeeper'].includes(next.role)) {
+      if (('role' in patch || 'hidden' in patch) && ['gs', 'viewer', 'storekeeper', 'contractor'].includes(next.role)) {
         if (accountClash(next.fullName, id, false)) return { code: 'PPDUP', details: 'account' }
         if (!next.hidden && employeeClash(next.fullName)) return { code: 'PPDUP', details: 'employee' }
       }
@@ -535,7 +556,8 @@ describe('changeRole: GS/Visitor → employee (A1)', () => {
   it('refuses an admin and a missing account', async () => {
     const { ports } = makePorts(freshWorld())
     expect(await changeRole(ports, { kind: 'account', id: 'u-admin', role: 'employee' }))
-      .toEqual({ status: 403, body: { error: 'This action is only available for GS, viewer and storekeeper accounts' } })
+      .toEqual({ status: 403, body: { error: MANAGED_ONLY } })
+    expect(MANAGED_ONLY).toBe('This action is only available for GS, viewer, storekeeper and contractor accounts')
     expect((await changeRole(ports, { kind: 'account', id: 'nope', role: 'employee' })).status).toBe(404)
   })
 })
@@ -664,5 +686,39 @@ describe('changeRole: Thủ kho (VT-ROLE-1)', () => {
     expect(out.status).toBe(200)
     expect(world.accounts.find((a) => a.id === 'u-kho')).toMatchObject({ role: 'storekeeper', active: false, hidden: true })
     expect(world.employees.find((e) => e.id === out.body.employeeId)).toMatchObject({ fullName: 'Thủ Kho Một', active: true })
+  })
+})
+
+describe('changeRole: Nhà thầu (GT-ROLE-7, R-ROLECHG)', () => {
+  const contractor: AccountRow = {
+    id: 'u-nt', username: 'nt.mot', fullName: 'Nhà Thầu Một', role: 'contractor', active: true, hidden: false,
+  }
+
+  it.each(['gs', 'viewer', 'storekeeper', 'employee'] as const)(
+    'refuses turning a Nhà thầu into %s before any write',
+    async (role) => {
+      const world = freshWorld()
+      world.accounts.push({ ...contractor })
+      const before = structuredClone(world)
+      const { ports, calls } = makePorts(world)
+      const out = await changeRole(ports, { kind: 'account', id: 'u-nt', role, projectId: 'p1' })
+      expect(out).toEqual({ status: 400, body: { error: CONTRACTOR_ROLE_LOCKED } })
+      expect(calls).toEqual(['readAccount'])
+      expect(world).toEqual(before)
+    },
+  )
+
+  it('never re-opens a hidden Nhà thầu for an employee of the same name, even when the lookup offers one', async () => {
+    const world = freshWorld()
+    // The parked Visitor of freshWorld would be the match; a hidden Nhà thầu takes its name instead.
+    world.accounts = world.accounts.filter((a) => a.id !== 'u-parked')
+    world.accounts.push({ ...contractor, id: 'u-nt-hidden', fullName: 'Trần Thị Lan', active: false, hidden: true })
+    const { ports, calls } = makePorts(world)
+    const out = await changeRole(ports, { kind: 'employee', id: 'e-lan', role: 'viewer', username: 'lan.moi', password: PW })
+    // A new account is tried and the name rule (0037/0053) refuses it, as it refuses any hidden holder.
+    expect(calls).not.toContain('setAuthPassword')
+    expect(out.status).toBe(400)
+    expect(world.accounts.find((a) => a.id === 'u-nt-hidden')).toMatchObject({ role: 'contractor', active: false, hidden: true })
+    expect(world.employees.map((e) => e.fullName)).toContain('Trần Thị Lan')
   })
 })

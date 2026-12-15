@@ -246,7 +246,7 @@ describe('NhanLucScreen — filter bar (FLT-01, RV7-3)', () => {
     expect(within(bar()).queryByRole('button', { name: 'Đặt lại' })).toBeNull()
     expect(within(bar()).queryByRole('button', { name: 'Tìm' })).toBeNull()
     expect(within(bar()).queryByRole('button', { name: /Thêm nhân lực|Xuất danh sách/ })).toBeNull()
-    expect(await optionTitles('Phân quyền', bar())).toEqual(['Tất cả phân quyền', 'Nhân viên', 'GS', 'Visitor', 'Thủ kho'])
+    expect(await optionTitles('Phân quyền', bar())).toEqual(['Tất cả phân quyền', 'Nhân viên', 'GS', 'Visitor', 'Thủ kho', 'Nhà thầu'])
     expect(await optionTitles('Trạng thái', bar()))
       .toEqual(['Trừ đã ẩn, đã nghỉ', 'Tất cả trạng thái', 'Đang dùng', 'Đang làm', 'Đã khoá', 'Đã nghỉ', 'Đã ẩn'])
   })
@@ -425,6 +425,16 @@ describe('NhanLucScreen — accounts, as before (USR)', () => {
     expect(within(rowOf('Kho Một')).getByText('Thủ kho')).toBeInTheDocument()
     expect(within(rowOf('Kho Một')).getByText('-')).toBeInTheDocument()
     expect(within(rowOf('Kho Một')).queryByText('BB1')).toBeNull()
+  })
+
+  it('shows a Nhà thầu with its badge and "-" for projects, whatever memberships it holds (GT-ROLE-7)', async () => {
+    listGsUsers.mockResolvedValue([account({ id: 'u6', username: 'nt1', fullName: 'Thầu Một', role: 'contractor', projects: [member('p1', 'BB1')] })])
+    listEmployees.mockResolvedValue([])
+    renderScreen()
+    await screen.findByText('nt1')
+    expect(within(rowOf('Thầu Một')).getByText('Nhà thầu')).toBeInTheDocument()
+    expect(within(rowOf('Thầu Một')).getByText('-')).toBeInTheDocument()
+    expect(within(rowOf('Thầu Một')).queryByText('BB1')).toBeNull()
   })
 
   it('puts "-" in the project cell of an unassigned GS', async () => {
@@ -750,7 +760,7 @@ describe('NhanLucScreen — employees, as before (Rv4, Rv5)', () => {
     await userEvent.clear(name)
     await userEvent.type(name, 'gs một')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "GS Một".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "GS Một".')).toBeInTheDocument()
     expect(updateEmployee).not.toHaveBeenCalled()
   })
 
@@ -816,17 +826,17 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     await userEvent.clear(within(dialog).getByLabelText('Họ tên'))
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'GS Hai')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "GS Hai".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "GS Hai".')).toBeInTheDocument()
     expect(createEmployee).not.toHaveBeenCalled()
   })
 
   it('shows the server\'s refusal inside the dialog', async () => {
-    createEmployee.mockRejectedValue(new Error('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn".'))
+    createEmployee.mockRejectedValue(new Error('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "Người Ẩn".'))
     renderScreen()
     const dialog = await open()
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'Người Ẩn')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn".')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "Người Ẩn".')).toBeInTheDocument()
   })
 
   it('creates a GS with a login, a password and a project', async () => {
@@ -922,6 +932,14 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     expect(sent.projectId).toBeUndefined()
   })
 
+  it('offers no Nhà thầu: those accounts are created in Gói thầu (GT-ROLE-7)', async () => {
+    renderScreen()
+    const dialog = await open()
+    const radios = within(within(dialog).getByRole('radiogroup', { name: 'Phân quyền' })).getAllByRole('radio')
+    expect(radios.map((r) => r.closest('label')?.textContent)).toEqual(['Nhân viên', 'GS', 'Visitor', 'Thủ kho'])
+    expect(within(dialog).queryByText('Nhà thầu')).toBeNull()
+  })
+
   it('creates a Visitor with no project field and sends no project (NL-05)', async () => {
     renderScreen()
     const dialog = await open()
@@ -946,7 +964,7 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     await pick('GS')
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'người ẩn')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho tên "Người Ẩn" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Đã có tài khoản GS/Visitor/Thủ kho/Nhà thầu tên "Người Ẩn" (đã ẩn; chọn Trạng thái «Đã ẩn» để thấy).')).toBeInTheDocument()
     // An employee may share a hidden account's name (A1): the error goes.
     await pick('Nhân viên')
     await waitFor(() => expect(within(dialog).queryByText(/Đã có tài khoản .* tên "Người Ẩn"/)).toBeNull())
@@ -1188,6 +1206,8 @@ describe('NhanLucScreen — rules (RUL-01, CPY-05)', () => {
     ]) expect(screen.getByText(text)).toBeInTheDocument()
     // Every entry one present-tense helper sentence (RUL-01).
     expect(ruleTexts().slice(4)).toEqual([
+      'Nhà thầu đăng nhập để cập nhật tiến độ các gói thầu được giao.',
+      'Tài khoản Nhà thầu được tạo ở mục Gói thầu và không đổi được phân quyền.',
       'Họ tên và tên đăng nhập không trùng với người đã có trong danh sách.',
       'Tài khoản chỉ khoá hoặc ẩn được, không xoá được.',
       'Đổi tài khoản thành nhân viên thì tài khoản bị khoá và ẩn.',
@@ -1763,5 +1783,85 @@ describe('NhanLucScreen — the page error clears on the next step (NL-10)', () 
     await userEvent.click(within(rowOf('GS Hai')).getByRole('button', { name: 'Xem mật khẩu' }))
     await waitFor(() => expect(screen.queryByText('Không đọc được mật khẩu')).toBeNull())
     settle('x')
+  })
+})
+
+describe('NhanLucScreen — a Nhà thầu (GT-ROLE-7, R-ROLECHG)', () => {
+  const dialogOf = async (title: string) => (await screen.findByText(title)).closest('.ant-modal') as HTMLElement
+  const NT = account({ id: 'u6', username: 'nt1', fullName: 'Thầu Một', role: 'contractor', projects: [] })
+
+  it('shows the role read-only in Sửa, with no way to change it and no projects', async () => {
+    listGsUsers.mockResolvedValue([NT])
+    listProjectNames.mockResolvedValue(PROJECTS)
+    renderScreen()
+    await screen.findByText('nt1')
+    const edit = within(rowOf('Thầu Một')).getByRole('button', { name: 'Sửa' })
+    await userEvent.hover(edit.parentElement as HTMLElement)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Sửa · họ tên, đăng nhập, mật khẩu')
+    await userEvent.click(edit)
+    // By its title: the tooltip left in the page can take the dialog's test id.
+    const dialog = await dialogOf('Sửa · Thầu Một')
+    expect(within(dialog).queryByRole('radiogroup', { name: 'Phân quyền' })).toBeNull()
+    expect(within(dialog).queryAllByRole('radio')).toEqual([])
+    expect(within(dialog).getByText('Nhà thầu')).toBeInTheDocument()
+    expect(within(dialog).getByText('Nhà thầu đăng nhập để cập nhật tiến độ các gói thầu được giao.')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Dự án và công việc')).toBeNull()
+    expect(within(dialog).queryByRole('combobox', { name: 'Dự án' })).toBeNull()
+    expect(within(dialog).getByLabelText('Tên đăng nhập')).toHaveValue('nt1')
+    expect(within(dialog).getByRole('button', { name: 'Lưu' })).toBeDisabled()
+  })
+
+  it('still renames it and sets its password, and never asks to change its role', async () => {
+    listGsUsers.mockResolvedValue([NT])
+    renderScreen()
+    await screen.findByText('nt1')
+    await userEvent.click(within(rowOf('Thầu Một')).getByRole('button', { name: 'Sửa' }))
+    const edit = await dialogOf('Sửa · Thầu Một')
+    const name = within(edit).getByLabelText('Họ tên')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Thầu Hai')
+    await userEvent.type(within(edit).getByLabelText('Mật khẩu'), 'Bh7@Deck2026')
+    await userEvent.click(within(edit).getByRole('button', { name: 'Lưu' }))
+    const confirm = await dialogOf('Đổi mật khẩu cho nt1?')
+    expect(within(confirm).getByText('Gói thầu được giao')).toBeInTheDocument()
+    expect(within(confirm).queryByText('chưa gán dự án')).toBeNull()
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Vẫn đổi' }))
+    await waitFor(() => expect(setPassword).toHaveBeenCalledWith('u6', 'Bh7@Deck2026'))
+    expect(renameAccount).toHaveBeenCalledWith('u6', 'Thầu Hai')
+    expect(changeRole).not.toHaveBeenCalled()
+    expect(setMemberships).not.toHaveBeenCalled()
+  })
+
+  it('names its packages, not a project, in the lock and hide dialogs', async () => {
+    listGsUsers.mockResolvedValue([NT])
+    renderScreen()
+    await screen.findByText('nt1')
+    await userEvent.click(within(rowOf('Thầu Một')).getByRole('button', { name: 'Khoá tài khoản' }))
+    let dialog = await dialogOf('Khoá tài khoản nt1?')
+    expect(within(dialog).getByText('Gói thầu được giao')).toBeInTheDocument()
+    expect(within(dialog).queryByText('chưa gán dự án')).toBeNull()
+    expect(within(dialog).getByText('Mất quyền truy cập ngay, cả máy tính bảng đang mở cũng ngừng ghi tiến độ')).toBeInTheDocument()
+    expect(within(dialog).getByText('Gói thầu đã giao giữ nguyên cho lần mở khoá')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Dự án và công việc đã gán giữ nguyên cho lần mở khoá')).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vẫn khoá' }))
+    await waitFor(() => expect(deactivateGsUser).toHaveBeenCalledWith('u6'))
+
+    await userEvent.click(within(rowOf('Thầu Một')).getByRole('button', { name: 'Ẩn tài khoản' }))
+    dialog = await dialogOf('Ẩn tài khoản nt1?')
+    expect(within(dialog).getByText('Gói thầu được giao')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a locked Nhà thầu', account({ id: 'u6', username: 'nt1', fullName: 'Thầu Một', role: 'contractor', active: false }), 'Thầu Một',
+      'Mở khoá · đăng nhập lại được, gói thầu giữ nguyên'],
+    ['a locked GS', account({ id: 'u7', username: 'gs1', fullName: 'GS Một', active: false }), 'GS Một',
+      'Mở khoá · đăng nhập lại được, dự án giữ nguyên'],
+  ])('says what %s keeps on Mở khoá', async (_who, user, name, tooltip) => {
+    listGsUsers.mockResolvedValue([user])
+    renderScreen()
+    await screen.findByText(name)
+    const unlock = within(rowOf(name)).getByRole('button', { name: 'Mở khoá' })
+    await userEvent.hover(unlock.parentElement as HTMLElement)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(tooltip)
   })
 })
