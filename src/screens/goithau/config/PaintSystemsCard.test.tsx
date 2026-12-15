@@ -167,15 +167,18 @@ describe('PaintSystemsCard (GT-PS-1)', () => {
     expect(writeButtons()).toEqual([])
   })
 
-  it('reads on a phone for a contractor: leaf and step fixed, the table scrolls', () => {
+  it('reads on a phone for a contractor: only the leaf fixed, narrow with its full text as a tooltip, the table scrolls', () => {
     restore()
     restore = setViewport(390)
     role.value = 'contractor'
     renderCard()
     expect(writeButtons()).toEqual([])
-    const cells = bodyRows()[0].querySelectorAll('td')
-    expect(cells[0]).toHaveClass('ant-table-cell-fix-left')
-    expect(cells[1]).toHaveClass('ant-table-cell-fix-left')
+    for (const row of bodyRows()) expect(row.querySelectorAll('td.ant-table-cell-fix-left')).toHaveLength(1)
+    const leaf = bodyRows()[0].querySelectorAll('td')[0]
+    expect(leaf).toHaveClass('ant-table-cell-fix-left')
+    const text = leaf.querySelector('span') as HTMLElement
+    expect(text).toHaveAttribute('title', '1.1.1 Structure')
+    expect(text).toHaveStyle({ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
     expect(document.querySelector('.ant-table-content, .ant-table-body')).toHaveStyle({ overflowX: 'auto' })
   })
 })

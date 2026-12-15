@@ -1,6 +1,6 @@
 import { App, Button, Spin, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
@@ -28,6 +28,11 @@ export interface GtMaterialsRead {
   data: GtMaterialsSlice | null
   error: string | null
   reload: () => Promise<void>
+}
+
+/** The one column fixed on a phone (MOB-01) stays under half the card; its full text is the tooltip. */
+const PHONE_FIXED: CSSProperties = {
+  display: 'inline-block', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle',
 }
 
 const qty = (n: number | null | undefined): string => (n === null || n === undefined ? MISSING : formatGtQty(n))
@@ -131,8 +136,13 @@ export function MaterialsCard({ slice, onChanged }: { slice: GtMaterialsRead; on
 
   const columns: ColumnsType<GtMaterial> = [
     ...(admin ? [drag.handleColumn] : []),
-    { title: 'Mã VT', key: 'code', fixed: phone ? 'left' : undefined, render: (_v, m) => m.code ?? MISSING },
-    { title: 'Tên vật tư', key: 'name', fixed: phone ? 'left' : undefined, render: (_v, m) => m.name },
+    { title: 'Mã VT', key: 'code', render: (_v, m) => m.code ?? MISSING },
+    {
+      title: 'Tên vật tư',
+      key: 'name',
+      fixed: phone ? 'left' : undefined,
+      render: (_v, m) => (phone ? <span title={m.name} style={PHONE_FIXED}>{m.name}</span> : m.name),
+    },
     { title: 'ĐVT', key: 'unit', render: (_v, m) => m.unit },
     {
       title: 'Nhóm',
@@ -194,9 +204,10 @@ export function MaterialsCard({ slice, onChanged }: { slice: GtMaterialsRead; on
       title="Vật tư"
       facts={[materials !== null && { value: materials.length, label: 'vật tư' }]}
       bodyPadding={rows.length === 0 ? undefined : 0}
-      extra={admin && (
+      // Both need the list: the import matches by name against it, a new material's thinners come from it.
+      extra={admin && materials !== null && (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: space.sm }}>
-          {materials !== null && <VtImportFlow spec={spec} ctx={importCtx} primary={false} onDone={changed} />}
+          <VtImportFlow spec={spec} ctx={importCtx} primary={false} onDone={changed} />
           <Button type="primary" onClick={() => setEditing({ material: null })}>Thêm vật tư</Button>
         </span>
       )}

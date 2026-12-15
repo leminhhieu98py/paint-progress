@@ -137,16 +137,25 @@ describe('MaterialsCard (GT-MAT-1, GT-MAT-5)', () => {
     },
   )
 
-  it('reads on a phone for a contractor: code and name fixed, the table scrolls', () => {
+  it('reads on a phone for a contractor: only the name fixed, narrow with its full text as a tooltip, the table scrolls', () => {
     restore()
     restore = setViewport(390)
     role.value = 'contractor'
     renderCard()
     expect(screen.queryAllByRole('button')).toEqual([])
-    const cells = bodyRows()[0].querySelectorAll('td')
-    expect(cells[0]).toHaveClass('ant-table-cell-fix-left')
-    expect(cells[1]).toHaveClass('ant-table-cell-fix-left')
+    for (const row of bodyRows()) expect(row.querySelectorAll('td.ant-table-cell-fix-left')).toHaveLength(1)
+    const name = bodyRows()[3].querySelectorAll('td')[1]
+    expect(name).toHaveClass('ant-table-cell-fix-left')
+    const text = name.querySelector('span') as HTMLElement
+    expect(text).toHaveAttribute('title', 'Interthane 990, Signal Yellow Ral 1003')
+    expect(text).toHaveStyle({ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' })
     expect(document.querySelector('.ant-table-content, .ant-table-body')).toHaveStyle({ overflowX: 'auto' })
+  })
+
+  it('offers the admin no «Thêm vật tư» and no import while the materials are being read', () => {
+    renderCard({ slice: null })
+    expect(screen.queryByRole('button', { name: 'Thêm vật tư' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Nhập Excel' })).toBeNull()
   })
 
   it('shows «Chưa có vật tư nào» for a package without materials', () => {

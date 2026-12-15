@@ -1,6 +1,6 @@
 import { App, Spin, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
@@ -18,6 +18,11 @@ import { useGtPackage } from '../package/usePackageData'
 import { useGtCan } from '../useGtCan'
 import type { GtMaterialsRead } from './MaterialsCard'
 import { PaintSystemModal } from './PaintSystemModal'
+
+/** The one column fixed on a phone (MOB-01) stays under half the card; its full text is the tooltip. */
+const PHONE_FIXED: CSSProperties = {
+  display: 'inline-block', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle',
+}
 
 interface Row {
   node: GtItemNode
@@ -82,8 +87,13 @@ export function PaintSystemsCard({ slice, onChanged }: { slice: GtMaterialsRead;
   })
 
   const columns: ColumnsType<Row> = [
-    { title: 'Hạng mục', key: 'item', fixed: phone ? 'left' : undefined, render: (_v, r) => itemLabel(r.node) },
-    { title: 'Bước', key: 'step', fixed: phone ? 'left' : undefined, render: (_v, r) => r.step.name },
+    {
+      title: 'Hạng mục',
+      key: 'item',
+      fixed: phone ? 'left' : undefined,
+      render: (_v, r) => (phone ? <span title={itemLabel(r.node)} style={PHONE_FIXED}>{itemLabel(r.node)}</span> : itemLabel(r.node)),
+    },
+    { title: 'Bước', key: 'step', render: (_v, r) => r.step.name },
     {
       title: 'Sơn',
       key: 'paint',
