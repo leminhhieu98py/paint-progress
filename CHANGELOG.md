@@ -10,6 +10,234 @@ own branch, verified against the development Supabase project, and deployed to
 production by the owner. **Database migrations are listed per release and must
 reach production before the app that needs them.**
 
+## [4.1.0] - 2026-12-15
+
+Linh's "Gói thầu" module, phases 2 and 3 in one release: the plan of every
+step (Kế hoạch) with plan zones on the drawings, plan against actual (KPI),
+the daily manpower sheet (Nhân lực), productivity and a completion forecast
+(Năng suất), and the paint and materials of a package (Vật tư: materials,
+paint systems, receipts, issues and stock control), plus a full Excel report
+over a date range. Sơn & vật tư, announced for 4.2.0, ships here. A package
+now has nine tabs: Tổng quan · Tiến độ · Kế hoạch · KPI · Nhân lực · Năng
+suất · Vật tư · Lịch sử · Cấu hình. The admin configures and plans; the Nhà
+thầu of an active package enters manpower, receipts and issues and reads the
+rest; the GS, the Visitor and the Thủ kho read. **Four database migrations,
+`0057` to `0060`; no Edge Function change.** Deploy in this order, each step
+safe for the app already deployed: `0057` → `0058` → `0059` → `0060` → the
+app. All four are additive, so the 4.0.0 app keeps working on them
+(`gt_save_package`, `gt_copy_config` and `gt_delete_item` keep their
+signatures; `gt_packages_v` only appends columns). The 4.1.0 app reads the
+tables and views of `0057` and `0059` and calls the functions of `0058` and
+`0060`, so it ships last.
+
+### Added
+
+- **Kế hoạch** (the admin edits, every other role reads): for each leaf
+  item, the start, end and planned m² of each step, saved per step as in the
+  Sàn plan table. A blank area means the step's remaining area at the start
+  and reads "Còn lại (N m²)"; 0 means no planned area. The plan is spread
+  evenly over every calendar day, Sundays and holidays included. One plan,
+  edits overwrite it (no baseline); a plan that ends after the package end
+  saves with a warning. Changes go to "Nhật ký cấu hình".
+- **Zone kế hoạch** (Theo zone items): the drawing editor gains a "Kế
+  hoạch" mode that groups saved zones of one item into a plan zone with a
+  step, a name, dates and a colour; the Kế hoạch tab lists them. On Tiến độ
+  a "Kế hoạch" button (every role) outlines the plan zones with a legend,
+  and a zone's dialog lists its plan zones. The admin's "Cập nhật cả zone kế
+  hoạch lên lớp này" moves the plan zone's zones that are still below its
+  step up to that step on a chosen Ngày thi công, in one update; zones
+  already at or past the step are skipped and never lowered; at most 500
+  zones at once.
+- **KPI** (read-only for every role): scope Cả gói, a group or a leaf.
+  Package and group: plan and actual cumulative weighted % per day (the
+  Tổng quan figure) with "kế hoạch đến hôm nay", "thực tế" and "chênh lệch"
+  in points. Leaf (one step or "Tất cả lớp"): plan and actual m² per day with
+  cumulative lines, the chart of the main KPI screen. Actual is booked by
+  work date ("Thực tế theo ngày thi công"), not by the time it was recorded
+  as in the main module. No "Chậm / Đạt" status.
+- **Nhân lực**: the Nhà thầu of an active package and the admin enter one
+  sheet per day and shift (Ca ngày / Ca đêm; a night shift belongs to the
+  day it starts): headcount per indirect role, and per leaf item the
+  headcount per direct role and overtime hours, and a note. A save replaces
+  the sheet; an all-zero sheet with no note deletes it. Phone-first form
+  with a sticky save bar. A Nhà thầu enters the last "Số ngày được sửa"
+  days, the admin any day from the package start. "Nhật ký nhân lực" lists
+  every day and shift with people and hours, filtered by dates and shift;
+  writers also get "Chưa nhập nhân lực", the days with progress on an item
+  and no direct hours for it. Hours = headcount × "Số giờ mỗi ca" +
+  overtime, always with the current "Số giờ mỗi ca": changing it restates
+  past hours.
+- **Năng suất** (read-only): per item, direct hours, m² quy đổi and giờ/m²,
+  cumulative (Σ hours / Σ m² quy đổi; for a group and Cả gói, giờ/m² counts
+  only the leaves with direct hours); daily hours bars and the cumulative
+  giờ/m² line for the package or one item. **Dự báo hoàn thành**: per leaf
+  the remaining m² quy đổi, the basis (Giờ công: from its giờ/m² and its
+  mean daily hours; Tốc độ, for a leaf without hours: its m² quy đổi per
+  calendar day since its first update; else "Chưa đủ dữ liệu"), the days
+  needed, the date and the gap to the leaf's plan end. The package date is
+  the latest leaf's, against the package end ("Trễ N ngày" / "Sớm N
+  ngày"), with "N hạng mục chưa đủ dữ liệu" when some leaf has none.
+- **Vật tư**: Tổng hợp per material (PMC dự kiến cấp, received, % received,
+  issued, stock, Còn phải cấp, receipt status); Kiểm soát sơn per leaf ×
+  step (done m², required paint, theoretical paint for the done area,
+  issued, theoretical and actual LF, the status against the norm with the
+  package's warning band) with a total per leaf; Thinner per leaf and
+  thinner (actual thinner / paint ratio against the norm, alert beyond the
+  band in points); Vật tư khác (plan against issued); Sổ nhận and Sổ xuất
+  with filters. The Nhà thầu of an active package and the admin add, edit
+  and delete receipts (date, material, quantity, slip number, note) and
+  issues (date, a leaf or "Chung cả gói", material, quantity, note), in the
+  same date window as manpower; a Nhà thầu edits or deletes an entry only
+  while its stored date is inside the window too. An issue of a paint used
+  by the paint systems names a leaf and is booked on its step: taken
+  automatically when the paint serves one step of the leaf, asked when it
+  serves several, refused when it serves none. No write may take a
+  material's stock below 0 ("Xuất vượt tồn: còn <n> <ĐVT>", "Không thể giảm
+  phiếu nhận: tồn sẽ âm"). An inactive material takes no new receipt or
+  issue. Phone-first forms.
+- **Cấu hình** (the admin edits, every other role reads):
+  - "Thông số gói" on the package card: Số giờ mỗi ca (8), the warning band
+    around a norm (5%) and the thinner norm (10% of paint).
+  - "Vai trò nhân lực": every package starts with Foreman, Line QC and
+    Supervisor (Gián tiếp) and Blaster, Painter and Helper (Trực tiếp); add,
+    rename, change kind, reorder, Ngưng dùng; delete only a role without
+    headcounts, never the last one.
+  - "Vật tư": code, name, unit, group (Sơn, Thinner, Dung môi, Khác), the
+    default thinner of a paint, the plan, status and order; "Nhập Excel"
+    from "Tải file mẫu" (Mã VT, Tên, ĐVT, Nhóm, Thinner dùng, Kế hoạch) with
+    a preview of new, updated (matched by name) and refused rows, and a file
+    with any refused row imports nothing. Delete only a material without
+    receipts, issues or paint systems. The admin sees "Tính theo định mức"
+    (computed from the paint systems, rounded up), "PMC chốt" (its override)
+    and "PMC dự kiến cấp" (the plan in force); every other role sees only
+    "PMC dự kiến cấp".
+  - "Hệ sơn": one row per leaf × step with its paint, thinner (the paint's
+    by default), NDFT, VS, LF, Hệ số, thinner norm (the package's by
+    default) and the paint it needs, "Lượng cần (L)". A step without a
+    paint system has no paint check.
+- **Tổng quan** adds "Dự kiến xong" and its gap to the package end, "N hạng
+  mục chưa đủ dữ liệu", and for whoever enters manpower "Chưa nhập nhân
+  lực: N ngày", a link to Nhân lực.
+- **Xuất Excel** (every role that reads the package) first asks for a
+  "Khoảng ngày", the package start to today by default, then writes 14
+  sheets: Tổng quan and Tiến độ lũy kế as of the end date, Kế hoạch, KPI and
+  KPI theo bước per day, Nhân lực per day and shift with cumulative hours,
+  Năng suất and Năng suất theo ngày, Vật tư theo ngày, Tổng hợp vật tư,
+  Kiểm soát sơn and Thinner as of the end date, Zone as of the end date and
+  Lịch sử of the range. The admin's file adds the computed and override plan
+  columns. File name `GoiThau_<mã gói>_<yyyymmdd>_<yyyymmdd>.xlsx`.
+
+### Changed
+
+What changes for packages and screens already in use:
+
+- **"Sao chép cấu hình từ gói khác"** also copies the roles (they replace
+  the target's roles), "Số giờ mỗi ca", the warning band, the thinner norm,
+  the materials with their default thinners (without their plan) and the
+  paint systems. Drawings, zones, plans and every figure (progress,
+  manpower, receipts, issues) are never copied. The dialog lists all four
+  lines.
+- **The phone tab bar** shows four tabs and "Thêm", which opens the other
+  five (4.0.0 had no "Thêm"): Tiến độ, Nhân lực, Vật tư, Tổng quan for a
+  Nhà thầu; Tổng quan, Tiến độ, KPI, Vật tư for everyone else. On a desktop
+  the nine tabs sit in one row (at 1024 px the last ones go under "…").
+- **Every existing package** gets the six default roles when `0057` runs.
+- **Deleting a package** without progress also deletes its plans, manpower,
+  materials, receipts and issues; the dialog says "Xoá cả kế hoạch, nhân
+  lực và vật tư của gói".
+- **Deleting an item** is refused when it or its children have manpower
+  ("Hạng mục đã có nhân lực, không xoá được") or issues ("Hạng mục đã có
+  phiếu xuất vật tư, không xoá được"). A leaf with plans, plan zones,
+  manpower, overtime, paint systems or issues cannot get a child item, and
+  a leaf with plan zones cannot change between Theo zone and Theo %.
+- **"Nhật ký cấu hình"** names the new tables (Vai trò, Kế hoạch, Zone kế
+  hoạch, Zone trong zone kế hoạch, Vật tư, Hệ sơn, Phiếu nhận, Phiếu xuất)
+  and shows "đã đổi" when a receipt, an issue, a paint system or a paint's
+  default thinner switches material.
+  Receipts and issues are logged there too, so a deleted one stays visible.
+  Manpower sheets are not logged; each keeps who saved it last and when.
+- **Shared components** gain optional properties for Gói thầu; left out,
+  each renders exactly as in 4.0.0: StagePlanTable (wording, hide the
+  group), KpiComboChart (bar format), HoursBarChart (hide waste), VtImportFlow
+  (another importer and its template). ZoneColorSwatches and HintedButton
+  moved out of DeckProgressPanel unchanged.
+
+### Security
+
+- Every new table and view is read per package through `gt_my_packages()`
+  (the views read with the caller's rights); no client holds a write grant
+  and `anon` holds nothing. Every write is a security definer function:
+  settings, plans, plan zones, roles, materials, the import, paint systems
+  and the copy for the admin only; manpower, receipts and issues for the
+  admin or a Nhà thầu given the package, never on a Hoàn thành package for
+  the Nhà thầu.
+- The computed / override split of a material's plan is hidden by the app,
+  not by the database: see Known issues.
+
+### Database
+
+- `0057_goithau_p2_schema.sql` — the package settings `hours_per_shift`,
+  `warn_pct` and `thinner_norm_pct` (8, 5, 10), the seven tables of plans,
+  plan zones and their zones, roles, manpower sheets, headcounts and
+  overtime, the views `gt_direct_hours_daily` and `gt_manpower_days`,
+  `gt_packages_v` re-created with the three settings appended, and the six
+  default roles for every package (a trigger for new ones, a backfill for
+  existing ones).
+- `0058_goithau_p2_rpcs.sql` — the 9 functions of settings, plans, plan
+  zones, roles and the manpower sheet; `gt_copy_config` (also roles and
+  settings), `gt_delete_item` (refuses manpower) and the item shape trigger
+  replaced with their signatures kept.
+- `0059_goithau_p3_schema.sql` — the four tables of materials, paint
+  systems, receipts and issues, and the view `gt_stock`.
+- `0060_goithau_p3_rpcs.sql` — the 10 functions of materials, the import,
+  paint systems, receipts and issues, with the step of a paint issue and
+  the stock check; `gt_copy_config` (also materials and paint systems),
+  `gt_delete_item` (refuses issues) and the item shape trigger replaced
+  again.
+
+### Operational
+
+Deploy order above; no Edge Function to redeploy. Every migration ends in a
+self-verifying block with rolled-back probes that impersonate callers.
+Locks while each migration runs, until it commits: `0057` alters
+`gt_packages` (package reads and writes wait, briefly); the foreign keys of
+the new tables of `0057` and `0059` hold SHARE ROW EXCLUSIVE on the tables
+they reference (`profiles`, `gt_packages`, `gt_items`, `gt_steps`, and for
+`0057` `gt_drawings` and `gt_zones`: reads go on, writes wait); `0058` and
+`0060` replace the item shape trigger (SHARE ROW EXCLUSIVE on `gt_items`:
+reads go on, item writes wait). Between `0057` and the 4.1.0 app, a 4.0.0
+"Nhật ký cấu hình" lists the backfilled roles under the raw table name
+`gt_roles`, with no actor.
+`supabase/verify_schema.sql` widens rows 53 (24 `gt_` tables, 21 package
+policies) and 56 (41 write functions, 45 executable) and gains rows 57
+(`0057`: the two views, the settings columns, the role trigger, audit, no
+package without a role) and 58 (`0059`: `gt_stock`, audit); each reports
+`FAIL` until its migrations are applied.
+
+### Known issues
+
+- "Cập nhật cả zone kế hoạch lên lớp này" reads the zones again just before
+  it works out which are below the step, but the server does not refuse a
+  lower step: a zone raised by someone else between that read and the save
+  is set back to the plan zone's step. A server-side raise-only check is a
+  follow-up.
+- "Lượng cần (L)" in Hệ sơn is visible to every role, so a Nhà thầu can work
+  out the computed plan of a paint that only the admin is meant to see. The
+  split is hidden by the app only: `gt_materials.plan_qty` (the override)
+  is readable by every reader of the package.
+- Saving a plan zone rewrites all of its zones, so "Nhật ký cấu hình" logs
+  every zone of it on each save, not only the ones that changed.
+- Still open from 4.0.0: on a phone the package header spends one row on
+  the «⋯» menu and another on the status badge; a percent save shows an
+  undo button on each of its step rows in Lịch sử, every one undoing the
+  whole save (the confirmation says so); «Chọn nhiều» keeps its label while
+  it is on; Lịch sử on a 390 px phone leaves about 120 px to scroll between
+  the fixed date and action columns; a package switched in place may
+  briefly reload the previous package's data, and an unreadable update time
+  shows blank instead of «-»; the progress functions check that the zone or
+  item exists before checking that the caller may write it (nothing is
+  exposed: the package must already be readable).
+
 ## [4.0.0] - 2026-12-14
 
 Linh's "Gói thầu" module, phase 1: the contractor packages of a project, each
