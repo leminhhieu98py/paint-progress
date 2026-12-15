@@ -128,6 +128,19 @@ describe('index.css Select popup on a phone (M6b)', () => {
   })
 })
 
+describe('index.css range picker on a phone (B6)', () => {
+  it('stacks the two month panels under 768 px, so the popup is one panel wide', () => {
+    const media = Array.from(sheet.sheet!.cssRules)
+      .filter((r): r is CSSMediaRule => r instanceof CSSMediaRule)
+      .find((r) => /max-width:\s*767\.98px/.test(r.conditionText))
+    const rule = Array.from(media!.cssRules)
+      .filter((r): r is CSSStyleRule => r instanceof CSSStyleRule)
+      .find((r) => r.selectorText === '.ant-picker-dropdown .ant-picker-panels')
+    expect(rule).toBeDefined()
+    expect(rule!.style.getPropertyValue('flex-direction')).toBe('column')
+  })
+})
+
 describe('index.css Alert title (M3, TYP-01)', () => {
   it('sets an Alert\'s title over its description as a card title, 15/600, on both themes', () => {
     for (const theme of [adminTheme, fieldTheme]) {

@@ -193,6 +193,15 @@ body {
     width: calc(100vw - 32px) !important;
     max-width: calc(100vw - 32px) !important;
   }
+
+  /*
+    A RangePicker's two month panels side by side are twice a phone's width;
+    antd has no one-panel option, so they stack: the first keeps the
+    previous-month arrows, the second the next-month ones.
+  */
+  .ant-picker-dropdown .ant-picker-panels {
+    flex-direction: column;
+  }
 }
 
 /* A collapsible card's toggle (COL-01): the keyboard's way in, a visible ring. */
