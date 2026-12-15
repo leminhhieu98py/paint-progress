@@ -136,6 +136,27 @@ describe('AuditLogCard (GT-AUD)', () => {
     expect(document.body.textContent).not.toContain('~')
   })
 
+  it('names the 4.1.0 configuration and stock tables in Vietnamese', async () => {
+    api.listAuditLog.mockResolvedValue([
+      row('gt_roles', 'INSERT', null, { id: 'ro-x', name: 'Scaffolder', kind: 'direct', ...STAMPS }),
+      row('gt_plans', 'UPDATE', { id: 'pl-1', start_date: '2026-12-01' }, { id: 'pl-1', start_date: '2026-12-02' }),
+      row('gt_plan_zones', 'INSERT', null, { id: 'pz-1', name: 'Đợt 1' }),
+      row('gt_plan_zone_members', 'INSERT', null, { plan_zone_id: 'pz-1', zone_id: 'z-s1' }),
+      row('gt_materials', 'INSERT', null, { id: 'm-1', name: 'Interzinc 52E' }),
+      row('gt_paint_systems', 'DELETE', { id: 'ps-1', step_id: 'st-s1' }, null),
+      row('gt_receipts', 'DELETE', { id: 'rc-1', qty: 28 }, null),
+      row('gt_issues', 'DELETE', { id: 'is-1', qty: 4 }, null),
+    ])
+    renderCard()
+    await userEvent.click(screen.getByRole('button', { name: 'Nhật ký cấu hình' }))
+    await waitFor(() => expect(rows()).toHaveLength(8))
+    expect(rows().map((r) => cells(r)[2])).toEqual([
+      'Vai trò Scaffolder', 'Kế hoạch', 'Zone kế hoạch Đợt 1', 'Zone trong zone kế hoạch', 'Vật tư Interzinc 52E',
+      'Hệ sơn', 'Phiếu nhận', 'Phiếu xuất',
+    ])
+    expect(document.body.textContent).not.toMatch(/gt_/)
+  })
+
   it('says when nothing has been logged', async () => {
     api.listAuditLog.mockResolvedValue([])
     renderCard()

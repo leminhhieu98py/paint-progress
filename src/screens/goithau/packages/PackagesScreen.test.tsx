@@ -232,7 +232,11 @@ describe('PackagesScreen: the admin (GT-PKG-2)', () => {
     await userEvent.click(within(tpp).getByRole('button', { name: 'Xoá gói thầu' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Xoá gói thầu TPP?')).toBeInTheDocument()
-    expect(consequenceItems(dialog)).toEqual(['Xoá mọi hạng mục, bước, bản vẽ và zone của gói', 'Không hoàn tác được'])
+    expect(consequenceItems(dialog)).toEqual([
+      'Xoá mọi hạng mục, bước, bản vẽ và zone của gói',
+      'Xoá cả kế hoạch, nhân lực và vật tư của gói',
+      'Không hoàn tác được',
+    ])
     expect(screen.queryByTestId('path')).toBeNull()
     api.listPackages.mockResolvedValue([RP])
     await userEvent.click(within(dialog).getByRole('button', { name: 'Xoá gói thầu' }))

@@ -303,7 +303,11 @@ export function PackagesScreen() {
         open={deleting !== null}
         tone="danger"
         title={`Xoá gói thầu ${deleting?.code ?? ''}?`}
-        consequences={['Xoá mọi hạng mục, bước, bản vẽ và zone của gói', 'Không hoàn tác được']}
+        consequences={[
+          'Xoá mọi hạng mục, bước, bản vẽ và zone của gói',
+          'Xoá cả kế hoạch, nhân lực và vật tư của gói',
+          'Không hoàn tác được',
+        ]}
         okText="Xoá gói thầu"
         confirmLoading={deleteBusy}
         onOk={() => void confirmDelete()}

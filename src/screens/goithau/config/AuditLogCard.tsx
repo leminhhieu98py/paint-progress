@@ -23,6 +23,15 @@ const GT_TABLE_LABEL: Record<string, string> = {
   gt_steps: 'Bước',
   gt_drawings: 'Bản vẽ',
   gt_zones: 'Zone',
+  // 4.1.0 (contract-p23 §5.8): configuration, and receipts and issues (hard-deleted, so audited, CR3-5).
+  gt_roles: 'Vai trò',
+  gt_plans: 'Kế hoạch',
+  gt_plan_zones: 'Zone kế hoạch',
+  gt_plan_zone_members: 'Zone trong zone kế hoạch',
+  gt_materials: 'Vật tư',
+  gt_paint_systems: 'Hệ sơn',
+  gt_receipts: 'Phiếu nhận',
+  gt_issues: 'Phiếu xuất',
 }
 
 const OP_LABEL: Record<GtAuditRow['op'], string> = { INSERT: 'Thêm', UPDATE: 'Sửa', DELETE: 'Xoá' }
