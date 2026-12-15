@@ -50,7 +50,7 @@ tables and views of `0057` and `0059` and calls the functions of `0058` and
   zones at once.
 - **KPI** (read-only for every role): scope Cả gói, a group or a leaf.
   Package and group: plan and actual cumulative weighted % per day (the
-  Tổng quan figure) with "kế hoạch đến hôm nay", "thực tế" and "chênh lệch"
+  Tổng quan maths) with "kế hoạch đến hôm nay", "thực tế" and "chênh lệch"
   in points. Leaf (one step or "Tất cả lớp"): plan and actual m² per day with
   cumulative lines, the chart of the main KPI screen. Actual is booked by
   work date ("Thực tế theo ngày thi công"), not by the time it was recorded
@@ -227,6 +227,12 @@ package without a role) and 58 (`0059`: `gt_stock`, audit); each reports
   is readable by every reader of the package.
 - Saving a plan zone rewrites all of its zones, so "Nhật ký cấu hình" logs
   every zone of it on each save, not only the ones that changed.
+- KPI leaves out a Theo % item whose area is not entered (its actual counts
+  0), while Tổng quan and the Excel "Tổng quan" sheet count its %, so the
+  KPI "thực tế" can be lower than "Tiến độ gói" until that area is entered.
+- "Sao chép cấu hình" into a package that has no items yet but already holds
+  "Chung cả gói" issues of a paint can make that paint a system paint with
+  issues that have no step; those issues then ask for the step when edited.
 - Still open from 4.0.0: on a phone the package header spends one row on
   the «⋯» menu and another on the status badge; a percent save shows an
   undo button on each of its step rows in Lịch sử, every one undoing the
