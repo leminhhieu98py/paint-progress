@@ -10,6 +10,7 @@ import { formatDayMonthYear } from '../../../domain/piping/week'
 import { listSpools, setSpoolActuals, type SpoolActualResult } from '../../../lib/pipingApi'
 import { matchesSearch } from '../../../lib/search'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { formatQty } from '../pipingFormat'
 import { ActualPreviewBody } from './ActualPreviewBody'
 import {
@@ -45,6 +46,7 @@ export function ActualEntry({ projectId, spools, todayKey, onSaved }: {
   todayKey: DayKey
   onSaved: () => void
 }) {
+  const phone = useFieldPhone()
   const { message } = App.useApp()
   const type = useTypeScale()
   const [open, setOpen] = useState(false)
@@ -245,6 +247,7 @@ export function ActualEntry({ projectId, spools, todayKey, onSaved }: {
               </Form.Item>
               <Form.Item label="Ngày" style={{ marginBottom: 0 }}>
                 <DatePicker
+                  inputReadOnly={phone}
                   aria-label="Ngày"
                   format="DD/MM/YYYY"
                   value={day}

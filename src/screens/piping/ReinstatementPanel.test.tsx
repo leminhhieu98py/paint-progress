@@ -225,6 +225,10 @@ describe('ReinstatementPanel: summary and chart (spec §4)', () => {
 })
 
 describe('ReinstatementPanel: Thêm số lượng (spec §4, Q9A, Q10A)', () => {
+  // A desktop: these type their days, and a phone's date fields take no typing (jsdom reads as a phone).
+  let restoreDesktop = () => {}
+  beforeEach(() => { restoreDesktop = setViewport(1280) })
+  afterEach(() => restoreDesktop())
   it('offers the form to a foreman with today as the day, the button waiting for a quantity', async () => {
     renderPanel(asGs)
     await loaded()
@@ -309,6 +313,10 @@ describe('ReinstatementPanel: Thêm số lượng (spec §4, Q9A, Q10A)', () => 
 })
 
 describe('ReinstatementPanel: entries (spec §4, Q8C)', () => {
+  // A desktop: these type their days, and a phone's date fields take no typing (jsdom reads as a phone).
+  let restoreDesktop = () => {}
+  beforeEach(() => { restoreDesktop = setViewport(1280) })
+  afterEach(() => restoreDesktop())
   it('lists entries newest first with who entered them, when, and who edited them', async () => {
     renderPanel()
     await loaded()
@@ -653,6 +661,10 @@ describe('ReinstatementPanel: Nhập Actual (RV8-6)', () => {
 })
 
 describe('ReinstatementPanel: admin notes (spec §9)', () => {
+  // A desktop: these type their days, and a phone's date fields take no typing (jsdom reads as a phone).
+  let restoreDesktop = () => {}
+  beforeEach(() => { restoreDesktop = setViewport(1280) })
+  afterEach(() => restoreDesktop())
   const NOTE = {
     id: 'n1', target: 'reinstatement_day', day: '2026-10-03', spoolId: null, body: 'Mưa, nghỉ chiều',
     authorId: 'u1', createdAt: '2026-10-03T09:00:00Z', updatedBy: null, updatedAt: null, authorName: 'Đoàn Linh',
