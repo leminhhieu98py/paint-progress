@@ -218,6 +218,7 @@ export function StockScreen() {
       )}
       {view === 'count' && (
         <DatePicker
+          inputReadOnly={phone}
           aria-label="Ngày kiểm kê"
           format="DD/MM/YYYY"
           allowClear={false}

@@ -5,6 +5,7 @@ import { modalProps } from '../../../components/modalChrome'
 import type { Request } from '../../../domain/vattu/types'
 import { updateRequest, updateRequestLines, type RequestLinePatch } from '../../../lib/vattuApi'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { noteOrNull } from '../inbound/receiveForm'
 import type { LineRow } from './requestRows'
 
@@ -54,6 +55,7 @@ export function LineEditDialog({ row, onClose, onSaved }: {
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
+  const phone = useFieldPhone()
   const { line, request } = row
   const [needBy, setNeedBy] = useState(line.needBy)
   const [ycxk, setYcxk] = useState(line.ycxkNo ?? '')
@@ -89,6 +91,7 @@ export function LineEditDialog({ row, onClose, onSaved }: {
         {error !== null && <Alert type="error" showIcon message={error} style={{ marginBottom: space.lg }} />}
         <Form.Item label="Ngày cần hàng">
           <DatePicker
+            inputReadOnly={phone}
             aria-label="Ngày cần hàng"
             format="DD/MM/YYYY"
             allowClear={false}

@@ -6,6 +6,7 @@ import { formatDay } from '../../../domain/vattu/format'
 import { ASSET_GROUPS, type Batch, type DayKey, type Location, type Material, type Movement, type Warehouse } from '../../../domain/vattu/types'
 import { saveOpening } from '../../../lib/vattuApi'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { MaterialSelect } from '../components/MaterialSelect'
 import { VtQtyInput } from '../components/VtQtyInput'
 import { WarehouseLocationSelect } from '../components/WarehouseLocationSelect'
@@ -40,6 +41,7 @@ export function OpeningDialog({ row, materials, warehouses, locations, batches, 
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
+  const phone = useFieldPhone()
   const { message } = App.useApp()
   const stored = row === null || row.batchId === null ? undefined : batches.find((b) => b.id === row.batchId)
   const [d, setD] = useState<Draft>(() => ({
@@ -145,6 +147,7 @@ export function OpeningDialog({ row, materials, warehouses, locations, batches, 
                   <Form.Item label="NSX" style={{ flex: '1 1 140px', minWidth: 0 }}>
                     {known === undefined ? (
                       <DatePicker
+                        inputReadOnly={phone}
                         aria-label="NSX"
                         format="DD/MM/YYYY"
                         style={{ width: '100%' }}
@@ -156,6 +159,7 @@ export function OpeningDialog({ row, materials, warehouses, locations, batches, 
                   <Form.Item label="HSD" style={{ flex: '1 1 140px', minWidth: 0 }}>
                     {known === undefined ? (
                       <DatePicker
+                        inputReadOnly={phone}
                         aria-label="HSD"
                         format="DD/MM/YYYY"
                         style={{ width: '100%' }}
