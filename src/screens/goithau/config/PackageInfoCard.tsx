@@ -11,13 +11,14 @@ import { PACKAGE_STATUS_LABEL } from '../../../domain/goithau/format'
 import type { GtContractor, GtContractorAccount, GtPackage } from '../../../domain/goithau/types'
 import { listContractors } from '../../../lib/goithauApi/contractors'
 import { setPackageAccounts } from '../../../lib/goithauApi/packages'
-import { MISSING } from '../../../lib/format'
+import { MISSING, formatAreaM2, formatHours } from '../../../lib/format'
 import { listProjectNames } from '../../../lib/projectsApi'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { PackageModal } from '../packages/PackageModal'
 import { useGtPackage } from '../package/usePackageData'
 import { useGtCan } from '../useGtCan'
+import { PackageSettingsModal } from './PackageSettingsModal'
 
 const accountText = (a: GtContractorAccount) => `${a.fullName} (${a.username})`
 
@@ -88,10 +89,11 @@ function PackageAccountsModal({ pkg, accounts, onClose, onSaved }: {
 
 /**
  * «Thông tin gói» of Cấu hình (GT-CFG-1): the package's fields as the list
- * dialog holds them, and how many days back a contractor may record. The
- * admin also sees the accounts given the package, edits the package in the
- * list's dialog and gives it to accounts of its contractor. `accounts` is
- * every contractor account (admin; null for everybody else).
+ * dialog holds them, how many days back a contractor may record and the
+ * package settings (R3-SETTINGS). The admin also sees the accounts given the
+ * package, edits the package in the list's dialog, the settings in «Thông số
+ * gói», and gives it to accounts of its contractor. `accounts` is every
+ * contractor account (admin; null for everybody else).
  */
 export function PackageInfoCard({ accounts, accountsError = false, onAccountsChanged }: {
   accounts: GtContractorAccount[] | null
@@ -106,6 +108,7 @@ export function PackageInfoCard({ accounts, accountsError = false, onAccountsCha
   const admin = can('config')
   const [editing, setEditing] = useState(false)
   const [assigning, setAssigning] = useState(false)
+  const [setting, setSetting] = useState(false)
   const [contractors, setContractors] = useState<GtContractor[]>([])
   const [projects, setProjects] = useState<Array<{ id: string; name: string; code: string }>>([])
 
@@ -139,6 +142,10 @@ export function PackageInfoCard({ accounts, accountsError = false, onAccountsCha
       ),
     },
     { key: 'window', label: 'Số ngày được sửa', children: String(pkg.editWindowDays) },
+    { key: 'hours', label: 'Số giờ mỗi ca', children: formatHours(pkg.hoursPerShift) },
+    // Two-decimal figures already in % (the label says so): formatAreaM2 is the unit-agnostic 2-decimal shape.
+    { key: 'warn', label: 'Ngưỡng cảnh báo vật tư (%)', children: formatAreaM2(pkg.warnPct) },
+    { key: 'thinner', label: 'Định mức thinner (%)', children: formatAreaM2(pkg.thinnerNormPct) },
     ...(admin ? [{
       key: 'accounts',
       label: 'Tài khoản được giao',
@@ -158,6 +165,7 @@ export function PackageInfoCard({ accounts, accountsError = false, onAccountsCha
             <IconAction verb="assign" label="Giao tài khoản" onClick={() => setAssigning(true)} />
           )}
           <IconAction verb="edit" label="Sửa thông tin gói" onClick={() => setEditing(true)} />
+          <IconAction verb="settings" label="Sửa thông số gói" onClick={() => setSetting(true)} />
         </span>
       )}
     >
@@ -173,6 +181,17 @@ export function PackageInfoCard({ accounts, accountsError = false, onAccountsCha
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false)
+            void reload()
+          }}
+        />
+      )}
+      {admin && setting && (
+        <PackageSettingsModal
+          open
+          pkg={pkg}
+          onClose={() => setSetting(false)}
+          onSaved={() => {
+            setSetting(false)
             void reload()
           }}
         />
