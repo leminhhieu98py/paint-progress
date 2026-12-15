@@ -203,6 +203,22 @@ body {
   .ant-picker-dropdown .ant-picker-panels {
     flex-direction: column;
   }
+
+  /*
+    A date calendar is about 500 px tall on the field theme: a field mid-screen
+    (a dialog's) had room for it neither below nor above, and flipped up it lost
+    its month header. Every single-date calendar opens at the foot of the
+    screen, 16 px in, wherever its field sits. `!important` because the trigger
+    writes the popup's position inline. Range popups are left alone: phones
+    pick a range with two date fields (PhoneRangePicker).
+  */
+  .ant-picker-dropdown:not(.ant-picker-dropdown-range) {
+    position: fixed !important;
+    top: auto !important;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 16px !important;
+    right: auto !important;
+  }
 }
 
 /* A collapsible card's toggle (COL-01): the keyboard's way in, a visible ring. */

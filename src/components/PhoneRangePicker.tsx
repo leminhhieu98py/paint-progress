@@ -10,23 +10,12 @@ type Pair = [End, End]
 const keyOf = (p: Pair) => p.map((d) => (d === null ? '' : d.valueOf())).join('|')
 
 /**
- * Where a phone's calendar opens: at the foot of the screen, 16 px in. The
- * one-month panel is about 500 px tall on the field theme; a field mid-screen
- * (a dialog's) has room for it neither below nor above, and flipped up it
- * lost its month header. The trigger lets the popup's own style win over the
- * position it works out, as for a phone's Select.
- */
-const PHONE_POPUP = {
-  position: 'fixed', top: 'auto', bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))', left: 16, right: 'auto',
-} as const
-
-/**
  * A date range that a phone can reach. antd's RangePicker opens two months
  * side by side, twice a phone's width; stacked, they run below the screen
  * where a dialog locks the scroll. So on a phone the range is two date
  * fields, «Từ ngày» over «Đến ngày», each opening the one-month panel that
- * fits (B6), at the foot of the screen. Off a phone it is the RangePicker
- * itself, its props untouched.
+ * fits (B6) and opens at the foot of the screen like every phone calendar
+ * (index.css). Off a phone it is the RangePicker itself, its props untouched.
  *
  * On a phone the end field refuses days before the start and the start field
  * days after the end, on top of the caller's `disabledDate`. `onChange` gets
@@ -80,7 +69,6 @@ function TwoDateFields({
       disabled={Array.isArray(disabled) ? disabled[i] : disabled}
       status={status}
       style={{ width: '100%' }}
-      styles={{ popup: { root: PHONE_POPUP } }}
       value={pair[i]}
       disabledDate={(d, info) => {
         if (i === 1 && pair[0] !== null && d.isBefore(pair[0], 'day')) return true

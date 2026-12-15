@@ -172,8 +172,10 @@ What changes for packages and screens already in use:
 - **Date pickers on phones** (field screens of every module, from before
   4.0.0): the calendar was 456 px wide on a 375 px phone, cut off on the right
   and widening the page while open. Day cells are now 42 px wide (still 40 px
-  tall), so the calendar is 330 px; on phones, date ranges are picked with
-  two date fields (Từ ngày / Đến ngày).
+  tall), so the calendar is 330 px, and calendars open at the foot of the
+  screen on phones (a field mid-dialog lost the calendar's header or last
+  week); on phones, date ranges are picked with two date fields (Từ ngày /
+  Đến ngày).
 
 ### Security
 
