@@ -80,6 +80,19 @@ describe('PhoneRangePicker', () => {
     expect(screen.getByRole('textbox', { name: 'Đến ngày' })).toBeInTheDocument()
   })
 
+  it('opens each calendar at the foot of the screen, 16 px in, wherever its field sits', async () => {
+    // A field mid-screen had room for the 500 px calendar neither above nor below it: flipped up, it lost its header.
+    render(
+      <PhoneRangePicker phone aria-label="Khoảng ngày" format="DD/MM/YYYY" placeholder={['Từ ngày', 'Đến ngày']} value={null} />,
+    )
+    for (const name of ['Khoảng ngày – từ ngày', 'Khoảng ngày – đến ngày']) {
+      await userEvent.click(screen.getByRole('textbox', { name }))
+      const open = [...document.querySelectorAll<HTMLElement>('.ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')].at(-1)
+      expect(open).toHaveStyle({ position: 'fixed', top: 'auto', left: '16px' })
+      expect(open?.style.bottom).toBe('calc(16px + env(safe-area-inset-bottom, 0px))')
+    }
+  })
+
   it('hands the pair over once both ends are picked, as the RangePicker does', async () => {
     const onChange = vi.fn()
     render(<Caller onChange={onChange} wholeOnly />)
