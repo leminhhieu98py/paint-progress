@@ -1568,10 +1568,11 @@ begin
     anon_exec);
 end $$;
 
--- Rows 52-56: the Gói thầu module (4.0.0, migrations 0053-0056). Catalog-only,
--- no fixtures; each reports FAIL until its migration is applied. Like every
--- row here they prove shape, not decisions: each migration's own verify
--- block probes the rules as impersonated callers and rolls back.
+-- Rows 52-57: the Gói thầu module (4.0.0, migrations 0053-0056; 4.1.0,
+-- 0057). Catalog-only, no fixtures; each reports FAIL until its migration
+-- is applied. Like every row here they prove shape, not decisions: each
+-- migration's own verify block probes the rules as impersonated callers
+-- and rolls back.
 create or replace function _verify_goithau() returns setof text language plpgsql as $$
 declare
   preds int; preds_anon int; emp_ok boolean; cow_ok boolean; trg int; trg_fns int;
@@ -1580,6 +1581,7 @@ declare
   pred_def int; today_ok boolean; pred_exec int; pred_anon int;
   bucket_ok boolean; pol_names int; pol_total int; read_ok boolean; write_ok int;
   unpinned text; overloads text; rpcs int; exec_ok int; exec_extra text; anon_exec int;
+  p2_views int; pkv_tail boolean; seed_ok boolean; p2_audit int; no_role int;
   rpc_names text[] := array[
     -- 0055, admin
     'gt_save_contractor', 'gt_delete_contractor', 'gt_link_account', 'gt_unlink_account',
@@ -1625,13 +1627,14 @@ begin
          then 'PASS' else 'FAIL' end,
     preds, preds_anon, emp_ok, cow_ok, trg, trg_fns);
 
-  -- 53. 0054: every gt_ table has RLS on and exactly one policy, a SELECT:
-  -- <table>_read through gt_my_packages() on the 8 tables under a package,
-  -- gt_packages and gt_contractors; the caller's own rows of an active
-  -- contractor on the 2 account tables; gt_audit_log_admin_read through
-  -- is_admin(). No client role holds a write grant (writes go through the
-  -- definer functions), anon holds nothing, and gt_packages_v is a
-  -- security_barrier view authenticated reads.
+  -- 53. 0054, 0057: every gt_ table has RLS on and exactly one policy, a
+  -- SELECT: <table>_read through gt_my_packages() on the 15 tables under a
+  -- package (0054: 8, 0057: 7), gt_packages and gt_contractors; the
+  -- caller's own rows of an active contractor on the 2 account tables;
+  -- gt_audit_log_admin_read through is_admin(). No client role holds a
+  -- write grant (writes go through the definer functions), anon holds
+  -- nothing, and gt_packages_v is a security_barrier view authenticated
+  -- reads.
   select count(*), string_agg(relname, ', ' order by relname) filter (where not relrowsecurity)
     into tables, rls_off
   from pg_class
@@ -1672,8 +1675,8 @@ begin
        and not 'security_invoker=true' = any (coalesce(reloptions, '{}'))
        and has_table_privilege('authenticated', oid, 'select'));
   return next format(
-    '%s 0054 gt_ RLS: tables %s (need 13), rls off: %s, not exactly one policy: %s, gt_my_packages reads %s (need 10), own-row reads %s (need 2), admin-only reads %s (need 1), authenticated write grants %s (need 0), anon grants %s (need 0), gt_packages_v security_barrier and readable %s',
-    case when tables = 13 and rls_off is null and policy_bad is null and pkg_pol = 10 and own_pol = 2
+    '%s 0054 gt_ RLS: tables %s (need 20), rls off: %s, not exactly one policy: %s, gt_my_packages reads %s (need 17), own-row reads %s (need 2), admin-only reads %s (need 1), authenticated write grants %s (need 0), anon grants %s (need 0), gt_packages_v security_barrier and readable %s',
+    case when tables = 20 and rls_off is null and policy_bad is null and pkg_pol = 17 and own_pol = 2
               and admin_pol = 1 and write_grants = 0 and anon_grants = 0 and view_ok
          then 'PASS' else 'FAIL' end,
     tables, coalesce(rls_off, 'none'), coalesce(policy_bad, 'none'), pkg_pol, own_pol, admin_pol,
@@ -1759,6 +1762,40 @@ begin
          then 'PASS' else 'FAIL' end,
     coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
     anon_exec);
+
+  -- 57. 0057: the phase 2 aggregate views gt_direct_hours_daily and
+  -- gt_manpower_days are security_invoker and authenticated reads them;
+  -- gt_packages_v ends with the three package settings; every new package
+  -- is seeded with roles by gt_packages_seed_roles; the four configuration
+  -- tables of 0057 carry their gt_audit trigger; no package is left
+  -- without a role (the backfill, CR3-3).
+  select count(*) into p2_views from pg_class
+   where relnamespace = 'public'::regnamespace and relkind = 'v'
+     and relname in ('gt_direct_hours_daily', 'gt_manpower_days')
+     and 'security_invoker=true' = any (coalesce(reloptions, '{}'))
+     and has_table_privilege('authenticated', oid, 'select');
+  pkv_tail := (select array_agg(a.attname::text order by a.attnum desc)
+                 from (select attname, attnum from pg_attribute
+                        where attrelid = to_regclass('public.gt_packages_v') and attnum > 0 and not attisdropped
+                        order by attnum desc limit 3) a)
+              is not distinct from array['thinner_norm_pct', 'warn_pct', 'hours_per_shift'];
+  seed_ok := exists (select 1 from pg_trigger
+                      where not tgisinternal and tgenabled = 'O'
+                        and tgrelid = to_regclass('public.gt_packages') and tgname = 'gt_packages_seed_roles');
+  select count(*) into p2_audit from pg_trigger tg join pg_class c on c.oid = tg.tgrelid
+   where not tg.tgisinternal and tg.tgenabled = 'O' and c.relnamespace = 'public'::regnamespace
+     and c.relname in ('gt_plans', 'gt_plan_zones', 'gt_plan_zone_members', 'gt_roles')
+     and tg.tgname = c.relname || '_audit';
+  no_role := null;
+  if to_regclass('public.gt_roles') is not null then
+    select count(*) into no_role from gt_packages pk
+     where not exists (select 1 from gt_roles r where r.package_id = pk.id);
+  end if;
+  return next format(
+    '%s 0057 gt_ phase 2 schema: security_invoker views authenticated reads %s (need 2), gt_packages_v ends with hours_per_shift, warn_pct, thinner_norm_pct %s, gt_packages_seed_roles enabled %s, audit triggers %s (need 4), packages without a role %s (need 0)',
+    case when p2_views = 2 and pkv_tail and seed_ok and p2_audit = 4 and no_role = 0
+         then 'PASS' else 'FAIL' end,
+    p2_views, pkv_tail, seed_ok, p2_audit, coalesce(no_role::text, 'no gt_roles'));
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
