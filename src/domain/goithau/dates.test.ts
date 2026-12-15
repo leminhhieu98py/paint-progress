@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DAILY_RP } from './__fixtures__/dailyRp'
 import {
-  addDays, canUndo, daysBetween, endFact, formatDay, gtToday, latestZoneUpdate, workDateError, workDateWindow,
+  addDays, canEditEntry, canUndo, daysBetween, endFact, entryDateError, formatDay, gtToday, latestZoneUpdate, workDateError,
+  workDateWindow,
 } from './dates'
 
 describe('gtToday / addDays / daysBetween / formatDay', () => {
@@ -123,5 +124,37 @@ describe('endFact', () => {
     expect(endFact('2026-12-20', '2026-12-14')).toBe('còn 6 ngày')
     expect(endFact('2026-12-14', '2026-12-14')).toBe('hôm nay')
     expect(endFact('2026-12-10', '2026-12-14')).toBe('quá 4 ngày')
+  })
+})
+
+describe('entryDateError (gt_assert_entry_date, same order and text)', () => {
+  const contractor = { isAdmin: false, today: '2026-12-14', startDate: '2026-12-01', editWindowDays: 3 }
+
+  it('refuses no day, a future day, a day before the start, then outside the window', () => {
+    expect(entryDateError({ ...contractor, day: null })).toBe('Chọn ngày')
+    expect(entryDateError({ ...contractor, day: '2026-12-15' })).toBe('Ngày không được sau hôm nay')
+    expect(entryDateError({ ...contractor, day: '2026-11-30' })).toBe('Ngày không được trước ngày bắt đầu gói (01/12/2026)')
+    expect(entryDateError({ ...contractor, day: '2026-12-10' })).toBe('Chỉ được nhập trong 3 ngày gần nhất')
+    expect(entryDateError({ ...contractor, day: '2026-12-11' })).toBeNull()
+    expect(entryDateError({ ...contractor, editWindowDays: 0, day: '2026-12-13' })).toBe('Chỉ được nhập số liệu ngày hôm nay')
+    expect(entryDateError({ ...contractor, editWindowDays: 0, day: '2026-12-14' })).toBeNull()
+  })
+
+  it('lets the admin enter any day from the start', () => {
+    expect(entryDateError({ ...contractor, isAdmin: true, day: '2026-12-01' })).toBeNull()
+    expect(entryDateError({ ...contractor, isAdmin: true, day: '2026-11-30' })).toBe('Ngày không được trước ngày bắt đầu gói (01/12/2026)')
+    expect(entryDateError({ ...contractor, isAdmin: true, day: '2026-12-15' })).toBe('Ngày không được sau hôm nay')
+  })
+})
+
+describe('canEditEntry (CR3-23)', () => {
+  const entry = { today: '2026-12-14', editWindowDays: 3, workDate: '2026-12-11', pkgStatus: 'active' as const }
+
+  it('lets the admin edit any entry, a contractor only inside the window on an active package', () => {
+    expect(canEditEntry({ ...entry, isAdmin: true, workDate: '2026-01-01', pkgStatus: 'done' })).toBe(true)
+    expect(canEditEntry({ ...entry, isAdmin: false })).toBe(true)
+    expect(canEditEntry({ ...entry, isAdmin: false, workDate: '2026-12-10' })).toBe(false)
+    expect(canEditEntry({ ...entry, isAdmin: false, pkgStatus: 'done' })).toBe(false)
+    expect(canEditEntry({ ...entry, isAdmin: false, editWindowDays: 0, workDate: '2026-12-14' })).toBe(true)
   })
 })

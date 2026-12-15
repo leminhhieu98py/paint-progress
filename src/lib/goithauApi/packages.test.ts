@@ -3,9 +3,9 @@ import { builder, type MockBuilder } from '../../test/supabaseBuilder'
 import { PIPING_PAGE } from '../pipingApi/shared'
 import {
   copyConfig, countPackages, deletePackage, getPackage, listPackageAccounts, listPackages, loadPackageData,
-  loadProgressInputs, savePackage, setPackageAccounts,
+  loadProgressInputs, savePackage, savePackageSettings, setPackageAccounts,
 } from './packages'
-import { NO_PERMISSION } from './shared'
+import { NO_PERMISSION, PACKAGE_COLUMNS } from './shared'
 
 const from = vi.hoisted(() => vi.fn())
 const rpc = vi.hoisted(() => vi.fn())
@@ -25,11 +25,13 @@ const packageRow = {
   id: 'p1', code: 'BB1_CPPTS', name: 'DailyRP', project_id: 'pr1', project_code: 'BB1', project_name: 'Dự án BB1',
   contractor_id: 'c1', contractor_name: 'TPP', start_date: '2026-12-01', end_date: '2027-01-31', status: 'active',
   edit_window_days: 3, created_at: 'c', created_by_name: 'Admin', updated_at: 'u', updated_by_name: null,
+  hours_per_shift: '8.00', warn_pct: '5.00', thinner_norm_pct: '10.00',
 }
 const pkg = {
   id: 'p1', code: 'BB1_CPPTS', name: 'DailyRP', projectId: 'pr1', projectCode: 'BB1', projectName: 'Dự án BB1',
   contractorId: 'c1', contractorName: 'TPP', startDate: '2026-12-01', endDate: '2027-01-31', status: 'active',
   editWindowDays: 3, createdAt: 'c', createdByName: 'Admin', updatedAt: 'u', updatedByName: null,
+  hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10,
 }
 const saveInput = {
   id: null, projectId: 'pr1', contractorId: 'c1', code: 'BB1', name: 'Gói', startDate: '2026-12-01', endDate: '2026-12-31',
@@ -42,6 +44,8 @@ describe('listPackages / getPackage / countPackages', () => {
     from.mockReturnValue(b)
     expect(await listPackages()).toEqual([pkg])
     expect(from).toHaveBeenCalledWith('gt_packages_v')
+    expect(b.select).toHaveBeenCalledWith(PACKAGE_COLUMNS)
+    expect(PACKAGE_COLUMNS.endsWith(', hours_per_shift, warn_pct, thinner_norm_pct')).toBe(true)
     expect(b.order.mock.calls).toEqual([['code', { ascending: true }], ['id', { ascending: true }]])
     expect(b.range).toHaveBeenCalledWith(0, PIPING_PAGE - 1)
   })
@@ -97,6 +101,25 @@ describe('package RPCs', () => {
       ['gt_set_package_accounts', { p_package: 'p1', p_users: ['u1'] }],
       ['gt_copy_config', { p_target: 'p1', p_source: 'p0' }],
     ])
+  })
+})
+
+describe('savePackageSettings (R3-SETTINGS)', () => {
+  const input = { packageId: 'p1', hoursPerShift: 10, warnPct: 5, thinnerNormPct: 12.5 }
+
+  it('sends gt_save_package_settings params as numbers', async () => {
+    rpc.mockResolvedValue({ data: null, error: null })
+    await savePackageSettings(input)
+    expect(rpc).toHaveBeenCalledWith('gt_save_package_settings', {
+      p_package: 'p1', p_hours_per_shift: 10, p_warn_pct: 5, p_thinner_norm_pct: 12.5,
+    })
+  })
+
+  it('passes P0001 through and maps an English 42501 to NO_PERMISSION', async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: 'Số giờ mỗi ca phải lớn hơn 0 và không quá 24' } })
+    await expect(savePackageSettings(input)).rejects.toThrow('Số giờ mỗi ca phải lớn hơn 0 và không quá 24')
+    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'permission denied for function gt_save_package_settings' } })
+    await expect(savePackageSettings(input)).rejects.toThrow(NO_PERMISSION)
   })
 })
 

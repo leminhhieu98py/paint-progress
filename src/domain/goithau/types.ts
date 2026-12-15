@@ -52,6 +52,10 @@ export interface GtPackage {
   createdByName: string | null
   updatedAt: string
   updatedByName: string | null
+  /** R3-SETTINGS (0057): hours of one shift (manpower), the warning threshold (%), the package thinner norm (%). */
+  hoursPerShift: number
+  warnPct: number
+  thinnerNormPct: number
 }
 
 /**
@@ -227,3 +231,205 @@ export interface GtProgressInputs {
 
 /** A zone while the editor holds it (T08). */
 export type GtEditorZone = MeshCell & { id: string | null; itemId: string | null; areaManual: boolean; locked: boolean }
+
+// ---------------------------------------------------------------------------
+// Phases 2 + 3 (4.1.0, contract-p23 §3.1)
+// ---------------------------------------------------------------------------
+
+export type GtShift = 'day' | 'night'
+export type GtRoleKind = 'direct' | 'indirect'
+export type GtMaterialGroup = 'paint' | 'thinner' | 'solvent' | 'other'
+
+/** One (leaf, step) plan (GT-PLAN-1); `plannedAreaM2` null = the step's remaining area at the start (CR3-6). */
+export interface GtPlan {
+  id: string
+  packageId: string
+  itemId: string
+  stepId: string
+  startDate: DayKey
+  endDate: DayKey
+  plannedAreaM2: number | null
+  updatedAt: string
+  updatedByName: string | null
+}
+
+/** A named group of zones of one zones leaf, planned for one step (GT-PLAN-3); `zoneIds` in member order. */
+export interface GtPlanZone {
+  id: string
+  packageId: string
+  drawingId: string
+  itemId: string
+  stepId: string
+  name: string
+  startDate: DayKey
+  endDate: DayKey
+  color: string | null
+  zoneIds: string[]
+}
+
+export interface GtRole {
+  id: string
+  packageId: string
+  name: string
+  kind: GtRoleKind
+  seq: number
+  active: boolean
+}
+
+export interface GtManpowerSheet {
+  packageId: string
+  workDate: DayKey
+  shift: GtShift
+  note: string
+  updatedAt: string
+  updatedByName: string | null
+}
+
+/** `itemId` null = an indirect role; a leaf = a direct one. */
+export interface GtManpowerRow {
+  roleId: string
+  itemId: string | null
+  headcount: number
+}
+
+export interface GtOvertimeRow {
+  itemId: string
+  hours: number
+}
+
+/** One (date, shift) as the entry form reads it; `sheet` null = nothing entered. */
+export interface GtManpowerSheetData {
+  sheet: GtManpowerSheet | null
+  rows: GtManpowerRow[]
+  overtime: GtOvertimeRow[]
+}
+
+/** A row of `gt_manpower_days` (hours at the CURRENT hours_per_shift, CR3-9). */
+export interface GtManpowerDay {
+  packageId: string
+  workDate: DayKey
+  shift: GtShift
+  indirectPeople: number
+  indirectHours: number
+  directPeople: number
+  directHours: number
+  otHours: number
+  note: string
+  updatedAt: string
+  updatedByName: string | null
+}
+
+/** A row of `gt_direct_hours_daily`: direct headcount × hours_per_shift, and OT apart. */
+export interface GtDirectHours {
+  packageId: string
+  itemId: string
+  workDate: DayKey
+  hours: number
+  otHours: number
+}
+
+export interface GtMaterial {
+  id: string
+  packageId: string
+  code: string | null
+  name: string
+  unit: string
+  grp: GtMaterialGroup
+  /** A paint's default thinner. */
+  thinnerId: string | null
+  /** The admin's typed plan: the override of a computed material, the plan of any other (AC-9: read via `materialPlans`). */
+  planQty: number | null
+  active: boolean
+  seq: number
+}
+
+/** One leaf step's paint system (GT-PS-1); percentages are 0..100 numbers. */
+export interface GtPaintSystem {
+  id: string
+  packageId: string
+  itemId: string
+  stepId: string
+  paintId: string
+  /** null = the paint's default thinner. */
+  thinnerId: string | null
+  ndftUm: number
+  vsPct: number
+  lfPct: number
+  coefPct: number
+  /** null = the package norm. */
+  thinnerNormPct: number | null
+}
+
+export interface GtReceipt extends GtStamped {
+  id: string
+  packageId: string
+  workDate: DayKey
+  materialId: string
+  qty: number
+  slipNo: string | null
+  note: string
+}
+
+/** `itemId` null = «Chung cả gói». */
+export interface GtIssue extends GtStamped {
+  id: string
+  packageId: string
+  workDate: DayKey
+  itemId: string | null
+  stepId: string | null
+  materialId: string
+  qty: number
+  note: string
+}
+
+/** A row of `gt_stock`: Σ receipts and Σ issues of a material, every date (R3-STOCK). */
+export interface GtStockRow {
+  materialId: string
+  received: number
+  issued: number
+}
+
+/** Per-tab slices (R3-LOAD); never part of GtPackageData. */
+export interface GtPlanSlice {
+  plans: GtPlan[]
+  planZones: GtPlanZone[]
+}
+
+export interface GtManpowerSlice {
+  roles: GtRole[]
+  days: GtManpowerDay[]
+  hours: GtDirectHours[]
+}
+
+export interface GtProductivitySlice {
+  hours: GtDirectHours[]
+  plans: GtPlan[]
+}
+
+export interface GtMaterialsSlice {
+  materials: GtMaterial[]
+  systems: GtPaintSystem[]
+}
+
+export interface GtStockSlice extends GtMaterialsSlice {
+  stock: GtStockRow[]
+  receipts: GtReceipt[]
+  issues: GtIssue[]
+}
+
+/** What the full report adds to GtPackageData (GT-XLS-2). */
+export interface GtReportExtra {
+  from: DayKey
+  to: DayKey
+  isAdmin: boolean
+  plans: GtPlan[]
+  roles: GtRole[]
+  days: GtManpowerDay[]
+  manpower: (GtManpowerRow & { workDate: DayKey; shift: GtShift })[]
+  overtime: (GtOvertimeRow & { workDate: DayKey; shift: GtShift })[]
+  hours: GtDirectHours[]
+  materials: GtMaterial[]
+  systems: GtPaintSystem[]
+  receipts: GtReceipt[]
+  issues: GtIssue[]
+}

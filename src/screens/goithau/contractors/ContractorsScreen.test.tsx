@@ -43,6 +43,7 @@ const MA: GtContractor = { id: 'ct-2', name: 'Minh An', note: null, active: fals
 const pkg = (id: string, code: string, contractorId: string): GtPackage => ({
   id, code, name: `Gói ${code}`, projectId: 'pr-1', projectCode: 'BB1', projectName: 'BlockB1', contractorId,
   contractorName: '', startDate: '2026-12-01', endDate: '2027-01-31', status: 'active', editWindowDays: 3, ...stamps,
+  hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10,
 })
 const PACKAGES = [pkg('pk-1', 'RP', 'ct-1'), pkg('pk-2', 'TPP', 'ct-1'), pkg('pk-3', 'DH', 'ct-2')]
 

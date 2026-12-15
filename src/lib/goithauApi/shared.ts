@@ -1,7 +1,10 @@
 import type {
-  GtDrawing, GtItem, GtItemMode, GtItemPct, GtPackage, GtPackageStatus, GtPctEvent, GtStamped, GtStep, GtZone,
-  GtZoneEvent, GtZoneState,
+  GtDirectHours, GtDrawing, GtIssue, GtItem, GtItemMode, GtItemPct, GtManpowerDay, GtMaterial, GtMaterialGroup,
+  GtPackage, GtPackageStatus, GtPaintSystem, GtPctEvent, GtPlan, GtReceipt, GtRole, GtRoleKind, GtShift, GtStamped,
+  GtStep, GtStockRow, GtZone, GtZoneEvent, GtZoneState,
 } from '../../domain/goithau/types'
+import { readAll } from '../pipingApi/shared'
+import { supabase } from '../supabase'
 import { textOrNull } from '../vattuApi/shared'
 
 /**
@@ -15,6 +18,20 @@ export {
   NO_PERMISSION, toError, readAll, callRpc, requireRows, toNumber, type DbError,
 } from '../pipingApi/shared'
 export { textOrNull }
+
+/** A read of one gt_ table, filtered by `filter`, ordered by `keys` (a total order, §2.6), every page. */
+export function readTable(
+  table: string,
+  columns: string,
+  keys: string[],
+  filter: (q: ReturnType<ReturnType<typeof supabase.from>['select']>) => typeof q,
+): Promise<Record<string, unknown>[]> {
+  return readAll<Record<string, unknown>>((a, b) => {
+    let q = filter(supabase.from(table).select(columns))
+    for (const key of keys) q = q.order(key, { ascending: true })
+    return q.range(a, b)
+  })
+}
 
 /** `.in()` lists and storage batches: at most this many ids per request. */
 export function chunk<T>(ids: T[], size = 100): T[][] {
@@ -40,7 +57,7 @@ const numOrNull = (v: unknown): number | null => (v === null || v === undefined 
 
 export const PACKAGE_COLUMNS =
   'id, code, name, project_id, project_code, project_name, contractor_id, contractor_name, start_date, end_date, '
-  + `status, edit_window_days, ${STAMP_COLUMNS}`
+  + `status, edit_window_days, ${STAMP_COLUMNS}, hours_per_shift, warn_pct, thinner_norm_pct`
 
 export function packageFromRow(r: Record<string, unknown>): GtPackage {
   return {
@@ -57,6 +74,9 @@ export function packageFromRow(r: Record<string, unknown>): GtPackage {
     status: r.status as GtPackageStatus,
     editWindowDays: num(r.edit_window_days),
     ...stampsOf(r),
+    hoursPerShift: num(r.hours_per_shift),
+    warnPct: num(r.warn_pct),
+    thinnerNormPct: num(r.thinner_norm_pct),
   }
 }
 
@@ -208,5 +228,148 @@ export function pctEventFromRow(r: Record<string, unknown>): GtPctEvent {
     createdByName: textOrNull(r.created_by_name),
     undoneAt: textOrNull(r.undone_at),
     undoneByName: textOrNull(r.undone_by_name),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4.1.0 tables and views (contract-p23 §1, §2.10)
+// ---------------------------------------------------------------------------
+
+export const PLAN_COLUMNS =
+  'id, package_id, item_id, step_id, start_date, end_date, planned_area_m2, updated_at, updated_by_name'
+
+export function planFromRow(r: Record<string, unknown>): GtPlan {
+  return {
+    id: r.id as string,
+    packageId: r.package_id as string,
+    itemId: r.item_id as string,
+    stepId: r.step_id as string,
+    startDate: r.start_date as string,
+    endDate: r.end_date as string,
+    plannedAreaM2: numOrNull(r.planned_area_m2),
+    updatedAt: r.updated_at as string,
+    updatedByName: textOrNull(r.updated_by_name),
+  }
+}
+
+export const PLAN_ZONE_COLUMNS = 'id, package_id, drawing_id, item_id, step_id, name, start_date, end_date, color'
+export const PLAN_ZONE_MEMBER_COLUMNS = 'plan_zone_id, zone_id'
+
+export const ROLE_COLUMNS = 'id, package_id, name, kind, seq, active'
+
+export function roleFromRow(r: Record<string, unknown>): GtRole {
+  return {
+    id: r.id as string,
+    packageId: r.package_id as string,
+    name: r.name as string,
+    kind: r.kind as GtRoleKind,
+    seq: num(r.seq),
+    active: Boolean(r.active),
+  }
+}
+
+export const MANPOWER_DAY_COLUMNS =
+  'package_id, work_date, shift, indirect_people, indirect_hours, direct_people, direct_hours, ot_hours, note, '
+  + 'updated_at, updated_by_name'
+
+export function manpowerDayFromRow(r: Record<string, unknown>): GtManpowerDay {
+  return {
+    packageId: r.package_id as string,
+    workDate: r.work_date as string,
+    shift: r.shift as GtShift,
+    indirectPeople: num(r.indirect_people),
+    indirectHours: num(r.indirect_hours),
+    directPeople: num(r.direct_people),
+    directHours: num(r.direct_hours),
+    otHours: num(r.ot_hours),
+    note: (r.note as string | null) ?? '',
+    updatedAt: r.updated_at as string,
+    updatedByName: textOrNull(r.updated_by_name),
+  }
+}
+
+export const DIRECT_HOURS_COLUMNS = 'package_id, item_id, work_date, hours, ot_hours'
+
+export function directHoursFromRow(r: Record<string, unknown>): GtDirectHours {
+  return {
+    packageId: r.package_id as string,
+    itemId: r.item_id as string,
+    workDate: r.work_date as string,
+    hours: num(r.hours),
+    otHours: num(r.ot_hours),
+  }
+}
+
+export const MATERIAL_COLUMNS = 'id, package_id, code, name, unit, grp, thinner_id, plan_qty, active, seq'
+
+/** The raw row: `planQty` reaches screens only through `materialPlans` (AC-9, CR3-8). */
+export function materialFromRow(r: Record<string, unknown>): GtMaterial {
+  return {
+    id: r.id as string,
+    packageId: r.package_id as string,
+    code: textOrNull(r.code),
+    name: r.name as string,
+    unit: r.unit as string,
+    grp: r.grp as GtMaterialGroup,
+    thinnerId: textOrNull(r.thinner_id),
+    planQty: numOrNull(r.plan_qty),
+    active: Boolean(r.active),
+    seq: num(r.seq),
+  }
+}
+
+export const PAINT_SYSTEM_COLUMNS =
+  'id, package_id, item_id, step_id, paint_id, thinner_id, ndft_um, vs_pct, lf_pct, coef_pct, thinner_norm_pct'
+
+export function paintSystemFromRow(r: Record<string, unknown>): GtPaintSystem {
+  return {
+    id: r.id as string,
+    packageId: r.package_id as string,
+    itemId: r.item_id as string,
+    stepId: r.step_id as string,
+    paintId: r.paint_id as string,
+    thinnerId: textOrNull(r.thinner_id),
+    ndftUm: num(r.ndft_um),
+    vsPct: num(r.vs_pct),
+    lfPct: num(r.lf_pct),
+    coefPct: num(r.coef_pct),
+    thinnerNormPct: numOrNull(r.thinner_norm_pct),
+  }
+}
+
+export const STOCK_COLUMNS = 'package_id, material_id, received, issued'
+
+export function stockFromRow(r: Record<string, unknown>): GtStockRow {
+  return { materialId: r.material_id as string, received: num(r.received), issued: num(r.issued) }
+}
+
+export const RECEIPT_COLUMNS = `id, package_id, work_date, material_id, qty, slip_no, note, ${STAMP_COLUMNS}`
+
+export function receiptFromRow(r: Record<string, unknown>): GtReceipt {
+  return {
+    id: r.id as string,
+    packageId: r.package_id as string,
+    workDate: r.work_date as string,
+    materialId: r.material_id as string,
+    qty: num(r.qty),
+    slipNo: textOrNull(r.slip_no),
+    note: (r.note as string | null) ?? '',
+    ...stampsOf(r),
+  }
+}
+
+export const ISSUE_COLUMNS = `id, package_id, work_date, item_id, step_id, material_id, qty, note, ${STAMP_COLUMNS}`
+
+export function issueFromRow(r: Record<string, unknown>): GtIssue {
+  return {
+    id: r.id as string,
+    packageId: r.package_id as string,
+    workDate: r.work_date as string,
+    itemId: textOrNull(r.item_id),
+    stepId: textOrNull(r.step_id),
+    materialId: r.material_id as string,
+    qty: num(r.qty),
+    note: (r.note as string | null) ?? '',
+    ...stampsOf(r),
   }
 }
