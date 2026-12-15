@@ -1,0 +1,279 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Role } from '../../../auth/AuthProvider'
+import { DAILY_RP, RP_PLAN_ZONES, RP_PLANS, RP_STEPS, RP_TODAY } from '../../../domain/goithau/__fixtures__/dailyRp'
+import { stepKpiEntries } from '../../../domain/goithau/kpi'
+import { stepDayFigures } from '../../../domain/goithau/stepAreas'
+import { leafNodes } from '../../../domain/goithau/tree'
+import type { GtPlanSlice } from '../../../domain/goithau/types'
+import { kpiSeries, type KpiDay } from '../../../domain/kpi'
+import { expectNoSpecIds, keyFactTexts } from '../../../test/copy'
+import { renderApp } from '../../../test/renderApp'
+import { optionTitles } from '../../../test/select'
+import { setViewport } from '../../../test/viewport'
+import { GtPackageContext, derivePackage } from '../package/usePackageData'
+import { KpiTab } from './KpiTab'
+
+const role = vi.hoisted(() => ({ value: 'viewer' as Role }))
+vi.mock('../../../auth/AuthProvider', () => ({
+  useAuth: () => ({ profile: { id: 'u1', username: 'u', fullName: 'U', role: role.value, active: true } }),
+}))
+const api = vi.hoisted(() => ({ loadPlanSlice: vi.fn() }))
+vi.mock('../../../lib/goithauApi/plans', () => ({
+  loadPlanSlice: (p: string) => api.loadPlanSlice(p),
+}))
+
+// jsdom gives Recharts no size; the figures are domain/goithau/kpi.test.ts's.
+// What this file checks is what reaches the chart, so the stand-in keeps its props.
+interface ChartProps {
+  data: KpiDay[]
+  unit?: string
+  barFormat?: (v: number) => string
+  colors?: unknown
+}
+const charts = vi.hoisted(() => ({ props: [] as ChartProps[] }))
+vi.mock('../../dashboard/charts', () => ({
+  KpiComboChart: (props: ChartProps) => {
+    charts.props.push(props)
+    return <div data-testid="kpi-chart">{props.data.length}</div>
+  },
+}))
+
+const SLICE: GtPlanSlice = { plans: RP_PLANS, planZones: RP_PLAN_ZONES }
+
+function renderTab(data = DAILY_RP) {
+  return renderApp(
+    <MemoryRouter initialEntries={['/goi-thau/pk-rp/kpi']}>
+      <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: vi.fn() }}>
+        <KpiTab />
+      </GtPackageContext.Provider>
+    </MemoryRouter>,
+  )
+}
+
+/**
+ * Picks an option of the named Select. jsdom never ends antd's leave motion,
+ * so the dropdown of a Select picked before stays in the DOM, not hidden but
+ * leaving; the one just opened is the one that is neither.
+ */
+async function choose(name: string, option: string, root?: HTMLElement) {
+  await userEvent.click(await (root ? within(root) : screen).findByRole('combobox', { name }))
+  let dropdown: HTMLElement | undefined
+  await waitFor(() => {
+    dropdown = [...document.querySelectorAll<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')]
+      .filter((d) => !/-leave\b/.test(d.className))
+      .at(-1)
+    if (!dropdown) throw new Error(`Select "${name}" opened no dropdown`)
+  })
+  await userEvent.click(await within(dropdown as HTMLElement).findByTitle(option))
+}
+
+const lastChart = () => charts.props.at(-1) as ChartProps
+const chartName = () => screen.getByTestId('kpi-chart-title').textContent
+const card = () => screen.getByRole('heading', { name: 'KPI kế hoạch so với thực hiện' }).closest('section') as HTMLElement
+
+let restore: () => void = () => {}
+beforeEach(() => {
+  restore = setViewport(1280)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  // 2026-12-15 10:00 in UTC+7 (RP_TODAY).
+  vi.setSystemTime(new Date('2026-12-15T03:00:00Z'))
+  role.value = 'viewer'
+  charts.props = []
+  api.loadPlanSlice.mockReset()
+  api.loadPlanSlice.mockResolvedValue(SLICE)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  restore()
+})
+
+describe('KpiTab (GT-KPI-1..3, R3-1, R3-ACTUAL)', () => {
+  it('reads the plan slice of the package and opens on «Cả gói» with the weighted facts', async () => {
+    renderTab()
+    await screen.findByTestId('kpi-chart')
+    expect(api.loadPlanSlice).toHaveBeenCalledWith('pk-rp')
+    expect(screen.getByRole('combobox', { name: 'Phạm vi' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Bước' })).toBeNull()
+    expect(keyFactTexts(card())).toEqual([
+      'kế hoạch đến hôm nay 26,08%',
+      'thực tế 53,04%',
+      'chênh lệch +26,96 điểm',
+    ])
+    expect(chartName()).toBe('Cả gói')
+    expect(screen.getByText('Thực tế theo ngày thi công')).toBeInTheDocument()
+    expectNoSpecIds()
+  })
+
+  it('gives the chart the weighted % series with unit «%» and a % tooltip for the bars', async () => {
+    renderTab()
+    await screen.findByTestId('kpi-chart')
+    const chart = lastChart()
+    expect(chart.unit).toBe('%')
+    expect(chart.data).toHaveLength(20)
+    expect(chart.data[0].day).toBe('2026-12-01')
+    expect(chart.data[19].day).toBe('2026-12-20')
+    const at = (day: string) => chart.data.find((d) => d.day === day) as KpiDay
+    expect(at('2026-12-09').planM2).toBeCloseTo(4.275, 10)
+    expect(at('2026-12-15').planCumShare).toBeCloseTo(0.26075, 12)
+    expect(at('2026-12-15').actualCumShare).toBeCloseTo(0.530375, 12)
+    expect(at('2026-12-16').actualCumShare).toBeNull()
+    // Percentage points on the bars: 12,5 points reads as 12,50%.
+    expect(chart.barFormat?.(12.5)).toBe('12,50%')
+    expect(chart.colors).toBeUndefined()
+  })
+
+  it('offers «Cả gói» and every item in tree order, applies a group on change, and keys the chart by scope', async () => {
+    renderTab()
+    await screen.findByTestId('kpi-chart')
+    expect(await optionTitles('Phạm vi')).toEqual([
+      'Cả gói', '1 DailyRP', '1.1 Structure & Truss Row', '1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD',
+    ])
+    await userEvent.keyboard('{Escape}')
+    await choose('Phạm vi', '1 DailyRP')
+    await waitFor(() => expect(chartName()).toBe('1 DailyRP'))
+    // The one level-1 item weighs 1: the package's own figures.
+    expect(keyFactTexts(card())).toEqual(['kế hoạch đến hôm nay 26,08%', 'thực tế 53,04%', 'chênh lệch +26,96 điểm'])
+    expect(lastChart().unit).toBe('%')
+    expect(screen.queryByRole('combobox', { name: 'Bước' })).toBeNull()
+    await choose('Phạm vi', '1.1 Structure & Truss Row')
+    await waitFor(() => expect(chartName()).toBe('1.1 Structure & Truss Row'))
+    // 0,9 × 0,25 + 0,1 × 0,2 at 15/12.
+    expect(keyFactTexts(card())[0]).toBe('kế hoạch đến hôm nay 24,50%')
+  })
+
+  it('shows a leaf in m² through the main KPI series, «Tất cả lớp» first, then one step', async () => {
+    renderTab()
+    await screen.findByTestId('kpi-chart')
+    await choose('Phạm vi', '1.1.1 Structure')
+    await waitFor(() => expect(chartName()).toBe('1.1.1 Structure'))
+    expect(screen.getByRole('combobox', { name: 'Bước' })).toBeInTheDocument()
+    expect(await optionTitles('Bước')).toEqual(['Tất cả lớp', 'Lớp 1', 'Lớp 2', 'Lớp 3', 'Lớp 4', 'Final'])
+    await userEvent.keyboard('{Escape}')
+
+    const node = leafNodes(derivePackage(DAILY_RP).nodes).find((n) => n.item.id === 'it-struct')!
+    const rows = stepDayFigures(DAILY_RP, node.item)
+    const expected = kpiSeries(
+      stepKpiEntries({ node, steps: RP_STEPS, plans: RP_PLANS, rows, leafAreaM2: 500, stepId: null }),
+      RP_TODAY,
+    )
+    expect(lastChart().data).toEqual(expected)
+    expect(lastChart().data.map((d) => d.actualM2)).toEqual([100, 300, 0, 0, 0])
+    // Default m² formats: no unit and no bar format given.
+    expect(lastChart().unit).toBeUndefined()
+    expect(lastChart().barFormat).toBeUndefined()
+    expect(keyFactTexts(card())).toEqual(['1 bước', 'kế hoạch 500,00 m²', 'thực hiện 400,00 m²'])
+
+    await choose('Bước', 'Lớp 1')
+    await waitFor(() => expect(chartName()).toBe('1.1.1 Structure - Lớp 1'))
+    expect(lastChart().data).toEqual(expected)
+    expect(screen.getByText('Thực tế theo ngày thi công')).toBeInTheDocument()
+  })
+
+  it('goes back to «Tất cả lớp» when another leaf is chosen and hides «Bước» for a group', async () => {
+    renderTab()
+    await screen.findByTestId('kpi-chart')
+    await choose('Phạm vi', '1.1.1 Structure')
+    await choose('Bước', 'Lớp 1')
+    await waitFor(() => expect(chartName()).toBe('1.1.1 Structure - Lớp 1'))
+    await choose('Phạm vi', '1.1.2 Truss Row')
+    await waitFor(() => expect(chartName()).toBe('1.1.2 Truss Row'))
+    expect(screen.getByRole('combobox', { name: 'Bước' }).closest('.ant-select')?.textContent).toBe('Tất cả lớp')
+    await choose('Phạm vi', 'Cả gói')
+    await waitFor(() => expect(chartName()).toBe('Cả gói'))
+    expect(screen.queryByRole('combobox', { name: 'Bước' })).toBeNull()
+  })
+
+  it('says «Chưa có kế hoạch trong phạm vi này» for a step without a plan, with no chart and no facts', async () => {
+    renderTab()
+    await screen.findByTestId('kpi-chart')
+    await choose('Phạm vi', '1.1.1 Structure')
+    await choose('Bước', 'Lớp 2')
+    expect(await screen.findByText('Chưa có kế hoạch trong phạm vi này')).toBeInTheDocument()
+    expect(screen.queryByTestId('kpi-chart')).toBeNull()
+    expect(keyFactTexts(card())).toEqual([])
+    expect(screen.queryByRole('link', { name: 'Mở Kế hoạch' })).toBeNull()
+  })
+
+  it('offers the admin «Mở Kế hoạch» on a package without plans; nobody else gets a control but the filter', async () => {
+    api.loadPlanSlice.mockResolvedValue({ plans: [], planZones: [] })
+    role.value = 'admin'
+    const { unmount } = renderTab()
+    expect(await screen.findByText('Chưa có kế hoạch trong phạm vi này')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Mở Kế hoạch' })).toHaveAttribute('href', '/goi-thau/pk-rp/ke-hoach')
+    unmount()
+
+    for (const r of ['contractor', 'gs', 'viewer', 'storekeeper'] as Role[]) {
+      role.value = r
+      const view = renderTab()
+      expect(await screen.findByText('Chưa có kế hoạch trong phạm vi này')).toBeInTheDocument()
+      expect(screen.queryByRole('link')).toBeNull()
+      expect(screen.queryAllByRole('button')).toEqual([])
+      view.unmount()
+    }
+  })
+
+  it('renders no write control for any role (read-only, AC-2)', async () => {
+    for (const r of ['admin', 'contractor', 'gs', 'viewer', 'storekeeper'] as Role[]) {
+      role.value = r
+      const view = renderTab()
+      await screen.findByTestId('kpi-chart')
+      expect(screen.queryAllByRole('button')).toEqual([])
+      expect(screen.queryByRole('link')).toBeNull()
+      view.unmount()
+    }
+  })
+
+  it('never says «Chậm» or «Đạt» (R3-1)', async () => {
+    renderTab()
+    await screen.findByTestId('kpi-chart')
+    for (const scope of ['1.1 Structure & Truss Row', '1.1.1 Structure', '1.2 Floor CD']) {
+      await choose('Phạm vi', scope)
+      await waitFor(() => expect(chartName()).toBe(scope))
+      expect(document.body.textContent).not.toMatch(/Chậm|Đạt/)
+    }
+  })
+
+  it('spins in the card while the plans are read, then says why they could not be', async () => {
+    let fail: (e: Error) => void = () => {}
+    api.loadPlanSlice.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    renderTab()
+    expect(card().querySelector('.ant-spin')).not.toBeNull()
+    expect(screen.queryByTestId('kpi-chart')).toBeNull()
+    fail(new Error('Mất kết nối'))
+    expect(await screen.findByText('Không tải được dữ liệu')).toBeInTheDocument()
+    expect(screen.getByText('Mất kết nối')).toBeInTheDocument()
+  })
+
+  describe('on a phone (390 px)', () => {
+    beforeEach(() => {
+      restore()
+      restore = setViewport(390)
+    })
+
+    it('folds the filters into «Bộ lọc» with the scope as the summary, and applies them from the sheet', async () => {
+      renderTab()
+      await screen.findByTestId('kpi-chart')
+      expect(screen.queryByRole('combobox', { name: 'Phạm vi' })).toBeNull()
+      const bar = screen.getByRole('search', { name: 'Bộ lọc' })
+      expect(within(bar).getByText('Cả gói')).toBeInTheDocument()
+      await userEvent.click(within(bar).getByRole('button', { name: 'Bộ lọc' }))
+      const sheet = await screen.findByRole('dialog')
+      await choose('Phạm vi', '1.1.1 Structure', sheet)
+      await choose('Bước', 'Lớp 1', sheet)
+      await waitFor(() => expect(chartName()).toBe('1.1.1 Structure - Lớp 1'))
+      expect(within(bar).getByText('1.1.1 Structure - Lớp 1')).toBeInTheDocument()
+    })
+
+    it('sets the facts two to a row under the title', async () => {
+      renderTab()
+      await screen.findByTestId('kpi-chart')
+      const grid = screen.getByTestId('gt-kpi-facts')
+      expect(grid.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))')
+      expect(keyFactTexts(grid)).toEqual(['kế hoạch đến hôm nay 26,08%', 'thực tế 53,04%', 'chênh lệch +26,96 điểm'])
+      expect(screen.getByText('Thực tế theo ngày thi công')).toBeInTheDocument()
+    })
+  })
+})
