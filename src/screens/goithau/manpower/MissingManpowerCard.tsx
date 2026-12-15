@@ -18,11 +18,13 @@ interface Row {
  * with progress but no direct headcount or OT on any shift, newest first.
  * A day the caller may still enter opens the form on its day shift.
  */
-export function MissingManpowerCard({ missing, labelOf, canOpen, onOpen }: {
+export function MissingManpowerCard({ missing, labelOf, canOpen, onOpen, locked = false }: {
   missing: Row[]
   labelOf: (itemId: string) => string
   canOpen: (day: DayKey) => boolean
   onOpen: (day: DayKey) => void
+  /** The form is saving: the way in waits. */
+  locked?: boolean
 }) {
   const phone = useFieldPhone()
   const pagination = useTablePagination(missing.length, missing.length)
@@ -40,7 +42,7 @@ export function MissingManpowerCard({ missing, labelOf, canOpen, onOpen }: {
       fixed: 'right',
       width: 110,
       render: (_v, r) => (canOpen(r.day)
-        ? <IconAction verb="open" label="Nhập nhân lực" onClick={() => onOpen(r.day)} />
+        ? <IconAction verb="open" label="Nhập nhân lực" disabled={locked} onClick={() => onOpen(r.day)} />
         : null),
     },
   ]

@@ -95,12 +95,14 @@ function SheetDetail({ day, roles }: { day: GtManpowerDay; roles: GtRole[] }) {
  * leaf; a writer edits a sheet still inside the window (`canEdit`) in the
  * entry form.
  */
-export function ManpowerList({ days, filter, roles, canEdit, onEdit }: {
+export function ManpowerList({ days, filter, roles, canEdit, onEdit, locked = false }: {
   days: GtManpowerDay[]
   filter: ManpowerListFilter
   roles: GtRole[]
   canEdit: (workDate: DayKey) => boolean
   onEdit: (workDate: DayKey, shift: GtShift) => void
+  /** The form is saving: «Sửa nhân lực» waits. */
+  locked?: boolean
 }) {
   const phone = useFieldPhone()
   const [expanded, setExpanded] = useState<string[]>([])
@@ -150,7 +152,9 @@ export function ManpowerList({ days, filter, roles, canEdit, onEdit }: {
             aria-pressed={expanded.includes(keyOf(r))}
             onClick={() => toggle(keyOf(r))}
           />
-          {canEdit(r.workDate) && <IconAction verb="edit" label="Sửa nhân lực" onClick={() => onEdit(r.workDate, r.shift)} />}
+          {canEdit(r.workDate) && (
+            <IconAction verb="edit" label="Sửa nhân lực" disabled={locked} onClick={() => onEdit(r.workDate, r.shift)} />
+          )}
         </span>
       ),
     },

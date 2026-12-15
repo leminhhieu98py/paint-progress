@@ -46,7 +46,7 @@ function draftKey(d: ManpowerDraft, roles: GtRole[]): string {
   return JSON.stringify({
     rows: rows.map((r) => `${r.itemId ?? ''}|${r.roleId}|${r.headcount}`).sort(order),
     overtime: overtime.map((o) => `${o.itemId}|${o.hours}`).sort(order),
-    note: d.note,
+    note: d.note.trim(),
   })
 }
 
@@ -62,11 +62,13 @@ const totalLine = (people: number, hours: number): string => `Tổng: ${formatGt
  * with unsaved figures asks first, also when the list or the missing panel
  * opens another one (`request`).
  */
-export function ManpowerEntryCard({ roles, today, request, onSaved }: {
+export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   roles: GtRole[]
   today: DayKey
   request: ManpowerRequest | null
   onSaved: () => void
+  /** A save is in flight (true) or done (false): the tab locks its ways into another sheet meanwhile. */
+  onBusy?: (busy: boolean) => void
 }) {
   const { message } = App.useApp()
   const type = useTypeScale()
@@ -87,24 +89,49 @@ export function ManpowerEntryCard({ roles, today, request, onSaved }: {
   const running = useRef(false)
   const seqRef = useRef(0)
   const cardRef = useRef<HTMLDivElement>(null)
+  const onBusyRef = useRef(onBusy)
+  useEffect(() => {
+    onBusyRef.current = onBusy
+  })
+  // Bumped after a save: the effect reads the saved sheet again.
+  const [reloadTick, setReloadTick] = useState(0)
+  // The (package, day, shift) whose save waits for that read; it ends the save when the current read lands.
+  const savedRef = useRef<string | null>(null)
+
+  const setBusy = (busy: boolean) => {
+    running.current = busy
+    setSaving(busy)
+    onBusy?.(busy)
+  }
 
   useEffect(() => {
     let live = true
     const seq = ++seqRef.current
+    /** The latest read landed: a save waiting on it is done, and its draft gives way when this is its sheet. */
+    const landed = () => {
+      if (savedRef.current === null) return
+      if (savedRef.current === key) setEdited(null)
+      savedRef.current = null
+      running.current = false
+      setSaving(false)
+      onBusyRef.current?.(false)
+    }
     loadManpowerSheet(pkg.id, target.day, target.shift).then(
       (sheet) => {
         if (!live || seq !== seqRef.current) return
         setStored({ key, data: sheet, error: null })
+        landed()
       },
       (e: unknown) => {
         if (!live || seq !== seqRef.current) return
         setStored({ key, data: null, error: (e as Error).message })
+        landed()
       },
     )
     return () => {
       live = false
     }
-  }, [pkg.id, target.day, target.shift, key])
+  }, [pkg.id, target.day, target.shift, key, reloadTick])
 
   const sheet = stored?.key === key ? stored : null
   const base = useMemo(() => (sheet?.data ? draftOf(sheet.data) : null), [sheet])
@@ -142,7 +169,8 @@ export function ManpowerEntryCard({ roles, today, request, onSaved }: {
     isAdmin, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, day: target.day,
   })
   const draftError = shown === null ? null : manpowerDraftError(shown, roles)
-  const formError = dateError ?? draftError ?? saveError
+  // On a phone a refused save is said in the save bar, by the button that was pressed.
+  const formError = dateError ?? draftError ?? (phone ? null : saveError)
   const totals = shown === null ? null : sheetTotals(shown, roles, pkg.hoursPerShift)
   const label = `${formatDay(target.day)} · ${SHIFT_LABEL[target.shift]}`
 
@@ -156,9 +184,10 @@ export function ManpowerEntryCard({ roles, today, request, onSaved }: {
 
   const save = async () => {
     if (shown === null || !dirty || running.current || dateError !== null || draftError !== null) return
-    running.current = true
-    setSaving(true)
+    setBusy(true)
     setSaveError(null)
+    // The read on screen when the save starts: another one started meanwhile means another (day, shift).
+    const seq = seqRef.current
     const deleting = isDraftEmpty(shown) && sheet?.data?.sheet != null
     try {
       const { rows, overtime } = rowsOfDraft(shown, roles)
@@ -167,24 +196,17 @@ export function ManpowerEntryCard({ roles, today, request, onSaved }: {
       onSaved()
     } catch (e) {
       setSaveError((e as Error).message)
-      running.current = false
-      setSaving(false)
+      setBusy(false)
       return
     }
-    // The stored sheet, read again, is the form from now on (dropped if another (day, shift) was chosen meanwhile).
-    const seq = ++seqRef.current
-    try {
-      const fresh = await loadManpowerSheet(pkg.id, target.day, target.shift)
-      if (seq === seqRef.current) {
-        setStored({ key, data: fresh, error: null })
-        setEdited(null)
-      }
-    } catch (e) {
-      if (seq === seqRef.current) setStored({ key, data: null, error: (e as Error).message })
-    } finally {
-      running.current = false
-      setSaving(false)
+    if (seq !== seqRef.current) {
+      // The form has moved on: its own read is on its way, the saved sheet is not read again.
+      setBusy(false)
+      return
     }
+    // The saved sheet, read again by the effect, is the form from now on; the save ends when it lands.
+    savedRef.current = key
+    setReloadTick((t) => t + 1)
   }
 
   /** The roles of a section: the active ones, and an inactive one only while it holds a figure here. */
@@ -324,6 +346,9 @@ export function ManpowerEntryCard({ roles, today, request, onSaved }: {
           : { padding: `${space.md}px ${space.xl}px` }),
       }}
     >
+      {phone && saveError !== null && (
+        <span role="alert" style={{ ...type.caption, color: palette.error, flex: '1 1 100%', minWidth: 0 }}>{saveError}</span>
+      )}
       <span data-testid="mp-total" style={{ ...type.bodyStrong, flex: '1 1 auto', minWidth: 0 }}>
         {totalLine(totals.indirectPeople + totals.directPeople, totals.totalHours)}
       </span>
@@ -355,6 +380,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved }: {
               aria-label="Ngày"
               format="DD/MM/YYYY"
               allowClear={false}
+              disabled={saving}
               inputReadOnly={phone}
               value={dayjs(target.day)}
               disabledDate={(x) => {
@@ -370,6 +396,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved }: {
               aria-label="Ca"
               {...searchSelectProps}
               value={target.shift}
+              disabled={saving}
               onChange={(shift) => choose({ day: target.day, shift })}
               options={SHIFTS.map((s) => ({ value: s, label: SHIFT_LABEL[s] }))}
               style={{ flex: phone ? '1 1 auto' : '0 0 160px', minWidth: 0 }}

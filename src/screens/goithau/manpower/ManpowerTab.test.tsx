@@ -242,6 +242,20 @@ describe('ManpowerTab (GT-MP-2..4, GT-CALC-15)', () => {
     await waitFor(() => expect(api.loadManpowerSlice).toHaveBeenCalledTimes(2))
   })
 
+  it('offers no way into another sheet while a save is in flight', async () => {
+    let finish: () => void = () => {}
+    api.saveManpowerSheet.mockImplementation(() => new Promise<void>((r) => { finish = r }))
+    renderTab()
+    const entry = await waitFor(() => cardOf('Nhập nhân lực') ?? Promise.reject(new Error('no form')))
+    await userEvent.type(await within(entry).findByRole('spinbutton', { name: 'Foreman' }), '2')
+    await userEvent.click(within(entry).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Sửa nhân lực' }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true))
+    expect(screen.getAllByRole('button', { name: 'Nhập nhân lực' }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
+    finish()
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Sửa nhân lực' }).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true))
+    expect(screen.getAllByRole('button', { name: 'Nhập nhân lực' }).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true)
+  })
+
   it('at 390 px a contractor gets the form above the log, filters in a sheet', async () => {
     restore()
     restore = setViewport(390)

@@ -46,9 +46,11 @@ function sheetOf(day: DayKey, shift: GtShift): GtManpowerSheetData {
 const onSaved = vi.fn()
 
 function renderCard(
-  { roles = RP_ROLES, request = null, today = TODAY }: { roles?: GtRole[]; request?: ManpowerRequest | null; today?: DayKey } = {},
+  { roles = RP_ROLES, request = null, today = TODAY, hoursPerShift = DAILY_RP.pkg.hoursPerShift }: {
+    roles?: GtRole[]; request?: ManpowerRequest | null; today?: DayKey; hoursPerShift?: number
+  } = {},
 ) {
-  const data = DAILY_RP
+  const data = { ...DAILY_RP, pkg: { ...DAILY_RP.pkg, hoursPerShift } }
   const value = { data, urls: {}, ...derivePackage(data), reload: vi.fn() }
   const ui = (r: ManpowerRequest | null) => (
     <MemoryRouter>
@@ -335,6 +337,94 @@ describe('ManpowerEntryCard (GT-MP-2, GT-MP-4)', () => {
     expect(card().contains(bar)).toBe(false)
     expect(within(bar).getByRole('button', { name: 'Lưu' })).toBeInTheDocument()
     expectOneHeight(card())
+    await typeInto('Foreman', '2')
+    expect(within(bar).getByRole('button', { name: 'Huỷ thay đổi' })).toBeInTheDocument()
+    expectOneHeight(bar)
+  })
+
+  it('at 390 px a refused save says why in the save bar, where the thumb is', async () => {
+    restore()
+    restore = setViewport(390)
+    api.saveManpowerSheet.mockRejectedValue(new Error(GT_MSG.entryWindow(3)))
+    renderCard()
+    await screen.findByRole('spinbutton', { name: 'Foreman' })
+    await typeInto('Foreman', '2')
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+    const bar = screen.getByTestId('mp-save-bar')
+    expect(await within(bar).findByText('Chỉ được nhập trong 3 ngày gần nhất')).toBeInTheDocument()
+  })
+
+  it('counts hours with the package\'s hours per shift (10)', async () => {
+    renderCard({ hoursPerShift: 10, request: { day: '2026-12-11', shift: 'day', seq: 1 } })
+    await waitFor(() => expect(input('Foreman')).toHaveValue('1'))
+    // 20 people × 10 + 4 OT.
+    expect(screen.getByTestId('mp-total')).toHaveTextContent('Tổng: 20 người · 204,00 giờ')
+    const leaf = [...card().querySelectorAll<HTMLElement>('[data-testid="mp-leaf"]')]
+      .find((el) => el.querySelector('h3')?.textContent === '1.1.1 Structure') as HTMLElement
+    expect(leaf).toHaveTextContent('Tổng: 15 người · 150,00 giờ')
+    expect(within(leaf).getByText('100,00 giờ')).toBeInTheDocument()
+  })
+
+  it('does not count a note of spaces only as a change', async () => {
+    renderCard()
+    await screen.findByRole('spinbutton', { name: 'Foreman' })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ghi chú' }), '   ')
+    expect(screen.queryByRole('button', { name: 'Huỷ thay đổi' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Lưu' })).toBeDisabled()
+  })
+
+  describe('a save in flight', () => {
+    it('locks the day and the shift until it is done', async () => {
+      let finish: () => void = () => {}
+      api.saveManpowerSheet.mockImplementation(() => new Promise<void>((r) => { finish = r }))
+      renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await typeInto('Foreman', '2')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toBeDisabled())
+      expect(screen.getByRole('combobox', { name: 'Ca' })).toBeDisabled()
+      finish()
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toBeEnabled())
+      expect(screen.getByRole('combobox', { name: 'Ca' })).toBeEnabled()
+    })
+
+    it('leaves the form on the (day, shift) chosen meanwhile, without reading the saved one again', async () => {
+      let finish: () => void = () => {}
+      api.saveManpowerSheet.mockImplementation(() => new Promise<void>((r) => { finish = r }))
+      const { rerenderWith } = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await typeInto('Foreman', '2')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(api.saveManpowerSheet).toHaveBeenCalledTimes(1))
+      // The log's «Sửa nhân lực» on another sheet, confirmed while the save is held.
+      rerenderWith({ day: '2026-12-11', shift: 'day', seq: 1 })
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Bỏ thay đổi' }))
+      await waitFor(() => expect(api.loadManpowerSheet).toHaveBeenCalledWith(PKG_ID, '2026-12-11', 'day'))
+      finish()
+      await waitFor(() => expect(input('Painter · 1.1.1 Structure')).toHaveValue('10'))
+      expect(screen.getByLabelText('Ngày')).toHaveValue('11/12/2026')
+      expect(input('Foreman')).toHaveValue('1')
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toBeEnabled())
+      expect(api.loadManpowerSheet.mock.calls.map((c) => `${c[1]} ${c[2]}`)).toEqual(['2026-12-12 day', '2026-12-11 day'])
+    })
+
+    it('drops a late read of an earlier (day, shift)', async () => {
+      const held: Record<string, (d: GtManpowerSheetData) => void> = {}
+      api.loadManpowerSheet.mockImplementation((_p: string, d: DayKey, sh: GtShift) => (d === '2026-12-10'
+        ? new Promise<GtManpowerSheetData>((r) => { held[d] = r })
+        : Promise.resolve(sheetOf(d, sh))))
+      renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await pickDay('2026-12-10')
+      await waitFor(() => expect(api.loadManpowerSheet).toHaveBeenCalledWith(PKG_ID, '2026-12-10', 'day'))
+      await pickDay('2026-12-11')
+      await waitFor(() => expect(input('Painter · 1.1.1 Structure')).toHaveValue('10'))
+      held['2026-12-10']({ ...sheetOf('2026-12-10', 'day'), rows: [{ roleId: 'ro-fm', itemId: null, headcount: 9 }] })
+      await new Promise((r) => setTimeout(r, 0))
+      expect(input('Foreman')).toHaveValue('1')
+      expect(screen.getByLabelText('Ngày')).toHaveValue('11/12/2026')
+    })
   })
 
   it('on a desktop the save bar is the card footer', async () => {

@@ -41,6 +41,8 @@ export function ManpowerTab() {
   const { data: slice, error, reload } = useGtSlice(loadManpowerSlice)
   const [filter, setFilter] = useState<ManpowerListFilter>({ from: null, to: null, shift: ALL })
   const [request, setRequest] = useState<ManpowerRequest | null>(null)
+  // A save in flight: no way into another sheet until it is done.
+  const [entryBusy, setEntryBusy] = useState(false)
 
   const leaves = useMemo(() => leafNodes(nodes), [nodes])
   const missing = useMemo(
@@ -105,13 +107,20 @@ export function ManpowerTab() {
         ? <FilterSheet count={filterCount} summary={filterSummary}>{controls}</FilterSheet>
         : <FilterBar>{controls}</FilterBar>)}
       {writer && (
-        <ManpowerEntryCard roles={slice.roles} today={today} request={request} onSaved={() => void reload()} />
+        <ManpowerEntryCard
+          roles={slice.roles}
+          today={today}
+          request={request}
+          onSaved={() => void reload()}
+          onBusy={setEntryBusy}
+        />
       )}
       {writer && missing.length > 0 && (
         <MissingManpowerCard
           missing={missing}
           labelOf={labelOf}
           canOpen={(day) => day >= allowed.min && day <= allowed.max}
+          locked={entryBusy}
           onOpen={(day) => open(day, 'day')}
         />
       )}
@@ -123,6 +132,7 @@ export function ManpowerTab() {
           isAdmin, today, editWindowDays: pkg.editWindowDays, workDate, pkgStatus: pkg.status,
         })}
         onEdit={open}
+        locked={entryBusy}
       />
     </div>
   )
