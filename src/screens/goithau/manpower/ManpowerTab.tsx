@@ -1,9 +1,10 @@
-import { DatePicker, Select, Spin } from 'antd'
+import { Select, Spin } from 'antd'
 import dayjs from 'dayjs'
 import { useMemo, useState } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
 import { FilterBar } from '../../../components/FilterBar'
 import { FilterSheet } from '../../../components/FilterSheet'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { canEditEntry, gtToday, workDateWindow } from '../../../domain/goithau/dates'
@@ -69,7 +70,8 @@ export function ManpowerTab() {
   const w = (px: number) => (phone ? '100%' : px)
   const controls = (
     <>
-      <DatePicker.RangePicker
+      <PhoneRangePicker
+        phone={phone}
         aria-label="Khoảng ngày"
         allowEmpty={[true, true]}
         format="DD/MM/YYYY"

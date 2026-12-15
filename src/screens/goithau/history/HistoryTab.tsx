@@ -1,4 +1,4 @@
-import { App, DatePicker, Select, Table } from 'antd'
+import { App, Select, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { useMemo, useState } from 'react'
@@ -8,6 +8,7 @@ import { EmptyState } from '../../../components/EmptyState'
 import { FilterBar } from '../../../components/FilterBar'
 import { FilterSheet } from '../../../components/FilterSheet'
 import { IconAction } from '../../../components/IconAction'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { useTablePagination } from '../../../components/tablePagination'
@@ -186,7 +187,8 @@ export function HistoryTab() {
         options={[{ value: ALL, label: 'Tất cả người cập nhật' }, ...people]}
         style={{ width: w(220) }}
       />
-      <DatePicker.RangePicker
+      <PhoneRangePicker
+        phone={phone}
         aria-label="Khoảng ngày"
         allowEmpty={[true, true]}
         format="DD/MM/YYYY"
