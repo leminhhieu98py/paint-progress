@@ -221,7 +221,7 @@ describe('ItemsCard: copy the configuration of another package (GT-PKG-3)', () =
     await userEvent.click(screen.getByRole('button', { name: 'Sao chép cấu hình từ gói khác' }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent('Sao chép hạng mục, tỉ trọng, loại, diện tích hạng mục theo % và các bước')
-    expect(dialog).toHaveTextContent('Không sao chép bản vẽ, zone và số liệu')
+    expect(dialog).toHaveTextContent('Không sao chép bản vẽ, zone, kế hoạch và số liệu')
     await waitFor(() => expect(api.listPackages).toHaveBeenCalled())
     await chooseOption('Gói nguồn', 'Sơn TPP (TPP)')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sao chép' }))
