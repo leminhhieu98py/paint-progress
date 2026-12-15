@@ -1,6 +1,6 @@
 import { App, Button, Spin, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
@@ -37,6 +37,13 @@ export function RolesCard({ onChanged }: { onChanged?: () => void }) {
   const { can } = useGtCan(data.pkg)
   const admin = can('config')
   const { data: roles, error, reload } = useGtSlice(listRoles)
+  // A new package read may follow a write of the roles (a copied configuration): read them again.
+  const seenSteps = useRef(data.steps)
+  useEffect(() => {
+    if (seenSteps.current === data.steps) return
+    seenSteps.current = data.steps
+    void reload()
+  }, [data.steps, reload])
   const [editing, setEditing] = useState<{ role: GtRole | null } | null>(null)
   const [deleting, setDeleting] = useState<GtRole | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
