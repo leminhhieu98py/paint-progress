@@ -1,8 +1,8 @@
 -- 0060: Gói thầu -- phase 3 functions (spec 2026-12-14-goithau §16.2 /
 -- §16.4 [P3] GT-MAT-1, GT-MAT-5, GT-PS-1, GT-STK-1..5, GT-PKG-3, §17
 -- R3-VERIFY; contract-p23 §1.4, §1.5, §2.0, §2.6-§2.9, rulings CR3-4,
--- CR3-5, CR3-12, CR3-15, CR3-20, CR3-23, controller amendments AM3-4 and
--- AM3-6).
+-- CR3-5, CR3-12, CR3-15, CR3-20, CR3-23, controller amendments AM3-4,
+-- AM3-6, AM3-10, AM3-12).
 --
 -- What the admin and a contractor write in phase 3 of the contractor-package
 -- module: the materials list of a package and its Excel import, the paint
@@ -52,10 +52,12 @@
 --   * Locks, in the order 0055 / 0056 / 0058 take them: the package row (FOR
 --     UPDATE for material saves, deletes, reorders and imports, which number
 --     materials and must not race an entry, and for the copy and paint
---     system deletes; FOR SHARE otherwise), then the stored receipt / issue
---     row FOR UPDATE, then gt_lock('item', id) ascending, then
---     gt_lock('material', id) ascending. What was read before the locks is
---     read again under them.
+--     system deletes; FOR SHARE otherwise), then gt_lock('item', id), then
+--     gt_lock('material', id) (ascending when several). An issue save takes
+--     its stored row FOR UPDATE after its item and material locks (AM3-12);
+--     a receipt save or delete, which takes no item lock, takes its stored
+--     row after the package row. What was read before the locks is read
+--     again under them.
 --   * Nothing here writes gt_audit_log itself: the gt_audit triggers of
 --     0059 log every material, paint system, receipt and issue (CR-13,
 --     CR3-5).
@@ -539,7 +541,8 @@ $$;
 --   system of a leaf step (one per step). Percentages are 0..100 numbers;
 --   every number is rounded to 2 decimals. p_thinner null = the paint's
 --   default thinner; p_coef null = 100; p_thinner_norm null = the package
---   norm. The paint of a step with paint issues stays.
+--   norm. The paint of a step with paint issues stays; a paint with
+--   issues of no step does not enter a system (AM3-10).
 create or replace function gt_save_paint_system(p_step uuid, p_paint uuid, p_thinner uuid, p_ndft numeric,
                                                 p_vs numeric, p_lf numeric, p_coef numeric, p_thinner_norm numeric)
 returns uuid
@@ -612,6 +615,19 @@ begin
      and exists (select 1 from gt_issues x where x.step_id = p_step and x.material_id = v_old.paint_id) then
     select m.name into v_name from gt_materials m where m.id = v_old.paint_id;
     raise exception 'Lớp này đã có phiếu xuất sơn «%», không đổi sơn được', v_name;
+  end if;
+  -- AM3-10: a paint entering a system (new system, or a system changed to
+  -- it) must not already have issues without a step in the package: they
+  -- would read as a system paint's issue of no step. Under the paint's
+  -- material lock, which gt_save_issue takes before it writes.
+  if v_old.paint_id is distinct from p_paint then
+    perform gt_lock('material', p_paint);
+    if exists (
+      select 1 from gt_issues x
+      where x.package_id = v_step.package_id and x.material_id = p_paint and x.step_id is null
+    ) then
+      raise exception 'Sơn này đã có phiếu xuất không theo lớp, sửa các phiếu đó trước khi đưa vào hệ sơn';
+    end if;
   end if;
   insert into gt_paint_systems (package_id, item_id, step_id, paint_id, thinner_id, ndft_um, vs_pct, lf_pct,
                                 coef_pct, thinner_norm_pct)
@@ -851,7 +867,6 @@ declare
   v_step  uuid;
   v_avail numeric;
   v_note  text;
-  v_lock  uuid;
 begin
   -- 1. The caller: the admin or an active contractor.
   if not is_admin() and not is_contractor() then
@@ -880,6 +895,19 @@ begin
   end if;
   if v_pkg.status = 'done' and not is_admin() then
     raise exception 'Gói đã hoàn thành, chỉ admin được nhập số liệu';
+  end if;
+
+  -- Locks (AM3-12), in 0056's order and never a stored row before the item
+  -- lock: the new item (against a paint-system save of its steps), the new
+  -- material (the stock, and gt_save_paint_system's AM3-10 check), then the
+  -- stored row. The former item and material are not locked: moving an
+  -- issue off them only frees stock. The step and the stock below are read
+  -- under these locks.
+  if p_item is not null then
+    perform gt_lock('item', p_item);
+  end if;
+  if p_material is not null then
+    perform gt_lock('material', p_material);
   end if;
 
   -- 4. The stored issue, locked; the window of its STORED date (CR3-23).
@@ -913,20 +941,6 @@ begin
   ) then
     raise exception 'Chọn hạng mục lá của gói';
   end if;
-
-  -- Locks: the former and the new item (against a paint-system save of
-  -- their steps), then the former and the new material (the stock). The
-  -- step and the stock below are read under them.
-  foreach v_lock in array array(
-    select distinct x.id from unnest(array[p_item, v_old.item_id]) as x(id) where x.id is not null order by x.id)
-  loop
-    perform gt_lock('item', v_lock);
-  end loop;
-  foreach v_lock in array array(
-    select distinct x.id from unnest(array[p_material, v_old.material_id]) as x(id) where x.id is not null order by x.id)
-  loop
-    perform gt_lock('material', v_lock);
-  end loop;
 
   -- 8. The step (GT-STK-3).
   if v_mat.grp = 'paint'
@@ -1674,6 +1688,14 @@ begin
       raise exception '0060: U1 could not issue the whole stock of PA through an edit';
     end if;
     perform gt_save_issue(i_s1, pk, today, l1, s1, pa, 4, null);
+    -- AM3-12: an edit moving an issue to another item and material, and
+    -- back (the former item and material are not locked).
+    perform gt_save_issue(i_pcl, pk, today, lx, null, ot, 1, null);
+    if not exists (select 1 from gt_issues where id = i_pcl and item_id = lx and step_id is null and material_id = ot
+                     and qty = 1) then
+      raise exception '0060: U1 could not move an issue to another item and material';
+    end if;
+    perform gt_save_issue(i_pcl, pk, today, l1, null, pc, 1, null);
     perform gt_save_receipt(r_pc, pk, today - 3, pc, 4, null, null);
     perform gt_save_receipt(r_mo, pk, today, mo, 2, null, null);
     perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true),
@@ -1794,6 +1816,8 @@ begin
        'Định mức thinner phải từ 0 đến 100'],
       ['1', format('select gt_save_paint_system(%L, %L, null, 75, 65, 30, null, null)', s1, pb), 'P0001',
        'Lớp này đã có phiếu xuất sơn «Sơn A», không đổi sơn được'],
+      ['1', format('select gt_save_paint_system(%L, %L, null, 75, 65, 30, null, null)', t2, pc), 'P0001',
+       'Sơn này đã có phiếu xuất không theo lớp, sửa các phiếu đó trước khi đưa vào hệ sơn'],
       ['1', format('select gt_delete_paint_system(%L)', t2), 'P0001', 'Bước chưa có hệ sơn'],
       ['1', format('select gt_delete_paint_system(%L)', s1), 'P0001',
        'Lớp này đã có phiếu xuất sơn, không xoá hệ sơn được'],
@@ -1974,6 +1998,10 @@ begin
        'P0001', 'Xuất vượt tồn: còn 14 Lít'],
       ['5', format('select gt_save_issue(%L, %L, %L, null, null, %L, 3, null)', i_pc, pk, today, sv),
        'P0001', 'Xuất vượt tồn: còn 2 Lít'],
+      ['5', format('select gt_save_issue(%L, %L, %L, %L, null, %L, 1, null)', i_pcl, pk, today, l2, pb),
+       'P0001', 'Sơn này không thuộc hệ sơn của hạng mục'],
+      ['5', format('select gt_save_issue(%L, %L, %L, %L, null, %L, 1, null)', i_pcl, pk, today, l1, pa),
+       'P0001', 'Chọn lớp sơn'],
       ['5', format('select gt_save_issue(null, %L, %L, null, null, %L, 3, null)', pk, today, ot),
        'P0001', 'Xuất vượt tồn: còn 2,25 Kg'],
       ['5', format('select gt_delete_issue(%L)', gen_random_uuid()), 'P0001', 'Không tìm thấy phiếu xuất'],
@@ -2161,13 +2189,28 @@ begin
       raise exception '0060: gt_copy_config into KT copied % items, wrong materials, paint systems or figures', n;
     end if;
 
-    -- Paint system on T2: created with Sơn C, its paint changed (no issue
-    -- there), deleted.
-    res := gt_save_paint_system(t2, pc, null, 60, 55, 25, null, 8);
-    perform gt_save_paint_system(t2, pb, null, 60, 55, 25, null, 8);
-    if not exists (select 1 from gt_paint_systems where id = res and step_id = t2 and item_id = l2 and paint_id = pb
-                     and thinner_norm_pct = 8) then
+    -- Paint system on T2: created with Sơn B and re-saved (its issues all
+    -- name a step), changed to Sơn A (same: AM3-10 lets it in), refused
+    -- Sơn C (issues without a step, AM3-10), deleted.
+    res := gt_save_paint_system(t2, pb, null, 60, 55, 25, null, 8);
+    perform gt_save_paint_system(t2, pb, null, 61, 55, 25, null, 8);
+    perform gt_save_paint_system(t2, pa, null, 61, 55, 25, null, 8);
+    if not exists (select 1 from gt_paint_systems where id = res and step_id = t2 and item_id = l2 and paint_id = pa
+                     and ndft_um = 61 and thinner_norm_pct = 8) then
       raise exception '0060: the paint of T2''s system could not be changed';
+    end if;
+    st := null;
+    msg := null;
+    begin
+      perform gt_save_paint_system(t2, pc, null, 61, 55, 25, null, 8);
+    exception when others then
+      st := sqlstate;
+      msg := sqlerrm;
+    end;
+    if st is distinct from 'P0001'
+       or msg is distinct from 'Sơn này đã có phiếu xuất không theo lớp, sửa các phiếu đó trước khi đưa vào hệ sơn'
+       or not exists (select 1 from gt_paint_systems where step_id = t2 and paint_id = pa) then
+      raise exception '0060: changing T2''s system to Sơn C gave % % (AM3-10)', st, msg;
     end if;
     perform gt_delete_paint_system(t2);
     if exists (select 1 from gt_paint_systems where step_id = t2) then
