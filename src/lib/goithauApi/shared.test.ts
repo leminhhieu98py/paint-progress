@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  NO_PERMISSION, chunk, itemFromRow, pctEventFromRow, stampsOf, textOrNull, toError, zoneEventFromRow, zoneFromRow,
+  NO_PERMISSION, chunk, directHoursFromRow, issueFromRow, itemFromRow, manpowerDayFromRow, materialFromRow,
+  packageFromRow, paintSystemFromRow, pctEventFromRow, planFromRow, receiptFromRow, roleFromRow, stampsOf, stockFromRow,
+  textOrNull, toError, zoneEventFromRow, zoneFromRow,
 } from './shared'
 
 vi.mock('../supabase', () => ({ supabase: {} }))
@@ -45,5 +47,61 @@ describe('shared helpers', () => {
       to_pct: '60.50', area_m2: null, work_date: '2026-12-10', note: 'x', created_at: 't', created_by: null, created_by_name: null,
       undone_at: 'u', undone_by_name: 'An',
     })).toMatchObject({ id: 3, fromPct: 10, toPct: 60.5, areaM2: null, undoneByName: 'An' })
+  })
+})
+
+describe('4.1.0 mappers (numeric columns as numbers, nullable as null)', () => {
+  it('maps the three package settings', () => {
+    expect(packageFromRow({ hours_per_shift: '7.50', warn_pct: '5.00', thinner_norm_pct: '12.50' }))
+      .toMatchObject({ hoursPerShift: 7.5, warnPct: 5, thinnerNormPct: 12.5 })
+  })
+
+  it('maps plans, roles, manpower days and direct hours', () => {
+    expect(planFromRow({
+      id: 'pl', package_id: 'p', item_id: 'i', step_id: 's', start_date: '2026-12-09', end_date: '2026-12-13',
+      planned_area_m2: null, updated_at: 'u', updated_by_name: null,
+    })).toEqual({
+      id: 'pl', packageId: 'p', itemId: 'i', stepId: 's', startDate: '2026-12-09', endDate: '2026-12-13', plannedAreaM2: null,
+      updatedAt: 'u', updatedByName: null,
+    })
+    expect(planFromRow({ planned_area_m2: '500.00' }).plannedAreaM2).toBe(500)
+    expect(roleFromRow({ id: 'r', package_id: 'p', name: 'Painter', kind: 'direct', seq: 5, active: true }))
+      .toEqual({ id: 'r', packageId: 'p', name: 'Painter', kind: 'direct', seq: 5, active: true })
+    expect(manpowerDayFromRow({
+      package_id: 'p', work_date: '2026-12-10', shift: 'day', indirect_people: 3, indirect_hours: '24.00', direct_people: 15,
+      direct_hours: '120.00', ot_hours: '30.00', note: null, updated_at: 'u', updated_by_name: 'An',
+    })).toEqual({
+      packageId: 'p', workDate: '2026-12-10', shift: 'day', indirectPeople: 3, indirectHours: 24, directPeople: 15,
+      directHours: 120, otHours: 30, note: '', updatedAt: 'u', updatedByName: 'An',
+    })
+    expect(directHoursFromRow({ package_id: 'p', item_id: 'i', work_date: '2026-12-10', hours: '120.00', ot_hours: '30.00' }))
+      .toEqual({ packageId: 'p', itemId: 'i', workDate: '2026-12-10', hours: 120, otHours: 30 })
+  })
+
+  it('maps materials, paint systems, stock, receipts and issues', () => {
+    expect(materialFromRow({
+      id: 'm', package_id: 'p', code: null, name: 'GTA220', unit: 'Lít', grp: 'thinner', thinner_id: null, plan_qty: '160.000',
+      active: true, seq: 14,
+    })).toEqual({ id: 'm', packageId: 'p', code: null, name: 'GTA220', unit: 'Lít', grp: 'thinner', thinnerId: null, planQty: 160, active: true, seq: 14 })
+    expect(materialFromRow({ plan_qty: null }).planQty).toBeNull()
+    expect(paintSystemFromRow({
+      id: 'ps', package_id: 'p', item_id: 'i', step_id: 's', paint_id: 'm1', thinner_id: null, ndft_um: '85.00', vs_pct: '65.00',
+      lf_pct: '50.00', coef_pct: '25.00', thinner_norm_pct: null,
+    })).toEqual({
+      id: 'ps', packageId: 'p', itemId: 'i', stepId: 's', paintId: 'm1', thinnerId: null, ndftUm: 85, vsPct: 65, lfPct: 50,
+      coefPct: 25, thinnerNormPct: null,
+    })
+    expect(stockFromRow({ package_id: 'p', material_id: 'm', received: '60.000', issued: '28.000' }))
+      .toEqual({ materialId: 'm', received: 60, issued: 28 })
+    const stamps = { created_at: 'c', created_by_name: 'Thợ', updated_at: 'u', updated_by_name: null }
+    expect(receiptFromRow({
+      id: 'r', package_id: 'p', work_date: '2026-12-08', material_id: 'm', qty: '60.000', slip_no: null, note: null, ...stamps,
+    })).toEqual({
+      id: 'r', packageId: 'p', workDate: '2026-12-08', materialId: 'm', qty: 60, slipNo: null, note: '',
+      createdAt: 'c', createdByName: 'Thợ', updatedAt: 'u', updatedByName: null,
+    })
+    expect(issueFromRow({
+      id: 'x', package_id: 'p', work_date: '2026-12-09', item_id: null, step_id: null, material_id: 'm', qty: '13.5', note: 'n', ...stamps,
+    })).toMatchObject({ id: 'x', itemId: null, stepId: null, qty: 13.5, note: 'n', createdByName: 'Thợ' })
   })
 })

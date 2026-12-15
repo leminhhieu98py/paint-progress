@@ -44,6 +44,7 @@ function pkg(over: Partial<GtPackage>): GtPackage {
     id: 'pk-x', code: 'X', name: 'Gói X', projectId: 'pr-1', projectCode: 'BB1', projectName: 'BlockB1',
     contractorId: 'ct-1', contractorName: 'Hưng Phát', startDate: '2026-12-01', endDate: '2027-01-31',
     status: 'active', editWindowDays: 3, createdAt: '', createdByName: null, updatedAt: '', updatedByName: null,
+    hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10,
     ...over,
   }
 }

@@ -158,4 +158,133 @@ export const GT_MSG = {
 
   // Client-only (GT-DRW-6).
   prorateBelowManual: 'Tổng m² nhỏ hơn diện tích các zone nhập tay',
+
+  // ---- 4.1.0 (contract-p23 §2, 0058/0060) ----
+  // Caller checks (42501) and the done package.
+  manpowerCaller: 'Bạn không có quyền nhập nhân lực gói thầu này',
+  stockCaller: 'Bạn không có quyền nhập vật tư gói thầu này',
+  entryPackageDone: 'Gói đã hoàn thành, chỉ admin được nhập số liệu',
+
+  // Entry dates (gt_assert_entry_date) and edits of a stored entry.
+  entryDateRequired: 'Chọn ngày',
+  entryDateFuture: 'Ngày không được sau hôm nay',
+  entryDateBeforeStart: (start: DayKey) => `Ngày không được trước ngày bắt đầu gói (${dmy(start)})`,
+  entryWindow: (days: number) => (days === 0 ? 'Chỉ được nhập số liệu ngày hôm nay' : `Chỉ được nhập trong ${days} ngày gần nhất`),
+  entryEditWindow: (days: number) =>
+    (days === 0 ? 'Chỉ sửa / xoá được phiếu ngày hôm nay' : `Chỉ sửa / xoá được phiếu trong ${days} ngày gần nhất`),
+
+  // §2.1 Package settings.
+  settingsHours: 'Số giờ mỗi ca phải lớn hơn 0 và không quá 24',
+  settingsWarn: 'Ngưỡng cảnh báo phải từ 0 đến 100',
+  thinnerNormInvalid: 'Định mức thinner phải từ 0 đến 100',
+
+  // §2.2 Plans.
+  planEndBeforeStart: 'Ngày kết thúc không được trước ngày bắt đầu',
+  planStartBeforePackage: (start: DayKey) => `Ngày bắt đầu kế hoạch không được trước ngày bắt đầu gói (${dmy(start)})`,
+  planAreaInvalid: 'Diện tích kế hoạch không hợp lệ',
+  planMissing: 'Bước chưa có kế hoạch',
+  /** Client warning: a plan may end after the package (GT-PLAN-1). */
+  planEndsAfterPackage: (end: DayKey) => `Kế hoạch kết thúc sau ngày kết thúc gói (${dmy(end)})`,
+
+  // §2.3 Plan zones.
+  planZoneNotFound: 'Không tìm thấy zone kế hoạch',
+  planZoneZonesMode: 'Zone kế hoạch chỉ dùng cho hạng mục theo zone',
+  planZoneNameRequired: 'Nhập tên zone kế hoạch',
+  planZoneNameTooLong: 'Tên zone kế hoạch tối đa 100 ký tự',
+  planZoneNameDuplicate: (name: string) => `Zone kế hoạch «${name}» đã có ở bước này`,
+  planZoneColorInvalid: 'Màu zone kế hoạch không hợp lệ',
+  planZoneColorIsStep: (step: string) => `Màu zone kế hoạch trùng màu bước «${step}»`,
+  planZoneDrawingLocked: 'Không đổi được bản vẽ của zone kế hoạch',
+  planZoneTooMany: 'Tối đa 2000 zone một lần',
+  zoneNotOfItem: (code: string) => `Zone ${code} không thuộc hạng mục này`,
+  zoneInOtherPlanZone: (code: string, name: string) => `Zone ${code} đã thuộc zone kế hoạch «${name}» của bước này`,
+  /** Client info: «Cập nhật cả zone kế hoạch lên lớp này» with nothing below the step. */
+  planZoneAllReached: 'Các zone đã đạt lớp này',
+
+  // §2.4 Roles.
+  roleNotFound: 'Không tìm thấy vai trò',
+  roleNameRequired: 'Nhập tên vai trò',
+  roleNameTooLong: 'Tên vai trò tối đa 100 ký tự',
+  roleDuplicate: (name: string) => `Vai trò «${name}» đã có`,
+  roleKindInvalid: 'Loại vai trò không hợp lệ',
+  roleKindLocked: 'Vai trò đã có số người, không đổi loại được',
+  roleHasHeadcounts: 'Vai trò đã có số người, không xoá được; chuyển sang Ngưng dùng',
+  rolesChanged: 'Danh sách vai trò đã thay đổi, tải lại rồi thử lại',
+
+  // §2.5 Manpower.
+  shiftInvalid: 'Ca không hợp lệ',
+  badRows: 'Dữ liệu không hợp lệ (rows)',
+  badRoleId: 'Dữ liệu không hợp lệ (role_id)',
+  badOvertime: 'Dữ liệu không hợp lệ (overtime)',
+  headcountInvalid: (role: string) => `Số người của «${role}» phải là số nguyên từ 0 đến 1000`,
+  roleIndirectWithItem: (role: string) => `Vai trò «${role}» là gián tiếp, không gắn hạng mục`,
+  roleDirectNoItem: (role: string) => `Vai trò «${role}» là trực tiếp, chọn hạng mục`,
+  leafOfPackage: 'Chọn hạng mục lá của gói',
+  manpowerDuplicate: (role: string) => `Vai trò «${role}» bị trùng`,
+  overtimeInvalid: 'Giờ tăng ca phải từ 0 đến 9999,99',
+  overtimeDuplicate: 'Hạng mục bị trùng ở giờ tăng ca',
+
+  // §2.6 Item delete.
+  itemHasManpower: 'Hạng mục đã có nhân lực, không xoá được',
+  itemHasIssues: 'Hạng mục đã có phiếu xuất vật tư, không xoá được',
+
+  // §2.7 Materials and import.
+  materialNotFound: 'Không tìm thấy vật tư',
+  materialCodeTooLong: 'Mã vật tư tối đa 50 ký tự',
+  materialCodeDuplicate: (code: string) => `Mã vật tư «${code}» đã có`,
+  materialNameRequired: 'Nhập tên vật tư',
+  materialNameTooLong: 'Tên vật tư tối đa 200 ký tự',
+  materialNameDuplicate: (name: string) => `Vật tư «${name}» đã có`,
+  materialUnitRequired: 'Nhập đơn vị tính',
+  materialUnitTooLong: 'Đơn vị tính tối đa 20 ký tự',
+  materialUnitLocked: 'Vật tư đã có phiếu nhận / xuất, không đổi đơn vị tính được',
+  materialGroupInvalid: 'Nhóm vật tư không hợp lệ',
+  materialGroupLockedSystem: 'Vật tư đang dùng trong hệ sơn, không đổi nhóm được',
+  materialGroupLockedThinner: 'Vật tư đang là thinner của vật tư khác, không đổi nhóm được',
+  thinnerPaintOnly: 'Chỉ sơn mới có thinner đi kèm',
+  thinnerInvalid: 'Thinner không hợp lệ',
+  materialPlanInvalid: 'Kế hoạch không hợp lệ',
+  materialHasEntries: 'Vật tư đã có phiếu nhận / xuất, không xoá được; chuyển sang Ngưng dùng',
+  materialInSystem: 'Vật tư đang dùng trong hệ sơn, không xoá được',
+  materialsChanged: 'Danh sách vật tư đã thay đổi, tải lại rồi thử lại',
+  importTooMany: 'Tối đa 2000 vật tư một lần',
+  importRow: (row: number, msg: string) => `Dòng ${row}: ${msg}`,
+  importNameRequired: 'Thiếu tên vật tư',
+  importUnitRequired: 'Thiếu đơn vị tính',
+  importNameDuplicate: (name: string) => `Tên vật tư «${name}» bị trùng trong file`,
+  importGroupInvalid: 'Nhóm phải là Sơn, Thinner, Dung môi hoặc Khác',
+  importThinnerUnknown: (name: string) => `Thinner «${name}» không có trong danh sách thinner`,
+
+  // §2.8 Paint systems.
+  paintRequired: 'Chọn sơn',
+  paintInvalid: 'Sơn không hợp lệ',
+  ndftInvalid: 'NDFT phải lớn hơn 0 và không quá 10000',
+  vsInvalid: 'VS phải lớn hơn 0% và không quá 100%',
+  lfInvalid: 'Hệ số hao hụt phải từ 0% đến dưới 100%',
+  coefInvalid: 'Hệ số phải lớn hơn 0% và không quá 1000%',
+  paintSystemPaintLocked: (paint: string) => `Lớp này đã có phiếu xuất sơn «${paint}», không đổi sơn được`,
+  paintSystemMissing: 'Bước chưa có hệ sơn',
+  paintSystemHasIssues: 'Lớp này đã có phiếu xuất sơn, không xoá hệ sơn được',
+
+  // §2.9 Receipts and issues.
+  receiptNotFound: 'Không tìm thấy phiếu nhận',
+  issueNotFound: 'Không tìm thấy phiếu xuất',
+  materialRequired: 'Chọn vật tư',
+  materialInactive: (name: string) => `Vật tư «${name}» đã ngưng dùng`,
+  qtyInvalid: 'Số lượng phải lớn hơn 0',
+  qtyDecimals: 'Số lượng tối đa 3 chữ số thập phân',
+  qtyTooLarge: 'Số lượng quá lớn',
+  slipTooLong: 'Số phiếu tối đa 50 ký tự',
+  overIssue: (qty: string, unit: string) => `Xuất vượt tồn: còn ${qty} ${unit}`,
+  receiptNegative: 'Không thể giảm phiếu nhận: tồn sẽ âm',
+  issueNeedsLeaf: 'Sơn này thuộc hệ sơn, chọn hạng mục',
+  issuePaintNotInSystem: 'Sơn này không thuộc hệ sơn của hạng mục',
+  issueStepRequired: 'Chọn lớp sơn',
+  issueStepInvalid: 'Lớp không dùng sơn này',
+  issueStepNotAllowed: 'Chỉ sơn thuộc hệ sơn mới chọn lớp',
+
+  // 23505 races of 4.1.0.
+  uniqueRole: 'Vai trò này đã có',
+  uniqueMaterial: 'Vật tư này đã có',
+  uniquePlanZone: 'Zone kế hoạch này đã có',
 } as const

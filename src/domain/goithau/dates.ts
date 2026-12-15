@@ -114,3 +114,33 @@ export function endFact(endDate: DayKey, today: DayKey): string {
   if (n === 0) return 'hôm nay'
   return n > 0 ? `còn ${n} ngày` : `quá ${-n} ngày`
 }
+
+/**
+ * gt_assert_entry_date (manpower, receipts, issues; CR3-19), same order and
+ * text: day, future, start, window (not the admin). No "latest" rule.
+ */
+export function entryDateError(a: {
+  isAdmin: boolean
+  today: DayKey
+  startDate: DayKey
+  editWindowDays: number
+  day: DayKey | null
+}): string | null {
+  if (a.day === null) return GT_MSG.entryDateRequired
+  if (a.day > a.today) return GT_MSG.entryDateFuture
+  if (a.day < a.startDate) return GT_MSG.entryDateBeforeStart(a.startDate)
+  if (!a.isAdmin && a.day < addDays(a.today, -a.editWindowDays)) return GT_MSG.entryWindow(a.editWindowDays)
+  return null
+}
+
+/** Whether a stored entry may be edited or deleted (CR3-23): the admin always; a contractor inside the window of an active package. */
+export function canEditEntry(a: {
+  isAdmin: boolean
+  today: DayKey
+  editWindowDays: number
+  workDate: DayKey
+  pkgStatus: GtPackageStatus
+}): boolean {
+  if (a.isAdmin) return true
+  return a.pkgStatus === 'active' && a.workDate >= addDays(a.today, -a.editWindowDays)
+}

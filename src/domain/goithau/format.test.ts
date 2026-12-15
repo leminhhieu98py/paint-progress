@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_STEPS } from './defaults'
-import { CONTRACTOR_STATUS_LABEL, ITEM_MODE_LABEL, PACKAGE_STATUS_LABEL, formatPctValue, round2, round6 } from './format'
+import {
+  ACTIVE_LABEL, COMMON_TARGET_LABEL, CONTRACTOR_STATUS_LABEL, FORECAST_BASIS_LABEL, ITEM_MODE_LABEL, MATERIAL_GROUP_LABEL,
+  PACKAGE_STATUS_LABEL, PAINT_STATUS_LABEL, RECEIPT_STATUS_LABEL, ROLE_KIND_LABEL, SHIFT_LABEL, THINNER_STATUS_LABEL,
+  formatPctValue, formatPoints, round2, round6,
+} from './format'
 import { GT_MSG } from './messages'
 
 describe('round2 / round6', () => {
@@ -81,5 +85,27 @@ describe('GT_MSG (single source of the server texts)', () => {
     expect(GT_MSG.itemIsZones('Structure')).toBe('Hạng mục «Structure» cập nhật theo zone, không nhập % được')
     expect(GT_MSG.undoWindow(3)).toBe('Chỉ hoàn tác được cập nhật trong 3 ngày gần nhất')
     expect(GT_MSG.undoWindow(0)).toBe('Chỉ hoàn tác được cập nhật ngày hôm nay')
+  })
+})
+
+describe('4.1.0 labels and formatPoints', () => {
+  it('labels shifts, roles, materials, statuses and forecast bases', () => {
+    expect(SHIFT_LABEL).toEqual({ day: 'Ca ngày', night: 'Ca đêm' })
+    expect(ROLE_KIND_LABEL).toEqual({ direct: 'Trực tiếp', indirect: 'Gián tiếp' })
+    expect([ACTIVE_LABEL(true), ACTIVE_LABEL(false)]).toEqual(['Đang dùng', 'Ngưng dùng'])
+    expect(MATERIAL_GROUP_LABEL).toEqual({ paint: 'Sơn', thinner: 'Thinner', solvent: 'Dung môi', other: 'Khác' })
+    expect(PAINT_STATUS_LABEL.beforeWork).toBe('Xuất trước khi có KL')
+    expect(THINNER_STATUS_LABEL.over).toBe('Vượt định mức thinner')
+    expect(RECEIPT_STATUS_LABEL).toEqual({ none: 'Chưa nhận', partial: 'Đang nhận', full: 'Đã nhận đủ', over: 'Nhận vượt dự kiến' })
+    expect(FORECAST_BASIS_LABEL.none).toBe('Chưa đủ dữ liệu')
+    expect(COMMON_TARGET_LABEL).toBe('Chung cả gói')
+  })
+
+  it('prints points with a sign and 2 decimals', () => {
+    expect(formatPoints(26.9625)).toBe('+26,96 điểm')
+    expect(formatPoints(-3)).toBe('−3,00 điểm')
+    expect(formatPoints(0)).toBe('0,00 điểm')
+    expect(formatPoints(-0.001)).toBe('0,00 điểm')
+    expect(formatPoints(1234.5)).toBe('+1.234,50 điểm')
   })
 })

@@ -23,7 +23,7 @@ const PROJECTS = [{ id: 'pr-1', name: 'BlockB1', code: 'BB1' }, { id: 'pr-2', na
 const PKG: GtPackage = {
   id: 'pk-1', code: 'TPP', name: 'Sơn TPP', projectId: 'pr-2', projectCode: 'DH', projectName: 'Đại Hùng',
   contractorId: 'ct-9', contractorName: 'Cũ', startDate: '2026-12-01', endDate: '2027-01-31', status: 'done',
-  editWindowDays: 5, ...stamps,
+  editWindowDays: 5, ...stamps, hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10,
 }
 
 const onSaved = vi.fn()
