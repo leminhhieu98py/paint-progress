@@ -93,6 +93,10 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   useEffect(() => {
     onBusyRef.current = onBusy
   })
+  // Gone mid-save: the tab must not stay locked waiting for it.
+  useEffect(() => () => {
+    if (running.current) onBusyRef.current?.(false)
+  }, [])
   // Bumped after a save: the effect reads the saved sheet again.
   const [reloadTick, setReloadTick] = useState(0)
   // The (package, day, shift) whose save waits for that read; it ends the save when the current read lands.
@@ -237,6 +241,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
       max={1000}
       placeholder="0"
       inputMode="numeric"
+      disabled={saving}
       value={value ?? null}
       onChange={(v) => onChange(v ?? null)}
       style={{ width: 96, flex: '0 0 auto' }}
@@ -303,6 +308,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
                     precision={2}
                     placeholder="0"
                     inputMode="decimal"
+                    disabled={saving}
                     value={d.overtime[leafId] ?? null}
                     onChange={(v) => edit((x) => ({ ...x, overtime: { ...x.overtime, [leafId]: v ?? null } }))}
                     style={{ width: 96, flex: '0 0 auto' }}
@@ -319,6 +325,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
           placeholder="Ghi chú"
           value={d.note}
           maxLength={1000}
+          disabled={saving}
           autoSize={{ minRows: 2, maxRows: 6 }}
           onChange={(e) => {
             const note = e.target.value

@@ -44,6 +44,7 @@ function sheetOf(day: DayKey, shift: GtShift): GtManpowerSheetData {
 }
 
 const onSaved = vi.fn()
+const onBusy = vi.fn()
 
 function renderCard(
   { roles = RP_ROLES, request = null, today = TODAY, hoursPerShift = DAILY_RP.pkg.hoursPerShift }: {
@@ -55,7 +56,7 @@ function renderCard(
   const ui = (r: ManpowerRequest | null) => (
     <MemoryRouter>
       <GtPackageContext.Provider value={value}>
-        <ManpowerEntryCard roles={roles} today={today} request={r} onSaved={onSaved} />
+        <ManpowerEntryCard roles={roles} today={today} request={r} onSaved={onSaved} onBusy={onBusy} />
       </GtPackageContext.Provider>
     </MemoryRouter>
   )
@@ -90,6 +91,7 @@ beforeEach(() => {
   restore = setViewport(1280)
   role.value = 'contractor'
   onSaved.mockReset()
+  onBusy.mockReset()
   api.loadManpowerSheet.mockReset().mockImplementation((_p: string, d: DayKey, s: GtShift) => Promise.resolve(sheetOf(d, s)))
   api.saveManpowerSheet.mockReset().mockResolvedValue(undefined)
 })
@@ -383,9 +385,39 @@ describe('ManpowerEntryCard (GT-MP-2, GT-MP-4)', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
       await waitFor(() => expect(screen.getByLabelText('Ngày')).toBeDisabled())
       expect(screen.getByRole('combobox', { name: 'Ca' })).toBeDisabled()
+      // Nothing typed meanwhile could be lost when the saved sheet is read back.
+      expect(screen.getAllByRole('spinbutton').every((el) => (el as HTMLInputElement).disabled)).toBe(true)
+      expect(screen.getByRole('textbox', { name: 'Ghi chú' })).toBeDisabled()
+      expect(onBusy).toHaveBeenLastCalledWith(true)
       finish()
       await waitFor(() => expect(screen.getByLabelText('Ngày')).toBeEnabled())
       expect(screen.getByRole('combobox', { name: 'Ca' })).toBeEnabled()
+      expect(screen.getAllByRole('spinbutton').every((el) => !(el as HTMLInputElement).disabled)).toBe(true)
+      expect(screen.getByRole('textbox', { name: 'Ghi chú' })).toBeEnabled()
+      expect(onBusy).toHaveBeenLastCalledWith(false)
+    })
+
+    it('ends the save when the saved sheet cannot be read back', async () => {
+      renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      api.loadManpowerSheet.mockRejectedValueOnce(new Error('Mất kết nối'))
+      await typeInto('Foreman', '2')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      expect(await screen.findByText('Mất kết nối')).toBeInTheDocument()
+      expect(screen.getByLabelText('Ngày')).toBeEnabled()
+      expect(screen.getByRole('combobox', { name: 'Ca' })).toBeEnabled()
+      expect(onBusy).toHaveBeenLastCalledWith(false)
+    })
+
+    it('tells the tab the save is over when the card goes away mid-save', async () => {
+      api.saveManpowerSheet.mockImplementation(() => new Promise<void>(() => {}))
+      const { unmount } = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await typeInto('Foreman', '2')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(true))
+      unmount()
+      expect(onBusy).toHaveBeenLastCalledWith(false)
     })
 
     it('leaves the form on the (day, shift) chosen meanwhile, without reading the saved one again', async () => {
