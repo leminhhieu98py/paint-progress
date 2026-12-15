@@ -10,7 +10,7 @@ own branch, verified against the development Supabase project, and deployed to
 production by the owner. **Database migrations are listed per release and must
 reach production before the app that needs them.**
 
-## [4.1.0] - 2026-12-15
+## [4.1.0] - 2026-12-16
 
 Linh's "Gói thầu" module, phases 2 and 3 in one release: the plan of every
 step (Kế hoạch) with plan zones on the drawings, plan against actual (KPI),
