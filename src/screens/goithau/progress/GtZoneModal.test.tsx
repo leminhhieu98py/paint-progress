@@ -32,7 +32,12 @@ const zonesOf = (...codes: string[]) => codes.map((c) => RP_ZONES.find((z) => z.
 const onClose = vi.fn()
 const onSaved = vi.fn()
 
-function renderModal(codes: string[], over: { readOnly?: boolean; pkg?: GtPackage } = {}) {
+const PLAN_LINES = [{ name: 'Khu A', stageName: 'Lớp 3', range: '12/12 – 16/12' }]
+
+function renderModal(
+  codes: string[],
+  over: { readOnly?: boolean; pkg?: GtPackage; planLines?: { name: string; stageName: string; range: string }[] } = {},
+) {
   return renderApp(
     <GtZoneModal
       open
@@ -44,6 +49,7 @@ function renderModal(codes: string[], over: { readOnly?: boolean; pkg?: GtPackag
       latest={LATEST}
       pkg={over.pkg ?? DAILY_RP.pkg}
       readOnly={over.readOnly ?? false}
+      planLines={over.planLines}
       onClose={onClose}
       onSaved={onSaved}
     />,
@@ -336,5 +342,17 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Đóng' }))
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('names the zone\'s plan zones like the GS dialog; several zones show none (R3-PZ)', async () => {
+    const { unmount } = renderModal(['S3'], { planLines: PLAN_LINES })
+    await screen.findByText('Zone S3 · 1.1.1 Structure')
+    expect(info().getByText('Kế hoạch')).toBeInTheDocument()
+    expect(info().getByText('Khu A · Lớp 3 · 12/12 – 16/12')).toBeInTheDocument()
+    unmount()
+
+    renderModal(['S3', 'S4'], { planLines: PLAN_LINES })
+    await screen.findByText('2 zone · 1.1.1 Structure')
+    expect(info().queryByText('Kế hoạch')).toBeNull()
   })
 })

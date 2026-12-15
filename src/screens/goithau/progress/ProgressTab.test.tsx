@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DAILY_RP, RP_DRAWINGS } from '../../../domain/goithau/__fixtures__/dailyRp'
+import { DAILY_RP, RP_DRAWINGS, RP_PLANS, RP_PLAN_ZONES } from '../../../domain/goithau/__fixtures__/dailyRp'
+import type { ZoneLabel } from '../../../domain/plan'
 import type { GtPackageData } from '../../../domain/goithau/types'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption } from '../../../test/select'
@@ -24,6 +25,10 @@ vi.mock('../../../lib/goithauApi/progress', () => ({
   undoPctEvent: (id: number) => api.undoPctEvent(id),
   listZoneNotes: (id: string) => api.listZoneNotes(id),
 }))
+const plans = vi.hoisted(() => ({ loadPlanSlice: vi.fn() }))
+vi.mock('../../../lib/goithauApi/plans', () => ({
+  loadPlanSlice: (packageId: string) => plans.loadPlanSlice(packageId),
+}))
 
 interface CanvasProps {
   imageUrl: string
@@ -33,6 +38,8 @@ interface CanvasProps {
   cellBands?: Record<string, { color: string; fraction: number }[]>
   hatchedCodes?: string[]
   cellOpacities?: Record<string, number>
+  outlineColors?: Record<string, string>
+  zoneLabels?: ZoneLabel[]
   panZoom?: boolean
   onCellClick?: (code: string, additive: boolean) => void
   onSelectDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
@@ -87,6 +94,7 @@ beforeEach(() => {
   api.setZoneSteps.mockReset().mockResolvedValue({ changed: 2, skipped: 0 })
   api.setItemPcts.mockReset().mockResolvedValue({ changed: 1 })
   api.listZoneNotes.mockReset().mockResolvedValue([])
+  plans.loadPlanSlice.mockReset().mockResolvedValue({ plans: [], planZones: [] })
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -281,6 +289,107 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
       await tap('F1')
       expect(await screen.findByText('1.2 Floor CD', { selector: '.ant-modal-title' })).toBeInTheDocument()
       expect(screen.queryAllByRole('spinbutton')).toHaveLength(0)
+    })
+  })
+
+  describe('«Hiện kế hoạch» (GT-PLAN-4, R3-PZ)', () => {
+    const plan = () => screen.getByRole('button', { name: 'Hiện kế hoạch' })
+    const legend = () => within(screen.getByTestId('gt-plan-legend'))
+    const withPlans = () => plans.loadPlanSlice.mockResolvedValue({ plans: RP_PLANS, planZones: RP_PLAN_ZONES })
+
+    it('offers no toggle while the drawing has no plan zone', async () => {
+      renderTab()
+      await screen.findByTestId('canvas')
+      await waitFor(() => expect(plans.loadPlanSlice).toHaveBeenCalledWith('pk-rp'))
+      expect(screen.queryByRole('button', { name: 'Hiện kế hoạch' })).toBeNull()
+    })
+
+    it('says nothing when the plan read fails: no toggle, no lines in the zone dialog', async () => {
+      plans.loadPlanSlice.mockRejectedValue(new Error('Mất kết nối'))
+      renderTab()
+      await screen.findByTestId('canvas')
+      await waitFor(() => expect(plans.loadPlanSlice).toHaveBeenCalled())
+      expect(screen.queryByRole('button', { name: 'Hiện kế hoạch' })).toBeNull()
+      expect(screen.queryByText('Mất kết nối')).toBeNull()
+      await tap('S3')
+      await screen.findByText('Zone S3 · 1.1.1 Structure')
+      expect(within(screen.getByTestId('cell-stage-info')).queryByText('Kế hoạch')).toBeNull()
+    })
+
+    it('outlines and labels the plan zones and keys them, for every role; the fills stay', async () => {
+      withPlans()
+      renderTab()
+      await userEvent.click(await screen.findByRole('button', { name: 'Hiện kế hoạch' }))
+      expect(plan()).toHaveAttribute('aria-pressed', 'true')
+      expect(plan()).toHaveTextContent('Kế hoạch')
+      const p = canvas.props!
+      expect(p.outlineColors).toEqual({ S2: '#eb2f96', S3: '#eb2f96', S4: '#eb2f96' })
+      expect(p.zoneLabels?.map((l) => [l.name, l.range])).toEqual([['Khu A', '12/12 – 16/12']])
+      expect(p.cellOpacities).toBeUndefined()
+      expect(p.cellColors).toEqual({ S1: '#722ed1', S2: '#52c41a', S3: '#fadb14', T1: '#bfbfbf' })
+      expect(legend().getByText('Kế hoạch')).toBeInTheDocument()
+      // Under «Tất cả hạng mục» each line names its item.
+      expect(legend().getByText('Khu A · Lớp 3 · 12/12 – 16/12 · 1.1.1 Structure')).toBeInTheDocument()
+      // A contractor may not raise a plan zone.
+      expect(screen.queryByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' })).toBeNull()
+
+      await userEvent.click(plan())
+      expect(plan()).toHaveAttribute('aria-pressed', 'false')
+      expect(canvas.props!.outlineColors).toBeUndefined()
+      expect(canvas.props!.zoneLabels).toBeUndefined()
+      expect(screen.queryByTestId('gt-plan-legend')).toBeNull()
+    })
+
+    it('with one item chosen, «Bước kế hoạch» narrows the plan zones to one step', async () => {
+      withPlans()
+      role.current = 'viewer'
+      renderTab()
+      await userEvent.click(await screen.findByRole('button', { name: 'Hiện kế hoạch' }))
+      expect(screen.queryByRole('combobox', { name: 'Bước kế hoạch' })).toBeNull()
+      await chooseOption('Hạng mục', '1.1.1 Structure')
+      expect(legend().getByText('Khu A · Lớp 3 · 12/12 – 16/12')).toBeInTheDocument()
+      // The dimming of other items is the progress view's own, untouched by the plan (CR3-13).
+      expect(canvas.props!.cellOpacities).toEqual({ T1: 0.25, T2: 0.25, F1: 0.25, U1: 0.25 })
+      await chooseOption('Bước kế hoạch', 'Lớp 1')
+      expect(canvas.props!.outlineColors).toEqual({})
+      expect(canvas.props!.zoneLabels).toEqual([])
+      await chooseOption('Bước kế hoạch', 'Lớp 3')
+      expect(canvas.props!.outlineColors).toEqual({ S2: '#eb2f96', S3: '#eb2f96', S4: '#eb2f96' })
+    })
+
+    it('admin: a legend line raises the plan zone\'s zones below its step', async () => {
+      withPlans()
+      role.current = 'admin'
+      renderTab()
+      await userEvent.click(await screen.findByRole('button', { name: 'Hiện kế hoạch' }))
+      await userEvent.click(legend().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' }))
+      const dialog = within(await screen.findByRole('dialog'))
+      expect(dialog.getByText('2 zone · 200,00 m² lên Lớp 3')).toBeInTheDocument()
+      await userEvent.click(dialog.getByRole('button', { name: 'Cập nhật' }))
+      await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledWith({
+        zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-14', note: '',
+      }))
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    })
+
+    it('on a 390 px phone the contractor shows the plan beside «Chọn nhiều», key under the drawing', async () => {
+      setViewport(390)
+      withPlans()
+      renderTab()
+      await userEvent.click(await screen.findByRole('button', { name: 'Hiện kế hoạch' }))
+      expect(screen.getByRole('button', { name: /Chọn nhiều/ })).toBeInTheDocument()
+      expect(canvas.props!.outlineColors).toEqual({ S2: '#eb2f96', S3: '#eb2f96', S4: '#eb2f96' })
+      expect(legend().getByText('Khu A · Lớp 3 · 12/12 – 16/12 · 1.1.1 Structure')).toBeInTheDocument()
+    })
+
+    it('names a zone\'s plan zones in its dialog, with or without the toggle', async () => {
+      withPlans()
+      renderTab()
+      await screen.findByRole('button', { name: 'Hiện kế hoạch' })
+      await tap('S3')
+      const info = within(await screen.findByTestId('cell-stage-info'))
+      expect(info.getByText('Kế hoạch')).toBeInTheDocument()
+      expect(info.getByText('Khu A · Lớp 3 · 12/12 – 16/12')).toBeInTheDocument()
     })
   })
 })
