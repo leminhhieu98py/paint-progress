@@ -181,6 +181,26 @@ describe('AnalyticsScreen (VT-ANA-1)', () => {
     expect(api.listStock).toHaveBeenCalledTimes(api.listMonthlyFigures.mock.calls.length)
   })
 
+  it('at 390 px takes the time range as two date fields in the filter sheet', async () => {
+    restore()
+    restore = setViewport(390)
+    const user = userEvent.setup()
+    renderApp(<AnalyticsScreen />)
+    await waitFor(() => expect(points('chart-used')).toHaveLength(12))
+    await user.click(screen.getByRole('button', { name: 'Bộ lọc' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Bộ lọc' })
+    expect(sheet.querySelector('.ant-picker-range')).toBeNull()
+    const from = within(sheet).getByRole('textbox', { name: 'Khoảng thời gian – từ ngày' })
+    await user.click(from)
+    await user.clear(from)
+    await user.type(from, '01/10/2026{Enter}')
+    const to = within(sheet).getByRole('textbox', { name: 'Khoảng thời gian – đến ngày' })
+    await user.click(to)
+    await user.clear(to)
+    await user.type(to, '30/11/2026{Enter}')
+    await waitFor(() => expect(api.listMonthlyFigures).toHaveBeenLastCalledWith('2026-10-01', '2026-11-30'))
+  })
+
   it('shows the monthly table; a viewer has no write control and exports the rows shown', async () => {
     role.value = 'viewer'
     const user = userEvent.setup()

@@ -1,10 +1,11 @@
-import { Alert, DatePicker, Select, Spin, Table } from 'antd'
+import { Alert, Select, Spin, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
 import { InfoTip } from '../../../components/InfoTip'
 import type { KeyFact } from '../../../components/KeyFacts'
+import { PhoneRangePicker } from '../../../components/PhoneRangePicker'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { loadingEmpty } from '../../../components/tableEmpty'
@@ -214,7 +215,8 @@ export function AnalyticsScreen() {
             options={[{ value: ALL, label: 'Tất cả giai đoạn' }, ...PHASES.map((p) => ({ value: p, label: PHASE_LABEL[p] }))]}
             style={{ width: w(170) }}
           />
-          <DatePicker.RangePicker
+          <PhoneRangePicker
+            phone={phone}
             aria-label="Khoảng thời gian"
             allowClear={false}
             format="DD/MM/YYYY"
