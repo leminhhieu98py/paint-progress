@@ -193,7 +193,10 @@ export function EffortHistoryPanel({
         // Eleven columns: sideways, never a name squeezed to a word per line (I3, MOB-01).
         scroll={{ x: 'max-content' }}
         locale={{
-          emptyText: loadingEmpty(events === null && !error, onlyMissing ? 'Mọi lần cập nhật đã có giờ công' : 'Sàn này chưa có lần cập nhật nào'),
+          emptyText: loadingEmpty(
+            events === null && !error,
+            onlyMissing ? 'Mọi lần cập nhật đã có giờ công' : 'Sàn này chưa có lần cập nhật nào',
+          ),
         }}
         columns={[
           { title: 'Mã ô', dataIndex: 'cellCode', width: 80 },
