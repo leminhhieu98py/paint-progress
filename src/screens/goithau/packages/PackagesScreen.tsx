@@ -280,7 +280,8 @@ export function PackagesScreen() {
             pagination={pagination}
             scroll={{ x: 'max-content' }}
             onRow={(p) => ({ onClick: () => navigate(`${GT_HREF}/${p.id}`), style: { cursor: 'pointer' } })}
-            locale={{ emptyText: <EmptyState title="Không có gói thầu phù hợp bộ lọc" /> }}
+            // The spinner alone while the list is read: no verdict under it.
+            locale={{ emptyText: packages === null ? ' ' : <EmptyState title="Không có gói thầu phù hợp bộ lọc" /> }}
           />
         </SectionCard>
       )}

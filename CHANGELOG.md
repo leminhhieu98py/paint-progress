@@ -162,6 +162,13 @@ What changes for packages and screens already in use:
   (another importer and its template). ZoneColorSwatches and HintedButton
   moved out of DeckProgressPanel unchanged.
 
+### Fixed
+
+- **Gói thầu lists while they load** (from 4.0.0): the package list, the
+  contractor and account lists and "Nhật ký cấu hình" show the spinner alone;
+  "Không có gói thầu phù hợp bộ lọc" and the other empty texts no longer sit
+  under it before the rows arrive.
+
 ### Security
 
 - Every new table and view is read per package through `gt_my_packages()`

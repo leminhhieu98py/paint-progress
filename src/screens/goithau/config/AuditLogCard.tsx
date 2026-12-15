@@ -270,7 +270,8 @@ export function AuditLogCard({ accounts, version = 0 }: { accounts: GtContractor
           columns={columns}
           pagination={pagination}
           scroll={{ x: 'max-content' }}
-          locale={{ emptyText: <EmptyState title="Chưa có thay đổi cấu hình nào" /> }}
+          // The spinner alone while the log is read: no verdict under it.
+          locale={{ emptyText: log.rows === null ? ' ' : <EmptyState title="Chưa có thay đổi cấu hình nào" /> }}
         />
       )}
     </SectionCard>

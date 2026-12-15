@@ -266,6 +266,14 @@ describe('AuditLogCard (GT-AUD)', () => {
     expect(document.body.textContent).not.toMatch(/\bm-\d/)
   })
 
+  it('shows the spinner alone while the log is read, never the nothing-logged text under it', async () => {
+    api.listAuditLog.mockReturnValue(new Promise(() => {}))
+    renderCard()
+    await toggle()
+    await waitFor(() => expect(document.querySelector('.ant-spin-spinning')).not.toBeNull())
+    expect(screen.queryByText('Chưa có thay đổi cấu hình nào')).toBeNull()
+  })
+
   it('says when nothing has been logged', async () => {
     api.listAuditLog.mockResolvedValue([])
     renderCard()

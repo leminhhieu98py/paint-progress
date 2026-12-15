@@ -110,6 +110,14 @@ describe('ContractorsScreen: the lists (GT-ROLE-2/7)', () => {
     expect(within(loose).queryByRole('button', { name: 'Gỡ khỏi nhà thầu' })).toBeNull()
   })
 
+  it('shows the spinners alone while the lists are read, never the nothing-yet texts under them', async () => {
+    api.listContractors.mockReturnValue(new Promise(() => {}))
+    renderScreen()
+    await waitFor(() => expect(document.querySelectorAll('.ant-spin-spinning')).toHaveLength(2))
+    expect(screen.queryByText('Chưa có nhà thầu nào')).toBeNull()
+    expect(screen.queryByText('Chưa có tài khoản nhà thầu nào')).toBeNull()
+  })
+
   it('says when there is nothing yet', async () => {
     api.listContractors.mockResolvedValue([])
     api.listContractorAccounts.mockResolvedValue([])

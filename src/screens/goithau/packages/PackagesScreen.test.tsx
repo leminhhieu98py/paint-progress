@@ -87,6 +87,13 @@ beforeEach(() => {
 afterEach(() => restore())
 
 describe('PackagesScreen: the list (GT-PKG-1)', () => {
+  it('shows the spinner alone while the list is read, never the no-match text under it', async () => {
+    api.listPackages.mockReturnValue(new Promise(() => {}))
+    renderScreen()
+    await waitFor(() => expect(document.querySelector('.ant-spin-spinning')).not.toBeNull())
+    expect(screen.queryByText('Không có gói thầu phù hợp bộ lọc')).toBeNull()
+  })
+
   it('lists every package with its project, contractor, dates, status and progress in %', async () => {
     renderScreen()
     expect(await screen.findByRole('heading', { level: 1, name: 'Gói thầu' })).toBeInTheDocument()

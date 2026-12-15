@@ -211,7 +211,8 @@ export function ContractorsScreen() {
                 columns={contractorColumns}
                 pagination={contractorPagination}
                 scroll={{ x: 'max-content' }}
-                locale={{ emptyText: <EmptyState title="Chưa có nhà thầu nào" /> }}
+                // The spinner alone while the lists are read: no verdict under it.
+                locale={{ emptyText: lists === null ? ' ' : <EmptyState title="Chưa có nhà thầu nào" /> }}
               />
             </SectionCard>
             <SectionCard
@@ -226,7 +227,7 @@ export function ContractorsScreen() {
                 columns={accountColumns}
                 pagination={accountPagination}
                 scroll={{ x: 'max-content' }}
-                locale={{ emptyText: <EmptyState title="Chưa có tài khoản nhà thầu nào" /> }}
+                locale={{ emptyText: lists === null ? ' ' : <EmptyState title="Chưa có tài khoản nhà thầu nào" /> }}
               />
             </SectionCard>
           </>
