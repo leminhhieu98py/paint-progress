@@ -14,6 +14,7 @@ import { drawingColors } from '../../../domain/goithau/bands'
 import { zoneToMeshCell } from '../../../domain/goithau/mapping'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import { planOverlay } from '../../../domain/goithau/planZones'
+import { zoneColorMap } from '../../../domain/lens'
 import { itemLabel, leafNodes } from '../../../domain/goithau/tree'
 import type { GtDrawing, GtEditorZone, GtPackageData, GtPlanZone } from '../../../domain/goithau/types'
 import { normalizeText, textLength } from '../../../domain/goithau/validation'
@@ -55,6 +56,7 @@ const SAVE_BUSY = 'Đang lưu zone, thử lại sau khi lưu xong'
 /** The Kế hoạch mode's refusals (contract-p23 §5.4). */
 const SAVE_FIRST = 'Lưu zone trước khi chuyển sang Kế hoạch'
 const OTHER_ITEM = 'Chỉ chọn zone của hạng mục đang chọn'
+const NO_ZONES_ITEM = 'Bản vẽ chưa có hạng mục theo zone'
 /** The fill of another item's zones in the Kế hoạch mode. */
 const DIMMED = 0.25
 /** `?che-do=ke-hoach`: the editor's Kế hoạch mode (GT-PLAN-3). */
@@ -396,6 +398,11 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         message.warning(SAVE_FIRST)
         return
       }
+      // Saved but not read back: the zones on the server are not the ones the mode would show.
+      if (stale) {
+        message.warning(RELOAD_FAILED)
+        return
+      }
       setShortcuts(false)
       setDrawingZone(false)
       setSelected([])
@@ -599,7 +606,15 @@ function PlanZoneEditor({ drawing, modeSwitch }: { drawing: GtDrawing; modeSwitc
     () => planOverlay({ planZones, zones, steps: data.steps, items: data.items, itemId, stepId: null }),
     [planZones, zones, data.steps, data.items, itemId],
   )
-  const opacities = Object.fromEntries(zones.filter((z) => z.itemId !== itemId).map((z) => [z.code, DIMMED]))
+  // No zones item to choose: every zone is another item's.
+  const opacities = Object.fromEntries(
+    zones.filter((z) => itemId === null || z.itemId !== itemId).map((z) => [z.code, DIMMED]),
+  )
+  // The colours the drawing's plan zones wear, every item's: a new one starts on a free one.
+  const planColors = useMemo(() => {
+    const items = new Set(planZones.map((pz) => pz.itemId))
+    return zoneColorMap(planZones, data.steps.filter((s) => items.has(s.itemId)).map((s) => s.color))
+  }, [planZones, data.steps])
   const zoneByCode = new Map(zones.map((z) => [z.code, z]))
   const codeOf = new Map(zones.map((z) => [z.id, z.code]))
   const selectedCodes = selection.flatMap((id) => {
@@ -608,6 +623,10 @@ function PlanZoneEditor({ drawing, modeSwitch }: { drawing: GtDrawing; modeSwitc
   })
 
   const tap = (code: string) => {
+    if (itemId === null) {
+      message.warning(NO_ZONES_ITEM)
+      return
+    }
     const zone = zoneByCode.get(code)
     if (!zone) return
     if (zone.itemId !== itemId) {
@@ -617,6 +636,10 @@ function PlanZoneEditor({ drawing, modeSwitch }: { drawing: GtDrawing; modeSwitc
     setSelection((prev) => (prev.includes(zone.id) ? prev.filter((id) => id !== zone.id) : [...prev, zone.id]))
   }
   const box = (rect: { x: number; y: number; w: number; h: number }) => {
+    if (itemId === null) {
+      message.warning(NO_ZONES_ITEM)
+      return
+    }
     const codes = new Set(cellsInBox(cells, rect))
     const mine = zones.filter((z) => codes.has(z.code) && z.itemId === itemId).map((z) => z.id)
     setSelection((prev) => [...prev, ...mine.filter((id) => !prev.includes(id))])
@@ -740,7 +763,7 @@ function PlanZoneEditor({ drawing, modeSwitch }: { drawing: GtDrawing; modeSwitc
           initial={dialog.initial}
           selectedZoneIds={selection}
           zones={zones}
-          usedColors={overlay.legend.filter((e) => e.id !== dialog.initial?.id).map((e) => e.color)}
+          usedColors={planZones.filter((pz) => pz.id !== dialog.initial?.id).map((pz) => planColors[pz.id])}
           onClose={() => setDialog(null)}
           onSaved={() => {
             setDialog(null)
@@ -760,6 +783,7 @@ function PlanZoneEditor({ drawing, modeSwitch }: { drawing: GtDrawing; modeSwitc
           states={data.states}
           zoneEvents={data.zoneEvents}
           pkg={data.pkg}
+          refresh={reloadPackage}
           onClose={() => setRaising(null)}
           onDone={() => void reloadPackage()}
         />

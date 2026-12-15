@@ -164,6 +164,7 @@ export function PlanTab() {
           states={data.states}
           zoneEvents={data.zoneEvents}
           pkg={pkg}
+          refresh={reloadPackage}
           onClose={() => setRaising(null)}
           onDone={() => void reloadPackage()}
         />

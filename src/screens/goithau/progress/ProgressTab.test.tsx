@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useEffect, useMemo, useState } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DAILY_RP, RP_DRAWINGS, RP_PLANS, RP_PLAN_ZONES } from '../../../domain/goithau/__fixtures__/dailyRp'
@@ -63,19 +64,29 @@ vi.mock('../../../canvas/DrawingCanvas', () => ({
 }))
 
 const reload = vi.fn()
+/** Reads the page's rows again (new arrays, as a real read); a test makes `reload` call it. */
+const rereadRows = { current: () => {} }
+
+function Package({ initial, urls }: { initial: GtPackageData; urls: Record<string, string> }) {
+  const [data, setData] = useState(initial)
+  useEffect(() => {
+    rereadRows.current = () => setData((d) => ({ ...d, states: [...d.states], zoneEvents: [...d.zoneEvents] }))
+  })
+  const value = useMemo(() => ({ data, urls, ...derivePackage(data), reload }), [data, urls])
+  return <GtPackageContext.Provider value={value}><ProgressTab /></GtPackageContext.Provider>
+}
 
 function renderTab(
   data: GtPackageData = DAILY_RP,
   path = '/goi-thau/pk-rp/tien-do',
   urls: Record<string, string> = { 'dr-1': 'https://img/dr-1' },
 ) {
-  const value = { data, urls, ...derivePackage(data), reload }
   return renderApp(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
           path="/goi-thau/:packageId/tien-do"
-          element={<GtPackageContext.Provider value={value}><ProgressTab /></GtPackageContext.Provider>}
+          element={<Package initial={data} urls={urls} />}
         />
       </Routes>
     </MemoryRouter>,
@@ -360,16 +371,19 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
     it('admin: a legend line raises the plan zone\'s zones below its step', async () => {
       withPlans()
       role.current = 'admin'
+      reload.mockImplementation(async () => rereadRows.current())
       renderTab()
       await userEvent.click(await screen.findByRole('button', { name: 'Hiện kế hoạch' }))
       await userEvent.click(legend().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' }))
       const dialog = within(await screen.findByRole('dialog'))
-      expect(dialog.getByText('2 zone · 200,00 m² lên Lớp 3')).toBeInTheDocument()
+      // Counted on the package read again as the dialog opened.
+      expect(await dialog.findByText('2 zone · 200,00 m² lên Lớp 3')).toBeInTheDocument()
+      expect(reload).toHaveBeenCalledTimes(1)
       await userEvent.click(dialog.getByRole('button', { name: 'Cập nhật' }))
       await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledWith({
         zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-14', note: '',
       }))
-      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(2))
     })
 
     it('on a 390 px phone the contractor shows the plan beside «Chọn nhiều», key under the drawing', async () => {

@@ -452,6 +452,7 @@ export function ProgressTab() {
           states={data.states}
           zoneEvents={data.zoneEvents}
           pkg={pkg}
+          refresh={reload}
           onClose={() => setRaising(null)}
           onDone={() => void reload()}
         />

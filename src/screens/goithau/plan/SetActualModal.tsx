@@ -1,4 +1,4 @@
-import { App, DatePicker } from 'antd'
+import { App, DatePicker, Spin } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
@@ -15,6 +15,7 @@ import { palette, space } from '../../../theme'
 
 /** gt_set_zone_steps takes at most 500 zones a call (§2.5). */
 const MAX_ZONES = 500
+const REFRESH_FAILED = 'Không tải lại được tiến độ mới nhất, chưa cập nhật zone nào'
 
 /**
  * «Cập nhật cả zone kế hoạch lên lớp này» (GT-PLAN-5, R3-PZ), admin only: one
@@ -23,9 +24,18 @@ const MAX_ZONES = 500
  * counted. The work date is the admin's (any day from the package start, not
  * before the zones' latest update). Nothing below the step: an info, no
  * dialog. The server's refusal is said inside the dialog, which stays open.
+ *
+ * The zones are counted from a FRESH read of the package, never from the
+ * page's: gt_set_zone_steps records a decrease as readily as a rise, so a
+ * zone someone raised past the step since the page loaded would be sent
+ * back down. The dialog asks `refresh` (the package's reload) once as it
+ * opens -- parents mount it per opening -- and offers nothing until rows
+ * read after that land. The reload says its own failure and keeps the old
+ * rows, so a read that left the rows as they were is a failure here too, and
+ * nothing is sent.
  */
 export function SetActualModal({
-  open, planZone, item, steps, zones, states, zoneEvents, pkg, onClose, onDone,
+  open, planZone, item, steps, zones, states, zoneEvents, pkg, refresh, onClose, onDone,
 }: {
   open: boolean
   planZone: GtPlanZone
@@ -36,6 +46,8 @@ export function SetActualModal({
   states: GtZoneState[]
   zoneEvents: GtZoneEvent[]
   pkg: GtPackage
+  /** The package's reload; the props carry its rows once it lands. */
+  refresh: () => Promise<void>
   onClose: () => void
   /** After the write landed: the page reads the package again. */
   onDone: () => void
@@ -49,10 +61,31 @@ export function SetActualModal({
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
 
+  // The rows on screen as the dialog opened, and whether the read asked for then has answered.
+  const [openedWith] = useState(states)
+  const [read, setRead] = useState<'pending' | 'done' | 'failed'>('pending')
+  const refreshRef = useRef(refresh)
+  useEffect(() => {
+    refreshRef.current = refresh
+  })
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    refreshRef.current().then(
+      () => live && setRead('done'),
+      () => live && setRead('failed'),
+    )
+    return () => {
+      live = false
+    }
+  }, [open])
+  // Fresh: rows read after the opening are on screen. Answered with the old rows: the read failed.
+  const phase = read === 'pending' ? 'loading' : read === 'done' && states !== openedWith ? 'ready' : 'failed'
+
   const itemSteps = useMemo(() => steps.filter((s) => s.itemId === item.id), [steps, item.id])
   const stepName = itemSteps.find((s) => s.id === planZone.stepId)?.name ?? ''
   const below = useMemo(() => zonesBelowStep(planZone, zones, states, itemSteps), [planZone, zones, states, itemSteps])
-  const none = below.zoneIds.length === 0
+  const none = phase === 'ready' && below.zoneIds.length === 0
   const tooMany = below.zoneIds.length > MAX_ZONES
 
   // Nothing to raise: said once, and the dialog never shows.
@@ -77,7 +110,7 @@ export function SetActualModal({
   const { min, max } = workDateWindow(dateWindow)
 
   const submit = async () => {
-    if (busyRef.current || tooMany || none) return
+    if (phase !== 'ready' || busyRef.current || tooMany || none) return
     const error = workDateError({ ...dateWindow, latestLabel, day })
     if (error !== null) {
       setDateError(error)
@@ -110,6 +143,7 @@ export function SetActualModal({
       description={(
         <span style={{ display: 'flex', flexDirection: 'column', gap: space.sm }}>
           <span>{`«${planZone.name}» · ${stepName}`}</span>
+          {phase === 'loading' && <Spin data-testid="set-actual-loading" />}
           <DatePicker
             aria-label="Ngày thi công"
             placeholder="Ngày thi công"
@@ -133,11 +167,12 @@ export function SetActualModal({
           )}
         </span>
       )}
-      consequences={consequences}
+      consequences={phase === 'ready' && !none ? consequences : undefined}
       okText="Cập nhật"
+      // Inert until the fresh rows are in (submit checks the phase); the spinner says why.
       confirmLoading={busy}
       // More than one call's worth is refused before any call, said where the server's refusal would be.
-      error={tooMany ? GT_MSG.zonesTooMany : saveError}
+      error={phase === 'failed' ? REFRESH_FAILED : tooMany ? GT_MSG.zonesTooMany : saveError}
       onOk={() => void submit()}
       onCancel={() => !busyRef.current && onClose()}
     />

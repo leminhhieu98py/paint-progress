@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DAILY_RP, RP_PLANS, RP_PLAN_ZONES, RP_ZONES } from '../../../domain/goithau/__fixtures__/dailyRp'
@@ -98,18 +98,29 @@ function Search() {
   return <div data-testid="search">{useLocation().search}</div>
 }
 
+/** Reads the page's rows again (new arrays, as a real read); a test makes `reload` call it. */
+const rereadRows = { current: () => {} }
+
+function Package({ initial, urls }: { initial: GtPackageData; urls: Record<string, string> }) {
+  const [data, setData] = useState(initial)
+  useEffect(() => {
+    rereadRows.current = () => setData((d) => ({ ...d, states: [...d.states], zones: [...d.zones] }))
+  })
+  const value = useMemo(() => ({ data, urls, ...derivePackage(data), reload }), [data, urls])
+  return <GtPackageContext.Provider value={value}><GtZoneEditor /><Search /></GtPackageContext.Provider>
+}
+
 function renderEditor(
   data: GtPackageData = DAILY_RP,
   urls: Record<string, string> = { 'dr-1': 'https://img/dr-1' },
   path = '/goi-thau/pk-rp/cau-hinh/ban-ve/dr-1',
 ) {
-  const value = { data, urls, ...derivePackage(data), reload }
   return renderApp(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
           path="/goi-thau/:packageId/cau-hinh/ban-ve/:drawingId"
-          element={<GtPackageContext.Provider value={value}><GtZoneEditor /><Search /></GtPackageContext.Provider>}
+          element={<Package initial={data} urls={urls} />}
         />
       </Routes>
     </MemoryRouter>,
@@ -666,7 +677,8 @@ describe('GtZoneEditor «Kế hoạch» mode (GT-PLAN-3, CR3-21)', () => {
     expect(screen.getByRole('heading', { name: 'Phân zone' })).toBeInTheDocument()
     expect(screen.getByTestId('search')).toHaveTextContent(/^$/)
 
-    // Saved, it may go.
+    // Saved and read back, it may go.
+    reload.mockImplementation(async () => rereadRows.current())
     await save()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu zone' })).toBeEnabled())
     await switchTo('Kế hoạch')
@@ -723,6 +735,7 @@ describe('GtZoneEditor «Kế hoạch» mode (GT-PLAN-3, CR3-21)', () => {
   })
 
   it('edits, raises and deletes a plan zone from the panel', async () => {
+    reload.mockImplementation(async () => rereadRows.current())
     renderEditor(DAILY_RP, undefined, PLAN_PATH)
     await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' })
     await userEvent.click(panel().getByRole('button', { name: 'Sửa zone kế hoạch' }))
@@ -733,11 +746,14 @@ describe('GtZoneEditor «Kế hoạch» mode (GT-PLAN-3, CR3-21)', () => {
 
     await userEvent.click(panel().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' }))
     const raise = within(await screen.findByRole('dialog'))
+    // Counted on the package read again as the dialog opened.
+    await raise.findByRole('list', { name: 'Hệ quả' })
+    expect(reload).toHaveBeenCalledTimes(1)
     await userEvent.click(raise.getByRole('button', { name: 'Cập nhật' }))
     await waitFor(() => expect(setZoneSteps).toHaveBeenCalledWith(expect.objectContaining({
       zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', note: '',
     })))
-    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     const reads = plansApi.loadPlanSlice.mock.calls.length
@@ -746,5 +762,83 @@ describe('GtZoneEditor «Kế hoạch» mode (GT-PLAN-3, CR3-21)', () => {
     await userEvent.click(del.getByRole('button', { name: 'Xoá zone kế hoạch' }))
     await waitFor(() => expect(plansApi.deletePlanZone).toHaveBeenCalledWith('pz-a'))
     await waitFor(() => expect(plansApi.loadPlanSlice).toHaveBeenCalledTimes(reads + 1))
+  })
+
+  it('refuses Kế hoạch while the last save has not been read back', async () => {
+    // reload answers without new rows: the provider kept the old ones (and said so).
+    renderEditor()
+    await arm()
+    await pick('U1')
+    press('Delete')
+    await save()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu zone' })).toBeEnabled())
+    await switchTo('Kế hoạch')
+    expect(await screen.findByText('Không tải lại được bản vẽ, hãy tải lại trang trước khi lưu tiếp')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Phân zone' })).toBeInTheDocument()
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/)
+  })
+
+  it('a Shift-drag adds only the chosen item\'s zones', async () => {
+    renderEditor(DAILY_RP, undefined, PLAN_PATH)
+    await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' })
+    await chooseOption('Hạng mục', '1.1.2 Truss Row')
+    // The top row holds Structure's zones only: nothing of Truss Row's.
+    await userEvent.click(screen.getByRole('button', { name: 'quét hàng trên' }))
+    expect(screen.getByTestId('selection')).toHaveTextContent(/^$/)
+    await chooseOption('Hạng mục', '1.1.1 Structure')
+    await userEvent.click(screen.getByRole('button', { name: 'quét hàng trên' }))
+    expect(screen.getByTestId('selection')).toHaveTextContent('S1,S2,S3,S4')
+  })
+
+  it('answers no mesh key in Kế hoạch, even when they were on before', async () => {
+    renderEditor()
+    await arm()
+    await switchTo('Kế hoạch')
+    await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' })
+    await pick('S3')
+    for (const [key, opts] of [['Delete', {}], ['i', {}], ['m', {}], ['Escape', {}], ['a', { ctrlKey: true }], ['s', { ctrlKey: true }]] as const) {
+      press(key, opts)
+    }
+    expect(screen.getByTestId('selection')).toHaveTextContent('S3')
+    expect(canvas.props!.onCellDraw).toBeUndefined()
+    expect(saveZones).not.toHaveBeenCalled()
+    await switchTo('Phân zone')
+    expect(await screen.findByRole('button', { name: 'Hiệu chỉnh zone' })).toBeInTheDocument()
+    expect(codes()).toEqual(['S1', 'S2', 'S3', 'S4', 'T1', 'T2', 'F1', 'U1'])
+  })
+
+  it('with no zones item on the drawing: everything dimmed, taps and sweeps select nothing', async () => {
+    const NONE: GtPackageData = {
+      ...DAILY_RP,
+      zones: DAILY_RP.zones.map((z) => (z.itemId === 'it-struct' || z.itemId === 'it-truss' ? { ...z, itemId: null } : z)),
+    }
+    renderEditor(NONE, undefined, PLAN_PATH)
+    // The card's title, and the panel's with no item to name.
+    expect(await screen.findAllByRole('heading', { name: 'Zone kế hoạch' })).toHaveLength(2)
+    expect(canvas.props!.cellOpacities).toEqual(
+      Object.fromEntries(['S1', 'S2', 'S3', 'S4', 'T1', 'T2', 'F1', 'U1'].map((c) => [c, 0.25])),
+    )
+    await pick('S3')
+    expect(await screen.findByText('Bản vẽ chưa có hạng mục theo zone')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'quét hàng trên' }))
+    expect(screen.getByTestId('selection')).toHaveTextContent(/^$/)
+    expect(screen.queryByText(/zone đang chọn/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Gộp thành zone kế hoạch' })).toBeDisabled()
+  })
+
+  it('a new plan zone starts on a colour no plan zone of the drawing wears, whatever its item', async () => {
+    plansApi.loadPlanSlice.mockResolvedValue({
+      plans: RP_PLANS,
+      planZones: [...RP_PLAN_ZONES, {
+        ...RP_PLAN_ZONES[0], id: 'pz-t', itemId: 'it-truss', stepId: 'st-t2', name: 'Khu T', color: '#13c2c2', zoneIds: ['z-t1'],
+      }],
+    })
+    renderEditor(DAILY_RP, undefined, PLAN_PATH)
+    await screen.findByRole('heading', { name: 'Zone kế hoạch · 1.1.1 Structure' })
+    await pick('S4')
+    await userEvent.click(screen.getByRole('button', { name: 'Gộp thành zone kế hoạch' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    // Khu A (Structure) wears magenta, Khu T (Truss Row) cyan: orange is the first free one.
+    expect(dialog.getByRole('radio', { name: 'Màu #fa8c16' })).toHaveAttribute('aria-checked', 'true')
   })
 })

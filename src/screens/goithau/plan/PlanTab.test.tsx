@@ -1,11 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useMemo, useState } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { DAILY_RP, RP_PLANS, RP_PLAN_ZONES } from '../../../domain/goithau/__fixtures__/dailyRp'
 import { planTableRows } from '../../../domain/goithau/plan'
-import type { GtPlanSlice } from '../../../domain/goithau/types'
+import type { GtPackageData, GtPlanSlice } from '../../../domain/goithau/types'
 import { keyFactTexts } from '../../../test/copy'
 import { renderApp } from '../../../test/renderApp'
 import { setViewport } from '../../../test/viewport'
@@ -57,15 +58,21 @@ function Where() {
   return <div data-testid="where">{`${pathname}${search}`}</div>
 }
 
+/** The package page around the tab: `reload` reads its rows again (new arrays, as a real read). */
+function Package({ initial }: { initial: GtPackageData }) {
+  const [data, setData] = useState(initial)
+  reload.mockImplementation(async () => setData((d) => ({ ...d, states: [...d.states], zoneEvents: [...d.zoneEvents] })))
+  const value = useMemo(() => ({ data, urls: {}, ...derivePackage(data), reload }), [data])
+  return <GtPackageContext.Provider value={value}><PlanTab /></GtPackageContext.Provider>
+}
+
 function renderTab(pkg = DAILY_RP.pkg) {
-  const data = { ...DAILY_RP, pkg }
-  const value = { data, urls: {}, ...derivePackage(data), reload }
   return renderApp(
     <MemoryRouter initialEntries={['/goi-thau/pk-rp/ke-hoach']}>
       <Routes>
         <Route
           path="/goi-thau/:packageId/ke-hoach"
-          element={<GtPackageContext.Provider value={value}><PlanTab /></GtPackageContext.Provider>}
+          element={<Package initial={{ ...DAILY_RP, pkg }} />}
         />
         <Route path="*" element={<Where />} />
       </Routes>
@@ -145,13 +152,14 @@ describe('PlanTab (GT-PLAN-1..5)', () => {
   it('admin: saves a step\'s plan, warns when it ends after the package, reads the plans again', async () => {
     renderTab()
     await screen.findByTestId('stage-plan-table')
+    const reads = api.loadPlanSlice.mock.calls.length
     await table.props!.onSave(rowOf('st-t1'), { startDate: '2026-12-11', endDate: '2027-02-05', plannedAreaM2: null })
     expect(api.savePlan).toHaveBeenCalledWith({
       stepId: 'st-t1', startDate: '2026-12-11', endDate: '2027-02-05', plannedAreaM2: null,
     })
     expect(await screen.findByText('Đã lưu kế hoạch')).toBeInTheDocument()
     expect(await screen.findByText('Kế hoạch kết thúc sau ngày kết thúc gói (31/01/2027)')).toBeInTheDocument()
-    await waitFor(() => expect(api.loadPlanSlice).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.loadPlanSlice).toHaveBeenCalledTimes(reads + 1))
   })
 
   it('admin: no warning inside the package; a refusal is said as the server words it', async () => {
@@ -266,10 +274,11 @@ describe('PlanTab (GT-PLAN-1..5)', () => {
     expect(list.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'Tiến độ đã ghi của các zone không đổi', 'Không hoàn tác được',
     ])
+    const reads = api.loadPlanSlice.mock.calls.length
     await userEvent.click(dialog.getByRole('button', { name: 'Xoá zone kế hoạch' }))
     await waitFor(() => expect(api.deletePlanZone).toHaveBeenCalledWith('pz-a'))
     expect(await screen.findByText('Đã xoá zone kế hoạch')).toBeInTheDocument()
-    await waitFor(() => expect(api.loadPlanSlice).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.loadPlanSlice).toHaveBeenCalledTimes(reads + 1))
   })
 
   it('admin: «Cập nhật cả zone kế hoạch lên lớp này» sends the zones below the step, then reads the package', async () => {
@@ -277,10 +286,14 @@ describe('PlanTab (GT-PLAN-1..5)', () => {
     await waitFor(() => expect(rowsOf(cardOf('Zone kế hoạch'))).toHaveLength(1))
     await userEvent.click(screen.getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' }))
     const dialog = within(await screen.findByRole('dialog'))
+    // The package is read again as the dialog opens; the count comes from that read.
+    await dialog.findByRole('list', { name: 'Hệ quả' })
+    expect(reload).toHaveBeenCalledTimes(1)
     await userEvent.click(dialog.getByRole('button', { name: 'Cập nhật' }))
     await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledWith({
       zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-14', note: '',
     }))
-    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    // And again after the write.
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(2))
   })
 })
