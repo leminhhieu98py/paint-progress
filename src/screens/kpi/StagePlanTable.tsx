@@ -34,6 +34,38 @@ const RULES: Rule[] = [
   { id: 'RV5-23-zero', text: 'Gõ 0 nghĩa là không có diện tích kế hoạch, khác với để trống.' },
 ]
 
+/**
+ * The words of the table, so a module whose scope is not a deck can reuse it
+ * (R3-SEAMS: Gói thầu's Kế hoạch tab). The default is the KPI screen's copy.
+ */
+export interface StagePlanTableCopy {
+  title: string
+  /** The first column: what a row's scope is ("Sàn"). */
+  scopeLabel: string
+  /** The second column, dropped by `hideGroup` ("Công việc"). */
+  groupLabel: string
+  stageLabel: string
+  /** The count beside the title ("3 công đoạn"). */
+  countLabel: string
+  emptyTitle: string
+  emptyDescription: string
+  rules: Rule[]
+}
+
+// Exported beside the table so a wrapping caller can build on these words;
+// the cost is a full reload of this file on a dev hot update, nothing at runtime.
+// eslint-disable-next-line react/only-export-components
+export const DEFAULT_STAGE_PLAN_COPY: StagePlanTableCopy = {
+  title: 'Kế hoạch KPI theo công đoạn',
+  scopeLabel: 'Sàn',
+  groupLabel: 'Công việc',
+  stageLabel: 'Công đoạn',
+  countLabel: 'công đoạn',
+  emptyTitle: 'Dự án chưa có công đoạn nào',
+  emptyDescription: 'Thêm công việc và công đoạn cho sàn trước, rồi quay lại đây.',
+  rules: RULES,
+}
+
 /** One coat of the project, with the window the admin has typed for it so far. */
 export interface StagePlanRow {
   /** `deck_stages.id` — the key `stage_plans` is keyed on. */
@@ -89,6 +121,8 @@ export function StagePlanTable({
   onClearArea,
   saving = false,
   scopeKey = null,
+  copy: copyOver,
+  hideGroup = false,
 }: {
   rows: StagePlanRow[]
   /**
@@ -106,7 +140,12 @@ export function StagePlanTable({
    * UI-05).
    */
   scopeKey?: PaginationResetKey
+  /** Merged over `DEFAULT_STAGE_PLAN_COPY`. */
+  copy?: Partial<StagePlanTableCopy>
+  /** Omits the `groupLabel` column. */
+  hideGroup?: boolean
 }) {
+  const copy: StagePlanTableCopy = { ...DEFAULT_STAGE_PLAN_COPY, ...copyOver }
   /**
    * The column is Diện tích (AD18), with the unit when every row's work
    * shares one (RV6-35); with mixed units each row's Tự động tính tooltip
@@ -165,7 +204,7 @@ export function StagePlanTable({
 
   const columns = [
     {
-      title: 'Sàn',
+      title: copy.scopeLabel,
       key: 'deck',
       width: 150,
       render: (_v: unknown, row: StagePlanRow) => (
@@ -173,16 +212,16 @@ export function StagePlanTable({
         <span style={{ ...type.body, color: palette.text }}>{row.deckName}</span>
       ),
     },
-    {
-      title: 'Công việc',
+    ...(hideGroup ? [] : [{
+      title: copy.groupLabel,
       key: 'work',
       width: 130,
       render: (_v: unknown, row: StagePlanRow) => (
         <span style={{ ...type.body, color: palette.text }}>{row.workName}</span>
       ),
-    },
+    }]),
     {
-      title: 'Công đoạn',
+      title: copy.stageLabel,
       key: 'stage',
       // A floor, not a cap: `Blast + Coat 1` wraps once at most (QA F9).
       width: 140,
@@ -367,13 +406,13 @@ export function StagePlanTable({
 
   return (
     <SectionCard
-      title="Kế hoạch KPI theo công đoạn"
+      title={copy.title}
       facts={[
-        { value: rows.length, label: 'công đoạn' },
+        { value: rows.length, label: copy.countLabel },
         { value: rows.filter((r) => r.plan !== null).length, label: 'đã có kế hoạch' },
       ]}
       bodyPadding={0}
-      footer={<RulesDisclosure rules={RULES} />}
+      footer={<RulesDisclosure rules={copy.rules} />}
     >
       <Table<StagePlanRow>
         rowKey="stageId"
@@ -389,10 +428,7 @@ export function StagePlanTable({
         onRow={(row) => ({ 'data-testid': `plan-row-${row.stageId}` } as React.HTMLAttributes<HTMLElement>)}
         locale={{
           emptyText: (
-            <EmptyState
-              title="Dự án chưa có công đoạn nào"
-              description="Thêm công việc và công đoạn cho sàn trước, rồi quay lại đây."
-            />
+            <EmptyState title={copy.emptyTitle} description={copy.emptyDescription} />
           ),
         }}
         columns={columns}

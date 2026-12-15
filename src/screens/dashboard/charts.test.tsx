@@ -405,3 +405,45 @@ describe('legends on a phone (MOB-03)', () => {
     expect(captured.yAxes.share.hide).toBeFalsy()
   })
 })
+
+describe('KpiComboChart: barFormat seam (R3-SEAMS)', () => {
+  const hours = (v: number) => `${v} giờ`
+
+  it('reads the two bar series in the format given, and the shares still as percentages', () => {
+    render(<KpiComboChart data={DATA} barFormat={hours} />)
+    expect(format(100, 'Kế hoạch (m²/ngày)')).toBe('100 giờ')
+    expect(format(80, 'Thực hiện (m²/ngày)')).toBe('80 giờ')
+    expect(format(0.5, 'Luỹ kế thực hiện')).toBe(formatPercent(0.5))
+  })
+
+  it('keeps both axes in their own format whatever the tooltip uses', () => {
+    render(<KpiComboChart data={DATA} />)
+    const before = { m2: captured.yAxes.m2.tickFormatter, share: captured.yAxes.share.tickFormatter }
+    render(<KpiComboChart data={DATA} barFormat={hours} />)
+    expect(captured.yAxes.m2.tickFormatter).toBe(before.m2)
+    expect(captured.yAxes.share.tickFormatter).toBe(before.share)
+  })
+})
+
+describe('HoursBarChart: showWaste seam (R3-SEAMS)', () => {
+  const DAY = [{ day: '2026-09-01', hours: 8, wasteHours: null }]
+
+  it('draws one bar series, Thực hiện, when the waste is not shown', () => {
+    render(<HoursBarChart data={DAY} showWaste={false} />)
+    expect(screen.getByTestId('kpi-bar-hours')).toHaveAttribute('data-name', 'Thực hiện')
+    expect(screen.queryByTestId('kpi-bar-wasteHours')).toBeNull()
+  })
+
+  it('keeps no phone legend line for the series it does not draw (MOB-03)', () => {
+    const restore = setViewport(390)
+    render(<HoursBarChart data={DAY} showWaste={false} />)
+    expect(screen.getByTestId('hours-chart')).toHaveStyle({ height: '260px' })
+    restore()
+  })
+
+  it('draws both series by default', () => {
+    render(<HoursBarChart data={DAY} />)
+    expect(screen.getByTestId('kpi-bar-hours')).toBeInTheDocument()
+    expect(screen.getByTestId('kpi-bar-wasteHours')).toBeInTheDocument()
+  })
+})

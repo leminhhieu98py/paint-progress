@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { palette } from '../../theme'
-import { StagePlanTable, type StagePlanRow } from './StagePlanTable'
+import { DEFAULT_STAGE_PLAN_COPY, StagePlanTable, type StagePlanRow } from './StagePlanTable'
 import { expectLeft } from '../../test/alignment'
 import { weightOf } from '../../test/typography'
 import { expectOneHeight } from '../../test/controls'
@@ -583,5 +583,76 @@ describe('StagePlanTable — Tự động tính sits beside Lưu (AD18)', () => 
       const cell = saveOf(id).closest('td') as HTMLElement
       expect(within(cell).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Tự động tính', 'Lưu'])
     }
+  })
+})
+
+describe('StagePlanTable — copy and hideGroup seams (R3-SEAMS)', () => {
+  const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent)
+
+  it('renders today\'s titles and copy when neither prop is given', async () => {
+    renderTable()
+    expect(headers()).toEqual(['Sàn', 'Công việc', 'Công đoạn', 'Dự kiến triển khai', 'Số ngày', 'Diện tích (m²)', 'Thao tác'])
+    expect(screen.getByText('Kế hoạch KPI theo công đoạn')).toBeInTheDocument()
+    expect(keyFactTexts()).toEqual(['3 công đoạn', '2 đã có kế hoạch'])
+    await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
+    expect(ruleTexts()).toEqual(DEFAULT_STAGE_PLAN_COPY.rules.map((r) => r.text))
+  })
+
+  it('holds today\'s copy as the default', () => {
+    expect(DEFAULT_STAGE_PLAN_COPY).toEqual({
+      title: 'Kế hoạch KPI theo công đoạn',
+      scopeLabel: 'Sàn',
+      groupLabel: 'Công việc',
+      stageLabel: 'Công đoạn',
+      countLabel: 'công đoạn',
+      emptyTitle: 'Dự án chưa có công đoạn nào',
+      emptyDescription: 'Thêm công việc và công đoạn cho sàn trước, rồi quay lại đây.',
+      rules: [
+        { id: 'RV5-22', text: 'Kế hoạch chia đều cho mọi ngày từ ngày bắt đầu đến ngày kết thúc, kể cả chủ nhật và ngày lễ.' },
+        { id: 'RV5-23', text: 'Để trống diện tích kế hoạch thì hệ thống tự tính phần còn lại của công đoạn từ ngày bắt đầu.' },
+        { id: 'RV5-23-override', text: 'Số anh gõ ghi đè diện tích tự tính cho tới khi bấm Tự động tính cạnh Lưu.' },
+        { id: 'RV5-23-zero', text: 'Gõ 0 nghĩa là không có diện tích kế hoạch, khác với để trống.' },
+      ],
+    })
+  })
+
+  const COPY = {
+    title: 'Kế hoạch theo bước',
+    scopeLabel: 'Hạng mục',
+    groupLabel: 'Nhóm',
+    stageLabel: 'Bước',
+    countLabel: 'bước',
+    emptyTitle: 'Gói thầu chưa có bước nào',
+    emptyDescription: 'Thêm bước cho hạng mục trước.',
+    rules: [{ id: 'X-1', text: 'Kế hoạch chia đều cho mọi ngày.' }],
+  }
+
+  it('replaces every label with the copy given', async () => {
+    renderTable({ copy: COPY })
+    expect(headers()).toEqual(['Hạng mục', 'Nhóm', 'Bước', 'Dự kiến triển khai', 'Số ngày', 'Diện tích (m²)', 'Thao tác'])
+    expect(screen.getByText('Kế hoạch theo bước')).toBeInTheDocument()
+    expect(screen.queryByText('Kế hoạch KPI theo công đoạn')).toBeNull()
+    expect(keyFactTexts()).toEqual(['3 bước', '2 đã có kế hoạch'])
+    await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
+    expect(ruleTexts()).toEqual(['Kế hoạch chia đều cho mọi ngày.'])
+  })
+
+  it('names the empty state in the copy given', () => {
+    renderTable({ rows: [], copy: COPY })
+    expect(screen.getByText('Gói thầu chưa có bước nào')).toBeInTheDocument()
+    expect(screen.getByText('Thêm bước cho hạng mục trước.')).toBeInTheDocument()
+  })
+
+  it('merges a partial copy over the default', () => {
+    renderTable({ copy: { stageLabel: 'Bước' } })
+    expect(headers()).toEqual(['Sàn', 'Công việc', 'Bước', 'Dự kiến triển khai', 'Số ngày', 'Diện tích (m²)', 'Thao tác'])
+    expect(screen.getByText('Kế hoạch KPI theo công đoạn')).toBeInTheDocument()
+  })
+
+  it('drops the group column with hideGroup, and keeps every other column', () => {
+    renderTable({ hideGroup: true })
+    expect(headers()).toEqual(['Sàn', 'Công đoạn', 'Dự kiến triển khai', 'Số ngày', 'Diện tích (m²)', 'Thao tác'])
+    expect(row('s1').queryByText('Sơn')).toBeNull()
+    expect(row('s1').getByText('Công đoạn 1')).toBeInTheDocument()
   })
 })
