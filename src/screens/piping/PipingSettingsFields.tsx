@@ -1,5 +1,6 @@
 import { DatePicker, Form, InputNumber } from 'antd'
 import { viIntegerInputProps } from '../../components/viNumberInput'
+import { useFieldPhone } from '../gs/fieldSections'
 
 const isWhole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
 
@@ -10,6 +11,7 @@ const isWhole = (v: unknown): v is number => typeof v === 'number' && Number.isI
  * say what is wrong instead.
  */
 export function PipingSettingsFields() {
+  const phone = useFieldPhone()
   return (
     <>
       <Form.Item
@@ -17,7 +19,7 @@ export function PipingSettingsFields() {
         label="Ngày bắt đầu tuần"
         rules={[{ required: true, message: 'Chọn ngày bắt đầu tuần' }]}
       >
-        <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+        <DatePicker inputReadOnly={phone} format="DD/MM/YYYY" style={{ width: '100%' }} />
       </Form.Item>
       <Form.Item
         name="totalTestPacks"

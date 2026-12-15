@@ -288,6 +288,10 @@ describe('PipingScreen admin: Ngưng projects (R-INACTIVE)', () => {
 })
 
 describe('PipingScreen admin: enabling (spec §2)', () => {
+  // A desktop: these type their days, and a phone's date fields take no typing (jsdom reads as a phone).
+  let restoreDesktop = () => {}
+  beforeEach(() => { restoreDesktop = setViewport(1280) })
+  afterEach(() => restoreDesktop())
   beforeEach(() => {
     api.getPipingSettings.mockResolvedValue(null)
   })

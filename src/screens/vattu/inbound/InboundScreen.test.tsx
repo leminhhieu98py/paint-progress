@@ -67,6 +67,16 @@ function renderScreen() {
 
 const pick = async (name: RegExp) => userEvent.click(await screen.findByRole('button', { name }))
 const dialog = () => screen.getByRole('dialog')
+/** A day picked the way a phone does (its date fields take no typing): tap the field, page to the month, tap the day. */
+async function tapDay(field: HTMLElement, day: string) {
+  await userEvent.click(field)
+  const open = () => [...document.querySelectorAll<HTMLElement>('.ant-picker-dropdown:not(.ant-picker-dropdown-hidden)')].at(-1)!
+  for (let i = 0; i < 36 && !open().querySelector(`td[title="${day}"]`); i++) {
+    const shown = open().querySelector('td.ant-picker-cell-in-view')?.getAttribute('title') ?? ''
+    await userEvent.click(open().querySelector<HTMLElement>(day < shown ? '.ant-picker-header-prev-btn' : '.ant-picker-header-next-btn')!)
+  }
+  await userEvent.click(open().querySelector<HTMLElement>(`td[title="${day}"]`)!)
+}
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -126,7 +136,9 @@ describe.each([['phone', 390], ['desktop', 1280]] as const)('InboundScreen on a 
     expect(within(dialog()).getByRole('combobox', { name: 'Kho' }).closest('.ant-select')).toHaveTextContent('Kho A')
     await chooseOption('Vị trí', 'Kệ 1', dialog())
     await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Batch No 1' }), 'L-02')
-    await userEvent.type(within(dialog()).getByRole('textbox', { name: 'HSD 1' }), '01/05/2027{Enter}')
+    const hsd = within(dialog()).getByRole('textbox', { name: 'HSD 1' })
+    if (width < 768) await tapDay(hsd, '2027-05-01')
+    else await userEvent.type(hsd, '01/05/2027{Enter}')
     await userEvent.type(within(dialog()).getByRole('spinbutton', { name: 'Số lượng lô 1' }), '6')
     await userEvent.click(within(dialog()).getByRole('button', { name: 'Thêm lô' }))
     await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Batch No 2' }), 'l-01')

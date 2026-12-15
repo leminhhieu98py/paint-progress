@@ -6,6 +6,7 @@ import { useTypeScale } from '../../../components/typeScale'
 import { formatDay } from '../../../domain/vattu/format'
 import type { Batch, DayKey, Location, Material, Warehouse } from '../../../domain/vattu/types'
 import { palette, space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { VtQtyInput } from '../components/VtQtyInput'
 import { WarehouseLocationSelect } from '../components/WarehouseLocationSelect'
 import {
@@ -34,10 +35,12 @@ export function StockInFields({ value, onChange, material, warehouses, locations
   /** CCDC/MMTB: the most units (and Mã quản lý inputs) this entry takes. */
   maxUnits: number
 }) {
+  const phone = useFieldPhone()
   return (
     <Form layout="vertical" component="div" style={{ minWidth: 0 }}>
       <Form.Item label={dayLabel}>
         <DatePicker
+          inputReadOnly={phone}
           aria-label={dayLabel}
           format="DD/MM/YYYY"
           allowClear={false}
@@ -82,6 +85,7 @@ function BatchParts({ value, onChange, material, batches }: {
   material: Material
   batches: readonly Batch[]
 }) {
+  const phone = useFieldPhone()
   const type = useTypeScale()
   const setPart = (key: string, patch: Partial<PartDraft>) =>
     onChange({ ...value, parts: value.parts.map((p) => (p.key === key ? { ...p, ...patch } : p)) })
@@ -119,6 +123,7 @@ function BatchParts({ value, onChange, material, batches }: {
               <Form.Item label="NSX" style={{ flex: '1 1 140px', minWidth: 0 }}>
                 {stored === undefined ? (
                   <DatePicker
+                    inputReadOnly={phone}
                     aria-label={`NSX ${n}`}
                     format="DD/MM/YYYY"
                     style={{ width: '100%' }}
@@ -130,6 +135,7 @@ function BatchParts({ value, onChange, material, batches }: {
               <Form.Item label="HSD" style={{ flex: '1 1 140px', minWidth: 0 }}>
                 {stored === undefined ? (
                   <DatePicker
+                    inputReadOnly={phone}
                     aria-label={`HSD ${n}`}
                     format="DD/MM/YYYY"
                     style={{ width: '100%' }}

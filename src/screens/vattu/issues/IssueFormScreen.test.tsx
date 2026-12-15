@@ -153,6 +153,14 @@ describe.each([['phone', 390], ['desktop', 1280]] as const)('IssueFormScreen on 
     expect(await screen.findByText('Đã lưu phiếu cấp phát: 1 dòng')).toBeInTheDocument()
   })
 
+  it('takes the dates without the keyboard on a phone, typed on a desktop', async () => {
+    renderForm()
+    await screen.findByRole('group', { name: 'Dòng 1' })
+    const day = screen.getByRole('textbox', { name: 'Ngày cấp phát' })
+    if (width < 768) expect(day).toHaveAttribute('readonly')
+    else expect(day).not.toHaveAttribute('readonly')
+  })
+
   it('keeps the primary action in reach and every control at one height', async () => {
     renderForm()
     await screen.findByRole('group', { name: 'Dòng 1' })

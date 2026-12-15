@@ -272,6 +272,7 @@ export function TransferScreen() {
                 )}
                 <Form.Item label="Ngày chuyển" style={{ marginBottom: 0 }}>
                   <DatePicker
+                    inputReadOnly={phone}
                     aria-label="Ngày chuyển"
                     format="DD/MM/YYYY"
                     allowClear={false}

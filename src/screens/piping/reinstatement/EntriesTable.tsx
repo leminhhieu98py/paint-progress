@@ -199,6 +199,7 @@ function EditEntryModal({ entry, entries, totalTestPacks, todayKey, onClose, onS
   onClose: () => void
   onSaved: () => void
 }) {
+  const phone = useFieldPhone()
   const { message } = App.useApp()
   const [form] = Form.useForm<EditValues>()
   const [saving, setSaving] = useState(false)
@@ -247,6 +248,7 @@ function EditEntryModal({ entry, entries, totalTestPacks, todayKey, onClose, onS
       >
         <Form.Item name="day" label="Ngày" rules={[{ required: true, message: 'Chọn ngày' }]}>
           <DatePicker
+            inputReadOnly={phone}
             format="DD/MM/YYYY"
             disabledDate={(d) => d.format('YYYY-MM-DD') > todayKey}
             style={{ width: '100%' }}

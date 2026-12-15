@@ -266,6 +266,10 @@ describe('ManpowerPanel: summary and chart (spec §3, §5)', () => {
 })
 
 describe('ManpowerPanel: entry (spec §5, R-7, R-8)', () => {
+  // A desktop: these type their days, and a phone's date fields take no typing (jsdom reads as a phone).
+  let restoreDesktop = () => {}
+  beforeEach(() => { restoreDesktop = setViewport(1280) })
+  afterEach(() => restoreDesktop())
   it('offers a foreman today with one empty input per visible group, a hidden group left out', async () => {
     renderPanel(asGs)
     await loaded()
@@ -483,6 +487,19 @@ describe('ManpowerPanel: layout', () => {
     const pinned = antTable().querySelectorAll('thead th.ant-table-cell-fix-left')
     expect(pinned).toHaveLength(1)
     expect(pinned[0]).toHaveTextContent(/^Ngày$/)
+  })
+
+  it('takes the day without the keyboard on a phone, typed from 768 px', async () => {
+    restoreViewport = setViewport(390)
+    const { unmount } = renderPanel(asGs)
+    await loaded()
+    expect(dateInput()).toHaveAttribute('readonly')
+    unmount()
+    restoreViewport()
+    restoreViewport = setViewport(1280)
+    renderPanel(asGs)
+    await loaded()
+    expect(dateInput()).not.toHaveAttribute('readonly')
   })
 
   it('pins nothing from 768 px', async () => {

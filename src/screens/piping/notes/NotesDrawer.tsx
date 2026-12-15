@@ -10,6 +10,7 @@ import { formatDayMonthYear } from '../../../domain/piping/week'
 import { formatDateTimeVN } from '../../../lib/format'
 import { addNote, deleteNote, updateNote, type NoteAnchor, type PipingNoteEntry } from '../../../lib/pipingApi'
 import { palette, space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { formatQty } from '../pipingFormat'
 
 /**
@@ -43,6 +44,7 @@ export function NotesDrawer({ projectId, title, anchor, notes, error, onRetry, o
   /** Day mode: a date picker and the noted days above the thread. */
   days?: NoteDayPicker
 }) {
+  const phone = useFieldPhone()
   const type = useTypeScale()
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
@@ -107,6 +109,7 @@ export function NotesDrawer({ projectId, title, anchor, notes, error, onRetry, o
         {days !== undefined && (
           <>
             <DatePicker
+              inputReadOnly={phone}
               aria-label="Ngày ghi chú"
               format="DD/MM/YYYY"
               allowClear={false}

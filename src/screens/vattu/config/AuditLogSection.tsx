@@ -98,6 +98,7 @@ export function AuditLogSection({ people, names }: {
           aria-label="Khoảng ngày"
           format="DD/MM/YYYY"
           placeholder={['Từ ngày', 'Đến ngày']}
+          style={{ width: phone ? '100%' : undefined }}
           value={range === null ? null : [dayjs(range.from), dayjs(range.to)]}
           onChange={(v) => setRange(v && v[0] && v[1] ? { from: v[0].format('YYYY-MM-DD'), to: v[1].format('YYYY-MM-DD') } : null)}
         />

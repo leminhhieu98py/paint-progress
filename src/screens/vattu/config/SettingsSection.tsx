@@ -6,6 +6,7 @@ import { viIntegerInputProps } from '../../../components/viNumberInput'
 import { formatDay } from '../../../domain/vattu/format'
 import type { DayKey, Settings } from '../../../domain/vattu/types'
 import { saveSettings } from '../../../lib/vattuApi'
+import { useFieldPhone } from '../../gs/fieldSections'
 
 type Numbers = Pick<Settings, 'defaultLeadDays' | 'batchWarnDays' | 'shortageWarnDays' | 'ycxkWarnDays'>
 
@@ -23,6 +24,7 @@ const FIELDS: Array<{ key: keyof Numbers; label: string; min: number; max: numbe
  * one already set moves every opening row with it, after a warning.
  */
 export function SettingsSection({ settings, onSaved }: { settings: Settings; onSaved: () => Promise<unknown> }) {
+  const phone = useFieldPhone()
   const { message } = App.useApp()
   const [numbers, setNumbers] = useState<Record<keyof Numbers, number | null>>({
     defaultLeadDays: settings.defaultLeadDays,
@@ -88,6 +90,7 @@ export function SettingsSection({ settings, onSaved }: { settings: Settings; onS
         ))}
         <Form.Item label="Ngày tồn đầu">
           <DatePicker
+            inputReadOnly={phone}
             aria-label="Ngày tồn đầu"
             format="DD/MM/YYYY"
             placeholder="Chọn ngày"

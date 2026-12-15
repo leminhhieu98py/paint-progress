@@ -6,12 +6,15 @@ import { modalProps } from '../../../components/modalChrome'
 import type { Asset, DayKey, Location, Warehouse } from '../../../domain/vattu/types'
 import { disposeAsset, repairDone } from '../../../lib/vattuApi'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 import { WarehouseLocationSelect, type WarehouseLocation } from '../components/WarehouseLocationSelect'
 
 /** A day up to today (the Vietnam day, `today`), today by default. */
 function DayField({ label, value, onChange, today }: { label: string; value: DayKey; onChange: (d: DayKey) => void; today: DayKey }) {
+  const phone = useFieldPhone()
   return (
     <DatePicker
+      inputReadOnly={phone}
       aria-label={label}
       format="DD/MM/YYYY"
       allowClear={false}

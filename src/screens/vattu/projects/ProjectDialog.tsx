@@ -9,6 +9,7 @@ import { codeKey } from '../../../domain/vattu/text'
 import type { DayKey, VtProject } from '../../../domain/vattu/types'
 import { createVtProject, updateVtProject } from '../../../lib/vattuApi'
 import { space } from '../../../theme'
+import { useFieldPhone } from '../../gs/fieldSections'
 
 interface Values {
   name: string
@@ -48,6 +49,7 @@ export function ProjectDialog({ project, projects, onClose, onSaved }: {
   onClose: () => void
   onSaved: () => void
 }) {
+  const phone = useFieldPhone()
   const { message } = App.useApp()
   const [values, setValues] = useState<Values>(() => valuesOf(project))
   const [saving, setSaving] = useState(false)
@@ -132,6 +134,7 @@ export function ProjectDialog({ project, projects, onClose, onSaved }: {
           </Form.Item>
           <Form.Item label="Ngày bắt đầu">
             <DatePicker
+              inputReadOnly={phone}
               aria-label="Ngày bắt đầu"
               format="DD/MM/YYYY"
               style={{ width: '100%' }}
@@ -141,6 +144,7 @@ export function ProjectDialog({ project, projects, onClose, onSaved }: {
           </Form.Item>
           <Form.Item label="Ngày kết thúc" {...fieldError('endDate')}>
             <DatePicker
+              inputReadOnly={phone}
               aria-label="Ngày kết thúc"
               format="DD/MM/YYYY"
               style={{ width: '100%' }}
