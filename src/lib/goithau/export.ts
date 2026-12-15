@@ -1,10 +1,21 @@
-import { formatDay } from '../../domain/goithau/dates'
+import { addDays, formatDay } from '../../domain/goithau/dates'
 import { convertedByItem } from '../../domain/goithau/convertedArea'
-import { ITEM_MODE_LABEL, PACKAGE_STATUS_LABEL } from '../../domain/goithau/format'
+import {
+  ITEM_MODE_LABEL, MATERIAL_GROUP_LABEL, PACKAGE_STATUS_LABEL, PAINT_STATUS_LABEL, RECEIPT_STATUS_LABEL, SHIFT_LABEL,
+  THINNER_STATUS_LABEL,
+} from '../../domain/goithau/format'
 import { NOT_STARTED_LABEL, historyRows, type GtHistoryRow } from '../../domain/goithau/historyRows'
+import { gtWeightedKpiSeries, stepKpiEntries } from '../../domain/goithau/kpi'
+import { latestLive } from '../../domain/goithau/latestLive'
+import { computedPlans, materialPlans, paintControl, thinnerControl, type GtPaintStatus } from '../../domain/goithau/paint'
+import { gtComputedPlanArea } from '../../domain/goithau/plan'
+import { hoursByLeaf, itemProductivity, leafProductivity } from '../../domain/goithau/productivity'
 import { leafProgressOf, packageProgress, treeProgress, type LeafProgress } from '../../domain/goithau/progress'
+import { convertedByDay, cumulativeStepArea, stepDayFigures } from '../../domain/goithau/stepAreas'
+import { stockSummary } from '../../domain/goithau/stock'
 import { buildItemTree, flattenTree, itemLabel, leafNodes, type GtItemNode } from '../../domain/goithau/tree'
-import type { DayKey, GtPackageData } from '../../domain/goithau/types'
+import type { DayKey, GtPackageData, GtReportExtra, GtShift, GtStockRow, GtZoneState } from '../../domain/goithau/types'
+import { dayRange, kpiSeries, planDays, type ActualStageDay } from '../../domain/kpi'
 import { toVNExcelDate } from '../format'
 
 /**
@@ -17,6 +28,14 @@ import { toVNExcelDate } from '../format'
  *
  * ExcelJS is imported dynamically: nothing downloads it until somebody
  * presses «Xuất Excel».
+ *
+ * With a report range (`GtReportExtra`, GT-XLS-2, contract-p23 §5.10) the
+ * full report instead: fourteen sheets, one table each (CR3-18), cumulative
+ * columns counted from the package start and every «as of» figure (Tổng
+ * quan, Tiến độ lũy kế, Zone, Năng suất, Vật tư) replayed to the range end
+ * from the events and entries dated up to it. Plan figures of materials come
+ * from `materialPlans` only (AC-9): a non-admin's file has no computed /
+ * override columns.
  */
 
 const PERCENT_FMT = '0.00%'
@@ -24,6 +43,13 @@ const AREA_FMT = '#,##0.00'
 const DATE_FMT = 'dd/mm/yyyy'
 /** The history's moment as an Excel date cell, «dd/mm/yyyy hh:mm» (the screen prints «HH:mm dd/mm/yyyy»). */
 const MOMENT_FMT = 'dd/mm/yyyy hh:mm'
+/** Quantities of materials: one decimal at least, up to 3 as numeric(14,3) keeps them (AM3-18: «32,0», not «32.»). */
+const QTY_FMT = '#,##0.0##'
+const HOURS_FMT = '#,##0.00'
+/** Giờ/m², three decimals as the screen prints it (formatMhrPerM2). */
+const RATIO_FMT = '0.000'
+/** A signed difference in percentage points. */
+const POINTS_FMT = '+0.00;-0.00;0.00'
 /** The header tint and rule of the app's other exports (reportXlsx, Vật tư). */
 const HEADER_FILL = 'FFFAE2D5'
 const THIN = { style: 'thin' as const, color: { argb: 'FFBFBFBF' } }
@@ -43,6 +69,11 @@ interface Column<T> {
 /** `GoiThau_<code>_<yyyymmdd>.xlsx`. */
 export function gtExportFileName(code: string, today: DayKey): string {
   return `GoiThau_${code}_${today.replaceAll('-', '')}.xlsx`
+}
+
+/** The full report's file (GT-XLS-2): `GoiThau_<code>_<from yyyymmdd>_<to yyyymmdd>.xlsx`. */
+export function gtReportFileName(code: string, from: DayKey, to: DayKey): string {
+  return `GoiThau_${code}_${from.replaceAll('-', '')}_${to.replaceAll('-', '')}.xlsx`
 }
 
 /** A day as an Excel date cell: midnight UTC, that calendar day in any time zone (vtDayCell). */
@@ -92,11 +123,12 @@ function writeTable<T>(sheet: ExcelSheet, headerRow: number, columns: Column<T>[
 }
 
 /** A table sheet: title in row 1, the frozen header band in row 2, rows from 3. */
-function addTableSheet<T>(wb: ExcelWorkbook, name: string, title: string, columns: Column<T>[], rows: T[]): void {
+function addTableSheet<T>(wb: ExcelWorkbook, name: string, title: string, columns: Column<T>[], rows: T[]): ExcelSheet {
   const sheet = wb.addWorksheet(name)
   writeTitle(sheet, title)
   writeTable(sheet, 2, columns, rows)
   sheet.views = [{ state: 'frozen', ySplit: 2 }]
+  return sheet
 }
 
 interface Figures {
@@ -113,8 +145,12 @@ function figuresOf(data: GtPackageData): Figures {
   return { nodes, leaves, progress: treeProgress(nodes, leaves), converted: convertedByItem(nodes, leaves) }
 }
 
-/** Info rows, then the item tree (STT, Hạng mục indented by level, …). Not frozen: the info rows would hold the screen. */
-function addOverviewSheet(wb: ExcelWorkbook, data: GtPackageData, f: Figures, today: DayKey): void {
+/**
+ * Info rows, then the item tree (STT, Hạng mục indented by level, …). Not
+ * frozen: the info rows would hold the screen. With `asOf` (the full report)
+ * an «Đến ngày» row tells which day the figures below it are of.
+ */
+function addOverviewSheet(wb: ExcelWorkbook, data: GtPackageData, f: Figures, today: DayKey, asOf?: DayKey): void {
   const { pkg } = data
   const sheet = wb.addWorksheet('Tổng quan')
   writeTitle(sheet, `Gói thầu ${pkg.name} (${pkg.code}) — ngày ${formatDay(today)}`)
@@ -127,6 +163,7 @@ function addOverviewSheet(wb: ExcelWorkbook, data: GtPackageData, f: Figures, to
     ['Bắt đầu', dayCell(pkg.startDate), DATE_FMT],
     ['Kết thúc', dayCell(pkg.endDate), DATE_FMT],
     ['Trạng thái', PACKAGE_STATUS_LABEL[pkg.status]],
+    ...(asOf === undefined ? [] : [['Đến ngày', dayCell(asOf), DATE_FMT] as [string, Value, string]]),
     ['Tiến độ gói', packageProgress(f.nodes, f.leaves), PERCENT_FMT],
     ['m² quy đổi', total, AREA_FMT],
   ]
@@ -204,41 +241,554 @@ function zoneRows(data: GtPackageData, f: Figures): ZoneRow[] {
     }))
 }
 
-/** The package's workbook: Tổng quan, Theo bước, Zone, Lịch sử. */
-export async function buildGtWorkbook(data: GtPackageData, today: DayKey): Promise<Blob> {
+const STEP_COLUMNS: Column<StepRow>[] = [
+  { header: 'STT', value: (r) => r.node.stt, width: 10 },
+  { header: 'Hạng mục', value: (r) => r.node.item.name, width: 32 },
+  { header: 'Bước', value: (r) => r.step, width: 20 },
+  { header: 'Tỉ trọng bước (%)', value: (r) => r.weight, width: 16, numFmt: PERCENT_FMT },
+  { header: 'Tiến độ (%)', value: (r) => r.ratio, width: 14, numFmt: PERCENT_FMT },
+  { header: 'Diện tích cộng dồn (m²)', value: (r) => r.areaM2, width: 22, numFmt: AREA_FMT },
+]
+
+const ZONE_COLUMNS: Column<ZoneRow>[] = [
+  { header: 'Bản vẽ', value: (r) => r.drawing, width: 28 },
+  { header: 'Zone', value: (r) => r.code, width: 10 },
+  { header: 'Hạng mục', value: (r) => r.item, width: 32 },
+  { header: 'Diện tích (m²)', value: (r) => r.areaM2, width: 16, numFmt: AREA_FMT },
+  { header: 'Bước hiện tại', value: (r) => r.step, width: 18 },
+  { header: 'Ngày thi công', value: (r) => dayCell(r.day), width: 16, numFmt: DATE_FMT },
+]
+
+const HISTORY_COLUMNS: Column<GtHistoryRow>[] = [
+  { header: 'Ngày thi công', value: (r) => dayCell(r.workDate), width: 16, numFmt: DATE_FMT },
+  { header: 'Zone / Hạng mục', value: (r) => r.target, width: 32 },
+  { header: 'Thay đổi', value: (r) => r.change, width: 30 },
+  { header: 'Diện tích (m²)', value: (r) => r.areaM2, width: 16, numFmt: AREA_FMT },
+  { header: 'Người cập nhật', value: (r) => r.who, width: 22 },
+  { header: 'Thời điểm', value: (r) => toVNExcelDate(r.createdAt), width: 18, numFmt: MOMENT_FMT },
+  { header: 'Ghi chú', value: (r) => (r.note === '' ? null : r.note), width: 30 },
+  { header: 'Đã hoàn tác', value: (r) => (r.undone ? 'Có' : null), width: 12 },
+]
+
+/**
+ * The package's workbook: Tổng quan, Theo bước, Zone, Lịch sử; with `extra`
+ * the full report of its range (GT-XLS-2) instead.
+ */
+export async function buildGtWorkbook(data: GtPackageData, today: DayKey, extra?: GtReportExtra): Promise<Blob> {
   const { Workbook } = await import('exceljs')
   const wb = new Workbook()
   wb.creator = 'paint-progress'
   const f = figuresOf(data)
 
-  addOverviewSheet(wb, data, f, today)
-  addTableSheet<StepRow>(wb, 'Theo bước', 'Tiến độ theo bước · cộng dồn', [
-    { header: 'STT', value: (r) => r.node.stt, width: 10 },
-    { header: 'Hạng mục', value: (r) => r.node.item.name, width: 32 },
-    { header: 'Bước', value: (r) => r.step, width: 20 },
-    { header: 'Tỉ trọng bước (%)', value: (r) => r.weight, width: 16, numFmt: PERCENT_FMT },
-    { header: 'Tiến độ (%)', value: (r) => r.ratio, width: 14, numFmt: PERCENT_FMT },
-    { header: 'Diện tích cộng dồn (m²)', value: (r) => r.areaM2, width: 22, numFmt: AREA_FMT },
-  ], stepRows(f))
-  addTableSheet<ZoneRow>(wb, 'Zone', 'Zone', [
-    { header: 'Bản vẽ', value: (r) => r.drawing, width: 28 },
-    { header: 'Zone', value: (r) => r.code, width: 10 },
-    { header: 'Hạng mục', value: (r) => r.item, width: 32 },
-    { header: 'Diện tích (m²)', value: (r) => r.areaM2, width: 16, numFmt: AREA_FMT },
-    { header: 'Bước hiện tại', value: (r) => r.step, width: 18 },
-    { header: 'Ngày thi công', value: (r) => dayCell(r.day), width: 16, numFmt: DATE_FMT },
-  ], zoneRows(data, f))
-  addTableSheet<GtHistoryRow>(wb, 'Lịch sử', 'Lịch sử cập nhật', [
-    { header: 'Ngày thi công', value: (r) => dayCell(r.workDate), width: 16, numFmt: DATE_FMT },
-    { header: 'Zone / Hạng mục', value: (r) => r.target, width: 32 },
-    { header: 'Thay đổi', value: (r) => r.change, width: 30 },
-    { header: 'Diện tích (m²)', value: (r) => r.areaM2, width: 16, numFmt: AREA_FMT },
-    { header: 'Người cập nhật', value: (r) => r.who, width: 22 },
-    { header: 'Thời điểm', value: (r) => toVNExcelDate(r.createdAt), width: 18, numFmt: MOMENT_FMT },
-    { header: 'Ghi chú', value: (r) => (r.note === '' ? null : r.note), width: 30 },
-    { header: 'Đã hoàn tác', value: (r) => (r.undone ? 'Có' : null), width: 12 },
-  ], historyRows(data, f.nodes))
+  if (extra === undefined) {
+    addOverviewSheet(wb, data, f, today)
+    addTableSheet<StepRow>(wb, 'Theo bước', 'Tiến độ theo bước · cộng dồn', STEP_COLUMNS, stepRows(f))
+    addTableSheet<ZoneRow>(wb, 'Zone', 'Zone', ZONE_COLUMNS, zoneRows(data, f))
+    addTableSheet<GtHistoryRow>(wb, 'Lịch sử', 'Lịch sử cập nhật', HISTORY_COLUMNS, historyRows(data, f.nodes))
+  } else {
+    addReportSheets(wb, data, f, today, extra)
+  }
 
   const buffer = await wb.xlsx.writeBuffer()
   return new Blob([buffer], { type: XLSX_TYPE })
+}
+
+// ---------------------------------------------------------------------------
+// The full report (GT-XLS-2, contract-p23 §5.10)
+// ---------------------------------------------------------------------------
+
+/** Below this a net is a sum of equal ups and downs, not output. */
+const ZERO = 1e-9
+
+const byDay = <T extends { day: DayKey }>(a: T, b: T): number => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)
+const SHIFT_ORDER: Record<GtShift, number> = { day: 0, night: 1 }
+
+/**
+ * Each leaf as of `to` (CR3-18): a step's cumulative area is Aᵢ(to) from the
+ * events by work date (`cumulativeStepArea`, current areas CR-14); a percent
+ * leaf's share is its entered % as of `to` (Σ of its live changes), so a
+ * leaf whose area is not entered keeps its progress, as `percentLeafProgress`.
+ */
+function leafAsOf(node: GtItemNode, live: LeafProgress, rows: ActualStageDay[], data: GtPackageData, to: DayKey): LeafProgress {
+  const pctOf = new Map<string, number>()
+  if (node.item.mode === 'percent') {
+    for (const e of data.pctEvents) {
+      if (e.itemId !== node.item.id || e.undoneAt !== null || e.workDate > to) continue
+      pctOf.set(e.stepId, (pctOf.get(e.stepId) ?? 0) + e.toPct - e.fromPct)
+    }
+  }
+  const stages = live.stages.map((sp) => {
+    if (node.item.mode === 'percent') {
+      const ratio = (pctOf.get(sp.stage.id) ?? 0) / 100
+      return { ...sp, ratio, cumulativeAreaM2: live.areaM2 * ratio }
+    }
+    const area = cumulativeStepArea(rows, sp.stage.id, to)
+    return { ...sp, ratio: live.areaM2 > 0 ? area / live.areaM2 : 0, cumulativeAreaM2: area }
+  })
+  return {
+    ...live,
+    stages,
+    progress: stages.reduce((sum, sp) => sum + sp.stage.weight * sp.ratio, 0),
+    convertedM2: stages.reduce((sum, sp) => sum + sp.stage.weight * sp.cumulativeAreaM2, 0),
+  }
+}
+
+/** The tree's figures replayed to `to`. */
+function figuresAsOf(data: GtPackageData, f: Figures, rowsByLeaf: Map<string, ActualStageDay[]>, to: DayKey): Figures {
+  const leaves = new Map(leafNodes(f.nodes).map((n) => [
+    n.item.id,
+    leafAsOf(n, f.leaves.get(n.item.id) as LeafProgress, rowsByLeaf.get(n.item.id) ?? [], data, to),
+  ]))
+  return { nodes: f.nodes, leaves, progress: treeProgress(f.nodes, leaves), converted: convertedByItem(f.nodes, leaves) }
+}
+
+/**
+ * The zone states as of `to`: each zone's latest live event dated up to it
+ * (dates only go forward per zone, CR-17); none → not started.
+ */
+function statesAsOf(data: GtPackageData, to: DayKey): GtZoneState[] {
+  const latest = latestLive(data.zoneEvents.filter((e) => e.workDate <= to), (e) => e.zoneId)
+  return [...latest.values()].map((e) => ({
+    zoneId: e.zoneId,
+    packageId: e.packageId,
+    stepId: e.toStepId,
+    workDate: e.toStepId === null ? null : e.workDate,
+    note: e.note,
+    updatedAt: e.createdAt,
+    updatedByName: e.createdByName,
+  }))
+}
+
+interface PlanRow { node: GtItemNode; step: string; start: DayKey; end: DayKey; days: number; areaM2: number; computed: boolean }
+
+interface KpiRow { day: DayKey; plan: number[]; actual: number[] }
+
+interface StepKpiRow { day: DayKey; label: string; step: string; planM2: number; actualM2: number; planCum: number; actualCum: number }
+
+interface ManpowerRow {
+  day: DayKey
+  shift: GtShift
+  indirectPeople: number
+  indirectHours: number
+  leaves: { people: number; hours: number }[]
+  otHours: number
+  totalHours: number
+  directCum: number
+  totalCum: number
+  note: string
+}
+
+interface ProductivityRow { stt: string | null; name: string; hours: number; m2: number; ratio: number | null }
+
+interface ProductivityDayRow { day: DayKey; label: string; hours: number; m2: number; hoursCum: number; m2Cum: number; ratio: number | null }
+
+interface MaterialDayRow { day: DayKey; name: string; unit: string; received: number; issued: number; receivedCum: number; issuedCum: number }
+
+interface SummaryRow {
+  name: string
+  unit: string
+  group: string
+  computed: number | null
+  override: number | null
+  plan: number | null
+  received: number
+  receivedPct: number | null
+  issued: number
+  stock: number
+  toSupply: number | null
+  status: string | null
+}
+
+interface PaintRow {
+  label: string
+  step: string | null
+  paint: string | null
+  doneM2: number | null
+  requiredL: number
+  theoreticalL: number
+  issuedL: number
+  lfTheory: number | null
+  lfActual: number | null
+  deltaL: number
+  status: GtPaintStatus
+  total: boolean
+}
+
+interface ThinnerSheetRow {
+  label: string
+  thinner: string
+  paintL: number
+  thinnerL: number
+  ratio: number | null
+  norm: number
+  points: number | null
+  status: string
+}
+
+function addReportSheets(wb: ExcelWorkbook, data: GtPackageData, f: Figures, today: DayKey, extra: GtReportExtra): void {
+  const { pkg } = data
+  const { from, to } = extra
+  const asOf = `đến ngày ${formatDay(to)}`
+  const span = `từ ${formatDay(from)} đến ${formatDay(to)}`
+  const inRange = (day: DayKey) => day >= from && day <= to
+  const leafList = leafNodes(f.nodes)
+  const stepsOf = (itemId: string) => data.steps.filter((s) => s.itemId === itemId).sort((a, b) => a.seq - b.seq)
+  const areaOf = (itemId: string) => f.leaves.get(itemId)?.areaM2 ?? 0
+  // Every leaf's actual by work date, all dates (GT-CALC-9); each sheet reads it up to its own day.
+  const rowsByLeaf = new Map(leafList.map((n) => [n.item.id, stepDayFigures(data, n.item)]))
+  const at = figuresAsOf(data, f, rowsByLeaf, to)
+  const materialById = new Map(extra.materials.map((m) => [m.id, m]))
+
+  // 1. Tổng quan, 2. Tiến độ lũy kế (as of `to`).
+  addOverviewSheet(wb, data, at, today, to)
+  addTableSheet<StepRow>(wb, 'Tiến độ lũy kế', `Tiến độ lũy kế ${asOf}`, STEP_COLUMNS, stepRows(at))
+
+  // 3. Kế hoạch: each plan, leaves in tree order × steps by seq; no area → the computed one (CR3-6).
+  const planOf = new Map(extra.plans.map((p) => [p.stepId, p]))
+  const planRows: PlanRow[] = leafList.flatMap((node) => stepsOf(node.item.id).flatMap((step) => {
+    const plan = planOf.get(step.id)
+    if (!plan) return []
+    const computed = plan.plannedAreaM2 === null
+    return [{
+      node,
+      step: step.name,
+      start: plan.startDate,
+      end: plan.endDate,
+      days: planDays(plan),
+      areaM2: plan.plannedAreaM2
+        ?? gtComputedPlanArea(areaOf(node.item.id), rowsByLeaf.get(node.item.id) ?? [], step.id, plan.startDate),
+      computed,
+    }]
+  }))
+  addTableSheet<PlanRow>(wb, 'Kế hoạch', 'Kế hoạch', [
+    { header: 'STT', value: (r) => r.node.stt, width: 10 },
+    { header: 'Hạng mục', value: (r) => r.node.item.name, width: 32 },
+    { header: 'Bước', value: (r) => r.step, width: 20 },
+    { header: 'Bắt đầu', value: (r) => dayCell(r.start), width: 14, numFmt: DATE_FMT },
+    { header: 'Kết thúc', value: (r) => dayCell(r.end), width: 14, numFmt: DATE_FMT },
+    { header: 'Số ngày', value: (r) => r.days, width: 10 },
+    { header: 'Diện tích kế hoạch (m²)', value: (r) => r.areaM2, width: 22, numFmt: AREA_FMT },
+    { header: 'Tự tính', value: (r) => (r.computed ? 'Có' : null), width: 10 },
+  ], planRows)
+
+  // 4. KPI: the weighted % of the package and of each level-1 item, every plan of the package (AM3-15).
+  const scopes: (GtItemNode | null)[] = [null, ...f.nodes]
+  const series = scopes.map((node) => gtWeightedKpiSeries({
+    nodes: f.nodes, leaves: f.leaves, steps: data.steps, plans: extra.plans, rowsByLeaf,
+    scopeId: node === null ? null : node.item.id, from, to, today: to,
+  }))
+  const kpiRows: KpiRow[] = dayRange(from, to).map((day, k) => ({
+    day,
+    plan: series.map((s) => s[k]?.planCumShare ?? 0),
+    actual: series.map((s) => s[k]?.actualCumShare ?? 0),
+  }))
+  addTableSheet<KpiRow>(wb, 'KPI', `KPI ${span}`, [
+    { header: 'Ngày', value: (r) => dayCell(r.day), width: 14, numFmt: DATE_FMT },
+    ...scopes.flatMap((node, i): Column<KpiRow>[] => [
+      {
+        header: node === null ? 'Kế hoạch gói (%)' : `${itemLabel(node)} kế hoạch (%)`,
+        value: (r) => r.plan[i], width: 18, numFmt: PERCENT_FMT,
+      },
+      {
+        header: node === null ? 'Thực tế gói (%)' : `${itemLabel(node)} thực tế (%)`,
+        value: (r) => r.actual[i], width: 18, numFmt: PERCENT_FMT,
+      },
+    ]),
+  ], kpiRows)
+
+  // 5. KPI theo bước: the main KPI series of each planned leaf × step, its days inside the range. The series
+  // leaves out the work before the plan start (RV5-36), so both cumulative columns start from Aᵢ(start − 1):
+  // they are Aᵢ(d) and PAᵢ(d) (clamped at the leaf area, CR3-7), the curves of the «KPI» sheet (CR3-18).
+  const stepKpiRows: StepKpiRow[] = leafList.flatMap((node) => stepsOf(node.item.id).flatMap((step) => {
+    const plan = planOf.get(step.id)
+    if (!plan) return []
+    const rows = rowsByLeaf.get(node.item.id) ?? []
+    const leafAreaM2 = areaOf(node.item.id)
+    const entries = stepKpiEntries({ node, steps: data.steps, plans: extra.plans, rows, leafAreaM2, stepId: step.id })
+    let planCum = cumulativeStepArea(rows, step.id, addDays(plan.startDate, -1))
+    let actualCum = planCum
+    return kpiSeries(entries, to).flatMap((d) => {
+      planCum += d.planM2
+      actualCum += d.actualM2 ?? 0
+      if (!inRange(d.day)) return []
+      return [{
+        day: d.day, label: itemLabel(node), step: step.name, planM2: d.planM2, actualM2: d.actualM2 ?? 0,
+        planCum: Math.min(leafAreaM2, planCum), actualCum,
+      }]
+    })
+  })).sort(byDay)
+  addTableSheet<StepKpiRow>(wb, 'KPI theo bước', `KPI theo bước ${span}`, [
+    { header: 'Ngày', value: (r) => dayCell(r.day), width: 14, numFmt: DATE_FMT },
+    { header: 'Hạng mục', value: (r) => r.label, width: 32 },
+    { header: 'Bước', value: (r) => r.step, width: 20 },
+    { header: 'Kế hoạch (m²)', value: (r) => r.planM2, width: 16, numFmt: AREA_FMT },
+    { header: 'Thực tế (m²)', value: (r) => r.actualM2, width: 16, numFmt: AREA_FMT },
+    { header: 'Kế hoạch lũy kế (m²)', value: (r) => r.planCum, width: 20, numFmt: AREA_FMT },
+    { header: 'Thực tế lũy kế (m²)', value: (r) => r.actualCum, width: 20, numFmt: AREA_FMT },
+  ], stepKpiRows)
+
+  // 6. Nhân lực: per day × shift; a leaf's hours are its headcount × hours per shift + its OT (CR3-9).
+  const sheetKey = (day: DayKey, shift: GtShift) => `${day}|${shift}`
+  const people = new Map<string, number>()
+  for (const m of extra.manpower) {
+    if (m.itemId === null) continue
+    const key = `${sheetKey(m.workDate, m.shift)}|${m.itemId}`
+    people.set(key, (people.get(key) ?? 0) + m.headcount)
+  }
+  const overtime = new Map<string, number>()
+  for (const o of extra.overtime) {
+    const key = `${sheetKey(o.workDate, o.shift)}|${o.itemId}`
+    overtime.set(key, (overtime.get(key) ?? 0) + o.hours)
+  }
+  let directCum = 0
+  let totalCum = 0
+  const manpowerRows: ManpowerRow[] = []
+  const sheets = [...extra.days].sort((a, b) =>
+    (a.workDate < b.workDate ? -1 : a.workDate > b.workDate ? 1 : SHIFT_ORDER[a.shift] - SHIFT_ORDER[b.shift]))
+  for (const d of sheets) {
+    if (d.workDate > to) break
+    const totalHours = d.indirectHours + d.directHours + d.otHours
+    directCum += d.directHours + d.otHours
+    totalCum += totalHours
+    if (d.workDate < from) continue
+    manpowerRows.push({
+      day: d.workDate,
+      shift: d.shift,
+      indirectPeople: d.indirectPeople,
+      indirectHours: d.indirectHours,
+      leaves: leafList.map((n) => {
+        const key = `${sheetKey(d.workDate, d.shift)}|${n.item.id}`
+        const count = people.get(key) ?? 0
+        return { people: count, hours: count * pkg.hoursPerShift + (overtime.get(key) ?? 0) }
+      }),
+      otHours: d.otHours,
+      totalHours,
+      directCum,
+      totalCum,
+      note: d.note,
+    })
+  }
+  addTableSheet<ManpowerRow>(wb, 'Nhân lực', `Nhân lực ${span}`, [
+    { header: 'Ngày', value: (r) => dayCell(r.day), width: 14, numFmt: DATE_FMT },
+    { header: 'Ca', value: (r) => SHIFT_LABEL[r.shift], width: 10 },
+    { header: 'Gián tiếp (người)', value: (r) => r.indirectPeople, width: 16 },
+    { header: 'Giờ gián tiếp', value: (r) => r.indirectHours, width: 14, numFmt: HOURS_FMT },
+    ...leafList.flatMap((n, i): Column<ManpowerRow>[] => [
+      { header: `${itemLabel(n)} (người)`, value: (r) => r.leaves[i].people, width: 18 },
+      { header: `${itemLabel(n)} (giờ, gồm tăng ca)`, value: (r) => r.leaves[i].hours, width: 18, numFmt: HOURS_FMT },
+    ]),
+    { header: 'Tăng ca (giờ)', value: (r) => r.otHours, width: 14, numFmt: HOURS_FMT },
+    { header: 'Tổng giờ', value: (r) => r.totalHours, width: 14, numFmt: HOURS_FMT },
+    { header: 'Giờ trực tiếp lũy kế', value: (r) => r.directCum, width: 20, numFmt: HOURS_FMT },
+    { header: 'Tổng giờ lũy kế', value: (r) => r.totalCum, width: 18, numFmt: HOURS_FMT },
+    { header: 'Ghi chú', value: (r) => (r.note === '' ? null : r.note), width: 30 },
+  ], manpowerRows)
+
+  // 7. Năng suất to `to`: hours and giờ/m² over leaves with hours (AM3-1), m² over all leaves (AM3-16).
+  const hours = hoursByLeaf(extra.hours)
+  const NONE = new Map<DayKey, number>()
+  const perLeaf = leafList.map((node) => ({
+    node,
+    h: hours.get(node.item.id) ?? NONE,
+    c: convertedByDay(rowsByLeaf.get(node.item.id) ?? [], stepsOf(node.item.id)),
+  }))
+  const sums = itemProductivity(f.nodes, new Map(perLeaf.map((l) => [l.node.item.id, leafProductivity(l.h, l.c, to)])))
+  const productivityRows: ProductivityRow[] = [
+    ...flattenTree(f.nodes).map((node) => {
+      const own = sums.byItem.get(node.item.id)
+      return {
+        stt: node.stt, name: node.item.name, hours: own?.totalHours ?? 0, m2: at.converted.get(node.item.id) ?? 0,
+        ratio: own?.ratio ?? null,
+      }
+    }),
+    {
+      stt: null, name: 'Cả gói', hours: sums.package.totalHours,
+      m2: f.nodes.reduce((sum, n) => sum + (at.converted.get(n.item.id) ?? 0), 0), ratio: sums.package.ratio,
+    },
+  ]
+  addTableSheet<ProductivityRow>(wb, 'Năng suất', `Năng suất ${asOf}`, [
+    { header: 'STT', value: (r) => r.stt, width: 10 },
+    { header: 'Hạng mục', value: (r) => r.name, width: 32 },
+    { header: 'Giờ công trực tiếp', value: (r) => r.hours, width: 18, numFmt: HOURS_FMT },
+    { header: 'm² quy đổi', value: (r) => r.m2, width: 16, numFmt: AREA_FMT },
+    { header: 'Giờ/m²', value: (r) => r.ratio, width: 12, numFmt: RATIO_FMT },
+  ], productivityRows)
+
+  // 8. Năng suất theo ngày: the leaf rows of the days in range with hours or m², cumulative from the start.
+  const productivityDays = [...new Set(perLeaf.flatMap((l) => [...l.h.keys(), ...l.c.keys()]))].filter(inRange).sort()
+  const productivityDayRows: ProductivityDayRow[] = productivityDays.flatMap((day) => perLeaf.flatMap((l) => {
+    const h = l.h.get(day) ?? 0
+    const c = l.c.get(day) ?? 0
+    if (h <= 0 && Math.abs(c) <= ZERO) return []
+    const cum = leafProductivity(l.h, l.c, day)
+    return [{
+      day, label: itemLabel(l.node), hours: h, m2: c, hoursCum: cum.totalHours, m2Cum: cum.convertedM2, ratio: cum.ratio,
+    }]
+  }))
+  addTableSheet<ProductivityDayRow>(wb, 'Năng suất theo ngày', `Năng suất theo ngày ${span}`, [
+    { header: 'Ngày', value: (r) => dayCell(r.day), width: 14, numFmt: DATE_FMT },
+    { header: 'Hạng mục', value: (r) => r.label, width: 32 },
+    { header: 'Giờ công', value: (r) => r.hours, width: 12, numFmt: HOURS_FMT },
+    { header: 'm² quy đổi trong ngày', value: (r) => r.m2, width: 20, numFmt: AREA_FMT },
+    { header: 'Giờ lũy kế', value: (r) => r.hoursCum, width: 14, numFmt: HOURS_FMT },
+    { header: 'm² quy đổi lũy kế', value: (r) => r.m2Cum, width: 18, numFmt: AREA_FMT },
+    { header: 'Giờ/m² lũy kế', value: (r) => r.ratio, width: 14, numFmt: RATIO_FMT },
+  ], productivityDayRows)
+
+  // 9. Vật tư theo ngày: each day in range × material with a receipt or an issue, cumulative from the start.
+  const moves = new Map<string, { received: number; issued: number }>()
+  const move = (day: DayKey, materialId: string) => {
+    const key = `${day}|${materialId}`
+    const found = moves.get(key) ?? { received: 0, issued: 0 }
+    moves.set(key, found)
+    return found
+  }
+  for (const r of extra.receipts) move(r.workDate, r.materialId).received += r.qty
+  for (const i of extra.issues) move(i.workDate, i.materialId).issued += i.qty
+  const materialsBySeq = [...extra.materials].sort((a, b) => a.seq - b.seq)
+  const moveDays = [...new Set([...extra.receipts, ...extra.issues].map((e) => e.workDate))].sort()
+  const cum = new Map<string, { received: number; issued: number }>()
+  const materialDayRows: MaterialDayRow[] = []
+  for (const day of moveDays) {
+    if (day > to) break
+    for (const m of materialsBySeq) {
+      const moved = moves.get(`${day}|${m.id}`)
+      if (!moved) continue
+      const c = cum.get(m.id) ?? { received: 0, issued: 0 }
+      c.received += moved.received
+      c.issued += moved.issued
+      cum.set(m.id, c)
+      if (day < from) continue
+      materialDayRows.push({
+        day, name: m.name, unit: m.unit, received: moved.received, issued: moved.issued,
+        receivedCum: c.received, issuedCum: c.issued,
+      })
+    }
+  }
+  addTableSheet<MaterialDayRow>(wb, 'Vật tư theo ngày', `Vật tư theo ngày ${span}`, [
+    { header: 'Ngày', value: (r) => dayCell(r.day), width: 14, numFmt: DATE_FMT },
+    { header: 'Vật tư', value: (r) => r.name, width: 36 },
+    { header: 'ĐVT', value: (r) => r.unit, width: 8 },
+    { header: 'Nhận', value: (r) => r.received, width: 12, numFmt: QTY_FMT },
+    { header: 'Xuất', value: (r) => r.issued, width: 12, numFmt: QTY_FMT },
+    { header: 'Nhận lũy kế', value: (r) => r.receivedCum, width: 14, numFmt: QTY_FMT },
+    { header: 'Xuất lũy kế', value: (r) => r.issuedCum, width: 14, numFmt: QTY_FMT },
+  ], materialDayRows)
+
+  // 10. Tổng hợp vật tư at `to`: plans through `materialPlans` only (AC-9), computed from the current leaf areas.
+  const leafArea = new Map(leafList.map((n) => [n.item.id, areaOf(n.item.id)]))
+  const computed = computedPlans({
+    systems: extra.systems, materials: extra.materials, leafArea, packageNormPct: pkg.thinnerNormPct,
+  })
+  const plans = materialPlans(extra.materials, computed, extra.isAdmin)
+  const stockAt: GtStockRow[] = extra.materials.map((m) => ({
+    materialId: m.id,
+    received: extra.receipts.filter((r) => r.materialId === m.id && r.workDate <= to).reduce((s, r) => s + r.qty, 0),
+    issued: extra.issues.filter((i) => i.materialId === m.id && i.workDate <= to).reduce((s, i) => s + i.qty, 0),
+  }))
+  const summaryRows: SummaryRow[] = stockSummary(extra.materials, stockAt, plans).map((r) => {
+    const m = materialById.get(r.materialId)
+    const plan = plans.get(r.materialId)
+    return {
+      name: m?.name ?? '',
+      unit: m?.unit ?? '',
+      group: m ? MATERIAL_GROUP_LABEL[m.grp] : '',
+      computed: plan?.computed ?? null,
+      override: plan?.override ?? null,
+      plan: r.plan,
+      received: r.received,
+      receivedPct: r.receivedPct,
+      issued: r.issued,
+      stock: r.stock,
+      toSupply: r.toSupply,
+      status: r.status === null ? null : RECEIPT_STATUS_LABEL[r.status],
+    }
+  })
+  addTableSheet<SummaryRow>(wb, 'Tổng hợp vật tư', `Tổng hợp vật tư ${asOf}`, [
+    { header: 'Vật tư', value: (r) => r.name, width: 36 },
+    { header: 'ĐVT', value: (r) => r.unit, width: 8 },
+    { header: 'Nhóm', value: (r) => r.group, width: 12 },
+    ...(extra.isAdmin
+      ? [
+        { header: 'Tính theo định mức', value: (r: SummaryRow) => r.computed, width: 18, numFmt: QTY_FMT },
+        { header: 'PMC chốt', value: (r: SummaryRow) => r.override, width: 12, numFmt: QTY_FMT },
+      ]
+      : []),
+    { header: 'PMC dự kiến cấp', value: (r) => r.plan, width: 16, numFmt: QTY_FMT },
+    { header: 'Đã nhận', value: (r) => r.received, width: 12, numFmt: QTY_FMT },
+    { header: '% nhận', value: (r) => r.receivedPct, width: 10, numFmt: PERCENT_FMT },
+    { header: 'Đã xuất', value: (r) => r.issued, width: 12, numFmt: QTY_FMT },
+    { header: 'Tồn kho', value: (r) => r.stock, width: 12, numFmt: QTY_FMT },
+    { header: 'Còn phải cấp', value: (r) => r.toSupply, width: 14, numFmt: QTY_FMT },
+    { header: 'Trạng thái', value: (r) => r.status, width: 20 },
+  ], summaryRows)
+
+  // 11. Kiểm soát sơn at `to`: each leaf step with a system, then the leaf's total row.
+  const doneByStep = new Map<string, number>()
+  for (const leaf of at.leaves.values()) for (const sp of leaf.stages) doneByStep.set(sp.stage.id, sp.cumulativeAreaM2)
+  const nodeById = new Map(leafList.map((n) => [n.item.id, n]))
+  const paintRows: PaintRow[] = paintControl({
+    nodes: f.nodes, steps: data.steps, systems: extra.systems, materials: extra.materials, issues: extra.issues,
+    doneByStep, leafArea, warnPct: pkg.warnPct, upTo: to,
+  }).flatMap((leaf) => {
+    const node = nodeById.get(leaf.itemId) as GtItemNode
+    return [
+      ...leaf.rows.map((r): PaintRow => ({
+        label: itemLabel(node), step: r.stepName, paint: r.paintName, doneM2: r.doneM2, requiredL: r.requiredL,
+        theoreticalL: r.theoreticalL, issuedL: r.issuedL, lfTheory: r.lfTheory, lfActual: r.lfActual, deltaL: r.deltaL,
+        status: r.status, total: false,
+      })),
+      {
+        label: `Cộng ${itemLabel(node)}`, step: null, paint: null, doneM2: null, requiredL: leaf.total.requiredL,
+        theoreticalL: leaf.total.theoreticalL, issuedL: leaf.total.issuedL, lfTheory: null, lfActual: leaf.total.lfActual,
+        deltaL: leaf.total.deltaL, status: leaf.total.status, total: true,
+      },
+    ]
+  })
+  const paintSheet = addTableSheet<PaintRow>(wb, 'Kiểm soát sơn', `Kiểm soát sơn ${asOf}`, [
+    { header: 'Hạng mục', value: (r) => r.label, width: 32 },
+    { header: 'Bước', value: (r) => r.step, width: 14 },
+    { header: 'Sơn', value: (r) => r.paint, width: 36 },
+    { header: 'KL hoàn thành (m²)', value: (r) => r.doneM2, width: 18, numFmt: AREA_FMT },
+    { header: 'Lượng cần (L)', value: (r) => r.requiredL, width: 14, numFmt: QTY_FMT },
+    { header: 'Lý thuyết theo KL (L)', value: (r) => r.theoreticalL, width: 20, numFmt: QTY_FMT },
+    { header: 'Đã xuất (L)', value: (r) => r.issuedL, width: 12, numFmt: QTY_FMT },
+    { header: 'LF lý thuyết', value: (r) => r.lfTheory, width: 12, numFmt: PERCENT_FMT },
+    { header: 'LF thực tế', value: (r) => r.lfActual, width: 12, numFmt: PERCENT_FMT },
+    { header: 'Chênh lượng (L)', value: (r) => r.deltaL, width: 16, numFmt: QTY_FMT },
+    { header: 'Đánh giá', value: (r) => PAINT_STATUS_LABEL[r.status], width: 22 },
+  ], paintRows)
+  paintRows.forEach((r, i) => {
+    if (r.total) paintSheet.getRow(3 + i).eachCell((cell) => { cell.font = { bold: true } })
+  })
+
+  // 12. Thinner at `to`: per leaf and thinner, then the package («Cả gói», «Chung cả gói» issues included).
+  const thinner = thinnerControl({
+    nodes: f.nodes, systems: extra.systems, materials: extra.materials, issues: extra.issues, pkg, upTo: to,
+  })
+  const thinnerRows: ThinnerSheetRow[] = [...thinner.leaf, ...thinner.package].map((r) => ({
+    label: r.itemId === null ? 'Cả gói' : itemLabel(nodeById.get(r.itemId) as GtItemNode),
+    thinner: materialById.get(r.thinnerId)?.name ?? '',
+    paintL: r.paintIssuedL,
+    thinnerL: r.thinnerIssuedL,
+    ratio: r.ratio,
+    norm: r.normPct / 100,
+    points: r.ratio === null ? null : r.ratio * 100 - r.normPct,
+    status: THINNER_STATUS_LABEL[r.status],
+  }))
+  addTableSheet<ThinnerSheetRow>(wb, 'Thinner', `Thinner ${asOf}`, [
+    { header: 'Hạng mục', value: (r) => r.label, width: 32 },
+    { header: 'Thinner', value: (r) => r.thinner, width: 16 },
+    { header: 'Sơn đã xuất (L)', value: (r) => r.paintL, width: 16, numFmt: QTY_FMT },
+    { header: 'Thinner đã xuất (L)', value: (r) => r.thinnerL, width: 18, numFmt: QTY_FMT },
+    { header: 'Thinner / sơn thực tế (%)', value: (r) => r.ratio, width: 22, numFmt: PERCENT_FMT },
+    { header: 'Định mức (%)', value: (r) => r.norm, width: 14, numFmt: PERCENT_FMT },
+    { header: 'Chênh (điểm %)', value: (r) => r.points, width: 16, numFmt: POINTS_FMT },
+    { header: 'Đánh giá', value: (r) => r.status, width: 24 },
+  ], thinnerRows)
+
+  // 13. Zone as of `to`, 14. Lịch sử of the events dated in the range.
+  addTableSheet<ZoneRow>(wb, 'Zone', `Zone ${asOf}`, ZONE_COLUMNS, zoneRows({ ...data, states: statesAsOf(data, to) }, at))
+  addTableSheet<GtHistoryRow>(wb, 'Lịch sử', `Lịch sử cập nhật ${span}`, HISTORY_COLUMNS,
+    historyRows(data, f.nodes).filter((r) => inRange(r.workDate)))
 }
