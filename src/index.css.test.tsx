@@ -138,6 +138,9 @@ describe('index.css range picker on a phone (B6)', () => {
       .find((r) => r.selectorText === '.ant-picker-dropdown .ant-picker-panels')
     expect(rule).toBeDefined()
     expect(rule!.style.getPropertyValue('flex-direction')).toBe('column')
+    // Two stacked months are 882 px on the field theme: the popup scrolls within a phone's height instead.
+    expect(rule!.style.getPropertyValue('max-height')).toBe('460px')
+    expect(rule!.style.getPropertyValue('overflow-y')).toBe('auto')
   })
 })
 
