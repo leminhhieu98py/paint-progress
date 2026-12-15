@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CellValue } from '../../vattu/imports/common'
 import { RP_MATERIALS } from '../__fixtures__/dailyRp'
+import { formatGtQty } from '../stock'
 import {
   GT_MATERIAL_COLUMNS, materialGroupOf, parseGtMaterials, previewGtMaterials, type GtMaterialImportContext,
 } from './materials'
@@ -54,6 +55,22 @@ describe('parseGtMaterials (GT-MAT-1)', () => {
       .toEqual([{ row: 2, message: 'Kế hoạch không hợp lệ' }])
     expect(parseGtMaterials(wb([[null, 'A', 'Lít', 'Khác', null, '0,0005']]), ctx).errors)
       .toEqual([{ row: 2, message: 'Kế hoạch không hợp lệ' }])
+  })
+
+  it('reads text quantities strictly as vi-VN, the inverse of formatGtQty (AM3-9)', () => {
+    const plan = (v: CellValue) => parseGtMaterials(wb([[null, 'A', 'Lít', 'Khác', null, v]]), ctx)
+    expect(plan('2,125').rows[0].planQty).toBe(2.125)
+    expect(plan('1.540').rows[0].planQty).toBe(1540)
+    expect(plan('1,540').rows[0].planQty).toBe(1.54)
+    expect(plan('1.234,567').rows[0].planQty).toBe(1234.567)
+    expect(plan(' 12 ').rows[0].planQty).toBe(12)
+    expect(plan(2125).rows[0].planQty).toBe(2125)
+    for (const n of [2.125, 1540, 1234.567, 1234567.891, 0.5, 32, 99999999999.999]) {
+      expect(plan(formatGtQty(n)).rows[0].planQty).toBe(n)
+    }
+    for (const bad of ['1.5', '1,2,3', '12.34', '1.2345', '2,1255', '-1', 'abc']) {
+      expect(plan(bad).errors).toEqual([{ row: 2, message: 'Kế hoạch không hợp lệ' }])
+    }
   })
 
   it('checks the plan before the thinner (server §2.7 order, AM3-6)', () => {

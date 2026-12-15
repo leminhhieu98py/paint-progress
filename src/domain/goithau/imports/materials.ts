@@ -6,7 +6,6 @@ import {
   findHeader,
   finishResult,
   nfcText,
-  parseNumberCell,
   type CellValue,
   type ImportIssue,
   type VtColumn,
@@ -85,23 +84,26 @@ const codeKey = (code: string): string => code.trim().toLowerCase()
 const MAX_ROWS = 2000
 const MAX_PLAN = 99_999_999_999.999
 
+/** vi-VN as `formatGtQty` prints it: "." groups thousands (by 3), "," is the decimal. */
+const VI_QTY = /^\d{1,3}(\.\d{3})*(,\d+)?$|^\d+(,\d+)?$/
+
 /**
  * A plan quantity, kept as numeric(14,3) keeps it (AM3-6): up to 3 decimals,
- * more is refused rather than rounded. «1.540» / «1,540» with a non-zero lead
- * group read as thousands, as `parseVtQty` reads them; otherwise
- * `parseNumberCell` (vi decimal comma). Blank is null; undefined = invalid.
+ * more is refused rather than rounded. Text is read strictly as vi-VN, the
+ * inverse of `formatGtQty` (AM3-9): «2,125» is 2,125 and «1.540» is 1 540 --
+ * no Vật tư thousands heuristic. A number cell is its number. Blank is null;
+ * undefined = invalid.
  */
 function readPlan(v: CellValue): number | null | undefined {
   let value: number
-  const text = typeof v === 'string' ? v.replace(/\s+/g, '') : null
-  if (text !== null && (/^[1-9]\d{0,2}(,\d{3})+$/.test(text) || /^[1-9]\d{0,2}(\.\d{3})+$/.test(text))) {
-    value = Number(text.replace(/[.,]/g, ''))
-  } else {
-    const parsed = parseNumberCell(v)
-    if (parsed === null) return null
-    if ('error' in parsed) return undefined
-    value = parsed.value
-  }
+  if (v === null) return null
+  if (typeof v === 'number') value = v
+  else if (typeof v === 'string') {
+    const text = v.replace(/\s+/g, '')
+    if (text === '') return null
+    if (!VI_QTY.test(text)) return undefined
+    value = Number(text.replace(/\./g, '').replace(',', '.'))
+  } else return undefined
   if (value < 0 || value > MAX_PLAN || Number(value.toFixed(3)) !== value) return undefined
   return value
 }
