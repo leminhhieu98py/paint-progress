@@ -21,9 +21,20 @@ export function theoreticalForDoneL(doneM2: number, coefPct: number, ndftUm: num
   return requiredPaintL(doneM2, coefPct, ndftUm, vsPct, lfPct)
 }
 
-/** GT-CALC-P4: `1 − (done × coef/100 × NDFT / (10 × VS)) / issued`, a fraction; null without an issue. */
+/**
+ * `1 − net / issued`, a fraction; null without an issue, and null below 0:
+ * less issued than the area done needs is no loss factor at all (B4), so
+ * it reads "-" like any missing figure. 0 stays 0.
+ */
+function lossFactor(netL: number, issuedL: number): number | null {
+  if (issuedL <= 0) return null
+  const lf = 1 - netL / issuedL
+  return lf < 0 ? null : lf
+}
+
+/** GT-CALC-P4: `1 − (done × coef/100 × NDFT / (10 × VS)) / issued`, a fraction; null without an issue or below 0. */
 export function actualLossFactor(doneM2: number, coefPct: number, ndftUm: number, vsPct: number, issuedL: number): number | null {
-  return issuedL <= 0 ? null : 1 - (doneM2 * perM2(coefPct, ndftUm, vsPct)) / issuedL
+  return lossFactor(doneM2 * perM2(coefPct, ndftUm, vsPct), issuedL)
 }
 
 export type GtPaintStatus = 'noIssue' | 'beforeWork' | 'over' | 'under' | 'within'
@@ -204,7 +215,7 @@ export function paintControl(input: {
         issuedL,
         deltaL: issuedL - theoreticalL,
         status: paintStatus(issuedL, theoreticalL, doneSum, input.warnPct),
-        lfActual: issuedL <= 0 ? null : 1 - netSum / issuedL,
+        lfActual: lossFactor(netSum, issuedL),
       },
     })
   }

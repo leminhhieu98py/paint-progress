@@ -236,6 +236,14 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
     expect(CATEGORY_TONE.gtPaintStatus).toMatchObject({ 'Vượt định mức': 'danger', 'Trong định mức': 'ok' })
   })
 
+  it('«Kiểm soát sơn» shows «-» for the actual LF when less was issued than the area done needs', async () => {
+    api.loadStockSlice.mockResolvedValue({ ...SLICE, issues: RP_ISSUES.map((i) => (i.id === 'i-1' ? { ...i, qty: 10 } : i)) })
+    renderTab({ url: '/?muc=son' })
+    await waitFor(() => expect(rowsOf('Kiểm soát sơn').length).toBeGreaterThan(0))
+    expect(cellsOf(rowsOf('Kiểm soát sơn')[0]).slice(6, 9)).toEqual(['10', '50,00%', '-'])
+    expect(cellsOf(rowsOf('Kiểm soát sơn')[4]).slice(6, 9)).toEqual(['10', '', '-'])
+  })
+
   it('«Kiểm soát sơn» says so when no paint system is declared', async () => {
     api.loadStockSlice.mockResolvedValue({ ...SLICE, systems: [] })
     renderTab({ url: '/?muc=son' })
