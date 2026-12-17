@@ -1,10 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WASTE_REASONS, wasteReasonLabel } from '../../../domain/effort'
 import { DAILY_RP, RP_ITEMS, RP_STEPS, RP_ZONES } from '../../../domain/goithau/__fixtures__/dailyRp'
 import type { GtPackage, GtZoneEvent, GtZoneState } from '../../../domain/goithau/types'
 import { renderApp } from '../../../test/renderApp'
-import { chooseOption } from '../../../test/select'
+import { chooseOption, optionTitles } from '../../../test/select'
+import { setViewport } from '../../../test/viewport'
 import { GtZoneModal } from './GtZoneModal'
 
 const role = vi.hoisted(() => ({ current: 'contractor' }))
@@ -58,6 +60,9 @@ function renderModal(
 
 const info = () => within(screen.getByTestId('cell-stage-info'))
 const confirm = () => userEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
+const wasteInput = () => screen.getByRole('spinbutton', { name: 'Giờ hao phí' })
+/** «Giờ hao phí» typed in (R8-WASTE-1): every save needs it, 0 when nothing was lost. */
+const typeWaste = (value: string) => userEvent.type(wasteInput(), value)
 /** What the step Select shows as chosen. */
 const selectedStep = () => screen.getByRole('combobox', { name: 'Bước' })
   .closest('.ant-select')?.querySelector('.ant-select-selection-item')?.textContent
@@ -99,12 +104,13 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     expect(api.listZoneNotes).toHaveBeenCalledWith('z-s3')
 
     await chooseOption('Bước', 'Lớp 3')
+    await typeWaste('0')
     await userEvent.type(screen.getByLabelText(/Ghi chú/), 'Xong lớp 3')
     await confirm()
 
     await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
     expect(api.setZoneSteps).toHaveBeenCalledWith({
-      zoneIds: ['z-s3'], stepId: 'st-s3', workDate: '2026-12-14', note: 'Xong lớp 3',
+      zoneIds: ['z-s3'], stepId: 'st-s3', workDate: '2026-12-14', note: 'Xong lớp 3', wasteHours: 0, wasteReason: null,
     })
     expect(await screen.findByText('Đã cập nhật 1 zone')).toBeInTheDocument()
     expect(onSaved).toHaveBeenCalledTimes(1)
@@ -114,6 +120,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
   it('warns «Tiến độ giảm so với hiện tại» on a decrease and still saves it', async () => {
     renderModal(['S2'])
     await chooseOption('Bước', 'Lớp 1')
+    await typeWaste('0')
     expect(screen.getByText('Tiến độ giảm so với hiện tại')).toBeInTheDocument()
     await confirm()
     await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledWith(expect.objectContaining({ stepId: 'st-s1' })))
@@ -122,6 +129,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
   it('refuses the step a zone already has', async () => {
     renderModal(['S3'])
     await chooseOption('Bước', 'Lớp 1')
+    await typeWaste('0')
     await confirm()
     expect(await screen.findByText('Chọn bước khác bước hiện tại.')).toBeInTheDocument()
     expect(api.setZoneSteps).not.toHaveBeenCalled()
@@ -136,10 +144,11 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     expect(api.listZoneNotes).not.toHaveBeenCalled()
 
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     await confirm()
     await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
     expect(api.setZoneSteps).toHaveBeenCalledWith({
-      zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s2', workDate: '2026-12-14', note: '',
+      zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s2', workDate: '2026-12-14', note: '', wasteHours: 0, wasteReason: null,
     })
     expect(await screen.findByText('Đã cập nhật 2 zone')).toBeInTheDocument()
   })
@@ -147,6 +156,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
   it('warns on a multi-zone decrease when any zone is further on', async () => {
     renderModal(['S2', 'S4'])
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     expect(screen.getByText('Tiến độ giảm so với hiện tại')).toBeInTheDocument()
   })
 
@@ -177,6 +187,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
       renderModal(['S2', 'S4'])
       await userEvent.click(await dayCell('2026-12-05'))
       await chooseOption('Bước', 'Lớp 2')
+      await typeWaste('0')
       await confirm()
       expect(await screen.findByText('Zone S2 đã có cập nhật ngày 11/12/2026')).toBeInTheDocument()
       expect(api.setZoneSteps).not.toHaveBeenCalled()
@@ -188,6 +199,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
       renderModal(['S2', 'S4'])
       await userEvent.click(await dayCell('2026-12-05'))
       await chooseOption('Bước', 'Lớp 3')
+      await typeWaste('0')
       await confirm()
       await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledWith(
         expect.objectContaining({ zoneIds: ['z-s2', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-05' }),
@@ -199,6 +211,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     api.setZoneSteps.mockRejectedValue(new Error('Gói đã hoàn thành, chỉ admin được cập nhật tiến độ'))
     renderModal(['S3'])
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     await userEvent.type(screen.getByLabelText(/Ghi chú/), 'Bề mặt ẩm')
     await confirm()
     const alert = await screen.findByText('Gói đã hoàn thành, chỉ admin được cập nhật tiến độ')
@@ -214,6 +227,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     api.setZoneSteps.mockReturnValue(new Promise((r) => { resolve = r }))
     renderModal(['S3'])
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     await confirm()
     expect(await screen.findByText('Đang lưu…')).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
@@ -230,6 +244,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     api.setZoneSteps.mockReturnValue(new Promise((_r, j) => { reject = j }))
     renderModal(['S3'])
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     await confirm()
     await screen.findByText('Đang lưu…')
     await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
@@ -247,6 +262,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     api.setZoneSteps.mockReturnValue(new Promise((r) => { resolve = r }))
     renderModal(['S3'])
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     await confirm()
     await screen.findByText('Đang lưu…')
     await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
@@ -258,6 +274,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
   it('says a note over 1000 characters inside the dialog, without a call', async () => {
     renderModal(['S3'])
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     const note = screen.getByLabelText(/Ghi chú/)
     await userEvent.click(note)
     await userEvent.paste('a'.repeat(1001))
@@ -271,6 +288,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
   it('measures the note as the server does: 1000 composed characters typed decomposed and padded pass', async () => {
     renderModal(['S3'])
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     const note = screen.getByLabelText(/Ghi chú/)
     await userEvent.click(note)
     await userEvent.paste('  ' + 'e\u0301'.repeat(1000) + '  ')
@@ -285,7 +303,70 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     expect(selectedStep()).toBe('Lớp 3')
     expect(screen.queryByText('Tiến độ giảm so với hiện tại')).toBeNull()
     await chooseOption('Bước', 'Lớp 2')
+    await typeWaste('0')
     expect(screen.getByText('Tiến độ giảm so với hiện tại')).toBeInTheDocument()
+  })
+
+  describe('Giờ hao phí (R8-WASTE-1)', () => {
+    let undoViewport = () => {}
+    afterEach(() => {
+      undoViewport()
+      undoViewport = () => {}
+    })
+
+    it('refuses «Giờ hao phí» left empty under the field, the dialog open, without a call', async () => {
+      renderModal(['S3'])
+      await chooseOption('Bước', 'Lớp 2')
+      expect(wasteInput()).toHaveValue('')
+      await confirm()
+      const said = await screen.findByText('Nhập giờ hao phí (0 nếu không hao phí)')
+      expect(said.closest('[role="alert"]')).not.toBeNull()
+      expect(api.setZoneSteps).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      // Typed in, the same dialog saves.
+      await typeWaste('0')
+      await confirm()
+      await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
+    })
+
+    it('asks «Lý do hao phí» above 0 from the Sàn list and sends it once for several zones', async () => {
+      api.setZoneSteps.mockResolvedValue({ changed: 2, skipped: 0 })
+      renderModal(['S3', 'S4'])
+      await chooseOption('Bước', 'Lớp 2')
+      expect(screen.queryByRole('combobox', { name: 'Lý do hao phí' })).toBeNull()
+      await typeWaste('1')
+      await confirm()
+      expect(await screen.findByText('Chọn lý do hao phí')).toBeInTheDocument()
+      expect(api.setZoneSteps).not.toHaveBeenCalled()
+      expect(await optionTitles('Lý do hao phí')).toEqual(WASTE_REASONS.map(wasteReasonLabel))
+      await chooseOption('Lý do hao phí', '5.4 Thiếu nguồn lực')
+      await confirm()
+      await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
+      // The server splits the hours over the zones (CR5-9); the dialog sends the total once.
+      expect(api.setZoneSteps).toHaveBeenCalledWith({
+        zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s2', workDate: '2026-12-14', note: '',
+        wasteHours: 1, wasteReason: '5.4 Thiếu nguồn lực',
+      })
+    })
+
+    it('lays the fields full width on a 390 px phone: Bước, Ngày thi công, Giờ hao phí, Ghi chú', async () => {
+      undoViewport = setViewport(390)
+      renderModal(['S3'])
+      await screen.findByText('Zone S3 · 1.1.1 Structure')
+      await typeWaste('2')
+      expect(wasteInput().closest('.ant-input-number')).toHaveStyle({ width: '100%' })
+      expect(screen.getByRole('combobox', { name: 'Lý do hao phí' }).closest('.ant-select')).toHaveStyle({ width: '100%' })
+      const order = [
+        screen.getByRole('combobox', { name: 'Bước' }),
+        screen.getByLabelText('Ngày thi công'),
+        wasteInput(),
+        screen.getByRole('combobox', { name: 'Lý do hao phí' }),
+        screen.getByLabelText(/Ghi chú/),
+      ]
+      for (let i = 1; i < order.length; i += 1) {
+        expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      }
+    })
   })
 
   describe('Hoàn tác (GT-UPD-7)', () => {
@@ -338,6 +419,7 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     expect(screen.queryByRole('combobox', { name: 'Bước' })).toBeNull()
     expect(screen.queryByLabelText('Ngày thi công')).toBeNull()
     expect(screen.queryByLabelText(/Ghi chú/)).toBeNull()
+    expect(screen.queryByLabelText('Giờ hao phí')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Hoàn tác lần cập nhật này' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Xác nhận' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Đóng' }))

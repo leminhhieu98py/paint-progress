@@ -15,6 +15,8 @@ import type { CellNote } from '../../../lib/progressApi'
 import { fieldError, fieldType, space } from '../../../theme'
 import { CellStageModal, type CellStageCopy } from '../../gs/CellStageModal'
 import { useGtCan } from '../useGtCan'
+import { WasteFields } from './WasteFields'
+import { EMPTY_WASTE, wasteError, wastePayload, type WasteDraft } from './wasteDraft'
 
 /** The one cell that stands for several zones; its notes are nobody's. */
 const MULTI_ID = '__multi__'
@@ -31,6 +33,9 @@ const looser = (a: DayKey | null, b: DayKey | null): DayKey | null => (a === nul
  * date (GT-UPD-6) and, on one zone, its latest update with «Hoàn tác»
  * (GT-UPD-7). Several zones are one cell whose current step is «Khác nhau»
  * when they differ; going back on any of them is the decrease warning.
+ *
+ * Every save carries its «Giờ hao phí» (R8-WASTE-1), the total once for
+ * several zones: the server splits it by area (CR5-9).
  *
  * Xác nhận sends one call for every zone (all or nothing) and the dialog
  * stays until it answers: closed on success, the refusal said inside it on
@@ -68,6 +73,9 @@ export function GtZoneModal({
   const [undoError, setUndoError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [waste, setWaste] = useState<WasteDraft>(EMPTY_WASTE)
+  // The waste's complaint is said once a Xác nhận was tried, then follows the fields.
+  const [wasteTried, setWasteTried] = useState(false)
   // CellStageModal closes itself right after onCommit; this dialog closes when the write lands.
   const keepOpen = useRef(false)
   const busy = useRef(false)
@@ -122,7 +130,9 @@ export function GtZoneModal({
     setSaving(true)
     setSaveError(null)
     try {
-      const { changed } = await setZoneSteps({ zoneIds: zones.map((z) => z.id), stepId, workDate: day, note })
+      const { changed } = await setZoneSteps({
+        zoneIds: zones.map((z) => z.id), stepId, workDate: day, note, ...wastePayload(waste),
+      })
       message.success(`Đã cập nhật ${changed} zone`)
       onSaved()
       onClose()
@@ -139,10 +149,12 @@ export function GtZoneModal({
     if (busy.current) return
     const { latest: zoneLatest, latestLabel } = latestFor(stepId)
     const error = workDateError({ ...dateWindow, latest: zoneLatest, latestLabel, day })
+    setWasteTried(true)
     if (error !== null) {
       setDateError(error)
       return
     }
+    if (wasteError(waste) !== null) return
     if (textLength(note) > 1000) {
       setSaveError(GT_MSG.noteTooLong)
       return
@@ -217,6 +229,15 @@ export function GtZoneModal({
           </div>
         )}
       </div>
+      <WasteFields
+        idPrefix="gt-zone"
+        draft={waste}
+        error={wasteTried ? wasteError(waste) : null}
+        onChange={(next) => {
+          setWaste(next)
+          setSaveError(null)
+        }}
+      />
       {undoable && last !== undefined && (
         <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, minWidth: 0 }}>
           <Typography.Text type="secondary" style={{ flex: '1 1 auto', minWidth: 0 }}>

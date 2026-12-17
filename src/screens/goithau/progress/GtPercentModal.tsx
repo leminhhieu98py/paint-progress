@@ -15,6 +15,8 @@ import { setItemPcts, undoPctEvent } from '../../../lib/goithauApi/progress'
 import { formatAreaM2 } from '../../../lib/format'
 import { fieldError, fieldType, space } from '../../../theme'
 import { useGtCan } from '../useGtCan'
+import { WasteFields } from './WasteFields'
+import { EMPTY_WASTE, wasteError, wastePayload, type WasteDraft } from './wasteDraft'
 
 /** The field labels of the zone dialog (CellStageModal), so both dialogs read alike. */
 const fieldLabel = { display: 'block', marginBottom: 4, ...fieldType.label } as const
@@ -43,7 +45,9 @@ function FieldError({ text }: { text: string | null }) {
  * one before it is refused here as the server would; a step going down is
  * allowed with the decrease warning. The server's refusal stays in the
  * dialog, which stays open. «Hoàn tác» takes back the item's latest batch
- * (GT-UPD-7, CR-17). A read-only role sees the steps' % and Đóng.
+ * (GT-UPD-7, CR-17). Every save carries its «Giờ hao phí» (R8-WASTE-1),
+ * on the batch's first event server-side (CR5-8). A read-only role sees the
+ * steps' % and Đóng.
  */
 export function GtPercentModal({
   open, item, label, steps, pcts, latestBatch, pkg, readOnly, onClose, onSaved,
@@ -77,6 +81,7 @@ export function GtPercentModal({
   )
   const [day, setDay] = useState<DayKey>(today)
   const [note, setNote] = useState('')
+  const [waste, setWaste] = useState<WasteDraft>(EMPTY_WASTE)
   const [attempted, setAttempted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
@@ -90,6 +95,7 @@ export function GtPercentModal({
   const pctError = pctsError(ordered, values)
   const noChange = ordered.every((s) => values[s.id] === current(s.id))
   const dateError = workDateError({ ...dateWindow, day, latestLabel: `Hạng mục ${item.name}` })
+  const wasteProblem = wasteError(waste)
   const decrease = ordered.some((s) => {
     const v = values[s.id]
     return v !== null && v !== undefined && v < current(s.id)
@@ -104,7 +110,7 @@ export function GtPercentModal({
     if (busy) return
     setAttempted(true)
     setServerError(null)
-    if (pctError !== null || dateError !== null) return
+    if (pctError !== null || dateError !== null || wasteProblem !== null) return
     if (textLength(note) > 1000) {
       setServerError(GT_MSG.noteTooLong)
       return
@@ -120,6 +126,7 @@ export function GtPercentModal({
         pcts: ordered.map((s) => ({ stepId: s.id, pct: values[s.id] as number })),
         workDate: day,
         note,
+        ...wastePayload(waste),
       })
       message.success('Đã cập nhật % hạng mục')
       onSaved()
@@ -245,6 +252,15 @@ export function GtPercentModal({
                 />
                 {attempted && <FieldError text={dateError} />}
               </div>
+              <WasteFields
+                idPrefix="gt-pct"
+                draft={waste}
+                error={attempted ? wasteProblem : null}
+                onChange={(next) => {
+                  setWaste(next)
+                  setServerError(null)
+                }}
+              />
               <div>
                 <label htmlFor="gt-pct-note" style={fieldLabel}>
                   Ghi chú{' '}
