@@ -348,7 +348,8 @@ function GtTopBar({ title, back }: { title: string; back: BackLink }) {
 
 /**
  * The phone's bottom bar of a package's tabs (GT-NAV-5, R3-PHONE): the
- * role's four, then "Thêm" opening a bottom sheet of the other five -- the
+ * role's four, then "Thêm" opening a bottom sheet of the other tabs the
+ * role sees (R8-ROLE-3: no Lịch sử or Cấu hình but the admin's) -- the
  * VatTuLayout pattern. "Thêm" reads as the open page while one of those is.
  */
 function GtTabBar({ role, packageId, pathname }: { role: Role; packageId: string; pathname: string }) {

@@ -1,11 +1,12 @@
 import {
-  CalendarOutlined, ContainerOutlined, DashboardOutlined, EditOutlined, FundOutlined, HistoryOutlined, InboxOutlined,
-  LineChartOutlined, SettingOutlined, TeamOutlined,
+  ContainerOutlined, DashboardOutlined, EditOutlined, FundOutlined, HistoryOutlined, InboxOutlined, LineChartOutlined,
+  SettingOutlined, TeamOutlined,
 } from '@ant-design/icons'
 import type { ComponentType } from 'react'
 import type { Role } from '../../auth/AuthProvider'
 import { roleHome } from '../../auth/roleHome'
 import { APP_BASE_PATH } from '../../config'
+import { ENTRY_ROLES } from './useGtCan'
 
 /** The address of the Gói thầu shell; every Gói thầu link starts here. */
 export const GT_HREF = `${APP_BASE_PATH}/goi-thau`
@@ -33,25 +34,34 @@ export function gtSectionsFor(role: Role): GtSection[] {
   return GT_SECTIONS.filter((s) => !s.adminOnly || role === 'admin')
 }
 
-/** One tab of a package page (GT-NAV-2, GT-NAV-5), `path` the segment after `/goi-thau/<id>`. */
+/**
+ * One tab of a package page (GT-NAV-2, GT-NAV-5), `path` the segment after
+ * `/goi-thau/<id>`; an `adminOnly` tab is shown to the admin alone (R8-ROLE-3).
+ */
 export interface GtTab {
   key: string
   path: string
   label: string
   icon: ComponentType
+  adminOnly?: boolean
 }
 
+/** 5.0.0 (contract-rel5 §5.1): Kế hoạch is merged into KPI (`ke-hoach` redirects there). */
 export const GT_TABS: readonly GtTab[] = [
   { key: 'overview', path: 'tong-quan', label: 'Tổng quan', icon: DashboardOutlined },
   { key: 'progress', path: 'tien-do', label: 'Tiến độ', icon: EditOutlined },
-  { key: 'plan', path: 'ke-hoach', label: 'Kế hoạch', icon: CalendarOutlined },
   { key: 'kpi', path: 'kpi', label: 'KPI', icon: LineChartOutlined },
   { key: 'manpower', path: 'nhan-luc', label: 'Nhân lực', icon: TeamOutlined },
   { key: 'productivity', path: 'nang-suat', label: 'Năng suất', icon: FundOutlined },
   { key: 'stock', path: 'vat-tu', label: 'Vật tư', icon: InboxOutlined },
-  { key: 'history', path: 'lich-su', label: 'Lịch sử', icon: HistoryOutlined },
-  { key: 'config', path: 'cau-hinh', label: 'Cấu hình', icon: SettingOutlined },
+  { key: 'history', path: 'lich-su', label: 'Lịch sử', icon: HistoryOutlined, adminOnly: true },
+  { key: 'config', path: 'cau-hinh', label: 'Cấu hình', icon: SettingOutlined, adminOnly: true },
 ]
+
+/** The tabs a role sees (R8-ROLE-3): Lịch sử and Cấu hình are the admin's. */
+export function gtTabsFor(role: Role): GtTab[] {
+  return GT_TABS.filter((t) => !t.adminOnly || role === 'admin')
+}
 
 /** The tab a package opens on (GT-NAV-4): Tiến độ for the contractor who updates it, Tổng quan for everyone else. */
 export function gtDefaultTab(role: Role): string {
@@ -59,16 +69,17 @@ export function gtDefaultTab(role: Role): string {
 }
 
 /**
- * The phone's bottom bar (GT-NAV-5): the role's four daily tabs -- the
- * contractor's entry tabs first, the readers' overview first -- then "Thêm".
+ * The phone's bottom bar (GT-NAV-5, contract-rel5 §5.1): the role's four
+ * daily tabs -- the writers' (contractor, GS) entry tabs first, everyone
+ * else's overview first -- then "Thêm".
  */
-export const GT_PHONE_KEYS: Record<'contractor' | 'other', string[]> = {
-  contractor: ['progress', 'manpower', 'stock', 'overview'],
+export const GT_PHONE_KEYS: Record<'writer' | 'other', string[]> = {
+  writer: ['progress', 'manpower', 'stock', 'overview'],
   other: ['overview', 'progress', 'kpi', 'stock'],
 }
 
 function phoneTabsOf(role: Role): GtTab[] {
-  const keys = GT_PHONE_KEYS[role === 'contractor' ? 'contractor' : 'other']
+  const keys = GT_PHONE_KEYS[ENTRY_ROLES.includes(role) ? 'writer' : 'other']
   return keys.map((k) => GT_TABS.find((t) => t.key === k) as GtTab)
 }
 
@@ -77,10 +88,10 @@ export function gtPhoneTabs(role: Role): Array<GtTab | 'more'> {
   return [...phoneTabsOf(role), 'more']
 }
 
-/** The tabs behind "Thêm": every tab not in the role's bar, in tab order. */
+/** The tabs behind "Thêm": every other tab the role sees, in tab order. */
 export function gtMoreTabs(role: Role): GtTab[] {
   const bar = phoneTabsOf(role)
-  return GT_TABS.filter((t) => !bar.includes(t))
+  return gtTabsFor(role).filter((t) => !bar.includes(t))
 }
 
 const SHELL_PATH = /^\/goi-thau(?:\/([^/]*))?(?:\/([^/]*))?(?:\/.*)?$/
