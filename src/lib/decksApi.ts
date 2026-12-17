@@ -1,6 +1,9 @@
 import { prorateCellAreas } from '../domain/geometry'
-import type { MeshCell, Stage } from '../domain/types'
+import { LAYOUT_MSG, fillMsg, weightsSumOk } from '../domain/layouts'
+import type { DeckLayout, LayoutQtyMode, MeshCell, Stage, WorkLayout } from '../domain/types'
+import { NO_PERMISSION, callRpc, readAll } from './pipingApi/shared'
 import { supabase } from './supabase'
+import { LAYOUT_COLUMNS, mapLayout, type LayoutRowIn } from './workModel'
 
 export interface DeckRow {
   id: string
@@ -19,7 +22,22 @@ export interface DeckRow {
   cellCount: number
 }
 
-type PersistedCell = MeshCell & { id: string }
+export type PersistedCell = MeshCell & { id: string }
+
+/** A bay of one layout as the editor reads it (0063): which layout, and whether its quantity was typed. */
+export type PersistedLayoutCell = PersistedCell & { layoutId: string; qtyManual: boolean }
+
+/** A bay as `saveLayoutCells` sends it; `qtyManual` absent reads false. */
+export type LayoutCellInput = MeshCell & { qtyManual?: boolean }
+
+/** What deleting a layout takes with it (`deck_layout_impact`, contract §3.4, CR5-20). */
+export interface LayoutImpact {
+  cells: number
+  cellsWithProgress: number
+  workHours: number
+  wasteHours: number
+  zones: number
+}
 
 export interface ZoneImpact {
   zoneId: string
@@ -167,6 +185,10 @@ export async function createDeck(input: {
 }
 
 /**
+ * @deprecated 5.0.0: `decks.total_area_m2`/`area_source` are kept by the 0064
+ * functions and a client write is refused (`decks_guard_layout_columns`).
+ * Use `saveLayoutCells(…, { totalQty, qtyMode })`. Deleted by T52 (contract §4.0).
+ *
  * Writes the deck row only -- its total area and how that total was set.
  * Every persisted `cells.area_m2` is untouched: `reprorateDeckCells` is what
  * keeps the bays in step with a new total (RV6-18..20).
@@ -184,6 +206,9 @@ export async function updateDeckArea(
 }
 
 /**
+ * @deprecated 5.0.0: deck-wide (trap T1). Use `splitLayoutQuantities` +
+ * `saveLayoutCells` per layout. Deleted by T52 (contract §4.0).
+ *
  * Re-prorates every persisted bay under a deck to a new total area, keeping
  * each bay's pixel share of the drawing (RV6-18).
  *
@@ -209,6 +234,9 @@ export async function reprorateDeckCells(deckId: string, totalAreaM2: number): P
 }
 
 /**
+ * @deprecated 5.0.0: one drawing per layout. Use `uploadLayoutDrawing`.
+ * Deleted by T52 (contract §4.0).
+ *
  * Uploads the rendered drawing and records its pixel dimensions on the deck.
  *
  * The path is {projectId}/{deckId}.png because the storage policy derives the
@@ -259,6 +287,11 @@ export async function getDrawingUrl(imagePath: string): Promise<string> {
   return data.signedUrl
 }
 
+/**
+ * @deprecated 5.0.0: every layout's bays, unpaged. Use `listLayoutCells`
+ * (one layout) or `gsApi.listDeckCells` (the whole deck, paged). Deleted by
+ * T52 (contract §4.0).
+ */
 export async function listCells(deckId: string): Promise<PersistedCell[]> {
   const { data, error } = await supabase
     .from('cells')
@@ -313,6 +346,10 @@ export async function zoneImpactOf(deckId: string, cellIds: string[]): Promise<Z
 }
 
 /**
+ * @deprecated 5.0.0: deck-wide diff (trap T1) on a key 0063 drops. Use
+ * `saveLayoutCells`, scoped to one layout in one transaction. Deleted by T52
+ * (contract §4.0).
+ *
  * Make the deck's persisted cells match `cells`, keyed by code.
  *
  * Diff, not replace. An untouched cell keeps its id, and with it the stage GS
@@ -481,7 +518,9 @@ export function stagesRemovedBy(persisted: Stage[], next: Stage[]): Stage[] {
 /**
  * Removes a deck and everything under it: the row goes first, and the
  * cascade declared in 0001/0003/0018 takes its cells, zones, guides, stages
- * and events with it. Only then is the drawing removed from storage.
+ * and events with it. Only then are the drawings removed from storage -- the
+ * legacy path and every layout's (0063), read BEFORE the delete because the
+ * cascade takes the layout rows that name them.
  *
  * This order, and not the other. A row that outlives its PNG is a deck with a
  * broken drawing on every screen; a PNG that outlives its row is a few
@@ -496,25 +535,38 @@ export function stagesRemovedBy(persisted: Stage[], next: Stage[]): Stage[] {
 export async function deleteDeck(
   deck: { id: string; imagePath: string | null },
 ): Promise<{ drawingRemoved: boolean }> {
+  const { data: layouts, error: readError } = await supabase
+    .from('deck_layouts')
+    .select('image_path')
+    .eq('deck_id', deck.id)
+  if (readError) throw new Error(readError.message)
+  const paths = [...new Set([
+    deck.imagePath,
+    ...((layouts ?? []) as { image_path: string | null }[]).map((l) => l.image_path),
+  ].filter((p): p is string => p !== null))]
+
   const { error } = await supabase.from('decks').delete().eq('id', deck.id)
   if (error) throw new Error(error.message)
 
-  if (deck.imagePath === null) return { drawingRemoved: true }
-  const { error: storageError } = await supabase.storage.from(BUCKET).remove([deck.imagePath])
+  if (paths.length === 0) return { drawingRemoved: true }
+  const { error: storageError } = await supabase.storage.from(BUCKET).remove(paths)
   return { drawingRemoved: !storageError }
 }
 
 /**
- * A copy of a deck: row, guides and cells through `duplicate_deck` (0029), then
- * the drawing FILE copied to the new deck's own path (Feedback Rv2, item 3).
+ * A copy of a deck: row, guides, layouts and cells through `duplicate_deck`
+ * (0029, 0064), then each layout's drawing FILE copied to the matching new
+ * layout's own path (same seq) and recorded with `set_deck_layout_image`
+ * (Feedback Rv2, item 3; contract §3.4).
  *
- * Three steps, and the first is the one that matters. If the function fails
- * nothing exists. If the file copy fails the deck stands without a picture --
- * whole in every other respect -- and the caller is told, so the admin can
- * upload the drawing the ordinary way; failing the duplicate at that point
- * would leave the row behind regardless. Copied rather than shared because
- * deleteDeck removes the file its row names, and two rows on one file would
- * make deleting either deck blank the other.
+ * The function is the step that matters. If it fails nothing exists. If a
+ * file copy fails the deck stands without that picture -- whole in every
+ * other respect -- and the caller is told, so the admin can upload the
+ * drawing the ordinary way; failing the duplicate at that point would leave
+ * the row behind regardless. Copied rather than shared because deleting a
+ * layout or a deck removes the files its rows name, and two rows on one file
+ * would make deleting either blank the other. `src.imagePath` (the frozen
+ * legacy column) is no longer read.
  */
 export async function duplicateDeck(
   src: { id: string; projectId: string; imagePath: string | null },
@@ -526,14 +578,37 @@ export async function duplicateDeck(
   if (error) throw new Error(error.message)
   const deckId = data as string
 
-  if (src.imagePath === null) return { deckId, drawingCopied: true }
-  const path = `${src.projectId}/${deckId}.png`
-  const { error: copyError } = await supabase.storage.from(BUCKET).copy(src.imagePath, path)
-  if (copyError) return { deckId, drawingCopied: false }
+  let srcLayouts: DeckLayout[]
+  let newLayouts: DeckLayout[]
+  try {
+    srcLayouts = await listDeckLayouts(src.id)
+    if (!srcLayouts.some((l) => l.imagePath !== null)) return { deckId, drawingCopied: true }
+    newLayouts = await listDeckLayouts(deckId)
+  } catch {
+    return { deckId, drawingCopied: false }
+  }
 
-  const { error: updateError } = await supabase.from('decks').update({ image_path: path }).eq('id', deckId)
-  if (updateError) return { deckId, drawingCopied: false }
-  return { deckId, drawingCopied: true }
+  let drawingCopied = true
+  for (const from of srcLayouts) {
+    if (from.imagePath === null) continue
+    const to = newLayouts.find((l) => l.seq === from.seq)
+    if (!to || from.imageW === null || from.imageH === null) {
+      drawingCopied = false
+      continue
+    }
+    const path = layoutImagePath(src.projectId, deckId, to.id)
+    const { error: copyError } = await supabase.storage.from(BUCKET).copy(from.imagePath, path)
+    if (copyError) {
+      drawingCopied = false
+      continue
+    }
+    const { error: setError } = await supabase.rpc('set_deck_layout_image', {
+      p_layout: to.id, p_image_path: path, p_image_w: from.imageW, p_image_h: from.imageH,
+      p_drawing_name: from.drawingName, p_drawing_page: from.drawingPage,
+    })
+    if (setError) drawingCopied = false
+  }
+  return { deckId, drawingCopied }
 }
 
 /** The coats of one (work, deck), innermost first. */
@@ -667,4 +742,275 @@ export async function saveWorkStages(workId: string, deckId: string, stages: Sta
     { onConflict: 'id' },
   )
   if (upsertError) throw new Error(upsertError.message)
+}
+
+// ---------------------------------------------------------------------------
+// Layouts (5.0.0, contract §3.4-§3.6, §4.6): a deck holds one or more
+// drawings. Written only through the 0064 definer functions -- deck_layouts
+// and work_layouts carry no client write grant -- read directly. Server texts
+// are shown as they come (`callRpc`); the client pre-checks reuse them
+// (`LAYOUT_MSG`).
+// ---------------------------------------------------------------------------
+
+/** The goithau bucket (0054), named here rather than imported: goithauApi/storage imports this module. */
+const GOITHAU_BUCKET = 'goithau'
+
+/** The one path `set_deck_layout_image` accepts (0063 storage rule): `{projectId}/{deckId}/{layoutId}.png`. */
+export function layoutImagePath(projectId: string, deckId: string, layoutId: string): string {
+  return `${projectId}/${deckId}/${layoutId}.png`
+}
+
+const storageError = (error: { message: string }): Error =>
+  new Error(/row-level security/i.test(error.message) ? NO_PERMISSION : error.message)
+
+/** One deck's layouts, in seq order. */
+export async function listDeckLayouts(deckId: string): Promise<DeckLayout[]> {
+  const rows = await readAll<LayoutRowIn>((a, b) => supabase
+    .from('deck_layouts')
+    .select(LAYOUT_COLUMNS)
+    .eq('deck_id', deckId)
+    .order('seq', { ascending: true })
+    .range(a, b))
+  return rows.map(mapLayout)
+}
+
+/** Every layout of a project's decks, ordered (deck_id, seq). */
+export async function listProjectLayouts(projectId: string): Promise<DeckLayout[]> {
+  const rows = await readAll<LayoutRowIn>((a, b) => supabase
+    .from('deck_layouts')
+    .select(`${LAYOUT_COLUMNS}, decks!inner(project_id)`)
+    .eq('decks.project_id', projectId)
+    .order('deck_id', { ascending: true })
+    .order('seq', { ascending: true })
+    .range(a, b))
+  return rows.map(mapLayout)
+}
+
+/** A new layout (`create_deck_layout`); the server rescales every work's weights (R8-RUL-4). */
+export async function createLayout(input: {
+  deckId: string
+  name: string
+  totalQty: number
+  qtyMode: LayoutQtyMode
+  gsEdit: boolean
+  gsCeilingQty: number | null
+}): Promise<string> {
+  const name = input.name.trim()
+  return callRpc<string>('create_deck_layout', {
+    p_deck: input.deckId,
+    p_name: name,
+    p_total_qty: input.totalQty,
+    p_qty_mode: input.qtyMode,
+    p_gs_edit: input.gsEdit,
+    p_gs_ceiling_qty: input.gsCeilingQty,
+  }, { unique: fillMsg(LAYOUT_MSG.nameDuplicate, name) })
+}
+
+/** Name, GS drawing and ceiling (`update_deck_layout`); weights are not rescaled. */
+export async function updateLayout(input: {
+  layoutId: string
+  name: string
+  gsEdit: boolean
+  gsCeilingQty: number | null
+}): Promise<void> {
+  const name = input.name.trim()
+  await callRpc<null>('update_deck_layout', {
+    p_layout: input.layoutId, p_name: name, p_gs_edit: input.gsEdit, p_gs_ceiling_qty: input.gsCeilingQty,
+  }, { unique: fillMsg(LAYOUT_MSG.nameDuplicate, name) })
+}
+
+/**
+ * A layout's drawing: the PNG to `{p}/{d}/{l}.png` (upsert), recorded by
+ * `set_deck_layout_image` (bays and progress kept), then the file it replaced
+ * -- a migrated layout's legacy `{p}/{d}.png` -- removed best-effort: a left
+ * file is a few megabytes nobody can reach, not a failure (CR5-6).
+ */
+export async function uploadLayoutDrawing(input: {
+  layout: { id: string; deckId: string }
+  projectId: string
+  png: Blob
+  width: number
+  height: number
+  /** What the file was called, and which page was taken. */
+  origin?: { name: string; page: number | null }
+}): Promise<string> {
+  const path = layoutImagePath(input.projectId, input.layout.deckId, input.layout.id)
+  const { error: uploadError } = await supabase.storage
+    .from(BUCKET)
+    .upload(path, input.png, { upsert: true, contentType: 'image/png' })
+  if (uploadError) throw storageError(uploadError)
+
+  const previous = await callRpc<string | null>('set_deck_layout_image', {
+    p_layout: input.layout.id,
+    p_image_path: path,
+    p_image_w: input.width,
+    p_image_h: input.height,
+    p_drawing_name: input.origin?.name ?? null,
+    p_drawing_page: input.origin?.page ?? null,
+  })
+  if (previous && previous !== path) await supabase.storage.from(BUCKET).remove([previous])
+  return path
+}
+
+/** A new layout order (`reorder_deck_layouts`): `ids` must be the deck's whole set. */
+export async function reorderLayouts(deckId: string, ids: string[]): Promise<void> {
+  await callRpc<null>('reorder_deck_layouts', { p_deck: deckId, p_ids: ids })
+}
+
+function impactOf(row: Record<string, unknown>): LayoutImpact {
+  return {
+    cells: Number(row.cells ?? 0),
+    cellsWithProgress: Number(row.cells_with_progress ?? 0),
+    workHours: Number(row.work_hours ?? 0),
+    wasteHours: Number(row.waste_hours ?? 0),
+    zones: Number(row.zones ?? 0),
+  }
+}
+
+/** What deleting the layout would take (`deck_layout_impact`), for the confirm (§5.3). */
+export async function layoutImpact(layoutId: string): Promise<LayoutImpact> {
+  return impactOf(await callRpc<Record<string, unknown>>('deck_layout_impact', { p_layout: layoutId }))
+}
+
+/**
+ * Deletes a layout with its bays, progress and hours (`delete_deck_layout`,
+ * R8-RUL-1; the typed name is required when there is progress or hours),
+ * then removes the drawing it returns -- a refused removal is RETURNED, as
+ * `deleteDeck` does, never thrown after a delete that happened.
+ */
+export async function deleteLayout(
+  layoutId: string, confirmName: string,
+): Promise<{ impact: LayoutImpact; drawingRemoved: boolean }> {
+  const row = await callRpc<Record<string, unknown>>('delete_deck_layout', {
+    p_layout: layoutId, p_confirm_name: confirmName.trim(),
+  })
+  const impact = impactOf(row)
+  const path = (row.image_path as string | null | undefined) ?? null
+  if (path === null) return { impact, drawingRemoved: true }
+  const { error } = await supabase.storage.from(BUCKET).remove([path])
+  return { impact, drawingRemoved: !error }
+}
+
+/** One layout's bays, paged by (code, id) (contract §4.6). */
+export async function listLayoutCells(layoutId: string): Promise<PersistedLayoutCell[]> {
+  const rows = await readAll<Record<string, unknown>>((a, b) => supabase
+    .from('cells')
+    .select('id, layout_id, code, x, y, w, h, area_m2, qty_manual')
+    .eq('layout_id', layoutId)
+    .order('code', { ascending: true })
+    .order('id', { ascending: true })
+    .range(a, b))
+  return rows.map((c) => ({
+    id: c.id as string,
+    layoutId: c.layout_id as string,
+    code: c.code as string,
+    x: Number(c.x),
+    y: Number(c.y),
+    w: Number(c.w),
+    h: Number(c.h),
+    areaM2: Number(c.area_m2),
+    qtyManual: Boolean(c.qty_manual),
+  }))
+}
+
+/** The `save_layout_cells` cap (§3.6 step 3). */
+const MAX_LAYOUT_CELLS = 5000
+
+/**
+ * Makes ONE layout's bays match `cells` (`save_layout_cells`, contract §3.6;
+ * replaces `syncCells`): the complete set keyed by code within the layout, a
+ * surviving code keeping its id, stage, zones and history; `inheritFrom`
+ * relinks merge survivors into their sources' zones. One transaction, scoped
+ * by the layout server-side -- no other layout's bay can be deleted or
+ * re-split from here (Review Focus 1). `totalQty`/`qtyMode` are admin-only.
+ */
+export async function saveLayoutCells(
+  layoutId: string,
+  cells: LayoutCellInput[],
+  opts: { inheritFrom?: Record<string, string[]>; totalQty?: number | null; qtyMode?: LayoutQtyMode | null } = {},
+): Promise<{ inserted: number; updated: number; deleted: number }> {
+  if (cells.length > MAX_LAYOUT_CELLS) throw new Error(LAYOUT_MSG.tooManyCells)
+  const row = await callRpc<Record<string, unknown>>('save_layout_cells', {
+    p_layout: layoutId,
+    p_cells: cells.map((c) => ({
+      code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, qty: c.areaM2, qty_manual: c.qtyManual ?? false,
+    })),
+    p_inherit: opts.inheritFrom ?? {},
+    p_total_qty: opts.totalQty ?? null,
+    p_qty_mode: opts.qtyMode ?? null,
+  })
+  return {
+    inserted: Number(row?.inserted ?? 0),
+    updated: Number(row?.updated ?? 0),
+    deleted: Number(row?.deleted ?? 0),
+  }
+}
+
+/** Every (work, deck, layout) weight of a project, through its works (RLS: the reader's works). */
+export async function listWorkLayoutWeights(projectId: string): Promise<WorkLayout[]> {
+  const { data, error } = await supabase
+    .from('works')
+    .select('id, work_decks(deck_id, work_layouts(layout_id, weight))')
+    .eq('project_id', projectId)
+    .order('seq')
+  if (error) throw new Error(error.message)
+  type Row = { id: string; work_decks?: { deck_id: string; work_layouts?: { layout_id: string; weight: string | number }[] }[] }
+  return ((data ?? []) as unknown as Row[]).flatMap((w) => (w.work_decks ?? []).flatMap((wd) =>
+    (wd.work_layouts ?? []).map((wl) => ({
+      workId: w.id, deckId: wd.deck_id, layoutId: wl.layout_id, weight: Number(wl.weight),
+    }))))
+}
+
+/** One (work, deck)'s weights (`save_work_layout_weights`); Σ must be 100 %, checked here first. */
+export async function saveWorkLayoutWeights(
+  workId: string, deckId: string, weights: { layoutId: string; weight: number }[],
+): Promise<void> {
+  if (!weightsSumOk(weights)) throw new Error(LAYOUT_MSG.weightSum)
+  await callRpc<null>('save_work_layout_weights', {
+    p_work: workId,
+    p_deck: deckId,
+    p_weights: weights.map((w) => ({ layout_id: w.layoutId, weight: w.weight })),
+  })
+}
+
+/**
+ * «Sao chép từ gói thầu» (`copy_gt_drawing_to_deck`): a new layout from a
+ * Gói thầu drawing's zones, then its PNG copied from the goithau bucket to
+ * the layout path (a server copy, or the bytes through the browser when
+ * Storage refuses the cross-bucket copy) and recorded. A failed file copy
+ * keeps the layout and says so.
+ */
+export async function copyGtDrawingToDeck(input: {
+  deck: { id: string }
+  projectId: string
+  drawing: {
+    id: string; imagePath: string | null; imageW: number | null; imageH: number | null
+    drawingName?: string | null; drawingPage?: number | null
+  }
+  name: string | null
+}): Promise<{ layoutId: string; drawingCopied: boolean }> {
+  const name = input.name?.trim() || null
+  const layoutId = await callRpc<string>('copy_gt_drawing_to_deck', {
+    p_deck: input.deck.id, p_drawing: input.drawing.id, p_name: name,
+  }, name ? { unique: fillMsg(LAYOUT_MSG.nameDuplicate, name) } : undefined)
+
+  const { imagePath, imageW, imageH } = input.drawing
+  if (!imagePath || imageW === null || imageH === null) return { layoutId, drawingCopied: false }
+  const path = layoutImagePath(input.projectId, input.deck.id, layoutId)
+  const { error: copyError } = await supabase.storage
+    .from(GOITHAU_BUCKET)
+    .copy(imagePath, path, { destinationBucket: BUCKET })
+  if (copyError) {
+    const { data, error: downloadError } = await supabase.storage.from(GOITHAU_BUCKET).download(imagePath)
+    if (downloadError || !data) return { layoutId, drawingCopied: false }
+    const { error: uploadError } = await supabase.storage
+      .from(BUCKET)
+      .upload(path, data, { upsert: true, contentType: 'image/png' })
+    if (uploadError) return { layoutId, drawingCopied: false }
+  }
+  const { error: setError } = await supabase.rpc('set_deck_layout_image', {
+    p_layout: layoutId, p_image_path: path, p_image_w: imageW, p_image_h: imageH,
+    p_drawing_name: input.drawing.drawingName ?? null, p_drawing_page: input.drawing.drawingPage ?? null,
+  })
+  return { layoutId, drawingCopied: !setError }
 }

@@ -18,7 +18,7 @@ vi.mock('./supabase', () => ({
 
 function builder(result: { data?: unknown; error?: unknown }) {
   const b: Record<string, unknown> = {}
-  for (const m of ['select', 'insert', 'upsert', 'update', 'delete', 'eq', 'in', 'order', 'single']) {
+  for (const m of ['select', 'insert', 'upsert', 'update', 'delete', 'eq', 'in', 'order', 'single', 'range']) {
     b[m] = vi.fn(() => b)
   }
   b.then = (resolve: (v: unknown) => unknown) =>
@@ -1134,6 +1134,8 @@ describe('deleteDeck', () => {
     // few megabytes nobody can reach. The cascade (0001/0003/0018) takes the
     // cells, zones, guides, stages and events with the row.
     const b = builder({ data: null })
+    // 5.0.0: the layouts' paths are read first; a migrated layout names the legacy file.
+    from.mockImplementationOnce(() => builder({ data: [{ image_path: 'p1/d1.png' }] }))
     from.mockImplementationOnce(() => b)
     remove.mockResolvedValue({ data: [{ name: 'p1/d1.png' }], error: null })
 
@@ -1149,12 +1151,14 @@ describe('deleteDeck', () => {
   })
 
   it('never touches storage when the row delete is refused', async () => {
+    from.mockImplementationOnce(() => builder({ data: [] }))
     from.mockImplementationOnce(() => builder({ error: { message: 'permission denied' } }))
     await expect(deleteDeck({ id: 'd1', imagePath: 'p1/d1.png' })).rejects.toThrow('permission denied')
     expect(remove).not.toHaveBeenCalled()
   })
 
   it('reports a drawing it could not remove instead of failing a delete that has happened', async () => {
+    from.mockImplementationOnce(() => builder({ data: [] }))
     from.mockImplementationOnce(() => builder({ data: null }))
     remove.mockResolvedValue({ data: null, error: { message: 'storage down' } })
 
@@ -1163,9 +1167,30 @@ describe('deleteDeck', () => {
   })
 
   it('has nothing to remove for a deck that never had a drawing', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{ image_path: null }] }))
     from.mockImplementationOnce(() => builder({ data: null }))
     await expect(deleteDeck({ id: 'd1', imagePath: null })).resolves.toEqual({ drawingRemoved: true })
     expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('removes every layout\'s drawing and the legacy one, read before the cascade takes them (5.0.0)', async () => {
+    const layouts = builder({ data: [{ image_path: 'p1/d1.png' }, { image_path: 'p1/d1/L2.png' }, { image_path: null }] })
+    const del = builder({ data: null })
+    from.mockImplementationOnce(() => layouts).mockImplementationOnce(() => del)
+    remove.mockResolvedValue({ data: [], error: null })
+
+    await expect(deleteDeck({ id: 'd1', imagePath: 'p1/d1.png' })).resolves.toEqual({ drawingRemoved: true })
+
+    expect(from.mock.calls.map((c) => c[0])).toEqual(['deck_layouts', 'decks'])
+    expect(layouts.eq).toHaveBeenCalledWith('deck_id', 'd1')
+    expect(remove).toHaveBeenCalledWith(['p1/d1.png', 'p1/d1/L2.png'])
+    expect(remove.mock.invocationCallOrder[0]).toBeGreaterThan((del.delete as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0])
+  })
+
+  it('deletes nothing when the layouts cannot be read', async () => {
+    from.mockImplementationOnce(() => builder({ error: { message: 'mất kết nối' } }))
+    await expect(deleteDeck({ id: 'd1', imagePath: null })).rejects.toThrow('mất kết nối')
+    expect(from).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -1275,53 +1300,74 @@ describe('updateDeckIdentity', () => {
   })
 })
 
-describe('duplicateDeck (0029)', () => {
+describe('duplicateDeck (0029, 0064)', () => {
   const SRC = { id: 'd1', projectId: 'p1', imagePath: 'p1/d1.png' }
+  const LROW = (id: string, deckId: string, seq: number, imagePath: string | null) => ({
+    id, deck_id: deckId, seq, name: `Bản vẽ ${seq}`, image_path: imagePath, image_w: 2000, image_h: 1600,
+    drawing_name: 'A.pdf', drawing_page: seq, total_qty: '100', qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null,
+  })
 
-  it('copies the row through the function, then the drawing file, then points the copy at it', async () => {
-    rpc.mockResolvedValue({ data: 'd9', error: null })
-    copy.mockResolvedValue({ data: { path: 'p1/d9.png' }, error: null })
-    const update = builder({})
-    from.mockImplementationOnce(() => update)
+  it('copies the deck through the function, then each layout\'s file to the matching new layout, and records it', async () => {
+    rpc.mockResolvedValueOnce({ data: 'd9', error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: null, error: null })
+    const srcLayouts = builder({ data: [LROW('L1', 'd1', 1, 'p1/d1.png'), LROW('L2', 'd1', 2, 'p1/d1/L2.png'), LROW('L3', 'd1', 3, null)] })
+    const newLayouts = builder({ data: [LROW('N1', 'd9', 1, null), LROW('N2', 'd9', 2, null), LROW('N3', 'd9', 3, null)] })
+    from.mockImplementationOnce(() => srcLayouts).mockImplementationOnce(() => newLayouts)
+    copy.mockResolvedValue({ data: {}, error: null })
 
     const result = await duplicateDeck(SRC, { name: 'Cellar Deck (bản sao)', code: 'CD-2' })
 
-    expect(rpc).toHaveBeenCalledWith('duplicate_deck', {
+    expect(rpc).toHaveBeenNthCalledWith(1, 'duplicate_deck', {
       src: 'd1', new_name: 'Cellar Deck (bản sao)', new_code: 'CD-2',
     })
-    // A copy, never the same path: deleteDeck removes the file its row names.
-    expect(copy).toHaveBeenCalledWith('p1/d1.png', 'p1/d9.png')
-    expect(from).toHaveBeenCalledWith('decks')
-    expect(update.update).toHaveBeenCalledWith({ image_path: 'p1/d9.png' })
-    expect(update.eq).toHaveBeenCalledWith('id', 'd9')
+    expect(srcLayouts.eq).toHaveBeenCalledWith('deck_id', 'd1')
+    expect(newLayouts.eq).toHaveBeenCalledWith('deck_id', 'd9')
+    // A copy, never the same path: deleting either deck removes the files its rows name.
+    expect(copy.mock.calls).toEqual([['p1/d1.png', 'p1/d9/N1.png'], ['p1/d1/L2.png', 'p1/d9/N2.png']])
+    expect(rpc).toHaveBeenNthCalledWith(2, 'set_deck_layout_image', {
+      p_layout: 'N1', p_image_path: 'p1/d9/N1.png', p_image_w: 2000, p_image_h: 1600, p_drawing_name: 'A.pdf', p_drawing_page: 1,
+    })
+    expect(rpc).toHaveBeenNthCalledWith(3, 'set_deck_layout_image', expect.objectContaining({ p_layout: 'N2', p_image_path: 'p1/d9/N2.png' }))
+    expect(from).not.toHaveBeenCalledWith('decks')
     expect(result).toEqual({ deckId: 'd9', drawingCopied: true })
   })
 
   it('names the copy without surrounding spaces', async () => {
     rpc.mockResolvedValue({ data: 'd9', error: null })
+    from.mockImplementation(() => builder({ data: [] }))
     await duplicateDeck({ ...SRC, imagePath: null }, { name: ' Cellar Deck (bản sao) ', code: 'CD-2' })
     expect(rpc).toHaveBeenCalledWith('duplicate_deck', {
       src: 'd1', new_name: 'Cellar Deck (bản sao)', new_code: 'CD-2',
     })
   })
 
-  it('skips the file when the source has no drawing', async () => {
+  it('skips the files when no layout of the source has a drawing', async () => {
     rpc.mockResolvedValue({ data: 'd9', error: null })
+    from.mockImplementationOnce(() => builder({ data: [LROW('L1', 'd1', 1, null)] }))
     const result = await duplicateDeck({ ...SRC, imagePath: null }, { name: 'x', code: 'X' })
     expect(copy).not.toHaveBeenCalled()
-    expect(from).not.toHaveBeenCalled()
+    expect(from).toHaveBeenCalledTimes(1)
     expect(result).toEqual({ deckId: 'd9', drawingCopied: true })
   })
 
-  it('keeps the copied deck and says so when the file copy fails', async () => {
+  it('keeps the copied deck and says so when a file copy fails', async () => {
     // The deck is whole without its picture (guides, cells, area all landed);
     // the admin uploads the drawing the ordinary way. Failing the whole
     // duplicate here would leave a deck row behind anyway.
-    rpc.mockResolvedValue({ data: 'd9', error: null })
+    rpc.mockResolvedValueOnce({ data: 'd9', error: null })
+    from.mockImplementationOnce(() => builder({ data: [LROW('L1', 'd1', 1, 'p1/d1.png')] }))
+      .mockImplementationOnce(() => builder({ data: [LROW('N1', 'd9', 1, null)] }))
     copy.mockResolvedValue({ data: null, error: { message: 'storage down' } })
     const result = await duplicateDeck(SRC, { name: 'x', code: 'X' })
-    expect(from).not.toHaveBeenCalled()
+    expect(rpc).toHaveBeenCalledTimes(1)
     expect(result).toEqual({ deckId: 'd9', drawingCopied: false })
+  })
+
+  it('keeps the copied deck when its layouts cannot be read', async () => {
+    rpc.mockResolvedValueOnce({ data: 'd9', error: null })
+    from.mockImplementationOnce(() => builder({ error: { message: 'mất kết nối' } }))
+    expect(await duplicateDeck(SRC, { name: 'x', code: 'X' })).toEqual({ deckId: 'd9', drawingCopied: false })
   })
 
   it('surfaces a refused copy', async () => {
