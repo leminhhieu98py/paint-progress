@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
-  RP_ISSUES, RP_MATERIALS, RP_PAINT_SYSTEMS, RP_STEPS, RP_STOCK, RP_WORKBOOK_AREAS,
+  RP_MATERIALS, RP_PAINT_SYSTEMS, RP_STEPS, RP_STOCK, RP_WORKBOOK_AREAS,
 } from './__fixtures__/dailyRp'
 import { computedPlans, materialPlans } from './paint'
 import {
-  availableFor, formatGtQty, issueDraftError, issueStepOptions, ledgerTotals, materialTableRows, otherMaterials, receiptDraftError,
+  availableFor, formatGtQty, issueDraftError, issueStepOptions, ledgerTotals, materialTableRows, receiptDraftError,
   stockSummary,
 } from './stock'
 import type { GtMaterial, GtStockRow } from './types'
 
 const mat = (id: string) => RP_MATERIALS.find((m) => m.id === id) as GtMaterial
 const stockOf = (id: string) => RP_STOCK.find((s) => s.materialId === id) as GtStockRow
-const FIXTURE_AREAS = new Map([['it-struct', 500], ['it-truss', 100], ['it-floor', 4500]])
 const planMap = (areas: Map<string, number>) =>
   materialPlans(RP_MATERIALS, computedPlans({ systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS, leafArea: areas, packageNormPct: 10 }), false)
 
@@ -47,19 +46,6 @@ describe('stockSummary (GT-CALC-P7)', () => {
       .toMatchObject({ plan: null, receivedPct: null, toSupply: null, status: null, stock: 32 })
     expect(stockSummary([mat('m-01')], [], new Map([['m-01', { effective: 0 }]]))[0])
       .toMatchObject({ received: 0, issued: 0, stock: 0, receivedPct: null, status: 'none' })
-  })
-})
-
-describe('otherMaterials (GT-STK-6 Vật tư khác)', () => {
-  it('lists solvents, others and non-system paints, plan against issued for the package', () => {
-    const computed = computedPlans({ systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS, leafArea: FIXTURE_AREAS, packageNormPct: 10 })
-    const rows = otherMaterials(RP_MATERIALS, RP_ISSUES, planMap(FIXTURE_AREAS), new Set(computed.keys()), '2026-12-15')
-    expect(rows.map((r) => r.materialId)).toEqual(['m-09', 'm-10', 'm-11', 'm-12', 'm-13', 'm-17', 'm-18'])
-    expect(rows.find((r) => r.materialId === 'm-13')).toEqual({ materialId: 'm-13', plan: 3000, issued: 50, remaining: 2950, pct: 50 / 3000 })
-    expect(otherMaterials(RP_MATERIALS, RP_ISSUES, planMap(FIXTURE_AREAS), new Set(computed.keys()), '2026-12-09')
-      .find((r) => r.materialId === 'm-13')?.issued).toBe(0)
-    expect(otherMaterials([mat('m-13')], [], new Map([['m-13', { effective: null }]]), new Set(), '2026-12-15'))
-      .toEqual([{ materialId: 'm-13', plan: null, issued: 0, remaining: null, pct: null }])
   })
 })
 

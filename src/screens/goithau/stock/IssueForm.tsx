@@ -24,7 +24,7 @@ const isSystemPaint = (m: GtMaterial | undefined, systems: GtPaintSystem[]): boo
   m !== undefined && m.grp === 'paint' && systems.some((s) => s.paintId === m.id)
 
 /**
- * «Thêm phiếu xuất» / «Sửa phiếu xuất» (GT-STK-2/3/5): the day (inside the
+ * «Thêm phiếu xuất» / «Sửa dòng phiếu xuất» (GT-STK-2/3/5; a slip's line since R8-VT-4): the day (inside the
  * window for a contractor), the target -- a leaf or «Chung cả gói» --, an
  * active material, then the step as the paint systems resolve it: one step
  * taken and named, several asked for (those only), a system paint without a
@@ -113,7 +113,7 @@ export function IssueForm({ open, initial, materials, systems, steps, nodes, sto
 
   return (
     <EntryDialog
-      title={initial === null ? 'Thêm phiếu xuất' : 'Sửa phiếu xuất'}
+      title={initial === null ? 'Thêm phiếu xuất' : 'Sửa dòng phiếu xuất'}
       saving={saving}
       onCancel={onClose}
       onSave={() => void save()}
@@ -135,9 +135,9 @@ export function IssueForm({ open, initial, materials, systems, steps, nodes, sto
             style={{ width: '100%' }}
           />
         </Form.Item>
-        <Form.Item label="Nơi dùng" required>
+        <Form.Item label="Hạng mục" required>
           <Select<string>
-            aria-label="Nơi dùng"
+            aria-label="Hạng mục"
             {...searchSelectProps}
             value={itemId ?? COMMON}
             onChange={(v) => setItemId(v === COMMON ? null : v)}

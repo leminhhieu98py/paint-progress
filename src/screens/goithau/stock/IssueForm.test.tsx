@@ -46,7 +46,7 @@ const dialog = () => screen.getByRole('dialog') as HTMLElement
 const qtyInput = () => within(dialog()).getByRole('spinbutton', { name: 'Số lượng' })
 const save = () => userEvent.click(within(dialog()).getByRole('button', { name: 'Lưu' }))
 async function fill(target: string, material: string, qty?: string) {
-  await pick('Nơi dùng', target, dialog())
+  await pick('Hạng mục', target, dialog())
   await pick('Vật tư', material, dialog())
   if (qty !== undefined) {
     await userEvent.clear(qtyInput())
@@ -125,7 +125,7 @@ describe('IssueForm (GT-STK-2/3/5)', () => {
     expect(within(dialog()).getByText('Sơn này không thuộc hệ sơn của hạng mục')).toBeInTheDocument()
     await save()
     expect(within(dialog()).getAllByText('Sơn này không thuộc hệ sơn của hạng mục')).toHaveLength(1)
-    await pick('Nơi dùng', 'Chung cả gói', dialog())
+    await pick('Hạng mục', 'Chung cả gói', dialog())
     expect(within(dialog()).getByText('Sơn này thuộc hệ sơn, chọn hạng mục')).toBeInTheDocument()
     await save()
     expect(api.saveIssue).not.toHaveBeenCalled()
@@ -151,7 +151,7 @@ describe('IssueForm (GT-STK-2/3/5)', () => {
 
   it('counts the edited issue\'s own quantity in what may be issued', async () => {
     renderForm({ initial: RP_ISSUES[0] })
-    expect(screen.getByRole('dialog', { name: 'Sửa phiếu xuất' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Sửa dòng phiếu xuất' })).toBeInTheDocument()
     expect(within(dialog()).getByText('Tồn: 60 Lít')).toBeInTheDocument()
     await userEvent.clear(qtyInput())
     await userEvent.type(qtyInput(), '61')

@@ -4,8 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
 import { canEditEntry, gtToday } from '../../../domain/goithau/dates'
-import { computedPlans, materialPlans, paintControl, thinnerControl } from '../../../domain/goithau/paint'
-import { otherMaterials, stockSummary } from '../../../domain/goithau/stock'
+import { paintControl, thinnerControl } from '../../../domain/goithau/paint'
 import { itemLabel, leafNodes } from '../../../domain/goithau/tree'
 import type { DayKey, GtIssue, GtReceipt } from '../../../domain/goithau/types'
 import { loadStockSlice } from '../../../lib/goithauApi/stock'
@@ -15,38 +14,42 @@ import { useGtSlice } from '../package/useGtSlice'
 import { useGtPackage } from '../package/usePackageData'
 import { useGtCan } from '../useGtCan'
 import { IssueForm } from './IssueForm'
+import { IssueSlipModal } from './IssueSlipModal'
 import { IssuesList } from './IssuesList'
-import { OtherMaterialsTable } from './OtherMaterialsTable'
+import { MaterialTable } from './MaterialTable'
+import { materialRowsOf } from './materialRows'
 import { PaintControlTable } from './PaintControlTable'
 import { ReceiptForm } from './ReceiptForm'
+import { ReceiptSlipModal } from './ReceiptSlipModal'
 import { ReceiptsList } from './ReceiptsList'
-import { StockSummary } from './StockSummary'
 import { ThinnerTable } from './ThinnerTable'
 
-/** The sections, by their `?muc=` (the first is the default). */
+/** The sections, by their `?muc=` (the first is the default; any other value, 4.1.0's included, opens it). */
 const SECTIONS = [
   { key: 'tong-hop', label: 'Tổng hợp' },
   { key: 'son', label: 'Kiểm soát sơn' },
-  { key: 'thinner', label: 'Thinner' },
-  { key: 'khac', label: 'Vật tư khác' },
   { key: 'nhan', label: 'Sổ nhận' },
   { key: 'xuat', label: 'Sổ xuất' },
 ] as const
 type SectionKey = (typeof SECTIONS)[number]['key']
 
-type FormRequest =
-  | { kind: 'receipt'; initial: GtReceipt | null; seq: number }
-  | { kind: 'issue'; initial: GtIssue | null; seq: number }
+/** A new slip (R8-VT-4), or one stored line edited on its own. */
+type Request =
+  | { kind: 'receiptSlip' }
+  | { kind: 'issueSlip' }
+  | { kind: 'receipt'; initial: GtReceipt }
+  | { kind: 'issue'; initial: GtIssue }
+type FormRequest = Request & { seq: number }
 
 /**
- * Vật tư, a package's tab (GT-STK-1..6, GT-MAT-5): its materials, paint
- * systems, stock, receipts and issues are the tab's own read (R3-LOAD). Six
- * sections, chosen by `?muc=`: Tổng hợp, Kiểm soát sơn, Thinner, Vật tư
- * khác, Sổ nhận, Sổ xuất -- the plans from `materialPlans` only (AC-9), the
- * paint figures at today over the leaves' current areas. A writer (the
- * admin, a contractor of an active package) adds receipts and issues and
- * edits or deletes them inside the window; every other role reads, with no
- * write control at all.
+ * Vật tư, a package's tab (GT-STK-1..6, GT-MAT-5, R8-VT): its materials, paint
+ * systems, stock, receipts and issues are the tab's own read (R3-LOAD). Four
+ * sections, chosen by `?muc=`: Tổng hợp («Bảng vật tư»), Kiểm soát sơn (with
+ * «Thinner» right below), Sổ nhận, Sổ xuất -- the plans from `materialPlans`
+ * only (AC-9), the paint figures at today over the leaves' current areas. A
+ * writer (the admin, a contractor or GS of an active package) adds
+ * multi-line slips and edits or deletes their lines inside the window;
+ * every other role reads, with no write control at all.
  */
 export function StockTab() {
   const { data, nodes, leaves } = useGtPackage()
@@ -70,19 +73,16 @@ export function StockTab() {
     if (slice === null) return null
     const leafArea = new Map([...leaves].map(([id, leaf]) => [id, leaf.areaM2]))
     const doneByStep = new Map([...leaves.values()].flatMap((l) => l.stages.map((sp) => [sp.stage.id, sp.cumulativeAreaM2] as const)))
-    const computed = computedPlans({
-      systems: slice.systems, materials: slice.materials, leafArea, packageNormPct: pkg.thinnerNormPct,
-    })
-    const plans = materialPlans(slice.materials, computed, split)
     return {
-      plans,
-      summary: stockSummary(slice.materials, slice.stock, plans),
+      materials: materialRowsOf({
+        materials: slice.materials, systems: slice.systems, stock: slice.stock, leafArea,
+        packageNormPct: pkg.thinnerNormPct, isAdmin: split,
+      }),
       paint: paintControl({
         nodes, steps: data.steps, systems: slice.systems, materials: slice.materials, issues: slice.issues,
         doneByStep, leafArea, warnPct: pkg.warnPct, upTo: today,
       }),
       thinner: thinnerControl({ nodes, systems: slice.systems, materials: slice.materials, issues: slice.issues, pkg, upTo: today }),
-      others: otherMaterials(slice.materials, slice.issues, plans, new Set(computed.keys()), today),
     }
   }, [slice, leaves, nodes, data.steps, pkg, split, today])
 
@@ -96,7 +96,7 @@ export function StockTab() {
   const canEdit = (workDate: DayKey) => writer && canEditEntry({
     isAdmin, today, editWindowDays: pkg.editWindowDays, workDate, pkgStatus: pkg.status,
   })
-  const open = (request: Omit<FormRequest, 'seq'>) =>
+  const open = (request: Request) =>
     setForm((f) => ({ ...request, seq: (f?.seq ?? 0) + 1 }) as FormRequest)
   const saved = () => {
     setForm(null)
@@ -111,24 +111,23 @@ export function StockTab() {
   const full = phone ? { flex: '1 1 0', width: '100%' } : undefined
   const adds = writer && (
     <div style={{ display: 'flex', gap: space.sm, minWidth: 0 }}>
-      <Button type="primary" style={full} onClick={() => open({ kind: 'receipt', initial: null })}>Thêm phiếu nhận</Button>
-      <Button style={full} onClick={() => open({ kind: 'issue', initial: null })}>Thêm phiếu xuất</Button>
+      <Button type="primary" style={full} onClick={() => open({ kind: 'receiptSlip' })}>Thêm phiếu nhận</Button>
+      <Button style={full} onClick={() => open({ kind: 'issueSlip' })}>Thêm phiếu xuất</Button>
     </div>
   )
 
   let body
   switch (section) {
     case 'tong-hop':
-      body = <StockSummary materials={slice.materials} rows={figures.summary} plans={figures.plans} split={split} />
+      body = <MaterialTable rows={figures.materials} isAdmin={split} />
       break
     case 'son':
-      body = <PaintControlTable leaves={figures.paint} labelOf={labelOf} />
-      break
-    case 'thinner':
-      body = <ThinnerTable rows={figures.thinner} materials={slice.materials} labelOf={labelOf} />
-      break
-    case 'khac':
-      body = <OtherMaterialsTable rows={figures.others} materials={slice.materials} />
+      body = (
+        <>
+          <PaintControlTable leaves={figures.paint} labelOf={labelOf} />
+          <ThinnerTable rows={figures.thinner} materials={slice.materials} labelOf={labelOf} />
+        </>
+      )
       break
     case 'nhan':
       body = (
@@ -147,8 +146,6 @@ export function StockTab() {
         <IssuesList
           issues={slice.issues}
           materials={slice.materials}
-          systems={slice.systems}
-          steps={data.steps}
           leaves={leafList}
           canEdit={canEdit}
           onEdit={(i) => open({ kind: 'issue', initial: i })}
@@ -170,6 +167,28 @@ export function StockTab() {
       />
       {body}
 
+      {writer && form?.kind === 'receiptSlip' && (
+        <ReceiptSlipModal
+          key={form.seq}
+          materials={slice.materials}
+          pkg={pkg}
+          onClose={() => setForm(null)}
+          onSaved={saved}
+        />
+      )}
+      {writer && form?.kind === 'issueSlip' && (
+        <IssueSlipModal
+          key={form.seq}
+          materials={slice.materials}
+          systems={slice.systems}
+          steps={data.steps}
+          nodes={nodes}
+          stock={slice.stock}
+          pkg={pkg}
+          onClose={() => setForm(null)}
+          onSaved={saved}
+        />
+      )}
       {writer && form?.kind === 'receipt' && (
         <ReceiptForm
           key={form.seq}

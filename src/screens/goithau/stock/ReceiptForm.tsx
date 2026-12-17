@@ -22,9 +22,11 @@ const ZERO = 1e-9
  * drawer on a phone (the footer under the thumb), a dialog on a wider
  * screen. Huỷ is held while a save is on its way.
  */
-export function EntryDialog({ title, saving, onCancel, onSave, children }: {
+export function EntryDialog({ title, saving, width, onCancel, onSave, children }: {
   title: string
   saving: boolean
+  /** The dialog's width from 768 px (antd's default without); a phone always takes the full drawer. */
+  width?: number
   onCancel: () => void
   onSave: () => void
   children: ReactNode
@@ -59,14 +61,14 @@ export function EntryDialog({ title, saving, onCancel, onSave, children }: {
     )
   }
   return (
-    <Modal open title={title} onCancel={cancel} {...modalProps} footer={buttons}>
+    <Modal open title={title} onCancel={cancel} {...modalProps} width={width} footer={buttons}>
       {children}
     </Modal>
   )
 }
 
 /**
- * «Thêm phiếu nhận» / «Sửa phiếu nhận» (GT-STK-1): the day (inside the
+ * «Thêm phiếu nhận» / «Sửa dòng phiếu nhận» (GT-STK-1; a slip's line since R8-VT-4): the day (inside the
  * package's window for a contractor), an active material -- an edited
  * receipt keeps its own --, the quantity in the material's unit, the slip
  * number and a note. What the server would refuse on its face, including an
@@ -145,7 +147,7 @@ export function ReceiptForm({ open, initial, materials, stock, pkg, onClose, onS
 
   return (
     <EntryDialog
-      title={initial === null ? 'Thêm phiếu nhận' : 'Sửa phiếu nhận'}
+      title={initial === null ? 'Thêm phiếu nhận' : 'Sửa dòng phiếu nhận'}
       saving={saving}
       onCancel={onClose}
       onSave={() => void save()}

@@ -113,7 +113,7 @@ describe('ReceiptForm (GT-STK-1)', () => {
     role.value = 'admin'
     // r-1: 60 L of Interzinc, of which 28 L are issued.
     renderForm({ initial: RP_RECEIPTS[0] })
-    expect(screen.getByRole('dialog', { name: 'Sửa phiếu nhận' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Sửa dòng phiếu nhận' })).toBeInTheDocument()
     await typeQty('20')
     await save()
     expect(await within(dialog()).findByText('Không thể giảm phiếu nhận: tồn sẽ âm')).toBeInTheDocument()

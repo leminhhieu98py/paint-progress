@@ -11,9 +11,8 @@ import { searchSelectProps, useFullOptionsProps } from '../../../components/sear
 import { useTablePagination } from '../../../components/tablePagination'
 import { useDebouncedValue } from '../../../components/useDebouncedValue'
 import { MATERIAL_GROUP_LABEL, RECEIPT_STATUS_LABEL } from '../../../domain/goithau/format'
-import type { GtMaterialPlan } from '../../../domain/goithau/paint'
-import { formatGtQty, type GtStockSummaryRow } from '../../../domain/goithau/stock'
-import type { GtMaterial, GtMaterialGroup } from '../../../domain/goithau/types'
+import { formatGtQty, type GtMaterialTableRow } from '../../../domain/goithau/stock'
+import type { GtMaterialGroup } from '../../../domain/goithau/types'
 import { MISSING } from '../../../lib/format'
 import { matchesSearch } from '../../../lib/search'
 import { useFieldPhone } from '../../gs/fieldSections'
@@ -22,24 +21,23 @@ import { ALL, fixedText, groupBadge, pctText, qtyText } from './stockCells'
 
 const GROUPS: GtMaterialGroup[] = ['paint', 'thinner', 'solvent', 'other']
 
-interface Row extends GtStockSummaryRow {
-  material: GtMaterial
-}
+/** One line per row (Tổng quan, R8-OV-3): the table scrolls inside its card instead. */
+const NOWRAP = { style: { whiteSpace: 'nowrap' as const } }
 
 /**
- * «Tổng hợp» (GT-STK-6, GT-CALC-P7): per material, its plan, what was
- * received (and its share of the plan), issued, held and still to be
- * supplied, with the receipt status ("-" without a plan). Plans come from
- * `materialPlans` only (AC-9): the admin also reads the computed figure and
- * the override («Tính theo định mức», «PMC chốt»); every other role the
- * effective plan alone. Filtered by group and by name as the filters change.
+ * «Bảng vật tư» (R8-VT-2): every material of the package -- paint, thinner,
+ * solvent, other -- in material order: its plan, what was received (and its
+ * share of the plan), issued, held and still to be supplied, with the
+ * receipt status ("-" without a plan). The admin (`isAdmin`, seePlanSplit)
+ * also reads the computed figure and the override («Tính theo định mức»,
+ * «PMC chốt»). In the Vật tư tab it is filtered by group and by name as the
+ * filters change; `readOnly` (Tổng quan) shows the table alone, one line per
+ * row, scrolling inside its card.
  */
-export function StockSummary({ materials, rows, plans, split }: {
-  materials: GtMaterial[]
-  rows: GtStockSummaryRow[]
-  plans: Map<string, GtMaterialPlan>
-  /** The admin's computed / override columns (seePlanSplit). */
-  split: boolean
+export function MaterialTable({ rows, isAdmin, readOnly = false }: {
+  rows: GtMaterialTableRow[]
+  isAdmin: boolean
+  readOnly?: boolean
 }) {
   const phone = useFieldPhone()
   const fullOptions = useFullOptionsProps()
@@ -47,49 +45,47 @@ export function StockSummary({ materials, rows, plans, split }: {
   const [search, setSearch] = useState('')
   const query = useDebouncedValue(search)
 
-  const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials])
-  const shown = useMemo(() => rows.flatMap((r) => {
-    const material = byId.get(r.materialId)
-    if (!material || (grp !== ALL && material.grp !== grp) || !matchesSearch(material.name, query)) return []
-    return [{ ...r, material }]
-  }), [rows, byId, grp, query])
+  const shown = useMemo(() => (readOnly
+    ? rows
+    : rows.filter((r) => (grp === ALL || r.grp === grp) && matchesSearch(r.name, query))), [rows, grp, query, readOnly])
   const pagination = useTablePagination(shown.length, `${grp}|${query}`)
 
   // Fixed widths for every figure, so the admin's twelve columns fit a 1280 px
   // card without scrolling: headers wrap, the name takes what is left (two
   // lines, the full text in its tooltip); a narrower card (a tablet) scrolls
-  // rather than clips. Phones scroll sideways with headers on one line, so no
-  // width there (MOB-01).
-  const colW = (px: number) => (phone ? undefined : px)
-  const planColumn = (title: string, key: keyof GtMaterialPlan) => ({
-    title,
-    key,
-    width: colW(104),
-    align: 'center' as const,
-    render: (_v: unknown, r: Row) => qtyText(plans.get(r.materialId)?.[key]),
+  // rather than clips. Phones and the read-only table scroll sideways with
+  // one line per row, so no width there (MOB-01).
+  const sized = !phone && !readOnly
+  const colW = (px: number) => (sized ? px : undefined)
+  const onCell = readOnly ? () => NOWRAP : undefined
+  const number = (title: string, key: string, width: number, value: (r: GtMaterialTableRow) => string) => ({
+    title, key, width: colW(width), align: 'center' as const, onCell, render: (_v: unknown, r: GtMaterialTableRow) => value(r),
   })
-  const number = (title: string, key: string, width: number, value: (r: Row) => string) => ({
-    title, key, width: colW(width), align: 'center' as const, render: (_v: unknown, r: Row) => value(r),
-  })
-  const columns: ColumnsType<Row> = [
+  const columns: ColumnsType<GtMaterialTableRow> = [
     {
-      title: 'Vật tư', key: 'name', fixed: phone ? 'left' : undefined,
-      render: (_v, r) => (phone ? fixedText(r.material.name, phone) : <VtLongText text={r.material.name} />),
+      title: 'Tên vật tư', key: 'name', fixed: phone ? 'left' : undefined, onCell,
+      render: (_v, r) => (phone ? fixedText(r.name, phone) : readOnly ? r.name : <VtLongText text={r.name} />),
     },
-    { title: 'ĐVT', key: 'unit', width: colW(64), render: (_v, r) => r.material.unit },
-    { title: 'Nhóm', key: 'grp', width: colW(96), align: 'center', render: (_v, r) => groupBadge(r.material.grp) },
-    ...(split ? [planColumn('Tính theo định mức', 'computed'), planColumn('PMC chốt', 'override')] : []),
-    planColumn('PMC dự kiến cấp', 'effective'),
+    { title: 'ĐVT', key: 'unit', width: colW(64), onCell, render: (_v, r) => r.unit },
+    { title: 'Nhóm vật tư', key: 'grp', width: colW(96), align: 'center', onCell, render: (_v, r) => groupBadge(r.grp) },
+    ...(isAdmin
+      ? [
+        number('Tính theo định mức', 'computed', 104, (r) => qtyText(r.computed)),
+        number('PMC chốt', 'override', 104, (r) => qtyText(r.override)),
+      ]
+      : []),
+    number('PMC dự kiến cấp', 'plan', 104, (r) => qtyText(r.plan)),
     number('Đã nhận', 'received', 96, (r) => formatGtQty(r.received)),
-    number('% nhận', 'receivedPct', 84, (r) => pctText(r.receivedPct)),
+    number('% đã nhận', 'receivedPct', 84, (r) => pctText(r.receivedPct)),
     number('Đã xuất', 'issued', 96, (r) => formatGtQty(r.issued)),
     number('Tồn kho', 'stock', 96, (r) => formatGtQty(r.stock)),
-    number('Còn phải cấp', 'toSupply', 104, (r) => qtyText(r.toSupply)),
+    number('SL còn phải cấp', 'remaining', 104, (r) => qtyText(r.remaining)),
     {
       title: 'Trạng thái',
       key: 'status',
       width: colW(150),
       align: 'center',
+      onCell,
       render: (_v, r) => (r.status === null
         ? MISSING
         : <CategoryBadge category="gtReceiptStatus" value={RECEIPT_STATUS_LABEL[r.status] as CategoryValue<'gtReceiptStatus'>} />),
@@ -100,7 +96,7 @@ export function StockSummary({ materials, rows, plans, split }: {
   const controls = (
     <>
       <Select<GtMaterialGroup | typeof ALL>
-        aria-label="Nhóm"
+        aria-label="Nhóm vật tư"
         {...searchSelectProps}
         {...fullOptions}
         value={grp}
@@ -126,19 +122,20 @@ export function StockSummary({ materials, rows, plans, split }: {
 
   return (
     <>
-      {materials.length > 0 && (phone
+      {!readOnly && rows.length > 0 && (phone
         ? <FilterSheet count={count} summary={summary}>{controls}</FilterSheet>
         : <FilterBar>{controls}</FilterBar>)}
-      <SectionCard title="Tổng hợp" bodyPadding={materials.length === 0 ? undefined : 0}>
-        {materials.length === 0
+      <SectionCard title="Bảng vật tư" bodyPadding={rows.length === 0 ? undefined : 0}>
+        {rows.length === 0
           ? <EmptyState title="Chưa có vật tư nào" />
           : (
-            <Table<Row>
+            <Table<GtMaterialTableRow>
               rowKey="materialId"
+              bordered
               dataSource={shown}
               columns={columns}
               pagination={pagination}
-              scroll={phone ? { x: 'max-content' } : { x: true }}
+              scroll={sized ? { x: true } : { x: 'max-content' }}
               locale={{ emptyText: <EmptyState title="Không có vật tư phù hợp bộ lọc" /> }}
             />
           )}
