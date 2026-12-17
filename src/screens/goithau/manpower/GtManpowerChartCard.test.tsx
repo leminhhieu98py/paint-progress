@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { App as AntApp } from 'antd'
 import type { ReactElement, ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -174,6 +175,27 @@ describe('GtManpowerChartCard (R8-MP-3, R8-MP-4)', () => {
     expect(peopleOf('2026-12-09')).toEqual({ Blaster: 0, Painter: 0, Helper: 0 })
   })
 
+  it('falls back to «Cả gói» when the chosen leaf is no longer in the package', async () => {
+    const view = renderCard()
+    await waitFor(() => expect(bars()).toHaveLength(6))
+    await chooseOption('Hạng mục', '1.1.2 Truss Row', card())
+    await waitFor(() => expect(bars()).toEqual(['Blaster', 'Painter', 'Helper']))
+    const items = DAILY_RP.items.filter((i) => i.id !== 'it-truss')
+    const pkgData = { ...DAILY_RP, items }
+    await act(async () => view.rerender(
+      <AntApp>
+        <MemoryRouter>
+          <GtPackageContext.Provider value={{ data: pkgData, urls: {}, ...derivePackage(pkgData), reload: vi.fn() }}>
+            <GtManpowerChartCard filters={['item', 'shift', 'kind']} roleOptions />
+          </GtPackageContext.Provider>
+        </MemoryRouter>
+      </AntApp>,
+    ))
+    expect(api.listManpowerRoleDays).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(bars()).toHaveLength(6))
+    expect(within(card()).getByRole('combobox', { name: 'Hạng mục' }).closest('.ant-select')).toHaveTextContent('Cả gói')
+  })
+
   it('filters by ca', async () => {
     renderCard()
     await waitFor(() => expect(bars()).toHaveLength(6))
@@ -261,8 +283,12 @@ describe('GtManpowerChartCard (R8-MP-3, R8-MP-4)', () => {
     const view = renderCard({ refreshKey: 0 })
     await waitFor(() => expect(bars()).toHaveLength(6))
     expect(api.listManpowerRoleDays).toHaveBeenCalledTimes(1)
-    await act(async () => view.rerender(ui({ refreshKey: 1 })))
+    // renderApp's AntApp wrapper is part of the tree: a rerender without it would mount the card afresh.
+    await act(async () => view.rerender(<AntApp>{ui({ refreshKey: 0 })}</AntApp>))
+    expect(api.listManpowerRoleDays).toHaveBeenCalledTimes(1)
+    await act(async () => view.rerender(<AntApp>{ui({ refreshKey: 1 })}</AntApp>))
     await waitFor(() => expect(api.listManpowerRoleDays).toHaveBeenCalledTimes(2))
+    expect(api.listRoles).toHaveBeenCalledTimes(2)
   })
 
   it('opens a long package on its last 90 days up to today, the rest a drag away', async () => {

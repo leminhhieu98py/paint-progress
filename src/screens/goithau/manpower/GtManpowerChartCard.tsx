@@ -105,7 +105,7 @@ export function GtManpowerChartCard({ filters, roleOptions, refreshKey = 0 }: {
   const fullOptions = useFullOptionsProps()
   const [today] = useState(gtToday)
   const { data: slice, error, reload } = useGtSlice(loadChartSlice)
-  const [itemId, setItemId] = useState<string | null>(null)
+  const [pickedItem, setItemId] = useState<string | null>(null)
   const [shift, setShift] = useState<GtShift | typeof ALL>(ALL)
   const [picked, setPicked] = useState<string[]>([])
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
@@ -119,6 +119,9 @@ export function GtManpowerChartCard({ filters, roleOptions, refreshKey = 0 }: {
   }, [refreshKey, reload])
 
   const leaves = useMemo(() => leafNodes(nodes), [nodes])
+  // A leaf no longer in the package (another package, a deleted item) reads as «Cả gói».
+  const leaf = leaves.find((n) => n.item.id === pickedItem)
+  const itemId = leaf === undefined ? null : pickedItem
   const kinds = useMemo(() => KINDS.filter((k) => picked.includes(kindValue(k))), [picked])
   const roleIds = useMemo(
     () => picked.filter((v) => v.startsWith('role:')).map((v) => v.slice('role:'.length)),
@@ -154,7 +157,7 @@ export function GtManpowerChartCard({ filters, roleOptions, refreshKey = 0 }: {
   })
 
   const w = (px: number) => (phone ? '100%' : px)
-  const itemName = itemId === null ? 'Cả gói' : itemLabel(leaves.find((n) => n.item.id === itemId) ?? leaves[0])
+  const itemName = leaf === undefined ? 'Cả gói' : itemLabel(leaf)
   const shiftName = shift === ALL ? 'Tất cả ca' : SHIFT_LABEL[shift]
   const kindName = picked.length === 0 ? 'Tất cả loại' : `${formatGtQty(picked.length)} mục`
   const controls = (
