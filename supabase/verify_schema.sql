@@ -1583,6 +1583,8 @@ declare
   unpinned text; overloads text; rpcs int; exec_ok int; exec_extra text; anon_exec int;
   p2_views int; pkv_tail boolean; seed_ok boolean; p2_audit int; no_role int;
   stock_ok boolean; p3_audit int;
+  waste_cols int; waste_chk int; kpi_cols int; role_color boolean; role_trg boolean; slip_cols int;
+  mrd_ok boolean; stamp_ok boolean;
   rpc_names text[] := array[
     -- 0055, admin
     'gt_save_contractor', 'gt_delete_contractor', 'gt_link_account', 'gt_unlink_account',
@@ -1776,7 +1778,8 @@ begin
 
   -- 57. 0057: the phase 2 aggregate views gt_direct_hours_daily and
   -- gt_manpower_days are security_invoker and authenticated reads them;
-  -- gt_packages_v ends with the three package settings; every new package
+  -- gt_packages_v ends with the three package settings and (0061) the two
+  -- KPI colours; every new package
   -- is seeded with roles by gt_packages_seed_roles; the four configuration
   -- tables of 0057 carry their gt_audit trigger; no package is left
   -- without a role (the backfill, CR3-3).
@@ -1788,8 +1791,9 @@ begin
   pkv_tail := (select array_agg(a.attname::text order by a.attnum desc)
                  from (select attname, attnum from pg_attribute
                         where attrelid = to_regclass('public.gt_packages_v') and attnum > 0 and not attisdropped
-                        order by attnum desc limit 3) a)
-              is not distinct from array['thinner_norm_pct', 'warn_pct', 'hours_per_shift'];
+                        order by attnum desc limit 5) a)
+              is not distinct from array['kpi_actual_color', 'kpi_plan_color', 'thinner_norm_pct', 'warn_pct',
+                                         'hours_per_shift'];
   seed_ok := exists (select 1 from pg_trigger
                       where not tgisinternal and tgenabled = 'O'
                         and tgrelid = to_regclass('public.gt_packages') and tgname = 'gt_packages_seed_roles');
@@ -1803,7 +1807,7 @@ begin
      where not exists (select 1 from gt_roles r where r.package_id = pk.id);
   end if;
   return next format(
-    '%s 0057 gt_ phase 2 schema: security_invoker views authenticated reads %s (need 2), gt_packages_v ends with hours_per_shift, warn_pct, thinner_norm_pct %s, gt_packages_seed_roles enabled %s, audit triggers %s (need 4), packages without a role %s (need 0)',
+    '%s 0057 gt_ phase 2 schema: security_invoker views authenticated reads %s (need 2), gt_packages_v ends with hours_per_shift, warn_pct, thinner_norm_pct, kpi_plan_color, kpi_actual_color %s, gt_packages_seed_roles enabled %s, audit triggers %s (need 4), packages without a role %s (need 0)',
     case when p2_views = 2 and pkv_tail and seed_ok and p2_audit = 4 and no_role = 0
          then 'PASS' else 'FAIL' end,
     p2_views, pkv_tail, seed_ok, p2_audit, coalesce(no_role::text, 'no gt_roles'));
@@ -1823,6 +1827,52 @@ begin
     '%s 0059 gt_ phase 3 schema: gt_stock security_invoker and authenticated reads it %s, audit triggers %s (need 4)',
     case when stock_ok and p3_audit = 4 then 'PASS' else 'FAIL' end,
     stock_ok, p3_audit);
+
+  -- 59. 0061: the Rv8 schema. The waste pair (numeric(8,2) NOT NULL with a
+  -- default, text) and its _waste_check on both event tables; the two
+  -- package KPI colours with their checks; gt_roles.color NOT NULL with its
+  -- check and the enabled gt_roles_default_color trigger; the slip columns
+  -- (gt_receipts.slip_id, gt_issues.slip_id, gt_issues.slip_no);
+  -- gt_manpower_role_days security_invoker and readable; gt_stamp names
+  -- through gt_actor_name().
+  select count(*) into waste_cols from pg_attribute
+   where not attisdropped
+     and attrelid in (to_regclass('public.gt_zone_events'), to_regclass('public.gt_pct_events'))
+     and ((attname = 'waste_hours' and attnotnull and atthasdef and format_type(atttypid, atttypmod) = 'numeric(8,2)')
+       or (attname = 'waste_reason' and not attnotnull and format_type(atttypid, atttypmod) = 'text'));
+  select count(*) into waste_chk from pg_constraint
+   where contype = 'c' and conname in ('gt_zone_events_waste_check', 'gt_pct_events_waste_check');
+  select count(*) into kpi_cols from pg_attribute a
+   where a.attrelid = to_regclass('public.gt_packages') and not a.attisdropped
+     and a.attname in ('kpi_plan_color', 'kpi_actual_color') and not a.attnotnull
+     and exists (select 1 from pg_constraint c
+                  where c.conrelid = a.attrelid and c.contype = 'c' and c.conname = 'gt_packages_' || a.attname || '_check');
+  role_color := exists (
+    select 1 from pg_attribute a
+     where a.attrelid = to_regclass('public.gt_roles') and a.attname = 'color' and a.attnotnull
+       and not a.attisdropped
+       and exists (select 1 from pg_constraint c
+                    where c.conrelid = a.attrelid and c.contype = 'c' and c.conname = 'gt_roles_color_check'));
+  role_trg := exists (select 1 from pg_trigger
+                       where not tgisinternal and tgenabled = 'O'
+                         and tgrelid = to_regclass('public.gt_roles') and tgname = 'gt_roles_default_color');
+  select count(*) into slip_cols from pg_attribute
+   where not attisdropped
+     and ((attrelid = to_regclass('public.gt_receipts') and attname = 'slip_id')
+       or (attrelid = to_regclass('public.gt_issues') and attname in ('slip_id', 'slip_no')));
+  mrd_ok := exists (select 1 from pg_class
+                     where relnamespace = 'public'::regnamespace and relkind = 'v' and relname = 'gt_manpower_role_days'
+                       and 'security_invoker=true' = any (coalesce(reloptions, '{}'))
+                       and has_table_privilege('authenticated', oid, 'select'));
+  stamp_ok := exists (select 1 from pg_proc
+                       where pronamespace = 'public'::regnamespace and proname = 'gt_stamp'
+                         and prosrc like '%gt_actor_name()%');
+  return next format(
+    '%s 0061 gt_ Rv8 schema: waste columns %s (need 4) and checks %s (need 2), KPI colour columns with checks %s (need 2), gt_roles.color not null with check %s, gt_roles_default_color enabled %s, slip columns %s (need 3), gt_manpower_role_days security_invoker and readable %s, gt_stamp names through gt_actor_name() %s',
+    case when waste_cols = 4 and waste_chk = 2 and kpi_cols = 2 and role_color and role_trg and slip_cols = 3
+              and mrd_ok and stamp_ok
+         then 'PASS' else 'FAIL' end,
+    waste_cols, waste_chk, kpi_cols, role_color, role_trg, slip_cols, mrd_ok, stamp_ok);
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
