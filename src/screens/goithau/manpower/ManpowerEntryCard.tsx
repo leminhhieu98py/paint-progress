@@ -2,16 +2,17 @@ import { Alert, App, Button, DatePicker, Input, InputNumber, Select, Spin } from
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../../../auth/AuthProvider'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
-import { searchSelectProps } from '../../../components/searchSelect'
+import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { useTypeScale } from '../../../components/typeScale'
 import { viIntegerInputProps, viNumberInputProps } from '../../../components/viNumberInput'
 import { entryDateError, formatDay, workDateWindow } from '../../../domain/goithau/dates'
 import { SHIFT_LABEL } from '../../../domain/goithau/format'
 import {
-  draftOf, isDraftEmpty, manpowerDraftError, rowsOfDraft, sheetTotals, type ManpowerDraft,
+  draftOf, isDraftEmpty, manpowerDraftError, mergeSheetRows, rowsOfDraft, sheetTotals, type ManpowerDraft,
 } from '../../../domain/goithau/manpower'
 import { formatGtQty } from '../../../domain/goithau/stock'
 import { leafNodes, itemLabel } from '../../../domain/goithau/tree'
@@ -23,6 +24,7 @@ import { FIELD_TAB_BAR_SPACE, useFieldPhone } from '../../gs/fieldSections'
 import { GT_HREF } from '../gtSections'
 import { useGtPackage } from '../package/usePackageData'
 import { useGtCan } from '../useGtCan'
+import { readHiddenLeaves, writeHiddenLeaves } from './leafChoice'
 
 /** A (day, shift) the list or the missing panel asks the form to open; a new `seq` is a new ask. */
 export interface ManpowerRequest {
@@ -61,6 +63,11 @@ const totalLine = (people: number, hours: number): string => `Tổng: ${formatGt
  * Inactive roles show only where they still hold a figure. Leaving a sheet
  * with unsaved figures asks first, also when the list or the missing panel
  * opens another one (`request`).
+ *
+ * «Hạng mục hiển thị» (R8-MP-2) hides leaf cards for display only, remembered
+ * per user and package: what a save sends, what counts as a change and the
+ * totals all come from `mergeSheetRows`, so a hidden leaf keeps its stored
+ * figures (an edit made before hiding it is not sent).
  */
 export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   roles: GtRole[]
@@ -76,7 +83,24 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   const { data, nodes } = useGtPackage()
   const { pkg } = data
   const { isAdmin, can } = useGtCan(pkg)
+  const fullOptions = useFullOptionsProps()
   const leaves = useMemo(() => leafNodes(nodes), [nodes])
+  const userId = useAuth().profile?.id ?? ''
+  const choiceKey = `${userId}|${pkg.id}`
+  // The leaves hidden by «Hạng mục hiển thị», with the (user, package) they are of.
+  const [hiddenLeaves, setHiddenLeaves] = useState(() => ({ key: choiceKey, ids: readHiddenLeaves(userId, pkg.id) }))
+  if (hiddenLeaves.key !== choiceKey) setHiddenLeaves({ key: choiceKey, ids: readHiddenLeaves(userId, pkg.id) })
+  const visibleLeaves = useMemo(() => {
+    const hidden = new Set(hiddenLeaves.ids)
+    return leaves.filter((n) => !hidden.has(n.item.id))
+  }, [leaves, hiddenLeaves.ids])
+  const visibleIds = useMemo(() => new Set(visibleLeaves.map((n) => n.item.id)), [visibleLeaves])
+  const chooseLeaves = (ids: string[]) => {
+    const shown = new Set(ids)
+    const hidden = leaves.map((n) => n.item.id).filter((id) => !shown.has(id))
+    setHiddenLeaves({ key: choiceKey, ids: hidden })
+    if (userId !== '') writeHiddenLeaves(userId, pkg.id, hidden)
+  }
   const [target, setTarget] = useState<Target>({ day: today, shift: 'day' })
   const key = `${pkg.id}|${target.day}|${target.shift}`
   // The stored sheet and the draft with the (package, day, shift) they are of; another one's never shows.
@@ -141,7 +165,12 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   const base = useMemo(() => (sheet?.data ? draftOf(sheet.data) : null), [sheet])
   const draft = edited?.key === key ? edited.draft : null
   const shown = draft ?? base
-  const dirty = draft !== null && base !== null && draftKey(draft, roles) !== draftKey(base, roles)
+  // What a save would send: hidden leaves keep their stored figures (R8-MP-2, CR5-24).
+  const effective = useMemo(
+    () => (draft !== null && base !== null ? mergeSheetRows(draft, base, visibleIds) : shown),
+    [draft, base, visibleIds, shown],
+  )
+  const dirty = draft !== null && base !== null && effective !== null && draftKey(effective, roles) !== draftKey(base, roles)
 
   const go = (next: Target) => {
     setPending(null)
@@ -172,10 +201,10 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   const dateError = entryDateError({
     isAdmin, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, day: target.day,
   })
-  const draftError = shown === null ? null : manpowerDraftError(shown, roles)
+  const draftError = effective === null ? null : manpowerDraftError(effective, roles)
   // On a phone a refused save is said in the save bar, by the button that was pressed.
   const formError = dateError ?? draftError ?? (phone ? null : saveError)
-  const totals = shown === null ? null : sheetTotals(shown, roles, pkg.hoursPerShift)
+  const totals = effective === null ? null : sheetTotals(effective, roles, pkg.hoursPerShift)
   const label = `${formatDay(target.day)} · ${SHIFT_LABEL[target.shift]}`
 
   const edit = (change: (d: ManpowerDraft) => ManpowerDraft) => {
@@ -187,15 +216,17 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   }
 
   const save = async () => {
-    if (shown === null || !dirty || running.current || dateError !== null || draftError !== null) return
+    if (effective === null || !dirty || running.current || dateError !== null || draftError !== null) return
     setBusy(true)
     setSaveError(null)
     // The read on screen when the save starts: another one started meanwhile means another (day, shift).
     const seq = seqRef.current
-    const deleting = isDraftEmpty(shown) && sheet?.data?.sheet != null
+    const deleting = isDraftEmpty(effective) && sheet?.data?.sheet != null
     try {
-      const { rows, overtime } = rowsOfDraft(shown, roles)
-      await saveManpowerSheet({ packageId: pkg.id, workDate: target.day, shift: target.shift, rows, overtime, note: shown.note })
+      const { rows, overtime } = rowsOfDraft(effective, roles)
+      await saveManpowerSheet({
+        packageId: pkg.id, workDate: target.day, shift: target.shift, rows, overtime, note: effective.note,
+      })
       message.success(`${deleting ? 'Đã xoá' : 'Đã lưu'} nhân lực ngày ${label}`)
       onSaved()
     } catch (e) {
@@ -280,7 +311,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
             gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'repeat(auto-fill, minmax(320px, 1fr))',
           }}
         >
-          {leaves.map((n) => {
+          {visibleLeaves.map((n) => {
             const leafId = n.item.id
             const byRole = d.direct[leafId] ?? {}
             const direct = rolesOf('direct', (id) => has(byRole[id]) || has(base?.direct[leafId]?.[id]))
@@ -394,7 +425,8 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
         footer={phone || !saveBar ? undefined : saveBar}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }}>
-          <div style={{ display: 'flex', gap: space.sm, minWidth: 0 }}>
+          {/* A phone: the day and the shift on one row, the leaf chooser across the card under them. */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, minWidth: 0 }}>
             <DatePicker
               aria-label="Ngày"
               format="DD/MM/YYYY"
@@ -420,6 +452,25 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
               options={SHIFTS.map((s) => ({ value: s, label: SHIFT_LABEL[s] }))}
               style={{ flex: phone ? '1 1 auto' : '0 0 160px', minWidth: 0 }}
             />
+            {leaves.length > 0 && (
+              <Select<string[]>
+                mode="multiple"
+                aria-label="Hạng mục hiển thị"
+                placeholder={`${formatGtQty(0)} hạng mục`}
+                {...searchSelectProps}
+                {...fullOptions}
+                // One summary (RV8-7): never a bare "+ N ..." tag.
+                maxTagCount={0}
+                maxTagPlaceholder={(picked) => (picked.length === leaves.length
+                  ? 'Tất cả hạng mục'
+                  : `${formatGtQty(picked.length)} hạng mục`)}
+                value={visibleLeaves.map((n) => n.item.id)}
+                disabled={saving}
+                onChange={chooseLeaves}
+                options={leaves.map((n) => ({ value: n.item.id, label: itemLabel(n) }))}
+                style={phone ? { width: '100%' } : { flex: '0 0 220px', minWidth: 0 }}
+              />
+            )}
           </div>
           {body}
         </div>
