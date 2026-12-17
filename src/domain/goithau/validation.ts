@@ -112,3 +112,17 @@ export function itemFormError(input: { name: string; weightPct: number | null })
   if (weight <= 0 || weight > 1) return GT_MSG.itemWeight
   return null
 }
+
+/**
+ * The waste fields of a progress dialog (R8-WASTE-1), in the server's order
+ * (§3.2): empty hours (client-only), hours outside 0..9999,99 or with more
+ * than two decimals, then hours above 0 without a reason.
+ */
+export function wasteDraftError(hours: number | null, reason: string): string | null {
+  if (hours === null) return GT_MSG.wasteHours
+  if (!Number.isFinite(hours) || hours < 0 || hours > 9999.99 || Math.round(hours * 100) / 100 !== hours) {
+    return GT_MSG.wasteHoursRange
+  }
+  if (hours > 0 && normalizeText(reason) === '') return GT_MSG.wasteReason
+  return null
+}

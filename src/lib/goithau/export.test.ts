@@ -470,12 +470,13 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18)',
     expect(early.getCell('K3').value).toBe('Chưa có phiếu xuất')
   })
 
-  it('Kiểm soát sơn: no actual LF, an empty cell like any missing figure, when less was issued than the area needs', async () => {
+  it('Kiểm soát sơn: a negative actual LF when less was issued than the area needs (R8-VT-3)', async () => {
+    // Net 400 × 0,25 × 85 / 650 = 13,0769 L against 10 L issued: 1 − 1,30769 = −30,77 %.
     const issues = RP_ISSUES.map((i) => (i.id === 'i-1' ? { ...i, qty: 10 } : i))
     const ws = (await readFull({ issues })).getWorksheet('Kiểm soát sơn')!
-    expect(rowValues(ws, 3, 11).slice(6, 11)).toEqual([10, close(0.5), null, close(10 - 8500 / 325), 'Dưới định mức'])
+    expect(rowValues(ws, 3, 11).slice(6, 11)).toEqual([10, close(0.5), close(1 - 850 / 650), close(10 - 8500 / 325), 'Dưới định mức'])
     expect(ws.getCell('A7').value).toBe('Cộng 1.1.1 Structure')
-    expect(ws.getCell('I7').value).toBeNull()
+    expect(ws.getCell('I7').value).toBeCloseTo(1 - 850 / 650, 9)
   })
 
   it('Thinner: per leaf and thinner, then Cả gói, ratio against the norm in points', async () => {

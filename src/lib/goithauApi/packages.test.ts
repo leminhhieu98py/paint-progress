@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { GT_MSG } from '../../domain/goithau/messages'
 import { builder, type MockBuilder } from '../../test/supabaseBuilder'
 import { PIPING_PAGE } from '../pipingApi/shared'
 import {
   copyConfig, countPackages, deletePackage, getPackage, listPackageAccounts, listPackages, loadPackageData,
-  loadProgressInputs, savePackage, savePackageSettings, setPackageAccounts,
+  loadProgressInputs, savePackage, savePackageKpiColors, savePackageSettings, setPackageAccounts,
 } from './packages'
 import { NO_PERMISSION, PACKAGE_COLUMNS } from './shared'
 
@@ -25,13 +26,13 @@ const packageRow = {
   id: 'p1', code: 'BB1_CPPTS', name: 'DailyRP', project_id: 'pr1', project_code: 'BB1', project_name: 'Dự án BB1',
   contractor_id: 'c1', contractor_name: 'TPP', start_date: '2026-12-01', end_date: '2027-01-31', status: 'active',
   edit_window_days: 3, created_at: 'c', created_by_name: 'Admin', updated_at: 'u', updated_by_name: null,
-  hours_per_shift: '8.00', warn_pct: '5.00', thinner_norm_pct: '10.00',
+  hours_per_shift: '8.00', warn_pct: '5.00', thinner_norm_pct: '10.00', kpi_plan_color: null, kpi_actual_color: '#123456',
 }
 const pkg = {
   id: 'p1', code: 'BB1_CPPTS', name: 'DailyRP', projectId: 'pr1', projectCode: 'BB1', projectName: 'Dự án BB1',
   contractorId: 'c1', contractorName: 'TPP', startDate: '2026-12-01', endDate: '2027-01-31', status: 'active',
   editWindowDays: 3, createdAt: 'c', createdByName: 'Admin', updatedAt: 'u', updatedByName: null,
-  hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10,
+  hoursPerShift: 8, warnPct: 5, thinnerNormPct: 10, kpiPlanColor: null, kpiActualColor: '#123456',
 }
 const saveInput = {
   id: null, projectId: 'pr1', contractorId: 'c1', code: 'BB1', name: 'Gói', startDate: '2026-12-01', endDate: '2026-12-31',
@@ -45,7 +46,7 @@ describe('listPackages / getPackage / countPackages', () => {
     expect(await listPackages()).toEqual([pkg])
     expect(from).toHaveBeenCalledWith('gt_packages_v')
     expect(b.select).toHaveBeenCalledWith(PACKAGE_COLUMNS)
-    expect(PACKAGE_COLUMNS.endsWith(', hours_per_shift, warn_pct, thinner_norm_pct')).toBe(true)
+    expect(PACKAGE_COLUMNS.endsWith(', hours_per_shift, warn_pct, thinner_norm_pct, kpi_plan_color, kpi_actual_color')).toBe(true)
     expect(b.order.mock.calls).toEqual([['code', { ascending: true }], ['id', { ascending: true }]])
     expect(b.range).toHaveBeenCalledWith(0, PIPING_PAGE - 1)
   })
@@ -231,5 +232,25 @@ describe('loadProgressInputs', () => {
   it('makes no request for no packages', async () => {
     expect(await loadProgressInputs([])).toEqual({ items: [], steps: [], zones: [], states: [], pcts: [] })
     expect(from).not.toHaveBeenCalled()
+  })
+})
+
+describe('savePackageKpiColors (R8-KPI-4)', () => {
+  it('sends the pair, null meaning the default', async () => {
+    rpc.mockResolvedValue({ data: null, error: null })
+    await savePackageKpiColors({ packageId: 'p1', plan: '#8698aa', actual: null })
+    expect(rpc).toHaveBeenCalledWith('gt_save_package_kpi_colors', { p_package: 'p1', p_plan: '#8698aa', p_actual: null })
+  })
+
+  it('passes the refusals through', async () => {
+    expect(GT_MSG.kpiPlanColorInvalid).toBe('Màu kế hoạch không hợp lệ')
+    expect(GT_MSG.kpiActualColorInvalid).toBe('Màu thực hiện không hợp lệ')
+    for (const [code, message] of [
+      ['42501', GT_MSG.configCaller], ['P0001', GT_MSG.packageNotFound], ['P0001', GT_MSG.kpiPlanColorInvalid],
+      ['P0001', GT_MSG.kpiActualColorInvalid],
+    ]) {
+      rpc.mockResolvedValue({ data: null, error: { code, message } })
+      await expect(savePackageKpiColors({ packageId: 'p1', plan: 'x', actual: 'y' })).rejects.toThrow(message)
+    }
   })
 })

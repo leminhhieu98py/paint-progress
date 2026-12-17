@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DAILY_RP } from './__fixtures__/dailyRp'
 import {
-  addDays, canEditEntry, canUndo, daysBetween, endFact, entryDateError, formatDay, gtToday, latestZoneUpdate, workDateError,
-  workDateWindow,
+  addDays, canEditEntry, canUndo, daysBetween, endFact, entryDateError, formatDay, gtExportRange, gtToday, latestZoneUpdate,
+  workDateError, workDateWindow,
 } from './dates'
 
 describe('gtToday / addDays / daysBetween / formatDay', () => {
@@ -156,5 +156,28 @@ describe('canEditEntry (CR3-23)', () => {
     expect(canEditEntry({ ...entry, isAdmin: false, workDate: '2026-12-10' })).toBe(false)
     expect(canEditEntry({ ...entry, isAdmin: false, pkgStatus: 'done' })).toBe(false)
     expect(canEditEntry({ ...entry, isAdmin: false, editWindowDays: 0, workDate: '2026-12-14' })).toBe(true)
+  })
+})
+
+describe('gtExportRange (R8 Excel, direct download)', () => {
+  const input = { pkg: DAILY_RP.pkg, data: DAILY_RP, manpowerDays: [], receipts: [], issues: [], today: '2026-12-15' }
+
+  it('runs from the package start to today when nothing is earlier', () => {
+    expect(gtExportRange(input)).toEqual({ from: '2026-12-01', to: '2026-12-15' })
+  })
+
+  it('starts at the earliest event, manpower, receipt or issue day before the start', () => {
+    const early = (workDate: string) => [{ workDate }]
+    const zoneEvents = DAILY_RP.zoneEvents.map((e) => (e.id === 7 ? { ...e, workDate: '2026-11-25' } : e))
+    expect(gtExportRange({ ...input, data: { ...DAILY_RP, zoneEvents } }).from).toBe('2026-11-25')
+    const pctEvents = DAILY_RP.pctEvents.map((e) => (e.id === 1 ? { ...e, workDate: '2026-11-24' } : e))
+    expect(gtExportRange({ ...input, data: { ...DAILY_RP, pctEvents } }).from).toBe('2026-11-24')
+    expect(gtExportRange({ ...input, manpowerDays: early('2026-11-20') }).from).toBe('2026-11-20')
+    expect(gtExportRange({ ...input, receipts: early('2026-11-19') }).from).toBe('2026-11-19')
+    expect(gtExportRange({ ...input, issues: early('2026-11-18') })).toEqual({ from: '2026-11-18', to: '2026-12-15' })
+  })
+
+  it('never ends before it starts (a package starting after today)', () => {
+    expect(gtExportRange({ ...input, today: '2026-11-28' })).toEqual({ from: '2026-12-01', to: '2026-12-01' })
   })
 })

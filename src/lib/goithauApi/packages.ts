@@ -172,3 +172,8 @@ export async function loadProgressInputs(packageIds: string[]): Promise<GtProgre
     pcts: pcts.map(pctFromRow),
   }
 }
+
+/** R8-KPI-4: the package's KPI chart colours ('#rrggbb'); null resets one to the default. Admin only. */
+export async function savePackageKpiColors(input: { packageId: string; plan: string | null; actual: string | null }): Promise<void> {
+  await callRpc('gt_save_package_kpi_colors', { p_package: input.packageId, p_plan: input.plan, p_actual: input.actual })
+}

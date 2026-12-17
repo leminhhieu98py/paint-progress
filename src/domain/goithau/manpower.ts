@@ -132,6 +132,28 @@ export function sheetTotals(d: ManpowerDraft, _roles: GtRole[], hoursPerShift: n
   }
 }
 
+/**
+ * R8-MP-2, CR5-24: what a save sends when some leaves are hidden in the
+ * entry card. A visible leaf takes the draft (blank or absent = cleared); a
+ * hidden leaf keeps its stored headcounts and OT, never dropped; indirect
+ * rows and the note always come from the draft. The RPC still replaces the
+ * whole sheet, so this is its complete content.
+ */
+export function mergeSheetRows(draft: ManpowerDraft, stored: ManpowerDraft, visibleLeafIds: ReadonlySet<string>): ManpowerDraft {
+  const merge = <T>(fromDraft: Record<string, T>, fromStored: Record<string, T>): Record<string, T> => {
+    const out: Record<string, T> = {}
+    for (const [id, v] of Object.entries(fromDraft)) if (visibleLeafIds.has(id)) out[id] = v
+    for (const [id, v] of Object.entries(fromStored)) if (!visibleLeafIds.has(id)) out[id] = v
+    return out
+  }
+  return {
+    indirect: draft.indirect,
+    direct: merge(draft.direct, stored.direct),
+    overtime: merge(draft.overtime, stored.overtime),
+    note: draft.note,
+  }
+}
+
 /** Nothing to keep: saving it deletes the sheet (CR3-19). */
 export function isDraftEmpty(d: ManpowerDraft): boolean {
   const { rows, overtime } = rowsOfDraft(d, [])

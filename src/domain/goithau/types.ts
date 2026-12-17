@@ -56,6 +56,9 @@ export interface GtPackage {
   hoursPerShift: number
   warnPct: number
   thinnerNormPct: number
+  /** 5.0.0 (0061): the package's KPI chart colours, '#rrggbb'; undefined = null = KPI_COLOR_DEFAULTS (`gtKpiColors`). */
+  kpiPlanColor?: string | null
+  kpiActualColor?: string | null
 }
 
 /**
@@ -158,6 +161,9 @@ export interface GtZoneEvent {
   createdByName: string | null
   undoneAt: string | null
   undoneByName: string | null
+  /** 5.0.0 (R8-WASTE): this event's share of the entered waste hours; undefined reads 0 / null. */
+  wasteHours?: number
+  wasteReason?: string | null
 }
 
 export interface GtPctEvent {
@@ -179,6 +185,9 @@ export interface GtPctEvent {
   createdByName: string | null
   undoneAt: string | null
   undoneByName: string | null
+  /** 5.0.0 (R8-WASTE): the batch's waste sits on its first event (lowest step seq); undefined reads 0 / null. */
+  wasteHours?: number
+  wasteReason?: string | null
 }
 
 export interface GtAuditRow {
@@ -274,6 +283,8 @@ export interface GtRole {
   kind: GtRoleKind
   seq: number
   active: boolean
+  /** 5.0.0 (R8-MP-4): '#rrggbb' lowercase; the mappers always set it; undefined → `roleDefaultColor(seq)`. */
+  color?: string
 }
 
 export interface GtManpowerSheet {
@@ -368,6 +379,8 @@ export interface GtReceipt extends GtStamped {
   qty: number
   slipNo: string | null
   note: string
+  /** 5.0.0: lines saved together in one slip share it; null = a 4.1.0 row. */
+  slipId?: string | null
 }
 
 /** `itemId` null = «Chung cả gói». */
@@ -380,6 +393,9 @@ export interface GtIssue extends GtStamped {
   materialId: string
   qty: number
   note: string
+  /** 5.0.0: lines saved together in one slip share it; null = a 4.1.0 row. */
+  slipId?: string | null
+  slipNo?: string | null
 }
 
 /** A row of `gt_stock`: Σ receipts and Σ issues of a material, every date (R3-STOCK). */
@@ -432,4 +448,25 @@ export interface GtReportExtra {
   systems: GtPaintSystem[]
   receipts: GtReceipt[]
   issues: GtIssue[]
+}
+
+// ---------------------------------------------------------------------------
+// 5.0.0 (contract-rel5 §4.1)
+// ---------------------------------------------------------------------------
+
+/** A row of `gt_manpower_role_days`: people of one role on one (date, shift, item); `itemId` null = indirect. */
+export interface GtManpowerRoleDay {
+  packageId: string
+  workDate: DayKey
+  shift: GtShift
+  roleId: string
+  itemId: string | null
+  people: number
+}
+
+/** One line of a multi-line slip; `stepId` is for issues only (null on receipts and for a non-system material). */
+export interface GtSlipLine {
+  materialId: string
+  stepId: string | null
+  qty: number
 }

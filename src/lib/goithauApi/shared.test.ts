@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   NO_PERMISSION, chunk, directHoursFromRow, issueFromRow, itemFromRow, manpowerDayFromRow, materialFromRow,
-  packageFromRow, paintSystemFromRow, pctEventFromRow, planFromRow, receiptFromRow, roleFromRow, stampsOf, stockFromRow,
-  textOrNull, toError, zoneEventFromRow, zoneFromRow,
+  PACKAGE_COLUMNS, PCT_EVENT_COLUMNS, ZONE_EVENT_COLUMNS, packageFromRow, paintSystemFromRow, pctEventFromRow, planFromRow,
+  receiptFromRow, roleFromRow, stampsOf, stockFromRow, textOrNull, toError, zoneEventFromRow, zoneFromRow,
 } from './shared'
 
 vi.mock('../supabase', () => ({ supabase: {} }))
@@ -65,8 +65,8 @@ describe('4.1.0 mappers (numeric columns as numbers, nullable as null)', () => {
       updatedAt: 'u', updatedByName: null,
     })
     expect(planFromRow({ planned_area_m2: '500.00' }).plannedAreaM2).toBe(500)
-    expect(roleFromRow({ id: 'r', package_id: 'p', name: 'Painter', kind: 'direct', seq: 5, active: true }))
-      .toEqual({ id: 'r', packageId: 'p', name: 'Painter', kind: 'direct', seq: 5, active: true })
+    expect(roleFromRow({ id: 'r', package_id: 'p', name: 'Painter', kind: 'direct', seq: 5, active: true, color: '#d22766' }))
+      .toEqual({ id: 'r', packageId: 'p', name: 'Painter', kind: 'direct', seq: 5, active: true, color: '#d22766' })
     expect(manpowerDayFromRow({
       package_id: 'p', work_date: '2026-12-10', shift: 'day', indirect_people: 3, indirect_hours: '24.00', direct_people: 15,
       direct_hours: '120.00', ot_hours: '30.00', note: null, updated_at: 'u', updated_by_name: 'An',
@@ -98,10 +98,40 @@ describe('4.1.0 mappers (numeric columns as numbers, nullable as null)', () => {
       id: 'r', package_id: 'p', work_date: '2026-12-08', material_id: 'm', qty: '60.000', slip_no: null, note: null, ...stamps,
     })).toEqual({
       id: 'r', packageId: 'p', workDate: '2026-12-08', materialId: 'm', qty: 60, slipNo: null, note: '',
-      createdAt: 'c', createdByName: 'Thợ', updatedAt: 'u', updatedByName: null,
+      createdAt: 'c', createdByName: 'Thợ', updatedAt: 'u', updatedByName: null, slipId: null,
     })
     expect(issueFromRow({
       id: 'x', package_id: 'p', work_date: '2026-12-09', item_id: null, step_id: null, material_id: 'm', qty: '13.5', note: 'n', ...stamps,
     })).toMatchObject({ id: 'x', itemId: null, stepId: null, qty: 13.5, note: 'n', createdByName: 'Thợ' })
+  })
+})
+
+describe('5.0.0 mappers (contract-rel5 §3.3, §4.1): new fields always set', () => {
+  it('maps the package KPI colours, null when unset or absent', () => {
+    expect(PACKAGE_COLUMNS.endsWith(', kpi_plan_color, kpi_actual_color')).toBe(true)
+    expect(packageFromRow({ kpi_plan_color: '#111111', kpi_actual_color: null }))
+      .toMatchObject({ kpiPlanColor: '#111111', kpiActualColor: null })
+    expect(packageFromRow({})).toMatchObject({ kpiPlanColor: null, kpiActualColor: null })
+  })
+
+  it('gives a role without a stored colour the palette colour of its seq', () => {
+    expect(roleFromRow({ id: 'r', seq: 1, color: null }).color).toBe('#0a8175')
+    expect(roleFromRow({ id: 'r', seq: 10 }).color).toBe('#88690b')
+  })
+
+  it('maps the waste of zone and percent events, 0 / null when absent', () => {
+    expect(ZONE_EVENT_COLUMNS.endsWith(', waste_hours, waste_reason')).toBe(true)
+    expect(PCT_EVENT_COLUMNS.endsWith(', waste_hours, waste_reason')).toBe(true)
+    expect(zoneEventFromRow({ id: 1, waste_hours: '1.50', waste_reason: 'Mưa' })).toMatchObject({ wasteHours: 1.5, wasteReason: 'Mưa' })
+    expect(zoneEventFromRow({ id: 1 })).toMatchObject({ wasteHours: 0, wasteReason: null })
+    expect(pctEventFromRow({ id: 2, waste_hours: '0.33', waste_reason: 'Mưa' })).toMatchObject({ wasteHours: 0.33, wasteReason: 'Mưa' })
+    expect(pctEventFromRow({ id: 2, waste_hours: null, waste_reason: null })).toMatchObject({ wasteHours: 0, wasteReason: null })
+  })
+
+  it('maps the slip ids of receipts and issues, and the slip number of issues', () => {
+    expect(receiptFromRow({ id: 'r', slip_id: 's1' })).toMatchObject({ slipId: 's1' })
+    expect(receiptFromRow({ id: 'r' })).toMatchObject({ slipId: null })
+    expect(issueFromRow({ id: 'x', slip_id: 's2', slip_no: 'PX-1' })).toMatchObject({ slipId: 's2', slipNo: 'PX-1' })
+    expect(issueFromRow({ id: 'x' })).toMatchObject({ slipId: null, slipNo: null })
   })
 })

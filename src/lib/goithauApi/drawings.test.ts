@@ -142,3 +142,25 @@ describe('copyDeckDrawing (GT-DRW-7, R-BUCKET, AM-10)', () => {
     expect(rpc).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('copyDeckDrawing from one layout of the deck (contract-rel5 §4.2)', () => {
+  const deck = { id: 'deck1', imagePath: 'pr1/deck1.png' }
+  const layout = { id: 'lay2', imagePath: 'pr1/deck1/lay2.png' }
+
+  it('copies the layout’s image and names the layout to gt_copy_deck_zones', async () => {
+    answer({ gt_create_drawing: 'd1', gt_copy_deck_zones: 7 })
+    expect(await copyDeckDrawing('p1', 'Sàn 1 · Bản vẽ 2', deck, layout)).toEqual({ drawingId: 'd1', zones: 7 })
+    expect(copy).toHaveBeenCalledWith('pr1/deck1/lay2.png', 'p1/d1.png', { destinationBucket: 'goithau' })
+    expect(rpc.mock.calls).toEqual([
+      ['gt_create_drawing', { p_package: 'p1', p_name: 'Sàn 1 · Bản vẽ 2' }],
+      ['gt_copy_deck_zones', { p_drawing: 'd1', p_deck: 'deck1', p_layout: 'lay2' }],
+    ])
+  })
+
+  it('cleans up as the deck path does when the layout’s zones are refused', async () => {
+    answer({ gt_create_drawing: 'd1', gt_delete_drawing: null }, { gt_copy_deck_zones: 'Sàn chưa có bản vẽ' })
+    await expect(copyDeckDrawing('p1', 'Sàn 1', deck, layout)).rejects.toThrow('Sàn chưa có bản vẽ')
+    expect(rpc).toHaveBeenLastCalledWith('gt_delete_drawing', { p_drawing: 'd1' })
+    expect(remove).toHaveBeenCalledWith(['p1/d1.png'])
+  })
+})

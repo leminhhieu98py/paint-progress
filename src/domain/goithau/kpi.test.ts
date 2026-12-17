@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { kpiSeries } from '../kpi'
 import { DAILY_RP, RP_ITEMS, RP_PACKAGE, RP_PLANS, RP_STEPS, RP_TODAY } from './__fixtures__/dailyRp'
-import { gtWeightedKpiSeries, kpiFacts, kpiRange, planCurveArea, scopeHasPlan, stepKpiEntries } from './kpi'
+import {
+  gtLeafKpiFacts, gtWeightedKpiSeries, kpiFacts, kpiRange, kpiRangeForScope, planCurveArea, scopeHasPlan, stepKpiEntries,
+} from './kpi'
 import { leafProgressOf, packageProgress, type LeafProgress } from './progress'
 import { stepDayFigures } from './stepAreas'
 import { buildItemTree, leafNodes } from './tree'
-import type { ActualStageDay } from '../kpi'
+import type { ActualStageDay, KpiDay } from '../kpi'
 import type { GtPlan } from './types'
 
 const tree = buildItemTree(RP_ITEMS)
@@ -130,5 +132,60 @@ describe('scopeHasPlan', () => {
     expect(scopeHasPlan(tree, RP_PLANS, 'it-11')).toBe(true)
     expect(scopeHasPlan(tree, RP_PLANS.filter((p) => p.itemId === 'it-floor'), 'it-11')).toBe(false)
     expect(scopeHasPlan(tree, [], null)).toBe(false)
+  })
+})
+
+describe('kpiRangeForScope (R8-KPI-3)', () => {
+  // A 01/11–30/11, B 15/12–31/01 (contract-rel5 §4.3).
+  const pkg = { ...RP_PACKAGE, startDate: '2026-11-01', endDate: '2027-01-31' }
+  const p = (id: string, itemId: string, stepId: string, startDate: string, endDate: string): GtPlan =>
+    ({ ...plan('pl-s1'), id, itemId, stepId, startDate, endDate })
+  const plans = [p('a1', 'A', 'sa', '2026-11-01', '2026-11-30'), p('b1', 'B', 'sb', '2026-12-15', '2027-01-31')]
+  const run = (leafIds: string[], over: Partial<{ stepId: string | null; lastActualDay: string | null; today: string }> = {}) =>
+    kpiRangeForScope({ pkg, plans, leafIds: new Set(leafIds), stepId: null, lastActualDay: null, today: '2026-12-03', ...over })
+
+  it('spans only the plans of the scope’s leaves', () => {
+    expect(run(['A'])).toEqual({ from: '2026-11-01', to: '2026-11-30' })
+    expect(run(['A', 'B'])).toEqual({ from: '2026-11-01', to: '2027-01-31' })
+    expect(run(['B'])).toEqual({ from: '2026-12-15', to: '2027-01-31' })
+  })
+
+  it('extends the end to a later actual day up to today, never past today', () => {
+    expect(run(['A'], { lastActualDay: '2026-12-05', today: '2026-12-10' })).toEqual({ from: '2026-11-01', to: '2026-12-05' })
+    expect(run(['A'], { lastActualDay: '2026-12-05', today: '2026-12-03' })).toEqual({ from: '2026-11-01', to: '2026-11-30' })
+    expect(run(['A'], { lastActualDay: '2026-11-20', today: '2026-12-10' })).toEqual({ from: '2026-11-01', to: '2026-11-30' })
+  })
+
+  it('takes the chosen step’s plan only', () => {
+    expect(run(['A', 'B'], { stepId: 'sb' })).toEqual({ from: '2026-12-15', to: '2027-01-31' })
+  })
+
+  it('falls back to the package start up to today without a plan in scope', () => {
+    expect(run(['C'])).toEqual({ from: '2026-11-01', to: '2026-12-03' })
+    expect(run(['C'], { today: '2026-10-20' })).toEqual({ from: '2026-11-01', to: '2026-11-01' })
+  })
+})
+
+describe('gtLeafKpiFacts (R8-KPI-2)', () => {
+  const day = (d: string, planM2: number, actualM2: number | null): KpiDay =>
+    ({ day: d, planM2, actualM2, planCumShare: 0, actualCumShare: actualM2 === null ? null : 0 })
+  const series = [
+    day('2026-12-01', 6000, 2000), day('2026-12-02', 6785.09, 2932.83), day('2026-12-03', 1000, null), day('2026-12-04', 500, null),
+  ]
+
+  it('sums the plan and the actual m² up to today, each a share of the leaf’s planned total: 51,61 % and 19,91 %', () => {
+    const facts = gtLeafKpiFacts(series, 24772.5, '2026-12-02')
+    expect(facts.planM2).toBeCloseTo(12785.09, 6)
+    expect(facts.actualM2).toBeCloseTo(4932.83, 6)
+    expect(facts.planPct).toBeCloseTo(0.5161, 4)
+    expect(facts.actualPct).toBeCloseTo(0.1991, 4)
+  })
+
+  it('skips null actual days and has no % without a planned total', () => {
+    const facts = gtLeafKpiFacts(series, 0, '2026-12-03')
+    expect(facts.planM2).toBeCloseTo(13785.09, 6)
+    expect(facts.actualM2).toBeCloseTo(4932.83, 6)
+    expect(facts).toMatchObject({ planPct: null, actualPct: null })
+    expect(gtLeafKpiFacts([], 100, '2026-12-03')).toEqual({ planM2: 0, planPct: 0, actualM2: 0, actualPct: 0 })
   })
 })

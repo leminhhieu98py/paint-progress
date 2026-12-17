@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { builder, type MockBuilder } from '../../test/supabaseBuilder'
+import { PIPING_PAGE } from '../pipingApi/shared'
 import {
-  listDirectHours, listManpowerDays, loadManpowerSheet, loadManpowerSlice, loadProductivitySlice, saveManpowerSheet,
+  listDirectHours, listManpowerDays, listManpowerRoleDays, loadManpowerSheet, loadManpowerSlice, loadProductivitySlice,
+  saveManpowerSheet,
 } from './manpower'
 import { NO_PERMISSION } from './shared'
 
@@ -101,5 +103,38 @@ describe('views and slices (R3-LOAD)', () => {
     const productivity = loadProductivitySlice('p1')
     expect(from.mock.calls.map((c) => c[0]).sort()).toEqual(['gt_direct_hours_daily', 'gt_plans'])
     expect(await productivity).toEqual({ hours: [], plans: [] })
+  })
+})
+
+describe('listManpowerRoleDays (R8-MP-5)', () => {
+  const row = { package_id: 'p1', work_date: '2026-12-01', shift: 'day', role_id: 'r1', item_id: null, people: '3' }
+
+  it('reads gt_manpower_role_days of the package in (work_date, shift, role_id, item_id nulls first) order', async () => {
+    const b = builder({ data: [row, { ...row, item_id: 'i1', people: 5 }] })
+    from.mockReturnValue(b)
+    expect(await listManpowerRoleDays('p1')).toEqual([
+      { packageId: 'p1', workDate: '2026-12-01', shift: 'day', roleId: 'r1', itemId: null, people: 3 },
+      { packageId: 'p1', workDate: '2026-12-01', shift: 'day', roleId: 'r1', itemId: 'i1', people: 5 },
+    ])
+    expect(from).toHaveBeenCalledWith('gt_manpower_role_days')
+    expect(b.select).toHaveBeenCalledWith('package_id, work_date, shift, role_id, item_id, people')
+    expect(b.eq).toHaveBeenCalledWith('package_id', 'p1')
+    expect(b.order.mock.calls).toEqual([
+      ['work_date', { ascending: true }], ['shift', { ascending: true }], ['role_id', { ascending: true }],
+      ['item_id', { ascending: true, nullsFirst: true }],
+    ])
+  })
+
+  it('pages past 1000 rows', async () => {
+    const first = builder({ data: Array.from({ length: PIPING_PAGE }, () => row) })
+    const second = builder({ data: [row] })
+    from.mockReturnValueOnce(first).mockReturnValueOnce(second)
+    expect(await listManpowerRoleDays('p1')).toHaveLength(PIPING_PAGE + 1)
+    expect(second.range).toHaveBeenCalledWith(PIPING_PAGE, 2 * PIPING_PAGE - 1)
+  })
+
+  it('maps an English refusal to NO_PERMISSION', async () => {
+    from.mockReturnValue(builder({ error: { code: '42501', message: 'permission denied for view gt_manpower_role_days' } }))
+    await expect(listManpowerRoleDays('p1')).rejects.toThrow(NO_PERMISSION)
   })
 })

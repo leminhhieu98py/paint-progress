@@ -85,17 +85,22 @@ export async function deleteDrawing(id: string): Promise<{ fileRemoved: boolean 
  * image copied into it, then `gt_copy_deck_zones`, which sets the image
  * fields and source deck from the deck row and inserts one zone per cell.
  * `gt_set_drawing_image` is NOT called: it would clear `source_deck_id`
- * (AM-8, AM-10).
+ * (AM-8, AM-10). With a `layout` (5.0.0, CR5-16) the layout's image is
+ * copied and only its cells become zones (`p_layout`); without one the call
+ * is the 4.1.0 one.
  */
 export async function copyDeckDrawing(
   packageId: string,
   name: string,
   deck: { id: string; imagePath: string },
+  layout?: { id: string; imagePath: string },
 ): Promise<{ drawingId: string; zones: number }> {
   const drawingId = await createDrawing(packageId, name)
   try {
-    await copyDeckImage(deck.imagePath, gtDrawingPath(packageId, drawingId))
-    const zones = await callRpc<number>('gt_copy_deck_zones', { p_drawing: drawingId, p_deck: deck.id })
+    await copyDeckImage(layout ? layout.imagePath : deck.imagePath, gtDrawingPath(packageId, drawingId))
+    const args: Record<string, unknown> = { p_drawing: drawingId, p_deck: deck.id }
+    if (layout) args.p_layout = layout.id
+    const zones = await callRpc<number>('gt_copy_deck_zones', args)
     return { drawingId, zones }
   } catch (e) {
     await discard(packageId, drawingId)

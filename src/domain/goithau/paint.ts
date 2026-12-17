@@ -22,17 +22,16 @@ export function theoreticalForDoneL(doneM2: number, coefPct: number, ndftUm: num
 }
 
 /**
- * `1 − net / issued`, a fraction; null without an issue, and null below 0:
- * less issued than the area done needs is no loss factor at all (B4), so
- * it reads "-" like any missing figure. 0 stays 0.
+ * `1 − net / issued`, a fraction; null only without an issue (issued ≤ 0).
+ * A negative value is kept (R8-VT-3, reverting the 4.1.0 B4 rule): less
+ * issued than the area done needs reads e.g. −5,36 %. 0 stays 0.
  */
 function lossFactor(netL: number, issuedL: number): number | null {
   if (issuedL <= 0) return null
-  const lf = 1 - netL / issuedL
-  return lf < 0 ? null : lf
+  return 1 - netL / issuedL
 }
 
-/** GT-CALC-P4: `1 − (done × coef/100 × NDFT / (10 × VS)) / issued`, a fraction; null without an issue or below 0. */
+/** GT-CALC-P4: `1 − (done × coef/100 × NDFT / (10 × VS)) / issued`, a fraction (may be negative); null without an issue. */
 export function actualLossFactor(doneM2: number, coefPct: number, ndftUm: number, vsPct: number, issuedL: number): number | null {
   return lossFactor(doneM2 * perM2(coefPct, ndftUm, vsPct), issuedL)
 }
@@ -125,6 +124,10 @@ export interface PaintControlRow {
   paintId: string
   paintName: string
   doneM2: number
+  /** The system's coefficient, 0..100+ (R3-8). */
+  coefPct: number
+  /** «KL thi công (m²)» (R8-VT-3): done × coef / 100. */
+  builtM2: number
   requiredL: number
   theoreticalL: number
   issuedL: number
@@ -145,6 +148,12 @@ export interface PaintControlLeaf {
     deltaL: number
     status: GtPaintStatus
     lfActual: number | null
+    /**
+     * The Cộng row's «LF lý thuyết» (R8-VT-3): `1 − Σ net / Σ theoretical`
+     * over the rows with a theoretical figure, net = done × coef × NDFT /
+     * (10 × VS); null while Σ theoretical is 0.
+     */
+    lfTheory: number | null
   }
 }
 
@@ -178,20 +187,29 @@ export function paintControl(input: {
     const rows: PaintControlRow[] = []
     let doneSum = 0
     let netSum = 0
+    let theoryNet = 0
+    let theoryTotal = 0
     for (const step of input.steps.filter((s) => s.itemId === node.item.id).sort((a, b) => a.seq - b.seq)) {
       const s = systemOf.get(step.id)
       if (!s) continue
       const doneM2 = input.doneByStep.get(step.id) ?? 0
       const issuedL = issued.get(`${step.id}|${s.paintId}`) ?? 0
       const theoreticalL = theoreticalForDoneL(doneM2, s.coefPct, s.ndftUm, s.vsPct, s.lfPct)
+      const netL = doneM2 * perM2(s.coefPct, s.ndftUm, s.vsPct)
       doneSum += doneM2
-      if (issuedL > 0) netSum += doneM2 * perM2(s.coefPct, s.ndftUm, s.vsPct)
+      if (issuedL > 0) netSum += netL
+      if (theoreticalL > 0) {
+        theoryNet += netL
+        theoryTotal += theoreticalL
+      }
       rows.push({
         stepId: step.id,
         stepName: step.name,
         paintId: s.paintId,
         paintName: material.get(s.paintId)?.name ?? '',
         doneM2,
+        coefPct: s.coefPct,
+        builtM2: (doneM2 * s.coefPct) / 100,
         requiredL: requiredPaintL(area, s.coefPct, s.ndftUm, s.vsPct, s.lfPct),
         theoreticalL,
         issuedL,
@@ -216,6 +234,7 @@ export function paintControl(input: {
         deltaL: issuedL - theoreticalL,
         status: paintStatus(issuedL, theoreticalL, doneSum, input.warnPct),
         lfActual: lossFactor(netSum, issuedL),
+        lfTheory: theoryTotal > 0 ? 1 - theoryNet / theoryTotal : null,
       },
     })
   }
