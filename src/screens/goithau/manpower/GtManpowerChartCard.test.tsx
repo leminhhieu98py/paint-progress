@@ -53,6 +53,7 @@ vi.mock('recharts', async (importOriginal) => {
         data-name={String(props.name)}
         data-stack={String(props.stackId)}
         data-fill={String(props.fill)}
+        data-opacity={String(props.fillOpacity)}
       />
     ),
   }
@@ -100,6 +101,8 @@ function peopleOf(day: DayKey): Record<string, unknown> {
   const row = rowOf(day)
   return Object.fromEntries(screen.queryAllByTestId('bar').map((b) => [b.getAttribute('data-name'), row[b.getAttribute('data-key') as string]]))
 }
+/** `a` comes before `b` in the document. */
+const precedes = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 const legend = () => within(card()).getByRole('list', { name: 'Chú giải' })
 const legendItem = (name: string) => within(legend()).getByRole('button', { name })
 
@@ -250,6 +253,56 @@ describe('GtManpowerChartCard (R8-MP-3, R8-MP-4)', () => {
     expect(bars()).toContain('Painter')
   })
 
+  it('highlights a hovered role, and dims nothing once the hovered role is hidden', async () => {
+    renderCard()
+    await waitFor(() => expect(bars()).toHaveLength(6))
+    const opacities = () => Object.fromEntries(screen.getAllByTestId('bar').map((b) => [b.getAttribute('data-name'), b.getAttribute('data-opacity')]))
+    await userEvent.hover(legendItem('Painter'))
+    expect(opacities()).toMatchObject({ Painter: '1', Helper: '0.3', Foreman: '0.3' })
+    await userEvent.click(legendItem('Painter'))
+    expect(new Set(Object.values(opacities()))).toEqual(new Set(['1']))
+  })
+
+  it('says «Chọn ít nhất một dữ liệu» above a usable legend when every role is switched off', async () => {
+    renderCard({ filters: ['item', 'kind'], roleOptions: false })
+    await waitFor(() => expect(bars()).toHaveLength(6))
+    await chooseOption('Loại nhân lực', 'Gián tiếp', card())
+    await waitFor(() => expect(bars()).toEqual(['Foreman', 'Line QC', 'Supervisor']))
+    for (const name of ['Foreman', 'Line QC', 'Supervisor']) await userEvent.click(legendItem(name))
+    const empty = within(card()).getByText('Chọn ít nhất một dữ liệu')
+    expect(screen.queryByTestId('bar-chart')).toBeNull()
+    expect(precedes(empty, legend())).toBe(true)
+    await userEvent.click(legendItem('Line QC'))
+    await waitFor(() => expect(bars()).toEqual(['Line QC']))
+    expect(within(card()).queryByText('Chọn ít nhất một dữ liệu')).toBeNull()
+  })
+
+  it('combines hạng mục, a specific role and ca', async () => {
+    renderCard()
+    await waitFor(() => expect(bars()).toHaveLength(6))
+    await chooseOption('Hạng mục', '1.1.1 Structure', card())
+    await chooseOption('Loại nhân lực', 'Painter', card())
+    await chooseOption('Ca', 'Ca đêm', card())
+    await waitFor(() => expect(bars()).toEqual(['Painter']))
+    expect(peopleOf('2026-12-09')).toEqual({ Painter: 5 })
+    expect(peopleOf('2026-12-11')).toEqual({ Painter: 5 })
+    expect(peopleOf('2026-12-10')).toEqual({ Painter: 0 })
+    expect(tooltipText('2026-12-11')).toBe('11/12/2026 | Painter: 5 người | Tổng: 5 người')
+  })
+
+  it('keeps an inactive role that has figures, drops one that has none', async () => {
+    api.listRoles.mockResolvedValue([
+      ...RP_ROLES.map((r) => (r.id === 'ro-bl' ? { ...r, active: false } : r)),
+      { ...RP_ROLES[5], id: 'ro-old', name: 'Thợ cũ', seq: 7, active: false, color: '#123456' },
+    ])
+    renderCard()
+    await waitFor(() => expect(bars()).toEqual(['Foreman', 'Line QC', 'Supervisor', 'Blaster', 'Painter', 'Helper']))
+    expect(peopleOf('2026-12-08')).toMatchObject({ Blaster: 10 })
+    const options = await optionTitles('Loại nhân lực', card())
+    expect(options).toContain('Blaster')
+    expect(options).not.toContain('Thợ cũ')
+  })
+
   it('names each legend swatch by its role colour', async () => {
     renderCard()
     await waitFor(() => expect(bars()).toHaveLength(6))
@@ -296,6 +349,23 @@ describe('GtManpowerChartCard (R8-MP-3, R8-MP-4)', () => {
     await waitFor(() => expect(bars()).toHaveLength(6))
     const today = captured.data.findIndex((r) => r.day === '2026-12-12')
     expect(captured.brush).toMatchObject({ startIndex: today - 89, endIndex: today })
+  })
+
+  it('keeps a dragged brush window across filter and legend changes, and resets it when the days change', async () => {
+    const long = { ...DAILY_RP.pkg, startDate: '2026-06-01' }
+    const view = renderCard({ pkg: long })
+    await waitFor(() => expect(bars()).toHaveLength(6))
+    const onChange = captured.brush?.onChange as (r: { startIndex: number; endIndex: number }) => void
+    act(() => onChange({ startIndex: 10, endIndex: 50 }))
+    expect(captured.brush).toMatchObject({ startIndex: 10, endIndex: 50 })
+    await chooseOption('Ca', 'Ca đêm', card())
+    await waitFor(() => expect(peopleOf('2026-12-09')).toMatchObject({ Painter: 5 }))
+    expect(captured.brush).toMatchObject({ startIndex: 10, endIndex: 50 })
+    await userEvent.click(legendItem('Painter'))
+    expect(captured.brush).toMatchObject({ startIndex: 10, endIndex: 50 })
+    await act(async () => view.rerender(<AntApp>{ui({ pkg: { ...long, startDate: '2026-05-01' } })}</AntApp>))
+    const today = captured.data.findIndex((r) => r.day === '2026-12-12')
+    await waitFor(() => expect(captured.brush).toMatchObject({ startIndex: today - 89, endIndex: today }))
   })
 
   it('draws no brush on a package of 90 days or fewer', async () => {

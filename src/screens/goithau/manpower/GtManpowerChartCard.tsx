@@ -110,6 +110,8 @@ export function GtManpowerChartCard({ filters, roleOptions, refreshKey = 0 }: {
   const [picked, setPicked] = useState<string[]>([])
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
   const [hovered, setHovered] = useState<string | null>(null)
+  // The Brush window the user dragged, with the day range (`from|to`) it was dragged on.
+  const [dragged, setDragged] = useState<{ range: string; startIndex: number; endIndex: number } | null>(null)
 
   const seenKey = useRef(refreshKey)
   useEffect(() => {
@@ -140,7 +142,7 @@ export function GtManpowerChartCard({ filters, roleOptions, refreshKey = 0 }: {
       for (const r of series.roles) row[barKey(r.id)] = d.byRole[r.id] ?? null
       return row
     })
-    return { series, any, rows, byDay: new Map(series.days.map((d) => [d.day, d])) }
+    return { series, any, rows, range: `${from}|${to}`, byDay: new Map(series.days.map((d) => [d.day, d])) }
   }, [slice, pkg, today, itemId, shift, kinds, roleIds, hidden])
 
   const roleChoices = useMemo(() => {
@@ -238,14 +240,20 @@ export function GtManpowerChartCard({ filters, roleOptions, refreshKey = 0 }: {
   } else {
     const { series, rows, byDay } = view
     const drawn = series.roles.filter((r) => !hidden.has(r.id))
-    const opacity = (roleId: string) => (hovered === null || hovered === roleId ? 1 : DIMMED)
+    // A hovered role that the legend has just switched off highlights nothing.
+    const hot = hovered !== null && !hidden.has(hovered) ? hovered : null
+    const opacity = (roleId: string) => (hot === null || hot === roleId ? 1 : DIMMED)
     // A long package opens on its last days up to today: a year of days at once is bars a pixel wide.
+    // A window the user dragged stays through filter and legend changes, until the days themselves change.
     const last = Math.max(0, rows.findLastIndex((r) => String(r.day) <= today))
-    const brush = rows.length > DAY_WINDOW
-      ? { startIndex: Math.max(0, last - (DAY_WINDOW - 1)), endIndex: last }
-      : null
-    body = (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: space.md, minWidth: 0 }}>
+    const brush = rows.length <= DAY_WINDOW
+      ? null
+      : dragged?.range === view.range
+        ? { startIndex: dragged.startIndex, endIndex: dragged.endIndex }
+        : { startIndex: Math.max(0, last - (DAY_WINDOW - 1)), endIndex: last }
+    const plot = drawn.length === 0
+      ? <EmptyState title="Chọn ít nhất một dữ liệu" />
+      : (
         <div data-testid="gt-manpower-chart" style={{ width: '100%', height: phone ? 280 : 320 }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={rows} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
@@ -278,6 +286,11 @@ export function GtManpowerChartCard({ filters, roleOptions, refreshKey = 0 }: {
                   travellerWidth={8}
                   startIndex={brush.startIndex}
                   endIndex={brush.endIndex}
+                  onChange={(r) => {
+                    if (typeof r.startIndex === 'number' && typeof r.endIndex === 'number') {
+                      setDragged({ range: view.range, startIndex: r.startIndex, endIndex: r.endIndex })
+                    }
+                  }}
                   tickFormatter={(d: string) => dayMonth(String(d))}
                   stroke={palette.border}
                   fill={palette.bgSubtle}
@@ -286,6 +299,10 @@ export function GtManpowerChartCard({ filters, roleOptions, refreshKey = 0 }: {
             </BarChart>
           </ResponsiveContainer>
         </div>
+      )
+    body = (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: space.md, minWidth: 0 }}>
+        {plot}
         <ul
           aria-label="Chú giải"
           style={{
