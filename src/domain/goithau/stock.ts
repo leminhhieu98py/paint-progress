@@ -1,6 +1,6 @@
 import { GT_MSG } from './messages'
 import type { GtMaterialPlan } from './paint'
-import type { DayKey, GtIssue, GtMaterial, GtPaintSystem, GtStep, GtStockRow } from './types'
+import type { GtMaterial, GtPaintSystem, GtStep, GtStockRow } from './types'
 
 /**
  * Stock, receipts and issues (GT-CALC-P7, GT-STK-3/5). Stock = Σ received −
@@ -116,35 +116,6 @@ export function ledgerTotals(
     .filter((m) => wanted.has(m.id))
     .sort((a, b) => a.seq - b.seq)
     .map((m) => ({ materialId: m.id, name: m.name, unit: m.unit, total: Math.round((sum.get(m.id) ?? 0) * 1000) / 1000 }))
-}
-
-/**
- * «Vật tư khác» (GT-CALC-P7): solvents, other materials and the paints no
- * paint system computes, plan against what the package issued up to `upTo`.
- */
-export function otherMaterials(
-  materials: GtMaterial[],
-  issues: GtIssue[],
-  plans: Map<string, GtMaterialPlan>,
-  computedIds: Set<string>,
-  upTo: DayKey,
-): { materialId: string; plan: number | null; issued: number; remaining: number | null; pct: number | null }[] {
-  const issued = new Map<string, number>()
-  for (const i of issues) if (i.workDate <= upTo) issued.set(i.materialId, (issued.get(i.materialId) ?? 0) + i.qty)
-  return [...materials]
-    .filter((m) => m.grp === 'solvent' || m.grp === 'other' || (m.grp === 'paint' && !computedIds.has(m.id)))
-    .sort((a, b) => a.seq - b.seq)
-    .map((m) => {
-      const plan = plans.get(m.id)?.effective ?? null
-      const out = issued.get(m.id) ?? 0
-      return {
-        materialId: m.id,
-        plan,
-        issued: out,
-        remaining: plan === null ? null : plan - out,
-        pct: plan !== null && plan > 0 ? out / plan : null,
-      }
-    })
 }
 
 /** What may be issued of `materialId`: its stock, plus the edited issue's own qty when it is of the same material. */

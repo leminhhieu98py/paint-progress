@@ -13,13 +13,14 @@ import { searchSelectProps, useFullOptionsProps } from '../../../components/sear
 import { useTablePagination } from '../../../components/tablePagination'
 import { formatDay } from '../../../domain/goithau/dates'
 import { GT_MSG } from '../../../domain/goithau/messages'
-import { formatGtQty } from '../../../domain/goithau/stock'
+import { formatGtQty, ledgerTotals } from '../../../domain/goithau/stock'
 import type { DayKey, GtMaterial, GtReceipt, GtStockRow } from '../../../domain/goithau/types'
 import { deleteReceipt } from '../../../lib/goithauApi/stock'
 import { MISSING } from '../../../lib/format'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
-import { ALL, inRange, newestFirst, type DayRange } from './stockCells'
+import { LedgerTotals } from './LedgerTotals'
+import { inRange, materialSummary, newestFirst, type DayRange } from './stockCells'
 
 /** «Khoảng ngày», applied as it changes. */
 export function DayRangeFilter({ value, onChange, phone }: { value: DayRange; onChange: (r: DayRange) => void; phone: boolean }) {
@@ -41,22 +42,30 @@ export function DayRangeFilter({ value, onChange, phone }: { value: DayRange; on
   )
 }
 
-/** «Vật tư» of a list's filters: every material of the package, in order. */
+/**
+ * «Vật tư» of a list's filters (R8-VT-5): several materials of the package,
+ * in order; none chosen = every one. One summary in the box, never a «+ N»
+ * tag (RV8-7).
+ */
 export function MaterialFilter({ value, onChange, materials, phone }: {
-  value: string
-  onChange: (v: string) => void
+  value: string[]
+  onChange: (v: string[]) => void
   materials: GtMaterial[]
   phone: boolean
 }) {
   const fullOptions = useFullOptionsProps()
   return (
-    <Select<string>
+    <Select<string[]>
+      mode="multiple"
       aria-label="Vật tư"
+      placeholder="Tất cả vật tư"
       {...searchSelectProps}
       {...fullOptions}
+      maxTagCount={0}
+      maxTagPlaceholder={() => materialSummary(value, materials)}
       value={value}
       onChange={onChange}
-      options={[{ value: ALL, label: 'Tất cả vật tư' }, ...materials.map((m) => ({ value: m.id, label: m.name }))]}
+      options={materials.map((m) => ({ value: m.id, label: m.name }))}
       style={{ width: phone ? '100%' : 240 }}
     />
   )
@@ -73,12 +82,12 @@ export function ListFilters({ phone, count, summary, children }: {
 }
 
 /**
- * «Sổ nhận» (GT-STK-1, GT-STK-6): every receipt of the package, newest
- * first, filtered by days and material as the filters change. A writer
- * edits or deletes a receipt whose stored day is still inside the window
- * (`canEdit`; the admin always), a delete after a confirmation. A delete
- * that would take the stock below 0 is refused before asking; the server's
- * own refusals are said as they are.
+ * «Sổ nhận» (GT-STK-1, GT-STK-6, R8-VT-5): every receipt line of the package,
+ * newest first, filtered by days and materials as the filters change, the
+ * totals per material under it. A writer edits or deletes a line whose
+ * stored day is still inside the window (`canEdit`; the admin always), a
+ * delete after a confirmation. A delete that would take the stock below 0
+ * is refused before asking; the server's own refusals are said as they are.
  */
 export function ReceiptsList({ receipts, materials, stock, canEdit, onEdit, onChanged }: {
   receipts: GtReceipt[]
@@ -93,15 +102,16 @@ export function ReceiptsList({ receipts, materials, stock, canEdit, onEdit, onCh
   const { message } = App.useApp()
   const phone = useFieldPhone()
   const [range, setRange] = useState<DayRange>({ from: null, to: null })
-  const [materialId, setMaterialId] = useState(ALL)
+  const [materialIds, setMaterialIds] = useState<string[]>([])
   const [deleting, setDeleting] = useState<GtReceipt | null>(null)
   const [busy, setBusy] = useState(false)
 
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials])
   const rows = useMemo(() => receipts
-    .filter((r) => inRange(r.workDate, range) && (materialId === ALL || r.materialId === materialId))
-    .sort(newestFirst), [receipts, range, materialId])
-  const pagination = useTablePagination(rows.length, `${range.from}|${range.to}|${materialId}`)
+    .filter((r) => inRange(r.workDate, range) && (materialIds.length === 0 || materialIds.includes(r.materialId)))
+    .sort(newestFirst), [receipts, range, materialIds])
+  const totals = useMemo(() => ledgerTotals(rows, materials, materialIds), [rows, materials, materialIds])
+  const pagination = useTablePagination(rows.length, `${range.from}|${range.to}|${materialIds.join(',')}`)
   const anyEditable = receipts.some((r) => canEdit(r.workDate))
 
   /** GT-STK-5 as gt_delete_receipt checks it (totals, R3-STOCK): received − this receipt − issued ≥ 0. */
@@ -119,7 +129,7 @@ export function ReceiptsList({ receipts, materials, stock, canEdit, onEdit, onCh
     setBusy(true)
     try {
       await deleteReceipt(deleting.id)
-      message.success('Đã xoá phiếu nhận')
+      message.success('Đã xoá dòng phiếu nhận')
       onChanged()
     } catch (e) {
       message.error((e as Error).message)
@@ -134,10 +144,10 @@ export function ReceiptsList({ receipts, materials, stock, canEdit, onEdit, onCh
       title: 'Ngày nhận', key: 'day', align: 'center', fixed: phone ? 'left' : undefined,
       render: (_v, r) => formatDay(r.workDate),
     },
+    { title: 'Số phiếu', key: 'slip', render: (_v, r) => r.slipNo ?? MISSING },
     { title: 'Vật tư', key: 'material', render: (_v, r) => byId.get(r.materialId)?.name ?? MISSING },
     { title: 'Số lượng', key: 'qty', align: 'center', render: (_v, r) => formatGtQty(r.qty) },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => byId.get(r.materialId)?.unit ?? MISSING },
-    { title: 'Số phiếu', key: 'slip', render: (_v, r) => r.slipNo ?? MISSING },
     { title: 'Ghi chú', key: 'note', render: (_v, r) => (r.note.trim() === '' ? MISSING : r.note) },
     { title: 'Người nhập', key: 'who', render: (_v, r) => r.createdByName ?? MISSING },
     ...(anyEditable ? [{
@@ -149,15 +159,15 @@ export function ReceiptsList({ receipts, materials, stock, canEdit, onEdit, onCh
       width: 110,
       render: (_v: unknown, r: GtReceipt) => canEdit(r.workDate) && (
         <span style={{ display: 'inline-flex', gap: space.sm }}>
-          <IconAction verb="edit" label="Sửa phiếu nhận" onClick={() => onEdit(r)} />
-          <IconAction verb="delete" label="Xoá phiếu nhận" danger onClick={() => askDelete(r)} />
+          <IconAction verb="edit" label="Sửa dòng phiếu nhận" onClick={() => onEdit(r)} />
+          <IconAction verb="delete" label="Xoá dòng phiếu nhận" danger onClick={() => askDelete(r)} />
         </span>
       ),
     }] : []),
   ]
 
   const deleted = deleting === null ? undefined : byId.get(deleting.materialId)
-  const filterCount = (materialId === ALL ? 0 : 1) + (range.from !== null || range.to !== null ? 1 : 0)
+  const filterCount = (materialIds.length === 0 ? 0 : 1) + (range.from !== null || range.to !== null ? 1 : 0)
 
   return (
     <>
@@ -165,35 +175,38 @@ export function ReceiptsList({ receipts, materials, stock, canEdit, onEdit, onCh
         <ListFilters
           phone={phone}
           count={filterCount}
-          summary={materialId === ALL ? 'Tất cả vật tư' : byId.get(materialId)?.name ?? ''}
+          summary={materialSummary(materialIds, materials)}
         >
           <DayRangeFilter value={range} onChange={setRange} phone={phone} />
-          <MaterialFilter value={materialId} onChange={setMaterialId} materials={materials} phone={phone} />
+          <MaterialFilter value={materialIds} onChange={setMaterialIds} materials={materials} phone={phone} />
         </ListFilters>
       )}
       <SectionCard title="Sổ nhận" bodyPadding={receipts.length === 0 ? undefined : 0}>
         {receipts.length === 0
           ? <EmptyState title="Chưa có phiếu nhận nào" />
           : (
-            <Table<GtReceipt>
-              rowKey="id"
-              dataSource={rows}
-              columns={columns}
-              pagination={pagination}
-              scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <EmptyState title="Không có phiếu nhận phù hợp bộ lọc" /> }}
-            />
+            <>
+              <Table<GtReceipt>
+                rowKey="id"
+                dataSource={rows}
+                columns={columns}
+                pagination={pagination}
+                scroll={{ x: 'max-content' }}
+                locale={{ emptyText: <EmptyState title="Không có phiếu nhận phù hợp bộ lọc" /> }}
+              />
+              <LedgerTotals rows={totals} />
+            </>
           )}
       </SectionCard>
       <ConsequenceModal
         open={deleting !== null}
         tone="danger"
-        title={`Xoá phiếu nhận ngày ${formatDay(deleting?.workDate ?? null)}?`}
+        title={`Xoá dòng phiếu nhận ngày ${formatDay(deleting?.workDate ?? null)}?`}
         consequences={[
           `${deleted?.name ?? MISSING}: ${formatGtQty(deleting?.qty ?? 0)} ${deleted?.unit ?? ''}`.trim(),
           'Không hoàn tác được',
         ]}
-        okText="Xoá phiếu nhận"
+        okText="Xoá dòng phiếu nhận"
         confirmLoading={busy}
         onOk={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}

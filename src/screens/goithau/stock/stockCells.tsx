@@ -39,6 +39,11 @@ export function groupBadge(grp: GtMaterialGroup): ReactNode {
 /** A material as the entry forms offer it: «<tên> (<ĐVT>)». */
 export const materialOption = (m: GtMaterial) => ({ value: m.id, label: `${m.name} (${m.unit})` })
 
+/** What a list's «Vật tư» filter reads: «Tất cả vật tư» / «N vật tư» (RV8-7). */
+export function materialSummary(ids: string[], materials: GtMaterial[]): string {
+  return ids.length === 0 || ids.length === materials.length ? 'Tất cả vật tư' : `${ids.length} vật tư`
+}
+
 /** The lists' order: the newest work date first, then the latest entered; the id keeps it total. */
 export function newestFirst<T extends { workDate: DayKey; createdAt: string; id: string }>(a: T, b: T): number {
   if (a.workDate !== b.workDate) return a.workDate < b.workDate ? 1 : -1
