@@ -88,6 +88,8 @@
 --       an RLS-protected table (cell_events) under its own logic, which is
 --       why it must stay definer.
 --   17. cells has exactly four triggers (three from 0002, one from 0006).
+--       Since 0024 they live on cell_states; since 0063 cells carries
+--       exactly one, cells_fill_layout.
 --   18. Of those, cells_assert_gs_stage_only sorts alphabetically before
 --       cells_set_audit_columns by name -- necessary for Postgres's
 --       same-timing firing order, but not sufficient alone (see 19).
@@ -119,7 +121,9 @@
 --   22. The `drawings` bucket exists and is private. A public bucket would
 --       make every deck drawing world-readable by URL.
 --   23. storage.objects carries both drawings_admin_all and
---       drawings_member_read policies.
+--       drawings_member_read policies. Since 0063 drawings_admin_all is
+--       split in drawings_admin_read / _insert / _update / _delete, the two
+--       writes limited to two folders ('{projectId}/{deckId}/{layoutId}.png').
 --   24. assert_stage_belongs_to_project and set_cell_audit_columns -- the
 --       last two definer/invoker functions left unpinned after 0008 -- now
 --       report search_path=public, pg_temp.
@@ -503,17 +507,19 @@ begin
                      coalesce(log_ok::text, 'function not found'));
 
   -- 17. Since 0024 the four progress triggers live on cell_states, and cells
-  -- -- geometry only now -- carries none.
+  -- -- geometry only now -- carries exactly one since 0063: cells_fill_layout,
+  -- which gives a 4.1.0-style insert the deck's only layout.
   select count(*) into trig_count
   from pg_trigger t
   join pg_class c on c.oid = t.tgrelid
   where c.relname = 'cell_states' and not t.tgisinternal;
-  select count(*) into n
+  select count(*), string_agg(t.tgname, ',' order by t.tgname) into n, trig_order
   from pg_trigger t
   join pg_class c on c.oid = t.tgrelid
   where c.relname = 'cells' and not t.tgisinternal;
-  return next format('%s cell_states has four triggers and cells has none: %s and %s found',
-                     case when trig_count = 4 and n = 0 then 'PASS' else 'FAIL' end, trig_count, n);
+  return next format('%s cell_states has four triggers and cells has only cells_fill_layout: %s and %s found',
+                     case when trig_count = 4 and n = 1 and trig_order = 'cells_fill_layout' then 'PASS' else 'FAIL' end,
+                     trig_count, n);
 
   -- 18. cells_assert_gs_stage_only must sort alphabetically before
   -- cells_set_audit_columns by name. Necessary for Postgres's same-timing
@@ -593,14 +599,17 @@ begin
   return next format('%s drawings bucket exists and is private: %s',
                      case when n = 1 then 'PASS' else 'FAIL' end, n);
 
-  -- 23. storage.objects carries both drawings storage policies (0009):
-  -- admin read+write, and GS read where the path's project is in
-  -- my_projects().
+  -- 23. storage.objects carries the drawings storage policies: GS read
+  -- where the path's project is in my_projects() (0009), and since 0063 the
+  -- admin's read, insert, update and delete, the two writes limited to
+  -- '{projectId}/{deckId}/{layoutId}.png' (two folders).
   select count(*) into n from pg_policies
    where schemaname = 'storage' and tablename = 'objects'
-     and policyname in ('drawings_admin_all', 'drawings_member_read');
-  return next format('%s drawings storage policies: %s of 2',
-                     case when n = 2 then 'PASS' else 'FAIL' end, n);
+     and (policyname in ('drawings_admin_read', 'drawings_admin_delete', 'drawings_member_read')
+          or (policyname in ('drawings_admin_insert', 'drawings_admin_update')
+              and with_check like '%array_length(storage.foldername(name), 1) = 2%'));
+  return next format('%s drawings storage policies: %s (need 5)',
+                     case when n = 5 then 'PASS' else 'FAIL' end, n);
 
   -- 24. The last two definer/invoker functions (0009) now pin search_path.
   select count(*) into n from pg_proc
@@ -1825,6 +1834,112 @@ begin
     stock_ok, p3_audit);
 end $$;
 
+-- Checks 61-62 (migration 0063): Sàn with many drawings (layouts).
+--   61. 0063 schema: deck_layouts and work_layouts have RLS on and exactly
+--       one policy each, the SELECT <table>_member_read; authenticated
+--       holds SELECT only, anon nothing (written only by definer
+--       functions); layout_id is not null on cells, zones and stage_plans;
+--       cells is unique on (layout_id, code) and no longer on
+--       (deck_id, code); stage_plans_pkey is (stage_id, layout_id); the nine
+--       layout triggers are enabled. Data: every deck has a layout, the
+--       weights of every work_decks row sum to 1 within 0.00001, and
+--       decks.total_area_m2 = round(Σ layout denominators, 2).
+--   62. 0063 storage: drawings_admin_all is gone; the admin reads and
+--       deletes in the bucket, and inserts / updates only two-folder paths;
+--       drawings_member_read is the project-scoped read of 0010.
+create or replace function _verify_deck_layouts() returns setof text language plpgsql as $$
+declare
+  rls_on int; policy_bad text; grant_bad int; not_null int; uniq_ok boolean; old_uniq int; pk_ok boolean;
+  trg int; no_layout int; bad_sum int; bad_total int;
+  admin_all int; admin_ok int; member_ok boolean;
+begin
+  -- 61.
+  select count(*) into rls_on from pg_class
+   where relnamespace = 'public'::regnamespace and relkind = 'r'
+     and relname in ('deck_layouts', 'work_layouts') and relrowsecurity;
+  select string_agg(t.rel || '=' || coalesce(p.n, 0), ', ' order by t.rel) into policy_bad
+  from unnest(array['deck_layouts', 'work_layouts']) t(rel)
+  left join (select tablename, count(*) as n,
+                    count(*) filter (where cmd = 'SELECT' and policyname = tablename || '_member_read') as ok
+               from pg_policies where schemaname = 'public' group by tablename) p
+    on p.tablename = t.rel
+  where coalesce(p.n, 0) <> 1 or coalesce(p.ok, 0) <> 1;
+  select count(*) into grant_bad
+  from unnest(array['public.deck_layouts', 'public.work_layouts']) t(rel)
+  where case when to_regclass(t.rel) is null then true
+             else has_table_privilege('authenticated', t.rel, 'insert, update, delete, truncate')
+                  or not has_table_privilege('authenticated', t.rel, 'select')
+                  or has_table_privilege('anon', t.rel, 'select, insert, update, delete, truncate, references, trigger')
+        end;
+  select count(*) into not_null from information_schema.columns
+   where table_schema = 'public' and column_name = 'layout_id' and is_nullable = 'NO'
+     and table_name in ('cells', 'zones', 'stage_plans');
+  uniq_ok := exists (select 1 from pg_constraint
+                      where conrelid = 'public.cells'::regclass and conname = 'cells_layout_id_code_key'
+                        and pg_get_constraintdef(oid) = 'UNIQUE (layout_id, code)');
+  select count(*) into old_uniq from pg_index x
+   where x.indrelid = 'public.cells'::regclass and x.indisunique
+     and (select array_agg(a.attname::text order by k.ord)
+            from unnest(x.indkey) with ordinality k(attnum, ord)
+            join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum)
+         = array['deck_id', 'code'];
+  pk_ok := exists (select 1 from pg_constraint
+                    where conrelid = 'public.stage_plans'::regclass and conname = 'stage_plans_pkey'
+                      and pg_get_constraintdef(oid) = 'PRIMARY KEY (stage_id, layout_id)');
+  select count(*) into trg from pg_trigger t join pg_class c on c.oid = t.tgrelid
+   where not t.tgisinternal and t.tgenabled = 'O' and c.relnamespace = 'public'::regnamespace
+     and (c.relname, t.tgname) in (('decks', 'decks_seed_layout'), ('decks', 'decks_guard_layout_columns'),
+                                   ('cells', 'cells_fill_layout'), ('zones', 'zones_fill_layout'),
+                                   ('stage_plans', 'stage_plans_fill_layout'),
+                                   ('zone_cells', 'zone_cells_assert_layout'),
+                                   ('work_decks', 'work_decks_seed_layout_weights'),
+                                   ('work_layouts', 'work_layouts_assert_sum'),
+                                   ('deck_layouts', 'deck_layouts_touch'));
+  if to_regclass('public.deck_layouts') is not null and to_regclass('public.work_layouts') is not null
+     and to_regprocedure('public.layout_denominator(uuid)') is not null then
+    select count(*) into no_layout from decks d
+     where not exists (select 1 from deck_layouts l where l.deck_id = d.id);
+    select count(*) into bad_sum from work_decks wd
+     where abs(coalesce((select sum(wl.weight) from work_layouts wl
+                          where wl.work_id = wd.work_id and wl.deck_id = wd.deck_id), 0) - 1) > 0.00001;
+    select count(*) into bad_total from decks d
+     where d.total_area_m2 <> (select round(coalesce(sum(layout_denominator(l.id)), 0), 2)
+                                 from deck_layouts l where l.deck_id = d.id);
+  end if;
+  return next format(
+    '%s 0063 schema: deck_layouts / work_layouts RLS on %s (need 2), tables without exactly one <table>_member_read SELECT policy: %s, grant offenders %s (need 0: authenticated SELECT only, anon nothing), layout_id not null on %s of cells / zones / stage_plans, unique (layout_id, code) %s, unique (deck_id, code) left %s (need 0), stage_plans_pkey (stage_id, layout_id) %s, layout triggers enabled %s (need 9), decks without a layout %s, work_decks rows whose layout weights do not sum to 1: %s, decks whose total_area_m2 is not round(Σ layout denominators, 2): %s',
+    case when rls_on = 2 and policy_bad is null and grant_bad = 0 and not_null = 3 and uniq_ok and old_uniq = 0
+              and pk_ok and trg = 9 and no_layout = 0 and bad_sum = 0 and bad_total = 0
+         then 'PASS' else 'FAIL' end,
+    rls_on, coalesce(policy_bad, 'none'), grant_bad, not_null, uniq_ok, old_uniq, pk_ok, trg,
+    coalesce(no_layout::text, 'no deck_layouts'), coalesce(bad_sum::text, 'no work_layouts'),
+    coalesce(bad_total::text, 'no deck_layouts'));
+
+  -- 62.
+  select count(*) into admin_all from pg_policies
+   where schemaname = 'storage' and tablename = 'objects' and policyname = 'drawings_admin_all';
+  select count(*) into admin_ok from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and ((policyname = 'drawings_admin_read' and cmd = 'SELECT'
+           and qual like '%drawings%' and qual like '%is_admin()%')
+       or (policyname = 'drawings_admin_delete' and cmd = 'DELETE'
+           and qual like '%drawings%' and qual like '%is_admin()%')
+       or (policyname = 'drawings_admin_insert' and cmd = 'INSERT'
+           and with_check like '%drawings%' and with_check like '%is_admin()%'
+           and with_check like '%array_length(storage.foldername(name), 1) = 2%')
+       or (policyname = 'drawings_admin_update' and cmd = 'UPDATE'
+           and qual like '%is_admin()%' and qual like '%array_length(storage.foldername(name), 1) = 2%'
+           and with_check like '%is_admin()%' and with_check like '%array_length(storage.foldername(name), 1) = 2%'));
+  member_ok := exists (select 1 from pg_policies
+                        where schemaname = 'storage' and tablename = 'objects'
+                          and policyname = 'drawings_member_read' and cmd = 'SELECT'
+                          and qual like '%foldername%' and qual like '%my_projects()%');
+  return next format(
+    '%s 0063 storage: drawings_admin_all left %s (need 0), admin read / delete / two-folder insert / update %s of 4, drawings_member_read project-scoped %s',
+    case when admin_all = 0 and admin_ok = 4 and member_ok then 'PASS' else 'FAIL' end,
+    admin_all, admin_ok, member_ok);
+end $$;
+
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
 -- result set a multi-statement file produces, so the checks are combined
 -- here with UNION ALL rather than issued as separate SELECTs.
@@ -1862,7 +1977,9 @@ select * from _verify_nhan_luc_names()
 union all
 select * from _verify_vattu()
 union all
-select * from _verify_goithau();
+select * from _verify_goithau()
+union all
+select * from _verify_deck_layouts();
 
 drop function _verify_triggers();
 drop function _verify_rls();
@@ -1880,3 +1997,4 @@ drop function _verify_seed_work(uuid, uuid);
 drop function _verify_nhan_luc_names();
 drop function _verify_vattu();
 drop function _verify_goithau();
+drop function _verify_deck_layouts();
