@@ -74,8 +74,10 @@ set local lock_timeout = '10s';
 -- ---------------------------------------------------------------------------
 -- 1. Who writes entries (contract-rel5 §3.1, R8-ROLE-2)
 -- ---------------------------------------------------------------------------
--- The 0054 contractor clause verbatim, plus a GS whose projects hold the
--- package (the gt_my_packages() GS half).
+-- Who may record progress on a package (GT-ROLE-4): the admin, or an
+-- active contractor account given this package by its own contractor.
+-- 0062 (R8-ROLE-2): or a GS whose projects hold the package (the
+-- gt_my_packages() GS half); the 0054 contractor clause verbatim.
 create or replace function gt_is_progress_writer(p_package uuid)
 returns boolean
 language sql
@@ -112,12 +114,19 @@ comment on function gt_is_progress_writer(uuid) is
 drop function gt_set_zone_steps(uuid[], uuid, date, text);
 
 -- gt_set_zone_steps(p_zones uuid[], p_step uuid, p_work_date date, p_note
---   text, p_waste_hours numeric default 0, p_waste_reason text default null)
---   returns jsonb {changed, skipped, batch_id}. As 0056; the waste hours
---   are split over the CHANGED zones in insert order (code, id) by
---   cumulative rounding: C_k = round(h x (a_1 + .. + a_k) / A, 2), share_k =
---   C_k - C_(k-1), a_k the zone area (A = 0: every a_k = 1). Σ shares = h
---   exactly; a zero share carries no reason.
+--   text) returns jsonb {changed, skipped, batch_id}. Sets the current step
+--   (null = Chưa bắt đầu) of one or many zones of ONE zones item, all or
+--   nothing (GT-UPD-3). Choosing step k means steps 1..k done (GT-UPD-4);
+--   a decrease is allowed. Zones already at p_step are skipped; the changed
+--   ones get one event each, sharing one batch_id.
+-- 0062: p_waste_hours / p_waste_reason (defaults 0 / null: a 4.1.0 call
+--   still resolves), split over the CHANGED zones in insert order (code,
+--   id) by cumulative rounding (R8-RUL-5, CR5-9): C_k = round(h x (a_1 +
+--   .. + a_k) / A, 2), share_k = C_k - C_(k-1), a_k the zone area (A = 0:
+--   every a_k = 1); Σ shares = h exactly, a zero share carries no reason.
+--   A GS of the package's project writes too (R8-ROLE-2); the writer
+--   check runs as soon as the package is known, before any zone or item
+--   name is shown. Names through gt_actor_name() (R8-NAME).
 create function gt_set_zone_steps(p_zones uuid[], p_step uuid, p_work_date date, p_note text,
                                   p_waste_hours numeric default 0, p_waste_reason text default null)
 returns jsonb
@@ -167,30 +176,37 @@ begin
   end if;
   select count(distinct z.package_id), count(distinct z.item_id) into v_n_pkg, v_n_item
   from gt_zones z where z.id = any (v_ids);
-  if v_n_pkg > 1 or v_n_item > 1 then
+  if v_n_pkg > 1 then
+    raise exception 'Các zone phải cùng một hạng mục';
+  end if;
+  select z.package_id, z.item_id into v_package, v_item_id from gt_zones z where z.id = v_ids[1];
+  -- 4. The caller writes this package (0062: checked as soon as the
+  -- package is known, before a zone or item name is shown).
+  if not gt_is_progress_writer(v_package) then
+    raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
+  end if;
+  if v_n_item > 1 then
     raise exception 'Các zone phải cùng một hạng mục';
   end if;
   select z.code into v_code from gt_zones z where z.id = any (v_ids) and z.item_id is null order by z.code limit 1;
   if found then
     raise exception 'Zone % chưa gán hạng mục', v_code;
   end if;
-  select z.package_id, z.item_id into v_package, v_item_id from gt_zones z where z.id = v_ids[1];
   select * into v_item from gt_items i where i.id = v_item_id;
   if v_item.mode is distinct from 'zones' then
     raise exception using message = 'Hạng mục «' || v_item.name || '» cập nhật theo %, không cập nhật theo zone';
   end if;
 
   -- 4. The caller writes this package; 5. which is locked against a
-  -- concurrent save / delete, and read-only for non-admins once done.
-  if not gt_is_progress_writer(v_package) then
-    raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
-  end if;
+  -- concurrent save / delete, and read-only for contractors once done.
+  -- (0062: step 4 runs above; a GS has the contractor's limits.)
   select * into v_pkg from gt_packages pk where pk.id = v_package for share;
   if v_pkg.status = 'done' and not is_admin() then
     raise exception 'Gói đã hoàn thành, chỉ admin được cập nhật tiến độ';
   end if;
 
-  -- 7. The item, then its zones. Read again under the locks.
+  -- 7. The item, then its zones. Read again under the locks: a zone
+  -- re-assigned or removed, or the item switched to percent, since step 3.
   perform gt_lock('item', v_item_id);
   foreach v_lock in array v_ids loop
     perform gt_lock('zone', v_lock);
@@ -200,7 +216,8 @@ begin
     raise exception 'Zone đã thay đổi, tải lại rồi thử lại';
   end if;
 
-  -- 6. The target step, under the item lock.
+  -- 6. The target step, under the item lock (gt_save_item edits steps
+  -- holding it).
   if p_step is not null then
     select * into v_step from gt_steps s where s.id = p_step and s.item_id = v_item_id;
     if not found then
@@ -208,7 +225,8 @@ begin
     end if;
   end if;
 
-  -- 9. Zones already at the step are skipped.
+  -- 9. Zones already at the step are skipped: they are not written, so
+  -- they do not hold the work date back either (controller ruling).
   v_changed := array(
     select z.id
     from gt_zones z
@@ -216,7 +234,8 @@ begin
     where z.id = any (v_ids) and st.step_id is distinct from p_step
     order by z.id);
 
-  -- 8. Work date; the note; the waste.
+  -- 8. Work date: not before the latest non-undone update of any zone
+  -- written (the message names the zone holding it).
   select e.work_date, z.code into v_latest, v_code
   from gt_zone_events e
   join gt_zones z on z.id = e.zone_id
@@ -228,6 +247,10 @@ begin
   if length(v_note) > 1000 then
     raise exception 'Ghi chú tối đa 1000 ký tự';
   end if;
+  -- 0062: the waste (contract-rel5 §3.2), after the note and before «Không
+  -- có thay đổi»: hours 0..9999.99 with at most 2 decimals; a reason
+  -- (trimmed, NFC, at most 200 characters) required above 0 hours, dropped
+  -- at 0.
   v_h := coalesce(p_waste_hours, 0);
   if v_h < 0 or v_h > 9999.99 or v_h <> round(v_h, 2) then
     raise exception 'Giờ hao phí phải từ 0 đến 9999,99';
@@ -246,8 +269,10 @@ begin
     raise exception 'Không có thay đổi nào để lưu';
   end if;
 
-  -- 10. One event per changed zone (from the state it leaves) with its
-  -- waste share, then the states.
+  -- 10. One event per changed zone (from the state it leaves), then the
+  -- states.
+  -- 0062: each with its waste share (R8-RUL-5); the name through
+  -- gt_actor_name() (none for the admin).
   select coalesce(sum(z.area_m2), 0) into v_area from gt_zones z where z.id = any (v_changed);
   v_den := case when v_area = 0 then cardinality(v_changed) else v_area end;
   v_uname := gt_actor_name();
@@ -283,8 +308,12 @@ begin
 end;
 $$;
 
--- gt_undo_zone_event(p_event bigint) returns void. As 0056; the undo stamp
--- names the caller through gt_actor_name().
+-- gt_undo_zone_event(p_event bigint) returns void (GT-UPD-7). Undoes the
+-- latest non-undone update of its zone: the event is stamped undone and
+-- the zone goes back to the event's from-step, with the work date and note
+-- of the zone's latest remaining update (none: null / '').
+-- 0062: a GS of the package's project undoes too (R8-ROLE-2); the undo
+-- stamp names the caller through gt_actor_name() (none for the admin).
 create or replace function gt_undo_zone_event(p_event bigint)
 returns void
 language plpgsql
@@ -356,10 +385,17 @@ $$;
 drop function gt_set_item_pcts(uuid, jsonb, date, text);
 
 -- gt_set_item_pcts(p_item uuid, p_pcts jsonb, p_work_date date, p_note
---   text, p_waste_hours numeric default 0, p_waste_reason text default
---   null) returns jsonb {changed, batch_id}. As 0056; the whole waste goes
---   on the batch's first event (lowest step seq), the others 0 / null
---   (CR5-8; undo is per batch, so totals stay right).
+--   text) returns jsonb {changed, batch_id}. p_pcts = [{step_id, pct}], one
+--   entry per step of the item; pct is the cumulative share of the item
+--   area where the step is done, 0..100 with at most 2 decimals, never
+--   above the previous step's (R-PCT). Steps whose % does not change are
+--   skipped; the changed ones get one event each, sharing one batch_id.
+-- 0062: p_waste_hours / p_waste_reason (defaults 0 / null: a 4.1.0 call
+--   still resolves); the whole waste goes on the batch's first event
+--   (lowest step seq), the others 0 / null (CR5-8; undo is per batch, so
+--   totals stay right). A GS of the package's project writes too; the
+--   writer check runs before the item's name is shown. Names through
+--   gt_actor_name() (R8-NAME).
 create function gt_set_item_pcts(p_item uuid, p_pcts jsonb, p_work_date date, p_note text,
                                  p_waste_hours numeric default 0, p_waste_reason text default null)
 returns jsonb
@@ -397,28 +433,33 @@ begin
   if not found then
     raise exception 'Không tìm thấy hạng mục';
   end if;
+  -- 3. The caller writes this package (0062: checked before the item's
+  -- name is shown).
+  if not gt_is_progress_writer(v_item.package_id) then
+    raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
+  end if;
   if v_item.mode is distinct from 'percent' then
     raise exception using message = 'Hạng mục «' || v_item.name || '» cập nhật theo zone, không nhập % được';
   end if;
 
-  -- 3. The caller writes this package; locked, read-only for non-admins
-  -- once done.
-  if not gt_is_progress_writer(v_item.package_id) then
-    raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
-  end if;
+  -- 3. The caller writes this package; locked, read-only for contractors
+  -- once done. (0062: the writer check runs above; a GS has the
+  -- contractor's limits.)
   select * into v_pkg from gt_packages pk where pk.id = v_item.package_id for share;
   if v_pkg.status = 'done' and not is_admin() then
     raise exception 'Gói đã hoàn thành, chỉ admin được cập nhật tiến độ';
   end if;
 
-  -- 4. The item lock; the item row again under it.
+  -- 4. The item lock (gt_save_item edits mode, area and steps holding it);
+  -- the item row again under it, the one the messages and snapshots use.
   perform gt_lock('item', p_item);
   select * into v_item from gt_items i where i.id = p_item;
   if not found or v_item.mode is distinct from 'percent' then
     raise exception 'Hạng mục đã thay đổi, tải lại rồi thử lại';
   end if;
 
-  -- 5. The payload.
+  -- 5. The payload: every entry a step of the item, once; every step
+  -- present; every % a number in 0..100 with at most 2 decimals.
   if p_pcts is null or jsonb_typeof(p_pcts) <> 'array' then
     raise exception 'Dữ liệu không hợp lệ (pcts)';
   end if;
@@ -467,13 +508,18 @@ begin
     end if;
   end loop;
 
-  -- 7. Work date; the note; the waste.
+  -- 7. Work date: not before the item's latest non-undone save.
   select max(e.work_date) into v_latest from gt_pct_events e where e.item_id = p_item and e.undone_at is null;
   perform gt_assert_work_date(v_pkg, p_work_date, 'Hạng mục ' || v_item.name, v_latest);
   v_note := nullif(btrim(normalize(p_note, NFC)), '');
   if length(v_note) > 1000 then
     raise exception 'Ghi chú tối đa 1000 ký tự';
   end if;
+
+  -- 0062: the waste (contract-rel5 §3.2), after the note and before «Không
+  -- có thay đổi»: hours 0..9999.99 with at most 2 decimals; a reason
+  -- (trimmed, NFC, at most 200 characters) required above 0 hours, dropped
+  -- at 0.
   v_h := coalesce(p_waste_hours, 0);
   if v_h < 0 or v_h > 9999.99 or v_h <> round(v_h, 2) then
     raise exception 'Giờ hao phí phải từ 0 đến 9999,99';
@@ -499,8 +545,9 @@ begin
     raise exception 'Không có thay đổi nào để lưu';
   end if;
 
-  -- 9. One event per changed step (from the % it leaves), the waste on the
-  -- first; then the rows.
+  -- 9. One event per changed step (from the % it leaves), then the rows.
+  -- 0062: the waste on the first (lowest seq) event (CR5-8); the name
+  -- through gt_actor_name() (none for the admin).
   v_uname := gt_actor_name();
   insert into gt_pct_events (package_id, item_id, step_id, batch_id, step_name, step_seq, from_pct, to_pct,
                              area_m2, work_date, note, created_by, created_by_name, waste_hours, waste_reason)
@@ -528,8 +575,13 @@ begin
 end;
 $$;
 
--- gt_undo_pct_event(p_event bigint) returns void. As 0056; the undo stamp
--- names the caller through gt_actor_name().
+-- gt_undo_pct_event(p_event bigint) returns void (GT-UPD-7, CR-17). Undoes
+-- the whole save (batch) the event belongs to, which must be the item's
+-- latest non-undone save: every step of the batch goes back to its from-%,
+-- with the work date of that step's latest remaining save (none: the
+-- batch's own). A whole batch at a time, so R-PCT still holds after it.
+-- 0062: a GS of the package's project undoes too (R8-ROLE-2); the undo
+-- stamp names the caller through gt_actor_name() (none for the admin).
 create or replace function gt_undo_pct_event(p_event bigint)
 returns void
 language plpgsql
@@ -608,10 +660,15 @@ $$;
 -- ---------------------------------------------------------------------------
 
 -- gt_save_manpower(p_package, p_work_date, p_shift, p_rows, p_overtime,
---   p_note) returns void. As 0058 (the sheet's COMPLETE new content); a GS
---   of the package writes too. The re-save stamps the sheet itself (AM3-2):
---   a non-admin is stamped with its name, the admin keeps the stored
---   updated_by / updated_by_name (gt_stamp of 0061 is the belt).
+--   p_note) returns void. p_rows = [{role_id, item_id|null, headcount}],
+--   p_overtime = [{item_id, hours}]: the sheet's COMPLETE new content (one
+--   sheet per date x shift; a night shift belongs to the day it starts).
+--   Zeros are dropped (only non-zero rows are stored, R3-LOAD); nothing left
+--   and a blank note deletes the sheet (CR3-19). Inactive roles are
+--   accepted (CR3-20).
+-- 0062: a GS of the package's project writes too (R8-ROLE-2); a re-save
+--   by the admin keeps the stored updated_by / updated_by_name (R8-NAME;
+--   gt_stamp of 0061 is the belt).
 create or replace function gt_save_manpower(p_package uuid, p_work_date date, p_shift text, p_rows jsonb,
                                             p_overtime jsonb, p_note text)
 returns void
@@ -638,13 +695,13 @@ declare
   o_items  uuid[] := '{}';
   o_hours  numeric[] := '{}';
 begin
-  -- 1. The caller: the admin, an active contractor or an active GS.
+  -- 1. The caller: the admin or an active contractor (0062: or an active GS).
   if not is_admin() and not is_contractor() and not is_gs() then
     raise exception 'Bạn không có quyền nhập nhân lực gói thầu này' using errcode = '42501';
   end if;
 
   -- 2. The package, written by this caller; 3. locked against a concurrent
-  -- save / delete, read-only for non-admins once done.
+  -- save / delete, read-only for contractors once done.
   perform 1 from gt_packages pk where pk.id = p_package;
   if not found then
     raise exception 'Không tìm thấy gói thầu';
@@ -671,7 +728,9 @@ begin
     raise exception 'Ghi chú tối đa 1000 ký tự';
   end if;
 
-  -- 7. Headcounts.
+  -- 7. Headcounts: a role of the package; a whole number 0..1000; an
+  -- indirect role names no item, a direct role a leaf of the package; one
+  -- row per (role, item).
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
     raise exception 'Dữ liệu không hợp lệ (rows)';
   end if;
@@ -719,7 +778,8 @@ begin
     r_counts := array_append(r_counts, v_num::int);
   end loop;
 
-  -- 8. Overtime.
+  -- 8. Overtime: a leaf of the package, 0..9999.99 hours with at most 2
+  -- decimals, once per leaf.
   if p_overtime is null or jsonb_typeof(p_overtime) <> 'array' then
     raise exception 'Dữ liệu không hợp lệ (overtime)';
   end if;
@@ -754,7 +814,8 @@ begin
   perform pg_advisory_xact_lock(
     hashtextextended('manpower:' || p_package::text || ':' || p_work_date::text || ':' || v_shift, 0));
 
-  -- 10. Zeros dropped; an empty sheet with a blank note is deleted.
+  -- 10. Zeros dropped; an empty sheet with a blank note is deleted (its
+  -- rows cascade), otherwise the sheet is upserted and its rows replaced.
   if not exists (select 1 from unnest(r_counts) as x(n) where x.n > 0)
      and not exists (select 1 from unnest(o_hours) as x(h) where x.h > 0)
      and v_note is null then
@@ -762,8 +823,8 @@ begin
     where s.package_id = p_package and s.work_date = p_work_date and s.shift = v_shift;
     return;
   end if;
-  -- AM3-2 with R8-NAME: the saver is stamped even when only the rows
-  -- change, unless it is the admin (the stored editor stays). The insert
+  -- AM3-2: the saver is stamped even when only the rows change.
+  -- 0062 (R8-NAME): not the admin, who keeps the stored editor; the insert
   -- branch is named by gt_stamp.
   insert into gt_manpower_sheets (package_id, work_date, shift, note)
   values (p_package, p_work_date, v_shift, coalesce(v_note, ''))
@@ -789,9 +850,14 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 4. Receipts and issues (contract-rel5 §3.1, §3.2, R8-VT-4, CR5-14, CR5-15)
 -- ---------------------------------------------------------------------------
--- The four 0060 functions: a GS of the package writes too; otherwise
--- unchanged (a line edit keeps its slip_id and slip_no).
 
+-- gt_save_receipt(p_id, p_package, p_work_date, p_material, p_qty,
+--   p_slip_no, p_note) returns uuid. Creates (p_id null) or edits a
+--   receipt. An inactive material takes no new receipt (CR3-20); an edit
+--   that lowers, moves or re-dates a receipt may not take the stock of its
+--   former material below 0.
+-- 0062: a GS of the package's project writes too (R8-ROLE-2); a line
+-- edit keeps its slip_id and slip_no.
 create or replace function gt_save_receipt(p_id uuid, p_package uuid, p_work_date date, p_material uuid,
                                            p_qty numeric, p_slip_no text, p_note text)
 returns uuid
@@ -808,7 +874,7 @@ declare
   v_note text;
   v_lock uuid;
 begin
-  -- 1. The caller: the admin, an active contractor or an active GS.
+  -- 1. The caller: the admin or an active contractor (0062: or an active GS).
   if not is_admin() and not is_contractor() and not is_gs() then
     raise exception 'Bạn không có quyền nhập vật tư gói thầu này' using errcode = '42501';
   end if;
@@ -825,7 +891,8 @@ begin
     raise exception 'Không tìm thấy gói thầu';
   end if;
 
-  -- 3. Written by this caller; locked; read-only for non-admins once done.
+  -- 3. Written by this caller; locked against a concurrent material save /
+  -- package delete; read-only for contractors once done.
   if not gt_is_progress_writer(p_package) then
     raise exception 'Bạn không có quyền nhập vật tư gói thầu này' using errcode = '42501';
   end if;
@@ -837,7 +904,8 @@ begin
     raise exception 'Gói đã hoàn thành, chỉ admin được nhập số liệu';
   end if;
 
-  -- 4. The stored receipt, locked; the window of its STORED date (CR3-23).
+  -- 4. The stored receipt, locked; a contractor edits it within the window
+  -- of its STORED date (CR3-23).
   if p_id is not null then
     select * into v_old from gt_receipts r where r.id = p_id for update;
     if not found or v_old.package_id <> p_package then
@@ -908,6 +976,10 @@ begin
 end;
 $$;
 
+-- gt_delete_receipt(p_id uuid) returns void. Hard delete (audited, CR3-5),
+-- never taking the material's stock below 0.
+-- 0062: a GS of the package's project writes too (R8-ROLE-2); a line
+-- edit keeps its slip_id and slip_no.
 create or replace function gt_delete_receipt(p_id uuid)
 returns void
 language plpgsql
@@ -951,6 +1023,16 @@ begin
 end;
 $$;
 
+-- gt_save_issue(p_id, p_package, p_work_date, p_item, p_step, p_material,
+--   p_qty, p_note) returns uuid. Creates (p_id null) or edits an issue to a
+--   leaf, or to no item = «Chung cả gói». The step of a system paint (a
+--   paint named by a paint system of the package, CR3-20) is resolved from
+--   the leaf's paint systems (GT-STK-3): one step -> that one, several ->
+--   p_step required among them, none -> refused; every other material has
+--   no step. The quantity never exceeds the stock (GT-STK-5); an edit of
+--   the same material counts its own stored quantity back.
+-- 0062: a GS of the package's project writes too (R8-ROLE-2); a line
+-- edit keeps its slip_id and slip_no.
 create or replace function gt_save_issue(p_id uuid, p_package uuid, p_work_date date, p_item uuid, p_step uuid,
                                          p_material uuid, p_qty numeric, p_note text)
 returns uuid
@@ -968,7 +1050,7 @@ declare
   v_avail numeric;
   v_note  text;
 begin
-  -- 1. The caller: the admin, an active contractor or an active GS.
+  -- 1. The caller: the admin or an active contractor (0062: or an active GS).
   if not is_admin() and not is_contractor() and not is_gs() then
     raise exception 'Bạn không có quyền nhập vật tư gói thầu này' using errcode = '42501';
   end if;
@@ -985,7 +1067,7 @@ begin
     raise exception 'Không tìm thấy gói thầu';
   end if;
 
-  -- 3. Written by this caller; locked; read-only for non-admins once done.
+  -- 3. Written by this caller; locked; read-only for contractors once done.
   if not gt_is_progress_writer(p_package) then
     raise exception 'Bạn không có quyền nhập vật tư gói thầu này' using errcode = '42501';
   end if;
@@ -997,7 +1079,12 @@ begin
     raise exception 'Gói đã hoàn thành, chỉ admin được nhập số liệu';
   end if;
 
-  -- Locks (AM3-12): the new item, the new material, then the stored row.
+  -- Locks (AM3-12), in 0056's order and never a stored row before the item
+  -- lock: the new item (against a paint-system save of its steps), the new
+  -- material (the stock, and gt_save_paint_system's AM3-10 check), then the
+  -- stored row. The former item and material are not locked: moving an
+  -- issue off them only frees stock. The step and the stock below are read
+  -- under these locks.
   if p_item is not null then
     perform gt_lock('item', p_item);
   end if;
@@ -1086,7 +1173,8 @@ begin
     raise exception 'Ghi chú tối đa 1000 ký tự';
   end if;
 
-  -- 11. The stock block (GT-STK-5).
+  -- 11. The stock block (GT-STK-5): what the material holds, plus this
+  -- issue's own stored quantity when it stays on the same material.
   v_avail := (select coalesce(sum(r.qty), 0) from gt_receipts r where r.material_id = p_material)
              - (select coalesce(sum(x.qty), 0) from gt_issues x where x.material_id = p_material)
              + case when p_id is not null and v_old.material_id = p_material then v_old.qty else 0 end;
@@ -1109,6 +1197,10 @@ begin
 end;
 $$;
 
+-- gt_delete_issue(p_id uuid) returns void. Hard delete (audited, CR3-5);
+-- the stock only rises.
+-- 0062: a GS of the package's project writes too (R8-ROLE-2); a line
+-- edit keeps its slip_id and slip_no.
 create or replace function gt_delete_issue(p_id uuid)
 returns void
 language plpgsql
@@ -1221,6 +1313,23 @@ begin
     raise exception 'Tối đa 100 dòng một phiếu';
   end if;
 
+  -- The materials of the lines, ascending, before any material state or
+  -- paint system is read (AM3-10: gt_save_paint_system checks issues under
+  -- the material lock). A silent pass: a malformed or foreign line is left
+  -- to the per-line checks below, which keep their messages and order.
+  foreach v_lock in array array(
+    select distinct m.id
+    from jsonb_array_elements(p_lines) as x(value)
+    join gt_materials m
+      on m.package_id = p_package
+     and m.id = case when jsonb_typeof(x.value) = 'object'
+                          and btrim(x.value ->> 'material_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                     then btrim(x.value ->> 'material_id')::uuid end
+    order by m.id)
+  loop
+    perform gt_lock('material', v_lock);
+  end loop;
+
   -- 6. Each line, in order.
   for v_e, v_ord in
     select x.value, x.ord from jsonb_array_elements(p_lines) with ordinality as x(value, ord) order by x.ord
@@ -1258,10 +1367,7 @@ begin
     q_vals := array_append(q_vals, v_qty);
   end loop;
 
-  -- 7. The materials, ascending.
-  foreach v_lock in array array(select distinct x.id from unnest(m_ids) as x(id) order by x.id) loop
-    perform gt_lock('material', v_lock);
-  end loop;
+  -- 7. The materials were locked above, before the lines were read.
 
   -- 8. The lines, in order, under one slip.
   for k in 1 .. cardinality(m_ids) loop
@@ -1356,7 +1462,9 @@ begin
   end if;
 
   -- The target: a leaf of the package or none; its lock (against a paint
-  -- system save of its steps) before the steps are resolved.
+  -- system save of its steps), then the materials' (order: package, item,
+  -- materials ascending, as gt_save_issue, AM3-12), before the steps are
+  -- resolved.
   if p_item is not null and not exists (
     select 1 from gt_items i where i.id = p_item and i.package_id = p_package and i.mode is not null
   ) then
@@ -1365,6 +1473,23 @@ begin
   if p_item is not null then
     perform gt_lock('item', p_item);
   end if;
+
+  -- The materials of the lines, ascending, before any material state or
+  -- paint system is read (AM3-10: gt_save_paint_system checks issues under
+  -- the material lock). A silent pass: a malformed or foreign line is left
+  -- to the per-line checks below, which keep their messages and order.
+  foreach v_lock in array array(
+    select distinct m.id
+    from jsonb_array_elements(p_lines) as x(value)
+    join gt_materials m
+      on m.package_id = p_package
+     and m.id = case when jsonb_typeof(x.value) = 'object'
+                          and btrim(x.value ->> 'material_id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                     then btrim(x.value ->> 'material_id')::uuid end
+    order by m.id)
+  loop
+    perform gt_lock('material', v_lock);
+  end loop;
 
   -- 6. Each line, in order.
   for v_e, v_ord in
@@ -1439,10 +1564,8 @@ begin
     q_vals := array_append(q_vals, v_qty);
   end loop;
 
-  -- 7. The materials, ascending; the stock is read under them.
-  foreach v_lock in array array(select distinct x.id from unnest(m_ids) as x(id) order by x.id) loop
-    perform gt_lock('material', v_lock);
-  end loop;
+  -- 7. The materials were locked above (after the item), before the lines
+  -- were read; the stock is read under them.
 
   -- 8. The stock (GT-STK-5), line by line: what the material holds less
   -- the earlier lines of the slip on it.
@@ -1475,10 +1598,13 @@ $$;
 
 drop function gt_save_role(uuid, uuid, text, text, boolean);
 
--- gt_save_role(p_id, p_package, p_name, p_kind, p_active, p_color text
---   default null) returns uuid. As 0058, plus the colour: '#rrggbb' (any
---   case, stored lowercase); null on a create = the palette colour of the
---   new seq (trigger), null on an update = the colour stays.
+-- gt_save_role(p_id, p_package, p_name, p_kind, p_active) returns uuid.
+-- Create (p_id null, appended last) or update a role; p_active null means
+-- active. A role with headcounts keeps its kind; an inactive role stays
+-- valid on a sheet (CR3-20).
+-- 0062: p_color text default null (CR5-12): '#rrggbb' in any case, stored
+-- lowercase; null on a create = the palette colour of the new seq (the
+-- gt_roles_default_color trigger), null on an update = the colour stays.
 create function gt_save_role(p_id uuid, p_package uuid, p_name text, p_kind text, p_active boolean,
                              p_color text default null)
 returns uuid
@@ -1581,8 +1707,21 @@ end;
 $$;
 
 -- gt_copy_config(p_target uuid, p_source uuid) returns int (items copied).
--- The 0060 body; the KPI colours come with the three settings (CR5-13) and
--- each copied role takes its source role's colour.
+-- GT-PKG-3 (extended): the item tree and the steps, the three settings and
+-- the roles, as 0058; then (0060) the materials and the paint systems. A
+-- source material whose name the target already has is not copied (the
+-- target's is kept as it is and stands in for it); the others come in
+-- source order after the target's, without their planned quantity (figures
+-- are never copied) and without a code the target already uses; a copied
+-- paint takes the target thinner of its source thinner's name. Each source
+-- paint system is copied onto the copied step, with the target materials
+-- of its paint's and thinner's names (a name the target holds in another
+-- group: the system is skipped for a paint, the thinner left to the
+-- paint's default). Drawings, zones, plans, plan zones, manpower, receipts,
+-- issues and figures are never copied. Both package rows are locked in id
+-- order.
+-- 0062: the KPI colours come with the three settings (CR5-13) and each
+-- copied role takes its source role's colour.
 create or replace function gt_copy_config(p_target uuid, p_source uuid)
 returns int
 language plpgsql
@@ -1637,15 +1776,16 @@ begin
   from gt_steps s
   where s.package_id = p_source
   order by s.item_id, s.seq;
-  -- The settings and (0062) the KPI colours.
+  -- The settings (0062: and the KPI colours).
   update gt_packages t
   set hours_per_shift = s.hours_per_shift, warn_pct = s.warn_pct, thinner_norm_pct = s.thinner_norm_pct,
       kpi_plan_color = s.kpi_plan_color, kpi_actual_color = s.kpi_actual_color
   from gt_packages s
   where t.id = p_target and s.id = p_source;
-  -- The roles (with their colours, 0062): the target's unused ones go, the
-  -- source's come in source order (temporary seq), then the target's are
-  -- numbered 1..n -- the copied ones first, the kept ones after.
+  -- The roles: the target's unused ones go, the source's come in source
+  -- order (temporary seq), then the target's are numbered 1..n -- the
+  -- copied ones first, the kept ones after in their own order. (0062: with
+  -- the source role's colour.)
   delete from gt_roles r
   where r.package_id = p_target
     and not exists (select 1 from gt_manpower m where m.package_id = p_target and m.role_id = r.id);
@@ -1663,7 +1803,9 @@ begin
     where r2.package_id = p_target
   ) o
   where r.id = o.id and r.seq <> o.rn;
-  -- The materials (0060).
+  -- The materials (0060): the source's names the target lacks, after the
+  -- target's, plan_qty null; then the default thinners of the copied paints
+  -- by name.
   select coalesce(max(m.seq), 0) into v_seq from gt_materials m where m.package_id = p_target;
   v_had := array(select m.id from gt_materials m where m.package_id = p_target);
   insert into gt_materials (package_id, code, name, unit, grp, active, seq)
@@ -1745,8 +1887,9 @@ grant execute on function gt_copy_config(uuid, uuid) to authenticated;
 -- caller's claims, as the app calls it; the checks read as the migration
 -- role. K (of P) starts 10 days ago: a zones leaf LZ on drawing D (steps
 -- S1, S2; zones A1..A3 of 10 m², B1 30, B2 50, B3 20 m²), a percent leaf LP
--- (100 m², steps P1, P2), materials M1, M2 (other) and the paint PA (in the
--- paint systems of P1 and P2). KT: a copy target without items.
+-- (100 m², steps P1, P2), an unassigned zone C1, materials M1, M2, M3
+-- (other) and the paint PA (in the paint systems of P1 and P2). KD (of P,
+-- done): a percent leaf IKD (step K1). KT: a copy target without items.
 do $$
 declare
   n          int;
@@ -1805,6 +1948,12 @@ declare
   m1         uuid;
   m2         uuid;
   pa         uuid;
+  m3         uuid;
+  zc         uuid;
+  pkd        uuid;
+  ikd        uuid;
+  k1         uuid;
+  lk         bigint;
   foreman    uuid;
   res        jsonb;
   calls      text[];
@@ -1902,6 +2051,13 @@ begin
     insert into gt_packages (project_id, contractor_id, code, name, start_date, end_date)
     values (prj, c1, '__0062_KT_' || suffix, '0062 probe KT', today, today + 30)
     returning id into pkt;
+    insert into gt_packages (project_id, contractor_id, code, name, start_date, end_date, status)
+    values (prj, c1, '__0062_KD_' || suffix, '0062 probe KD', today - 10, today, 'done')
+    returning id into pkd;
+    insert into gt_items (package_id, parent_id, seq, name, weight, mode, area_m2)
+      values (pkd, null, 1, 'IKD', 1, 'percent', 10) returning id into ikd;
+    insert into gt_steps (package_id, item_id, seq, name, weight, color) values (pkd, ikd, 1, 'K1', 1, '#FF0000')
+      returning id into k1;
     insert into gt_package_accounts (package_id, user_id) values (pk, u1);
     insert into gt_drawings (package_id, seq, name) values (pk, 1, 'D') returning id into d;
     insert into gt_items (package_id, parent_id, seq, name, weight, mode, drawing_id)
@@ -1928,15 +2084,20 @@ begin
       values (pk, d, lz, 'B2', 0.1, 0.5, 0.1, 0.1, 50) returning id into b2;
     insert into gt_zones (package_id, drawing_id, item_id, code, x, y, w, h, area_m2)
       values (pk, d, lz, 'B3', 0.2, 0.5, 0.1, 0.1, 20) returning id into b3;
+    insert into gt_zones (package_id, drawing_id, item_id, code, x, y, w, h, area_m2)
+      values (pk, d, null, 'C1', 0.5, 0.5, 0.1, 0.1, 5) returning id into zc;
     insert into gt_materials (package_id, name, unit, grp, seq) values (pk, 'Vật tư 1', 'Lít', 'other', 1)
       returning id into m1;
     insert into gt_materials (package_id, name, unit, grp, seq) values (pk, 'Vật tư 2', 'Lít', 'other', 2)
       returning id into m2;
     insert into gt_materials (package_id, name, unit, grp, seq) values (pk, 'Sơn A', 'Lít', 'paint', 3)
       returning id into pa;
+    insert into gt_materials (package_id, name, unit, grp, seq) values (pk, 'Vật tư 3', 'Lít', 'other', 4)
+      returning id into m3;
     insert into gt_paint_systems (package_id, item_id, step_id, paint_id, ndft_um, vs_pct, lf_pct)
       values (pk, lp, p1, pa, 100, 50, 30), (pk, lp, p2, pa, 100, 50, 30);
-    insert into gt_receipts (package_id, work_date, material_id, qty) values (pk, today, m1, 10), (pk, today, pa, 5);
+    insert into gt_receipts (package_id, work_date, material_id, qty)
+    values (pk, today, m1, 10), (pk, today, pa, 5), (pk, today, m3, 5);
     select r.id into foreman from gt_roles r where r.package_id = pk and r.name = 'Foreman';
 
     -- A GS receipt slip, called directly for its result: two lines under
@@ -1964,6 +2125,17 @@ begin
       -- GS of K's project sets zone steps; a GS of another project cannot.
       '2', format('select gt_set_zone_steps(%L::uuid[], %L, %L, %L)', array[a1], s1, today, 'GS'), null, null,
       '3', format('select gt_set_zone_steps(%L::uuid[], %L, %L, null)', array[a2], s1, today), '42501', no_right,
+      -- The writer check comes before any zone or item name (0062).
+      '3', format('select gt_set_zone_steps(%L::uuid[], %L, %L, null)', array[zc], s1, today), '42501', no_right,
+      '3', format('select gt_set_item_pcts(%L, %L::jsonb, %L, null)', lz, '[]', today), '42501', no_right,
+      -- A GS has the contractor's limits: a done package, the entry window.
+      '2', format('select gt_set_item_pcts(%L, %L::jsonb, %L, null)', ikd,
+                  jsonb_build_array(jsonb_build_object('step_id', k1, 'pct', 10)), today),
+      'P0001', 'Gói đã hoàn thành, chỉ admin được cập nhật tiến độ',
+      '2', format('select gt_save_receipt_slip(%L, %L, null, null, %L::jsonb)', pkd, today, '[]'),
+      'P0001', 'Gói đã hoàn thành, chỉ admin được nhập số liệu',
+      '2', format('select gt_save_manpower(%L, %L, %L, %L::jsonb, %L::jsonb, %L)', pk, today - 5, 'day', '[]', '[]', 'X'),
+      'P0001', 'Chỉ được nhập trong 3 ngày gần nhất',
       -- The 4.1.0 shapes (named, four arguments) of both writers.
       '4', format('select gt_set_zone_steps(p_zones => %L::uuid[], p_step => %L, p_work_date => %L, p_note => null)',
                   array[a2], s1, today), null, null,
@@ -2028,6 +2200,23 @@ begin
       '3', format('select gt_save_receipt_slip(%L, %L, null, null, %L::jsonb)', pk, today,
                   jsonb_build_array(jsonb_build_object('material_id', m1, 'qty', 1))),
       '42501', no_stk,
+      -- The silent material pre-pass leaves a malformed line to its message.
+      '4', format('select gt_save_receipt_slip(%L, %L, null, null, %L::jsonb)', pk, today,
+                  jsonb_build_array(jsonb_build_object('material_id', 'abc', 'qty', 1))),
+      'P0001', 'Dòng 1: Dữ liệu không hợp lệ (material_id)',
+      -- A GS's single-line receipt, then its delete (in scope).
+      '2', format('select gt_save_receipt(null, %L, %L, %L, 1, null, null)', pk, today, m1), null, null,
+      '2', format('select gt_delete_receipt((select r.id from gt_receipts r where r.package_id = %L '
+                  || 'and r.slip_id is null and r.created_by = %L))', pk, gs_id), null, null,
+      '3', format('select gt_save_issue_slip(%L, %L, null, null, null, %L::jsonb)', pk, today,
+                  jsonb_build_array(jsonb_build_object('material_id', m1, 'qty', 1))),
+      '42501', no_stk,
+      '2', format('select gt_save_issue_slip(%L, %L, null, null, null, %L::jsonb)', pk, today, '[1]'),
+      'P0001', 'Dòng 1: Dữ liệu không hợp lệ (lines)',
+      -- p_item null: no item lock, the material lock still taken (checked
+      -- below).
+      '2', format('select gt_save_issue_slip(%L, %L, null, null, null, %L::jsonb)', pk, today,
+                  jsonb_build_array(jsonb_build_object('material_id', m3, 'qty', 1))), null, null,
       -- Issue slips: per-line rules; the stock counts the earlier lines.
       '2', format('select gt_save_issue_slip(%L, %L, null, %L, null, %L::jsonb)', pk, today, lp,
                   jsonb_build_array(jsonb_build_object('material_id', pa, 'step_id', p1, 'qty', 4),
@@ -2098,6 +2287,15 @@ begin
       end if;
     end loop;
 
+    -- The item-less slip took M3's material lock (held to the end of the
+    -- transaction; nothing else here locks M3).
+    lk := hashtextextended('material:' || m3::text, 0);
+    if not exists (select 1 from pg_locks l
+                   where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.granted and l.objsubid = 1
+                     and l.classid = ((lk >> 32) & 4294967295)::oid and l.objid = (lk & 4294967295)::oid) then
+      raise exception '0062: an issue slip without an item did not lock its material';
+    end if;
+
     -- Names and waste of the progress events.
     if not exists (select 1 from gt_zone_events where zone_id = a1 and to_step_id = s1
                    and created_by = gs_id and created_by_name = gs_name and waste_hours = 0 and waste_reason is null)
@@ -2151,7 +2349,7 @@ begin
 
     -- Stock: the failed slips wrote nothing; the issue slip is one slip of
     -- three lines with its number and resolved steps.
-    if (select count(*) from gt_receipts where package_id = pk) <> 4 then
+    if (select count(*) from gt_receipts where package_id = pk) <> 5 then
       raise exception '0062: a refused receipt slip wrote a line';
     end if;
     select string_agg(m.name || ':' || coalesce(s.name, '-') || ':' || x.qty, ',' order by m.seq, s.seq nulls first)
@@ -2159,12 +2357,13 @@ begin
     from gt_issues x
     join gt_materials m on m.id = x.material_id
     left join gt_steps s on s.id = x.step_id
-    where x.package_id = pk;
+    where x.package_id = pk and x.slip_no = 'PX1';
     if f is distinct from 'Vật tư 1:-:4.000,Sơn A:P1:2.000,Sơn A:P2:3.000'
-       or (select count(distinct x.slip_id) from gt_issues x where x.package_id = pk and x.slip_id is not null) <> 1
-       or exists (select 1 from gt_issues x where x.package_id = pk
-                  and (x.slip_no is distinct from 'PX1' or x.item_id is distinct from lp
-                       or x.created_by_name is distinct from gs_name)) then
+       or (select count(distinct x.slip_id) from gt_issues x where x.package_id = pk and x.slip_no = 'PX1') <> 1
+       or exists (select 1 from gt_issues x where x.package_id = pk and x.slip_no = 'PX1'
+                  and (x.slip_id is null or x.item_id is distinct from lp or x.created_by_name is distinct from gs_name))
+       or not exists (select 1 from gt_issues x where x.package_id = pk and x.material_id = m3 and x.item_id is null
+                      and x.step_id is null and x.slip_no is null and x.slip_id is not null and x.qty = 1) then
       raise exception '0062: the issue slip wrote % (expected Sơn A P1 2, Vật tư 1 4, Sơn A P2 3 under PX1)', f;
     end if;
 
@@ -2185,6 +2384,53 @@ begin
        (select string_agg(name || ':' || color || ':' || seq, ',' order by seq) from gt_roles where package_id = pk) then
       raise exception '0062: gt_copy_config did not copy the roles with their colours';
     end if;
+
+    -- Phase 2, with ids known: a GS of another project cannot undo (the
+    -- event is not there for it); the manpower RPC's own admin rule with
+    -- gt_stamp out of the way (its trigger disabled here, rolled back with
+    -- the probe): the admin's re-save keeps the stored editor, a non-admin's
+    -- re-save stamps itself.
+    alter table gt_manpower_sheets disable trigger gt_manpower_sheets_stamp;
+    calls := array[
+      '3', format('select gt_undo_zone_event(%s)', (select max(e.id) from gt_zone_events e where e.zone_id = a1)),
+      'P0001', 'Không tìm thấy lần cập nhật',
+      '1', format('select gt_save_manpower(%L, %L, %L, %L::jsonb, %L::jsonb, %L)', pk, today, 'day',
+                  jsonb_build_array(jsonb_build_object('role_id', foreman, 'headcount', 5)), '[]', 'ADM'), null, null];
+    for i in 1 .. cardinality(calls) by 4 loop
+      who := calls[i]::int;
+      perform set_config('request.jwt.claims', json_build_object('sub', ids[who], 'role', 'authenticated')::text, true),
+              set_config('request.jwt.claim.sub', ids[who]::text, true),
+              set_config('role', 'authenticated', true);
+      st := null;
+      msg := null;
+      begin
+        execute calls[i + 1];
+      exception when others then
+        get stacked diagnostics st = returned_sqlstate, msg = message_text;
+      end;
+      perform set_config('role', me::text, true);
+      if st is distinct from calls[i + 2] or msg is distinct from calls[i + 3] then
+        raise exception '0062: caller % ran % and got % % (expected % %)',
+          who, calls[i + 1], st, msg, calls[i + 2], calls[i + 3];
+      end if;
+    end loop;
+    if not exists (select 1 from gt_manpower_sheets
+                   where package_id = pk and work_date = today and shift = 'day' and note = 'ADM'
+                     and updated_by = gs_id and updated_by_name = gs_name) then
+      raise exception '0062: gt_save_manpower''s admin re-save (no stamp trigger) did not keep the stored editor';
+    end if;
+    perform set_config('request.jwt.claims', json_build_object('sub', u1, 'role', 'authenticated')::text, true),
+            set_config('request.jwt.claim.sub', u1::text, true),
+            set_config('role', 'authenticated', true);
+    perform gt_save_manpower(pk, today, 'day', jsonb_build_array(jsonb_build_object('role_id', foreman, 'headcount', 6)),
+                             '[]'::jsonb, 'U1');
+    perform set_config('role', me::text, true);
+    if not exists (select 1 from gt_manpower_sheets
+                   where package_id = pk and work_date = today and shift = 'day' and note = 'U1'
+                     and updated_by = u1 and updated_by_name = u1_name) then
+      raise exception '0062: gt_save_manpower''s non-admin re-save (no stamp trigger) did not stamp the saver';
+    end if;
+    alter table gt_manpower_sheets enable trigger gt_manpower_sheets_stamp;
 
     raise exception using errcode = 'GTPRB', message = '0062 probe rolled back';
   exception when sqlstate 'GTPRB' then

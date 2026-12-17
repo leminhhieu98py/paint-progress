@@ -1592,17 +1592,17 @@ declare
     'gt_set_account_packages', 'gt_save_package', 'gt_delete_package', 'gt_set_package_accounts',
     'gt_copy_config', 'gt_save_item', 'gt_reorder_items', 'gt_delete_item', 'gt_create_drawing',
     'gt_set_drawing_image', 'gt_rename_drawing', 'gt_delete_drawing', 'gt_copy_deck_zones', 'gt_save_zones',
-    -- 0056, admin or a contractor of the package
+    -- 0056, admin, a contractor of the package or a GS of its project
     'gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event',
     -- 0058, admin
     'gt_save_package_settings', 'gt_save_plan', 'gt_clear_plan_area', 'gt_save_plan_zone', 'gt_delete_plan_zone',
     'gt_save_role', 'gt_reorder_roles', 'gt_delete_role',
-    -- 0058, admin or a contractor of the package
+    -- 0058, admin, a contractor of the package or a GS of its project
     'gt_save_manpower',
     -- 0060, admin
     'gt_save_material', 'gt_reorder_materials', 'gt_delete_material', 'gt_import_materials',
     'gt_save_paint_system', 'gt_delete_paint_system',
-    -- 0060, admin or a contractor of the package
+    -- 0060, admin, a contractor of the package or a GS of its project
     'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue',
     -- 0062, admin
     'gt_save_package_kpi_colors',
