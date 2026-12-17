@@ -1,6 +1,6 @@
 import { Spin, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { EmptyState } from '../../../components/EmptyState'
@@ -19,7 +19,7 @@ import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { useGtPackage } from '../package/usePackageData'
 
-/** The list's filters, set in the tab's filter bar; null = no bound, 'all' = both shifts. */
+/** The list's filters, set in the card header; null = no bound, 'all' = both shifts. */
 export interface ManpowerListFilter {
   from: DayKey | null
   to: DayKey | null
@@ -95,7 +95,7 @@ function SheetDetail({ day, roles }: { day: GtManpowerDay; roles: GtRole[] }) {
  * leaf; a writer edits a sheet still inside the window (`canEdit`) in the
  * entry form.
  */
-export function ManpowerList({ days, filter, roles, canEdit, onEdit, locked = false }: {
+export function ManpowerList({ days, filter, roles, canEdit, onEdit, locked = false, extra }: {
   days: GtManpowerDay[]
   filter: ManpowerListFilter
   roles: GtRole[]
@@ -103,6 +103,8 @@ export function ManpowerList({ days, filter, roles, canEdit, onEdit, locked = fa
   onEdit: (workDate: DayKey, shift: GtShift) => void
   /** The form is saving: «Sửa nhân lực» waits. */
   locked?: boolean
+  /** The card header's controls: the tab's filters of this list. */
+  extra?: ReactNode
 }) {
   const phone = useFieldPhone()
   const [expanded, setExpanded] = useState<string[]>([])
@@ -161,7 +163,12 @@ export function ManpowerList({ days, filter, roles, canEdit, onEdit, locked = fa
   ]
 
   return (
-    <SectionCard title="Nhật ký nhân lực" bodyPadding={days.length === 0 ? undefined : 0}>
+    <SectionCard
+      title="Nhật ký nhân lực"
+      extra={extra}
+      extraFill={phone && extra !== undefined}
+      bodyPadding={days.length === 0 ? undefined : 0}
+    >
       {days.length === 0
         ? <EmptyState title="Chưa có ngày nào được nhập nhân lực" />
         : (
