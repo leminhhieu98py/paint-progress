@@ -1583,25 +1583,32 @@ declare
   unpinned text; overloads text; rpcs int; exec_ok int; exec_extra text; anon_exec int;
   p2_views int; pkv_tail boolean; seed_ok boolean; p2_audit int; no_role int;
   stock_ok boolean; p3_audit int;
+  waste_cols int; waste_chk int; kpi_cols int; role_color boolean; role_trg boolean; slip_cols int;
+  mrd_ok boolean; stamp_ok boolean;
+  writer_ok boolean; gs_writers int; zone_defs int; pct_defs int; role_defs int;
   rpc_names text[] := array[
     -- 0055, admin
     'gt_save_contractor', 'gt_delete_contractor', 'gt_link_account', 'gt_unlink_account',
     'gt_set_account_packages', 'gt_save_package', 'gt_delete_package', 'gt_set_package_accounts',
     'gt_copy_config', 'gt_save_item', 'gt_reorder_items', 'gt_delete_item', 'gt_create_drawing',
     'gt_set_drawing_image', 'gt_rename_drawing', 'gt_delete_drawing', 'gt_copy_deck_zones', 'gt_save_zones',
-    -- 0056, admin or a contractor of the package
+    -- 0056, admin, a contractor of the package or a GS of its project
     'gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event',
     -- 0058, admin
     'gt_save_package_settings', 'gt_save_plan', 'gt_clear_plan_area', 'gt_save_plan_zone', 'gt_delete_plan_zone',
     'gt_save_role', 'gt_reorder_roles', 'gt_delete_role',
-    -- 0058, admin or a contractor of the package
+    -- 0058, admin, a contractor of the package or a GS of its project
     'gt_save_manpower',
     -- 0060, admin
     'gt_save_material', 'gt_reorder_materials', 'gt_delete_material', 'gt_import_materials',
     'gt_save_paint_system', 'gt_delete_paint_system',
-    -- 0060, admin or a contractor of the package
-    'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue'];
-  -- What authenticated may execute besides the 41 writes: the 0054 predicates.
+    -- 0060, admin, a contractor of the package or a GS of its project
+    'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue',
+    -- 0062, admin
+    'gt_save_package_kpi_colors',
+    -- 0062, admin, a contractor or a GS of the package
+    'gt_save_receipt_slip', 'gt_save_issue_slip'];
+  -- What authenticated may execute besides the 44 writes: the 0054 predicates.
   read_names text[] := array['gt_today', 'gt_my_packages', 'gt_can_read', 'gt_is_progress_writer'];
 begin
   -- 52. 0053: the contractor's isolation. is_contractor() (active) and
@@ -1741,8 +1748,8 @@ begin
          then 'PASS' else 'FAIL' end,
     bucket_ok, pol_names, pol_total, read_ok, write_ok);
 
-  -- 56. 0054-0060: every gt_ function pins search_path and has one
-  -- overload; the 41 write functions are definers authenticated executes;
+  -- 56. 0054-0062: every gt_ function pins search_path and has one
+  -- overload; the 44 write functions are definers authenticated executes;
   -- authenticated executes no other gt_ function than the 4 predicates
   -- (helpers stay revoked; trigger functions cannot be called directly and
   -- are not counted); anon executes none.
@@ -1767,8 +1774,8 @@ begin
    where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
      and has_function_privilege('anon', oid, 'execute');
   return next format(
-    '%s 0054-0060 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 41), authenticated executes %s of 45, beyond those: %s, anon executes %s (need 0)',
-    case when unpinned is null and overloads is null and rpcs = 41 and exec_ok = 45 and exec_extra is null
+    '%s 0054-0062 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 44), authenticated executes %s of 48, beyond those: %s, anon executes %s (need 0)',
+    case when unpinned is null and overloads is null and rpcs = 44 and exec_ok = 48 and exec_extra is null
               and anon_exec = 0
          then 'PASS' else 'FAIL' end,
     coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
@@ -1776,7 +1783,8 @@ begin
 
   -- 57. 0057: the phase 2 aggregate views gt_direct_hours_daily and
   -- gt_manpower_days are security_invoker and authenticated reads them;
-  -- gt_packages_v ends with the three package settings; every new package
+  -- gt_packages_v ends with the three package settings and (0061) the two
+  -- KPI colours; every new package
   -- is seeded with roles by gt_packages_seed_roles; the four configuration
   -- tables of 0057 carry their gt_audit trigger; no package is left
   -- without a role (the backfill, CR3-3).
@@ -1788,8 +1796,9 @@ begin
   pkv_tail := (select array_agg(a.attname::text order by a.attnum desc)
                  from (select attname, attnum from pg_attribute
                         where attrelid = to_regclass('public.gt_packages_v') and attnum > 0 and not attisdropped
-                        order by attnum desc limit 3) a)
-              is not distinct from array['thinner_norm_pct', 'warn_pct', 'hours_per_shift'];
+                        order by attnum desc limit 5) a)
+              is not distinct from array['kpi_actual_color', 'kpi_plan_color', 'thinner_norm_pct', 'warn_pct',
+                                         'hours_per_shift'];
   seed_ok := exists (select 1 from pg_trigger
                       where not tgisinternal and tgenabled = 'O'
                         and tgrelid = to_regclass('public.gt_packages') and tgname = 'gt_packages_seed_roles');
@@ -1803,7 +1812,7 @@ begin
      where not exists (select 1 from gt_roles r where r.package_id = pk.id);
   end if;
   return next format(
-    '%s 0057 gt_ phase 2 schema: security_invoker views authenticated reads %s (need 2), gt_packages_v ends with hours_per_shift, warn_pct, thinner_norm_pct %s, gt_packages_seed_roles enabled %s, audit triggers %s (need 4), packages without a role %s (need 0)',
+    '%s 0057 gt_ phase 2 schema: security_invoker views authenticated reads %s (need 2), gt_packages_v ends with hours_per_shift, warn_pct, thinner_norm_pct, kpi_plan_color, kpi_actual_color %s, gt_packages_seed_roles enabled %s, audit triggers %s (need 4), packages without a role %s (need 0)',
     case when p2_views = 2 and pkv_tail and seed_ok and p2_audit = 4 and no_role = 0
          then 'PASS' else 'FAIL' end,
     p2_views, pkv_tail, seed_ok, p2_audit, coalesce(no_role::text, 'no gt_roles'));
@@ -1823,6 +1832,77 @@ begin
     '%s 0059 gt_ phase 3 schema: gt_stock security_invoker and authenticated reads it %s, audit triggers %s (need 4)',
     case when stock_ok and p3_audit = 4 then 'PASS' else 'FAIL' end,
     stock_ok, p3_audit);
+
+  -- 59. 0061: the Rv8 schema. The waste pair (numeric(8,2) NOT NULL with a
+  -- default, text) and its _waste_check on both event tables; the two
+  -- package KPI colours with their checks; gt_roles.color NOT NULL with its
+  -- check and the enabled gt_roles_default_color trigger; the slip columns
+  -- (gt_receipts.slip_id, gt_issues.slip_id, gt_issues.slip_no);
+  -- gt_manpower_role_days security_invoker and readable; gt_stamp names
+  -- through gt_actor_name().
+  select count(*) into waste_cols from pg_attribute
+   where not attisdropped
+     and attrelid in (to_regclass('public.gt_zone_events'), to_regclass('public.gt_pct_events'))
+     and ((attname = 'waste_hours' and attnotnull and atthasdef and format_type(atttypid, atttypmod) = 'numeric(8,2)')
+       or (attname = 'waste_reason' and not attnotnull and format_type(atttypid, atttypmod) = 'text'));
+  select count(*) into waste_chk from pg_constraint
+   where contype = 'c' and conname in ('gt_zone_events_waste_check', 'gt_pct_events_waste_check');
+  select count(*) into kpi_cols from pg_attribute a
+   where a.attrelid = to_regclass('public.gt_packages') and not a.attisdropped
+     and a.attname in ('kpi_plan_color', 'kpi_actual_color') and not a.attnotnull
+     and exists (select 1 from pg_constraint c
+                  where c.conrelid = a.attrelid and c.contype = 'c' and c.conname = 'gt_packages_' || a.attname || '_check');
+  role_color := exists (
+    select 1 from pg_attribute a
+     where a.attrelid = to_regclass('public.gt_roles') and a.attname = 'color' and a.attnotnull
+       and not a.attisdropped
+       and exists (select 1 from pg_constraint c
+                    where c.conrelid = a.attrelid and c.contype = 'c' and c.conname = 'gt_roles_color_check'));
+  role_trg := exists (select 1 from pg_trigger
+                       where not tgisinternal and tgenabled = 'O'
+                         and tgrelid = to_regclass('public.gt_roles') and tgname = 'gt_roles_default_color');
+  select count(*) into slip_cols from pg_attribute
+   where not attisdropped
+     and ((attrelid = to_regclass('public.gt_receipts') and attname = 'slip_id')
+       or (attrelid = to_regclass('public.gt_issues') and attname in ('slip_id', 'slip_no')));
+  mrd_ok := exists (select 1 from pg_class
+                     where relnamespace = 'public'::regnamespace and relkind = 'v' and relname = 'gt_manpower_role_days'
+                       and 'security_invoker=true' = any (coalesce(reloptions, '{}'))
+                       and has_table_privilege('authenticated', oid, 'select'));
+  stamp_ok := exists (select 1 from pg_proc
+                       where pronamespace = 'public'::regnamespace and proname = 'gt_stamp'
+                         and prosrc like '%gt_actor_name()%');
+  return next format(
+    '%s 0061 gt_ Rv8 schema: waste columns %s (need 4) and checks %s (need 2), KPI colour columns with checks %s (need 2), gt_roles.color not null with check %s, gt_roles_default_color enabled %s, slip columns %s (need 3), gt_manpower_role_days security_invoker and readable %s, gt_stamp names through gt_actor_name() %s',
+    case when waste_cols = 4 and waste_chk = 2 and kpi_cols = 2 and role_color and role_trg and slip_cols = 3
+              and mrd_ok and stamp_ok
+         then 'PASS' else 'FAIL' end,
+    waste_cols, waste_chk, kpi_cols, role_color, role_trg, slip_cols, mrd_ok, stamp_ok);
+
+  -- 60. 0062: GS entry rights and the changed signatures.
+  -- gt_is_progress_writer knows a GS; the 11 writer functions (9 + the 2
+  -- slips) let a GS past their first check; gt_set_zone_steps and
+  -- gt_set_item_pcts carry 2 defaulted parameters, gt_save_role 1.
+  writer_ok := exists (select 1 from pg_proc
+                        where pronamespace = 'public'::regnamespace and proname = 'gt_is_progress_writer'
+                          and prosrc like '%is_gs()%');
+  select count(*) into gs_writers from pg_proc
+   where pronamespace = 'public'::regnamespace and prosrc like '%is_gs()%'
+     and proname in ('gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event',
+                     'gt_save_manpower', 'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue',
+                     'gt_save_receipt_slip', 'gt_save_issue_slip');
+  select max(pronargdefaults) filter (where proname = 'gt_set_zone_steps'),
+         max(pronargdefaults) filter (where proname = 'gt_set_item_pcts'),
+         max(pronargdefaults) filter (where proname = 'gt_save_role')
+    into zone_defs, pct_defs, role_defs
+  from pg_proc
+  where pronamespace = 'public'::regnamespace and proname in ('gt_set_zone_steps', 'gt_set_item_pcts', 'gt_save_role');
+  return next format(
+    '%s 0062 gt_ Rv8 functions: gt_is_progress_writer knows a GS %s, writers letting a GS in %s (need 11), defaulted parameters gt_set_zone_steps %s (need 2), gt_set_item_pcts %s (need 2), gt_save_role %s (need 1)',
+    case when writer_ok and gs_writers = 11 and zone_defs = 2 and pct_defs = 2 and role_defs = 1
+         then 'PASS' else 'FAIL' end,
+    writer_ok, gs_writers, coalesce(zone_defs::text, 'none'), coalesce(pct_defs::text, 'none'),
+    coalesce(role_defs::text, 'none'));
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
