@@ -1585,6 +1585,7 @@ declare
   stock_ok boolean; p3_audit int;
   waste_cols int; waste_chk int; kpi_cols int; role_color boolean; role_trg boolean; slip_cols int;
   mrd_ok boolean; stamp_ok boolean;
+  writer_ok boolean; gs_writers int; zone_defs int; pct_defs int; role_defs int;
   rpc_names text[] := array[
     -- 0055, admin
     'gt_save_contractor', 'gt_delete_contractor', 'gt_link_account', 'gt_unlink_account',
@@ -1602,8 +1603,12 @@ declare
     'gt_save_material', 'gt_reorder_materials', 'gt_delete_material', 'gt_import_materials',
     'gt_save_paint_system', 'gt_delete_paint_system',
     -- 0060, admin or a contractor of the package
-    'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue'];
-  -- What authenticated may execute besides the 41 writes: the 0054 predicates.
+    'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue',
+    -- 0062, admin
+    'gt_save_package_kpi_colors',
+    -- 0062, admin, a contractor or a GS of the package
+    'gt_save_receipt_slip', 'gt_save_issue_slip'];
+  -- What authenticated may execute besides the 44 writes: the 0054 predicates.
   read_names text[] := array['gt_today', 'gt_my_packages', 'gt_can_read', 'gt_is_progress_writer'];
 begin
   -- 52. 0053: the contractor's isolation. is_contractor() (active) and
@@ -1743,8 +1748,8 @@ begin
          then 'PASS' else 'FAIL' end,
     bucket_ok, pol_names, pol_total, read_ok, write_ok);
 
-  -- 56. 0054-0060: every gt_ function pins search_path and has one
-  -- overload; the 41 write functions are definers authenticated executes;
+  -- 56. 0054-0062: every gt_ function pins search_path and has one
+  -- overload; the 44 write functions are definers authenticated executes;
   -- authenticated executes no other gt_ function than the 4 predicates
   -- (helpers stay revoked; trigger functions cannot be called directly and
   -- are not counted); anon executes none.
@@ -1769,8 +1774,8 @@ begin
    where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
      and has_function_privilege('anon', oid, 'execute');
   return next format(
-    '%s 0054-0060 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 41), authenticated executes %s of 45, beyond those: %s, anon executes %s (need 0)',
-    case when unpinned is null and overloads is null and rpcs = 41 and exec_ok = 45 and exec_extra is null
+    '%s 0054-0062 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 44), authenticated executes %s of 48, beyond those: %s, anon executes %s (need 0)',
+    case when unpinned is null and overloads is null and rpcs = 44 and exec_ok = 48 and exec_extra is null
               and anon_exec = 0
          then 'PASS' else 'FAIL' end,
     coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
@@ -1873,6 +1878,31 @@ begin
               and mrd_ok and stamp_ok
          then 'PASS' else 'FAIL' end,
     waste_cols, waste_chk, kpi_cols, role_color, role_trg, slip_cols, mrd_ok, stamp_ok);
+
+  -- 60. 0062: GS entry rights and the changed signatures.
+  -- gt_is_progress_writer knows a GS; the 11 writer functions (9 + the 2
+  -- slips) let a GS past their first check; gt_set_zone_steps and
+  -- gt_set_item_pcts carry 2 defaulted parameters, gt_save_role 1.
+  writer_ok := exists (select 1 from pg_proc
+                        where pronamespace = 'public'::regnamespace and proname = 'gt_is_progress_writer'
+                          and prosrc like '%is_gs()%');
+  select count(*) into gs_writers from pg_proc
+   where pronamespace = 'public'::regnamespace and prosrc like '%is_gs()%'
+     and proname in ('gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event',
+                     'gt_save_manpower', 'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue',
+                     'gt_save_receipt_slip', 'gt_save_issue_slip');
+  select max(pronargdefaults) filter (where proname = 'gt_set_zone_steps'),
+         max(pronargdefaults) filter (where proname = 'gt_set_item_pcts'),
+         max(pronargdefaults) filter (where proname = 'gt_save_role')
+    into zone_defs, pct_defs, role_defs
+  from pg_proc
+  where pronamespace = 'public'::regnamespace and proname in ('gt_set_zone_steps', 'gt_set_item_pcts', 'gt_save_role');
+  return next format(
+    '%s 0062 gt_ Rv8 functions: gt_is_progress_writer knows a GS %s, writers letting a GS in %s (need 11), defaulted parameters gt_set_zone_steps %s (need 2), gt_set_item_pcts %s (need 2), gt_save_role %s (need 1)',
+    case when writer_ok and gs_writers = 11 and zone_defs = 2 and pct_defs = 2 and role_defs = 1
+         then 'PASS' else 'FAIL' end,
+    writer_ok, gs_writers, coalesce(zone_defs::text, 'none'), coalesce(pct_defs::text, 'none'),
+    coalesce(role_defs::text, 'none'));
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
