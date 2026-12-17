@@ -514,6 +514,15 @@ begin
       if n <> 0 then
         raise exception '0061: % row(s) of % still name an admin editor', n, t;
       end if;
+      -- ... and no admin is the editor of a row a non-admin created (the
+      -- creator stands in for the admin, CR5-10).
+      execute format(
+        'select count(*) from %I where updated_by in (select a.id from profiles a where a.role = ''admin'')'
+        || ' and created_by is not null'
+        || ' and created_by not in (select a.id from profiles a where a.role = ''admin'')', t) into n;
+      if n <> 0 then
+        raise exception '0061: % row(s) of % name an admin editor over a non-admin creator', n, t;
+      end if;
     end if;
     if exists (select 1 from pg_attribute a
                where a.attrelid = ('public.' || t)::regclass and a.attname = 'undone_by_name' and not a.attisdropped) then
