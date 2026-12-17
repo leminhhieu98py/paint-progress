@@ -399,8 +399,15 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       await waitFor(() => expect(api.loadStockSlice).toHaveBeenCalledTimes(2))
     })
 
+    it('gives a GS of an active package «Thêm phiếu nhận» and «Thêm phiếu xuất» (R8-ROLE-2)', async () => {
+      role.value = 'gs'
+      renderTab()
+      expect(await screen.findByRole('button', { name: 'Thêm phiếu nhận' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Thêm phiếu xuất' })).toBeInTheDocument()
+    })
+
     it.each<[string, Role, GtPackage['status']]>([
-      ['gs', 'gs', 'active'], ['a viewer', 'viewer', 'active'], ['Thủ kho', 'storekeeper', 'active'],
+      ['a GS of a done package', 'gs', 'done'], ['a viewer', 'viewer', 'active'], ['Thủ kho', 'storekeeper', 'active'],
       ['a contractor of a done package', 'contractor', 'done'],
     ])('%s reads every section with no write control', async (_name, r, status) => {
       role.value = r
