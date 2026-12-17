@@ -1,7 +1,7 @@
 import { prorateCellAreas } from '../domain/geometry'
 import { LAYOUT_MSG, fillMsg, weightsSumOk } from '../domain/layouts'
 import type { DeckLayout, LayoutQtyMode, MeshCell, Stage, WorkLayout } from '../domain/types'
-import { NO_PERMISSION, callRpc, readAll } from './pipingApi/shared'
+import { NO_PERMISSION, callRpc, readAll, toError } from './pipingApi/shared'
 import { supabase } from './supabase'
 import { LAYOUT_COLUMNS, mapLayout, type LayoutRowIn } from './workModel'
 
@@ -20,6 +20,11 @@ export interface DeckRow {
   totalAreaM2: number
   areaSource: 'guides' | 'prorated'
   cellCount: number
+  /**
+   * The deck's drawings in seq order (0063); "has a drawing" is any layout's
+   * `imagePath`. The legacy image/drawing fields above are frozen copies.
+   */
+  layouts?: DeckLayout[]
 }
 
 export type PersistedCell = MeshCell & { id: string }
@@ -49,14 +54,32 @@ const BUCKET = 'drawings'
 /** The same bucket, for the one other module that deletes from it (projectsApi). */
 export const DRAWINGS_BUCKET = BUCKET
 
-export async function listDecks(projectId: string): Promise<DeckRow[]> {
-  const { data, error } = await supabase
-    .from('decks')
-    .select('id, project_id, seq, name, code, image_path, image_w, image_h, drawing_name, drawing_page, total_area_m2, area_source, cells(id)')
-    .eq('project_id', projectId)
-    .order('seq')
-  if (error) throw new Error(error.message)
-  return (data ?? []).map((d) => ({
+const DECK_COLUMNS =
+  'id, project_id, seq, name, code, image_path, image_w, image_h, drawing_name, drawing_page, total_area_m2, area_source,'
+  + ` deck_layouts(${LAYOUT_COLUMNS})`
+
+/**
+ * Bays per deck, counted from a paged read of their ids (T7: an embedded
+ * `cells(id)` is one request PostgREST's row cap cuts silently). No decks,
+ * no request.
+ */
+async function countCells(deckIds: string[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>()
+  if (deckIds.length === 0) return counts
+  const rows = await readAll<{ deck_id: string }>((a, b) => supabase
+    .from('cells')
+    .select('id, deck_id')
+    .in('deck_id', deckIds)
+    .order('deck_id', { ascending: true })
+    .order('id', { ascending: true })
+    .range(a, b))
+  for (const r of rows) counts.set(r.deck_id, (counts.get(r.deck_id) ?? 0) + 1)
+  return counts
+}
+
+function deckRowOf(d: Record<string, unknown>, cellCount: number): DeckRow {
+  const layoutRows = d.deck_layouts as LayoutRowIn[] | undefined
+  return {
     id: d.id as string,
     projectId: d.project_id as string,
     seq: d.seq as number,
@@ -69,8 +92,21 @@ export async function listDecks(projectId: string): Promise<DeckRow[]> {
     drawingPage: (d.drawing_page as number | null) ?? null,
     totalAreaM2: Number(d.total_area_m2),
     areaSource: d.area_source as 'guides' | 'prorated',
-    cellCount: ((d.cells ?? []) as unknown[]).length,
-  }))
+    cellCount,
+    ...(layoutRows ? { layouts: layoutRows.map(mapLayout).sort((a, b) => a.seq - b.seq) } : {}),
+  }
+}
+
+export async function listDecks(projectId: string): Promise<DeckRow[]> {
+  const { data, error } = await supabase
+    .from('decks')
+    .select(DECK_COLUMNS)
+    .eq('project_id', projectId)
+    .order('seq')
+  if (error) throw new Error(error.message)
+  const rows = (data ?? []) as unknown as Record<string, unknown>[]
+  const counts = await countCells(rows.map((d) => d.id as string))
+  return rows.map((d) => deckRowOf(d, counts.get(d.id as string) ?? 0))
 }
 
 /**
@@ -85,26 +121,14 @@ export async function listDecks(projectId: string): Promise<DeckRow[]> {
 export async function getDeck(deckId: string): Promise<DeckRow | null> {
   const { data, error } = await supabase
     .from('decks')
-    .select('id, project_id, seq, name, code, image_path, image_w, image_h, drawing_name, drawing_page, total_area_m2, area_source, cells(id)')
+    .select(DECK_COLUMNS)
     .eq('id', deckId)
     .maybeSingle()
   if (error) throw new Error(error.message)
   if (!data) return null
-  return {
-    id: data.id as string,
-    projectId: data.project_id as string,
-    seq: data.seq as number,
-    name: data.name as string,
-    code: data.code as string,
-    imagePath: (data.image_path as string | null) ?? null,
-    imageW: (data.image_w as number | null) ?? null,
-    imageH: (data.image_h as number | null) ?? null,
-    drawingName: (data.drawing_name as string | null) ?? null,
-    drawingPage: (data.drawing_page as number | null) ?? null,
-    totalAreaM2: Number(data.total_area_m2),
-    areaSource: data.area_source as 'guides' | 'prorated',
-    cellCount: ((data.cells ?? []) as unknown[]).length,
-  }
+  const row = data as unknown as Record<string, unknown>
+  const counts = await countCells([deckId])
+  return deckRowOf(row, counts.get(deckId) ?? 0)
 }
 
 /** Renames a deck and re-codes it, without touching its geometry. */
@@ -760,6 +784,22 @@ export function layoutImagePath(projectId: string, deckId: string, layoutId: str
   return `${projectId}/${deckId}/${layoutId}.png`
 }
 
+/**
+ * A layout RPC whose name a concurrent writer can take first: only a unique
+ * violation of `deck_layouts_name_key` is the duplicate name; any other
+ * keeps the general mapping (`toError`).
+ */
+async function layoutNameRpc<T>(fn: string, args: Record<string, unknown>, name: string | null): Promise<T> {
+  const { data, error } = await supabase.rpc(fn, args)
+  if (error) {
+    if (name && error.code === '23505' && /deck_layouts_name_key/.test(error.message)) {
+      throw new Error(fillMsg(LAYOUT_MSG.nameDuplicate, name))
+    }
+    throw toError(error)
+  }
+  return data as T
+}
+
 const storageError = (error: { message: string }): Error =>
   new Error(/row-level security/i.test(error.message) ? NO_PERMISSION : error.message)
 
@@ -796,14 +836,14 @@ export async function createLayout(input: {
   gsCeilingQty: number | null
 }): Promise<string> {
   const name = input.name.trim()
-  return callRpc<string>('create_deck_layout', {
+  return layoutNameRpc<string>('create_deck_layout', {
     p_deck: input.deckId,
     p_name: name,
     p_total_qty: input.totalQty,
     p_qty_mode: input.qtyMode,
     p_gs_edit: input.gsEdit,
     p_gs_ceiling_qty: input.gsCeilingQty,
-  }, { unique: fillMsg(LAYOUT_MSG.nameDuplicate, name) })
+  }, name)
 }
 
 /** Name, GS drawing and ceiling (`update_deck_layout`); weights are not rescaled. */
@@ -814,9 +854,9 @@ export async function updateLayout(input: {
   gsCeilingQty: number | null
 }): Promise<void> {
   const name = input.name.trim()
-  await callRpc<null>('update_deck_layout', {
+  await layoutNameRpc<null>('update_deck_layout', {
     p_layout: input.layoutId, p_name: name, p_gs_edit: input.gsEdit, p_gs_ceiling_qty: input.gsCeilingQty,
-  }, { unique: fillMsg(LAYOUT_MSG.nameDuplicate, name) })
+  }, name)
 }
 
 /**
@@ -985,14 +1025,15 @@ export async function copyGtDrawingToDeck(input: {
   projectId: string
   drawing: {
     id: string; imagePath: string | null; imageW: number | null; imageH: number | null
-    drawingName?: string | null; drawingPage?: number | null
+    /** Required: `set_deck_layout_image` overwrites the layout's copies with these. */
+    drawingName: string | null; drawingPage: number | null
   }
   name: string | null
 }): Promise<{ layoutId: string; drawingCopied: boolean }> {
   const name = input.name?.trim() || null
-  const layoutId = await callRpc<string>('copy_gt_drawing_to_deck', {
+  const layoutId = await layoutNameRpc<string>('copy_gt_drawing_to_deck', {
     p_deck: input.deck.id, p_drawing: input.drawing.id, p_name: name,
-  }, name ? { unique: fillMsg(LAYOUT_MSG.nameDuplicate, name) } : undefined)
+  }, name)
 
   const { imagePath, imageW, imageH } = input.drawing
   if (!imagePath || imageW === null || imageH === null) return { layoutId, drawingCopied: false }
@@ -1010,7 +1051,7 @@ export async function copyGtDrawingToDeck(input: {
   }
   const { error: setError } = await supabase.rpc('set_deck_layout_image', {
     p_layout: layoutId, p_image_path: path, p_image_w: imageW, p_image_h: imageH,
-    p_drawing_name: input.drawing.drawingName ?? null, p_drawing_page: input.drawing.drawingPage ?? null,
+    p_drawing_name: input.drawing.drawingName, p_drawing_page: input.drawing.drawingPage,
   })
   return { layoutId, drawingCopied: !setError }
 }

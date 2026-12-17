@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Stage } from '../domain/types'
 import {
-  createDeck, deleteDeck, duplicateDeck, getDrawingUrl, listCells, listDecks, listWorkStages,
+  createDeck, deleteDeck, duplicateDeck, getDeck, getDrawingUrl, listCells, listDecks, listWorkStages,
   reprorateDeckCells, saveWorkStages, roundStageWeight, STAGE_WEIGHT_EPSILON, stagesRemovedBy,
   saveDeckOrder, setDeckKpiColors, syncCells, updateDeckArea, updateDeckIdentity, uploadDrawing, zoneImpactOf,
 } from './decksApi'
@@ -18,7 +18,7 @@ vi.mock('./supabase', () => ({
 
 function builder(result: { data?: unknown; error?: unknown }) {
   const b: Record<string, unknown> = {}
-  for (const m of ['select', 'insert', 'upsert', 'update', 'delete', 'eq', 'in', 'order', 'single', 'range']) {
+  for (const m of ['select', 'insert', 'upsert', 'update', 'delete', 'eq', 'in', 'order', 'single', 'range', 'maybeSingle']) {
     b[m] = vi.fn(() => b)
   }
   b.then = (resolve: (v: unknown) => unknown) =>
@@ -42,9 +42,10 @@ describe('listDecks', () => {
         id: 'd1', project_id: 'p1', seq: 1, name: 'Main Deck', code: 'MD',
         image_path: 'p1/d1.png', image_w: 2000, image_h: 1600,
         total_area_m2: '5258.50', area_source: 'guides',
-        cells: [{ id: 'c1' }, { id: 'c2' }],
       }],
     }))
+    // 5.0.0: the bays are counted from a paged read of their own (T7), not an embed.
+    from.mockImplementationOnce(() => builder({ data: [{ id: 'c1', deck_id: 'd1' }, { id: 'c2', deck_id: 'd1' }] }))
 
     const rows = await listDecks('p1')
 
@@ -60,9 +61,10 @@ describe('listDecks', () => {
       data: [{
         id: 'd2', project_id: 'p1', seq: 2, name: 'Cellar', code: 'CD',
         image_path: null, image_w: null, image_h: null,
-        total_area_m2: '0', area_source: 'prorated', cells: [],
+        total_area_m2: '0', area_source: 'prorated',
       }],
     }))
+    from.mockImplementationOnce(() => builder({ data: [] }))
 
     const [row] = await listDecks('p1')
 
@@ -85,6 +87,51 @@ describe('listDecks', () => {
   it('throws when the query fails', async () => {
     from.mockImplementationOnce(() => builder({ error: { message: 'permission denied' } }))
     await expect(listDecks('p1')).rejects.toThrow('permission denied')
+  })
+})
+
+describe('listDecks / getDeck over layouts (5.0.0)', () => {
+  const LROW = (id: string, seq: number, imagePath: string | null) => ({
+    id, deck_id: 'd1', seq, name: `Bản vẽ ${seq}`, image_path: imagePath, image_w: 10, image_h: 10,
+    drawing_name: null, drawing_page: null, total_qty: '100', qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null,
+  })
+  const DECK = {
+    id: 'd1', project_id: 'p1', seq: 1, name: 'Main', code: 'MD', image_path: null, image_w: null, image_h: null,
+    drawing_name: null, drawing_page: null, total_area_m2: '200', area_source: 'guides',
+    deck_layouts: [LROW('L2', 2, 'p1/d1/L2.png'), LROW('L1', 1, null)],
+  }
+
+  it('lists the layouts in seq order and counts the bays in a paged read, never an embed', async () => {
+    const decks = builder({ data: [DECK, { ...DECK, id: 'd2', deck_layouts: [] }] })
+    const pad = Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, deck_id: 'd1' }))
+    const first = builder({ data: pad })
+    const second = builder({ data: [{ id: 'x', deck_id: 'd2' }] })
+    from.mockImplementationOnce(() => decks).mockImplementationOnce(() => first).mockImplementationOnce(() => second)
+
+    const rows = await listDecks('p1')
+
+    const selected = String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])
+    expect(selected).not.toContain('cells(')
+    expect(selected).toContain('deck_layouts(')
+    expect(rows[0].layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
+    expect(rows.map((r) => r.cellCount)).toEqual([1000, 1])
+    expect(first.in).toHaveBeenCalledWith('deck_id', ['d1', 'd2'])
+    expect(first.range).toHaveBeenCalledWith(0, 999)
+    expect(second.range).toHaveBeenCalledWith(1000, 1999)
+  })
+
+  it('reads one deck the same way', async () => {
+    from.mockImplementationOnce(() => builder({ data: DECK }))
+      .mockImplementationOnce(() => builder({ data: [{ id: 'c1', deck_id: 'd1' }] }))
+    const row = await getDeck('d1')
+    expect(row).toMatchObject({ id: 'd1', cellCount: 1 })
+    expect(row?.layouts?.map((l) => l.imagePath)).toEqual([null, 'p1/d1/L2.png'])
+  })
+
+  it('reads no bays for a deck that is not there', async () => {
+    from.mockImplementationOnce(() => builder({ data: null }))
+    expect(await getDeck('gone')).toBeNull()
+    expect(from).toHaveBeenCalledTimes(1)
   })
 })
 

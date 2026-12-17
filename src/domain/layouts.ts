@@ -38,6 +38,7 @@ export const LAYOUT_MSG = {
   weightSum: 'Tổng tỷ trọng các bản vẽ phải bằng 100%',
   gsQtyAdminOnly: 'Chỉ admin được đổi khối lượng bản vẽ',
   cellsInvalid: 'Dữ liệu không hợp lệ (cells)',
+  inheritInvalid: 'Dữ liệu không hợp lệ (inherit)',
   tooManyCells: 'Tối đa 5000 ô một lần',
   cellCodeRequired: 'Mã ô không được trống',
   cellCodeTooLong: 'Mã ô tối đa 50 ký tự',

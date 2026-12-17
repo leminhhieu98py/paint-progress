@@ -98,6 +98,14 @@ describe('layout CRUD (0064)', () => {
     })
   })
 
+  it('keeps Postgres\'s text for any other unique violation', async () => {
+    rpc.mockResolvedValueOnce(fail('duplicate key value violates unique constraint "deck_layouts_deck_seq_key"', '23505'))
+    await expect(createLayout({ deckId: 'd1', name: 'Mặt dưới', totalQty: 0, qtyMode: 'area', gsEdit: false, gsCeilingQty: null }))
+      .rejects.toThrow('deck_layouts_deck_seq_key')
+    rpc.mockResolvedValueOnce(fail('duplicate key value violates unique constraint "deck_layouts_deck_seq_key"', '23505'))
+    await expect(updateLayout({ layoutId: 'L1', name: 'X', gsEdit: false, gsCeilingQty: null })).rejects.toThrow('deck_layouts_deck_seq_key')
+  })
+
   it('names the duplicate when a concurrent create wins the unique index', async () => {
     rpc.mockResolvedValueOnce(fail('duplicate key value violates unique constraint "deck_layouts_name_key"', '23505'))
     await expect(createLayout({ deckId: 'd1', name: 'Mặt dưới', totalQty: 0, qtyMode: 'area', gsEdit: false, gsCeilingQty: null }))
