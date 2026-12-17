@@ -183,6 +183,7 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cập nhật 2 zone' }))
     expect(await screen.findByText('2 zone · 1.1.1 Structure')).toBeInTheDocument()
     await chooseOption('Bước', 'Lớp 2')
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Giờ hao phí' }), '0')
     await userEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
     await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
     expect(api.setZoneSteps).toHaveBeenCalledWith(expect.objectContaining({ zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s2' }))

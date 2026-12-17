@@ -1,9 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WASTE_REASONS, wasteReasonLabel } from '../../../domain/effort'
 import { DAILY_RP, RP_ITEMS, RP_STEPS } from '../../../domain/goithau/__fixtures__/dailyRp'
 import type { GtPctEvent } from '../../../domain/goithau/types'
 import { renderApp } from '../../../test/renderApp'
+import { chooseOption, optionTitles } from '../../../test/select'
+import { setViewport } from '../../../test/viewport'
 import { GtPercentModal } from './GtPercentModal'
 
 const role = vi.hoisted(() => ({ current: 'contractor' }))
@@ -46,6 +49,9 @@ async function setPct(step: string, value: string) {
   await userEvent.type(input(step), value)
 }
 const save = () => userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+const wasteInput = () => screen.getByRole('spinbutton', { name: 'Giờ hao phí' })
+/** «Giờ hao phí» typed in (R8-WASTE-1): every save needs it, 0 when nothing was lost. */
+const typeWaste = (value: string) => userEvent.type(wasteInput(), value)
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -71,6 +77,7 @@ describe('GtPercentModal (contract §6.7, GT-UPD-5, R-PCT)', () => {
     expect(input('Final')).toHaveValue('0')
 
     await setPct('Lớp 4', '30')
+    await typeWaste('0')
     await userEvent.type(screen.getByLabelText(/Ghi chú/), 'Sơn xong khu B')
     await save()
 
@@ -83,6 +90,8 @@ describe('GtPercentModal (contract §6.7, GT-UPD-5, R-PCT)', () => {
       ],
       workDate: '2026-12-14',
       note: 'Sơn xong khu B',
+      wasteHours: 0,
+      wasteReason: null,
     })
     expect(await screen.findByText('Đã cập nhật % hạng mục')).toBeInTheDocument()
     expect(onSaved).toHaveBeenCalledTimes(1)
@@ -109,12 +118,14 @@ describe('GtPercentModal (contract §6.7, GT-UPD-5, R-PCT)', () => {
     expect(screen.queryByText('Tiến độ giảm so với hiện tại')).toBeNull()
     await setPct('Lớp 1', '70')
     expect(screen.getByText('Tiến độ giảm so với hiện tại')).toBeInTheDocument()
+    await typeWaste('0')
     await save()
     await waitFor(() => expect(api.setItemPcts).toHaveBeenCalledTimes(1))
   })
 
   it('checks the note before «no change», on its trimmed NFC length (server order)', async () => {
     renderModal()
+    await typeWaste('0')
     const note = screen.getByLabelText(/Ghi chú/)
     await userEvent.click(note)
     await userEvent.paste('a'.repeat(1001))
@@ -127,6 +138,7 @@ describe('GtPercentModal (contract §6.7, GT-UPD-5, R-PCT)', () => {
   it('takes a note of 1000 composed characters typed decomposed and padded', async () => {
     renderModal()
     await setPct('Lớp 4', '30')
+    await typeWaste('0')
     const note = screen.getByLabelText(/Ghi chú/)
     await userEvent.click(note)
     await userEvent.paste('  ' + 'e\u0301'.repeat(1000) + '  ')
@@ -138,6 +150,7 @@ describe('GtPercentModal (contract §6.7, GT-UPD-5, R-PCT)', () => {
     api.setItemPcts.mockRejectedValue(new Error('Hạng mục Floor CD đã có cập nhật ngày 11/12/2026'))
     renderModal()
     await setPct('Lớp 4', '30')
+    await typeWaste('0')
     await save()
     expect(await screen.findByText('Hạng mục Floor CD đã có cập nhật ngày 11/12/2026')).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
@@ -153,6 +166,76 @@ describe('GtPercentModal (contract §6.7, GT-UPD-5, R-PCT)', () => {
     expect(cell('2026-12-10')).toHaveClass('ant-picker-cell-disabled')
     expect(cell('2026-12-11')).not.toHaveClass('ant-picker-cell-disabled')
     expect(cell('2026-12-15')).toHaveClass('ant-picker-cell-disabled')
+  })
+
+  describe('Giờ hao phí (R8-WASTE-1)', () => {
+    let undoViewport = () => {}
+    afterEach(() => {
+      undoViewport()
+      undoViewport = () => {}
+    })
+
+    it('refuses a save with «Giờ hao phí» left empty, saying so under the field, without a call', async () => {
+      renderModal()
+      await setPct('Lớp 4', '30')
+      expect(wasteInput()).toHaveValue('')
+      await save()
+      expect(await screen.findByText('Nhập giờ hao phí (0 nếu không hao phí)')).toBeInTheDocument()
+      expect(api.setItemPcts).not.toHaveBeenCalled()
+    })
+
+    it('asks «Lý do hao phí» only above 0, from the Sàn list, and sends hours and reason', async () => {
+      renderModal()
+      await setPct('Lớp 4', '30')
+      expect(screen.queryByRole('combobox', { name: 'Lý do hao phí' })).toBeNull()
+      await typeWaste('1,5')
+      expect(screen.getByRole('combobox', { name: 'Lý do hao phí' })).toBeInTheDocument()
+      await save()
+      expect(await screen.findByText('Chọn lý do hao phí')).toBeInTheDocument()
+      expect(api.setItemPcts).not.toHaveBeenCalled()
+
+      const titles = await optionTitles('Lý do hao phí')
+      expect(titles[0]).toBe('1.1 Vận chuyển/Di chuyển')
+      expect(titles).toEqual(WASTE_REASONS.map(wasteReasonLabel))
+      await chooseOption('Lý do hao phí', '8.1 Thời tiết')
+      await save()
+      await waitFor(() => expect(api.setItemPcts).toHaveBeenCalledTimes(1))
+      expect(api.setItemPcts).toHaveBeenCalledWith(expect.objectContaining({ wasteHours: 1.5, wasteReason: '8.1 Thời tiết' }))
+    })
+
+    it('drops a reason picked for hours later set back to 0', async () => {
+      renderModal()
+      await setPct('Lớp 4', '30')
+      await typeWaste('2')
+      await chooseOption('Lý do hao phí', '8.1 Thời tiết')
+      await userEvent.clear(wasteInput())
+      await typeWaste('0')
+      expect(screen.queryByRole('combobox', { name: 'Lý do hao phí' })).toBeNull()
+      await save()
+      await waitFor(() => expect(api.setItemPcts).toHaveBeenCalledWith(expect.objectContaining({ wasteHours: 0, wasteReason: null })))
+    })
+
+    it('refuses hours above 9999,99', async () => {
+      renderModal()
+      await setPct('Lớp 4', '30')
+      await typeWaste('10000')
+      await save()
+      expect(await screen.findByText('Giờ hao phí phải từ 0 đến 9999,99')).toBeInTheDocument()
+      expect(api.setItemPcts).not.toHaveBeenCalled()
+    })
+
+    it('lays the waste fields full width under the date on a 390 px phone', async () => {
+      undoViewport = setViewport(390)
+      renderModal()
+      await typeWaste('1')
+      const hours = wasteInput().closest('.ant-input-number') as HTMLElement
+      expect(hours).toHaveStyle({ width: '100%' })
+      const reason = screen.getByRole('combobox', { name: 'Lý do hao phí' }).closest('.ant-select') as HTMLElement
+      expect(reason).toHaveStyle({ width: '100%' })
+      const date = screen.getByLabelText('Ngày thi công')
+      expect(date.compareDocumentPosition(wasteInput()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(wasteInput().compareDocumentPosition(screen.getByLabelText(/Ghi chú/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
   })
 
   describe('Hoàn tác (GT-UPD-7, CR-17)', () => {
@@ -188,6 +271,7 @@ describe('GtPercentModal (contract §6.7, GT-UPD-5, R-PCT)', () => {
     expect(screen.queryAllByRole('spinbutton')).toHaveLength(0)
     expect(screen.queryByLabelText('Ngày thi công')).toBeNull()
     expect(screen.queryByLabelText(/Ghi chú/)).toBeNull()
+    expect(screen.queryByLabelText('Giờ hao phí')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Hoàn tác lần nhập này' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Đóng' }))
