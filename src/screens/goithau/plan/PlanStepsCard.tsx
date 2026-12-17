@@ -1,29 +1,26 @@
 import { App, Spin } from 'antd'
 import { useMemo, useRef, useState } from 'react'
-import { EmptyState } from '../../../components/EmptyState'
 import { SectionCard } from '../../../components/SectionCard'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import { gtComputedPlanArea, planEndsAfterPackage, planTableRows } from '../../../domain/goithau/plan'
 import { stepDayFigures } from '../../../domain/goithau/stepAreas'
 import { leafNodes } from '../../../domain/goithau/tree'
-import type { GtPlanZone } from '../../../domain/goithau/types'
-import { clearPlanArea, loadPlanSlice, savePlan } from '../../../lib/goithauApi/plans'
+import type { GtPlanSlice } from '../../../domain/goithau/types'
+import { clearPlanArea, savePlan } from '../../../lib/goithauApi/plans'
 import { space } from '../../../theme'
-import { useFieldPhone } from '../../gs/fieldSections'
 import { StagePlanTable, type StagePlanRow, type StagePlanTableCopy, type StagePlanWindow } from '../../kpi/StagePlanTable'
-import { useGtSlice } from '../package/useGtSlice'
 import { useGtPackage } from '../package/usePackageData'
 import { useGtCan } from '../useGtCan'
 import { PlanReadTable } from './PlanReadTable'
-import { PlanZoneTable } from './PlanZoneTable'
-import { SetActualModal } from './SetActualModal'
+
+const TITLE = 'Kế hoạch theo bước'
 
 /**
  * StagePlanTable in Gói thầu words (R3-SEAMS). Every key a literal: a key
  * present with `undefined` would override the table's default.
  */
 const PLAN_COPY: Partial<StagePlanTableCopy> = {
-  title: 'Kế hoạch theo bước',
+  title: TITLE,
   scopeLabel: 'Hạng mục',
   stageLabel: 'Bước',
   countLabel: 'bước',
@@ -38,24 +35,26 @@ const PLAN_COPY: Partial<StagePlanTableCopy> = {
 }
 
 /**
- * Kế hoạch (GT-PLAN-1..5, contract-p23 §5.4): one plan per (leaf, step) --
- * the admin types it in the main module's StagePlanTable, everybody else
- * reads the planned steps -- and the plan zones of the package's drawings.
- * The plans are the tab's own slice (R3-LOAD); the computed area of a plan
- * comes from the package's progress by work date.
+ * «Kế hoạch theo bước» under the KPI chart (GT-PLAN-1, R8-KPI-1): one plan per
+ * (leaf, step) -- the admin types it in the main module's StagePlanTable,
+ * everybody else reads the planned steps. The plans are the KPI tab's slice,
+ * read again (`reload`) after a write so the chart above follows; a failed
+ * read leaves this card out, the KPI card says it. The computed area of a
+ * plan comes from the package's progress by work date.
  */
-export function PlanTab() {
+export function PlanStepsCard({ slice, error, reload }: {
+  slice: GtPlanSlice | null
+  error: string | null
+  reload: () => Promise<void>
+}) {
   const { message } = App.useApp()
-  const phone = useFieldPhone()
-  const { data, nodes, leaves, reload: reloadPackage } = useGtPackage()
+  const { data, nodes, leaves } = useGtPackage()
   const { pkg } = data
   const { can } = useGtCan(pkg)
   const admin = can('plan')
-  const { data: slice, error, reload } = useGtSlice(loadPlanSlice)
   const [saving, setSaving] = useState(false)
   // One write at a time: a second click before the first answers is dropped.
   const busy = useRef(false)
-  const [raising, setRaising] = useState<GtPlanZone | null>(null)
 
   const rows = useMemo(
     () => (slice === null ? [] : planTableRows(nodes, data.steps, slice.plans, pkg.id)),
@@ -106,69 +105,25 @@ export function PlanTab() {
     }
   }
 
-  let plans
-  if (error !== null) {
-    plans = (
-      <SectionCard title="Kế hoạch theo bước">
-        <EmptyState tone="error" title="Không tải được dữ liệu" description={error} />
-      </SectionCard>
-    )
-  } else if (slice === null) {
-    plans = (
-      <SectionCard title="Kế hoạch theo bước">
+  if (error !== null) return null
+  if (slice === null) {
+    return (
+      <SectionCard title={TITLE}>
         <Spin style={{ display: 'block', margin: `${space.xl}px auto` }} />
       </SectionCard>
     )
-  } else if (admin) {
-    plans = (
-      <StagePlanTable
-        rows={rows}
-        computedAreaFor={(row, start) => (start === null ? 0 : computedArea(row, start))}
-        onSave={save}
-        onClearArea={clearArea}
-        saving={saving}
-        scopeKey={pkg.id}
-        copy={PLAN_COPY}
-        hideGroup
-      />
-    )
-  } else {
-    plans = <PlanReadTable rows={rows} computedAreaFor={computedArea} scopeKey={pkg.id} />
   }
-
-  const raisingNode = raising === null ? undefined : leafNodes(nodes).find((n) => n.item.id === raising.itemId)
-
+  if (!admin) return <PlanReadTable rows={rows} computedAreaFor={computedArea} scopeKey={pkg.id} />
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: phone ? space.lg : space.xl, minWidth: 0 }}>
-      {plans}
-      {slice !== null && (
-        <PlanZoneTable
-          planZones={slice.planZones}
-          zones={data.zones}
-          steps={data.steps}
-          drawings={data.drawings}
-          nodes={nodes}
-          admin={admin}
-          onSetActual={admin ? setRaising : undefined}
-          onDelete={admin ? () => void reload() : undefined}
-        />
-      )}
-      {admin && raising !== null && raisingNode !== undefined && (
-        <SetActualModal
-          key={raising.id}
-          open
-          planZone={raising}
-          item={raisingNode.item}
-          steps={data.steps}
-          zones={data.zones}
-          states={data.states}
-          zoneEvents={data.zoneEvents}
-          pkg={pkg}
-          refresh={reloadPackage}
-          onClose={() => setRaising(null)}
-          onDone={() => void reloadPackage()}
-        />
-      )}
-    </div>
+    <StagePlanTable
+      rows={rows}
+      computedAreaFor={(row, start) => (start === null ? 0 : computedArea(row, start))}
+      onSave={save}
+      onClearArea={clearArea}
+      saving={saving}
+      scopeKey={pkg.id}
+      copy={PLAN_COPY}
+      hideGroup
+    />
   )
 }

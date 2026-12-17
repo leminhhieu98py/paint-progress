@@ -1,6 +1,6 @@
 import { flattenTree, itemLabel, type GtItemNode } from '../../../domain/goithau/tree'
 import type { GtDrawing, GtPlanZone, GtStep, GtZone } from '../../../domain/goithau/types'
-import { PlanZoneTable } from '../plan/PlanZoneTable'
+import { PlanZoneTable } from '../progress/PlanZoneTable'
 
 /**
  * Beside the drawing in the editor's Kế hoạch mode (GT-PLAN-3): the chosen

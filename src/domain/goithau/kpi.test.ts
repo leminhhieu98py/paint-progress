@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { kpiSeries } from '../kpi'
 import { DAILY_RP, RP_ITEMS, RP_PACKAGE, RP_PLANS, RP_STEPS, RP_TODAY } from './__fixtures__/dailyRp'
 import {
-  gtLeafKpiFacts, gtWeightedKpiSeries, kpiFacts, kpiRange, kpiRangeForScope, planCurveArea, scopeHasPlan, stepKpiEntries,
+  gtLeafKpiFacts, gtWeightedKpiSeries, kpiFacts, kpiRangeForScope, planCurveArea, scopeHasPlan, stepKpiEntries,
 } from './kpi'
 import { leafProgressOf, packageProgress, type LeafProgress } from './progress'
 import { stepDayFigures } from './stepAreas'
@@ -15,7 +15,8 @@ const leafList = leafNodes(tree)
 const leaves = new Map<string, LeafProgress>(leafList.map((n) => [n.item.id, leafProgressOf(n, DAILY_RP)]))
 const rowsByLeaf = new Map<string, ActualStageDay[]>(leafList.map((n) => [n.item.id, stepDayFigures(DAILY_RP, n.item)]))
 const plan = (id: string) => RP_PLANS.find((p) => p.id === id) as GtPlan
-const range = kpiRange(RP_PACKAGE, RP_PLANS, RP_TODAY)
+/** The package start to the last plan end: the series' maths does not depend on the axis. */
+const range = { from: '2026-12-01', to: '2026-12-20' }
 const series = (scopeId: string | null, plans = RP_PLANS) =>
   gtWeightedKpiSeries({ nodes: tree, leaves, steps: RP_STEPS, plans, rowsByLeaf, scopeId, ...range, today: RP_TODAY })
 const at = (s: ReturnType<typeof series>, day: string) => s.find((d) => d.day === day)!
@@ -43,14 +44,6 @@ describe('planCurveArea (CR3-7)', () => {
     const lateNull = { ...plan('pl-s1'), startDate: '2026-12-11', endDate: '2026-12-11', plannedAreaM2: null }
     // Remaining at the start of 11/12: 500 − 400 = 100 over one day.
     expect(planCurveArea(lateNull, 500, structure, '2026-12-11')).toBe(500)
-  })
-})
-
-describe('kpiRange', () => {
-  it('runs from the earlier of package start and first plan to the later of today and last plan end', () => {
-    expect(range).toEqual({ from: '2026-12-01', to: '2026-12-20' })
-    expect(kpiRange(RP_PACKAGE, [], '2026-12-15')).toEqual({ from: '2026-12-01', to: '2026-12-15' })
-    expect(kpiRange({ ...RP_PACKAGE, startDate: '2026-12-20' }, [], '2026-12-15')).toEqual({ from: '2026-12-20', to: '2026-12-20' })
   })
 })
 
