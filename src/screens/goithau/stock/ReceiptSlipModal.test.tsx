@@ -82,6 +82,8 @@ describe('ReceiptSlipModal («Phiếu nhận», R8-VT-4)', () => {
     await fillLine(1, 'Interzinc 52E, Grey (Lít)', '10')
     expect(within(dialog()).getByText('Lít')).toBeInTheDocument()
     await addLine()
+    // The new line's material is where the cursor goes.
+    expect(within(dialog()).getByRole('combobox', { name: 'Vật tư dòng 2' })).toHaveFocus()
     await fillLine(2, 'Acetone (Lít)', '5,5')
     await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Số phiếu' }), ' PN-9 ')
     await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Ghi chú' }), 'Nhập kho')
@@ -105,6 +107,9 @@ describe('ReceiptSlipModal («Phiếu nhận», R8-VT-4)', () => {
     expect(rows[1].querySelector('.ant-select-status-error')).not.toBeNull()
     expect(rows[0].querySelector('.ant-select-status-error')).toBeNull()
     await pick('Vật tư dòng 2', 'Acetone (Lít)', dialog())
+    // Changing the marked line clears its refusal.
+    expect(within(dialog()).queryByRole('alert')).toBeNull()
+    expect(rows[1].querySelector('.ant-select-status-error')).toBeNull()
     await userEvent.clear(within(dialog()).getByRole('spinbutton', { name: 'Số lượng dòng 2' }))
     await save()
     expect(within(dialog()).getByRole('alert')).toHaveTextContent('Dòng 2: Số lượng phải lớn hơn 0')

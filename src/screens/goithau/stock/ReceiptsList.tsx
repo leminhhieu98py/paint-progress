@@ -144,10 +144,10 @@ export function ReceiptsList({ receipts, materials, stock, canEdit, onEdit, onCh
       title: 'Ngày nhận', key: 'day', align: 'center', fixed: phone ? 'left' : undefined,
       render: (_v, r) => formatDay(r.workDate),
     },
+    { title: 'Số phiếu', key: 'slip', render: (_v, r) => r.slipNo ?? MISSING },
     { title: 'Vật tư', key: 'material', render: (_v, r) => byId.get(r.materialId)?.name ?? MISSING },
     { title: 'Số lượng', key: 'qty', align: 'center', render: (_v, r) => formatGtQty(r.qty) },
     { title: 'ĐVT', key: 'unit', render: (_v, r) => byId.get(r.materialId)?.unit ?? MISSING },
-    { title: 'Số phiếu', key: 'slip', render: (_v, r) => r.slipNo ?? MISSING },
     { title: 'Ghi chú', key: 'note', render: (_v, r) => (r.note.trim() === '' ? MISSING : r.note) },
     { title: 'Người nhập', key: 'who', render: (_v, r) => r.createdByName ?? MISSING },
     ...(anyEditable ? [{

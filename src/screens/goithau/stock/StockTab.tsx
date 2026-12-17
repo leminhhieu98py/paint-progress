@@ -23,6 +23,7 @@ import { ReceiptForm } from './ReceiptForm'
 import { ReceiptSlipModal } from './ReceiptSlipModal'
 import { ReceiptsList } from './ReceiptsList'
 import { ThinnerTable } from './ThinnerTable'
+import { ALL } from './stockCells'
 
 /** The sections, by their `?muc=` (the first is the default; any other value, 4.1.0's included, opens it). */
 const SECTIONS = [
@@ -63,6 +64,8 @@ export function StockTab() {
   const [params, setParams] = useSearchParams()
   const section: SectionKey = SECTIONS.find((s) => s.key === params.get('muc'))?.key ?? 'tong-hop'
   const [form, setForm] = useState<FormRequest | null>(null)
+  // Kiểm soát sơn's «Hạng mục» filter, read by its table and by «Thinner» below it.
+  const [paintItem, setPaintItem] = useState<string>(ALL)
 
   const leafList = useMemo(() => leafNodes(nodes).map((n) => ({ id: n.item.id, label: itemLabel(n) })), [nodes])
   const labelOf = useMemo(() => {
@@ -124,8 +127,8 @@ export function StockTab() {
     case 'son':
       body = (
         <>
-          <PaintControlTable leaves={figures.paint} labelOf={labelOf} />
-          <ThinnerTable rows={figures.thinner} materials={slice.materials} labelOf={labelOf} />
+          <PaintControlTable leaves={figures.paint} labelOf={labelOf} itemId={paintItem} onItemChange={setPaintItem} />
+          <ThinnerTable rows={figures.thinner} materials={slice.materials} labelOf={labelOf} itemId={paintItem} />
         </>
       )
       break

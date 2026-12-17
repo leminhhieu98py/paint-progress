@@ -25,11 +25,14 @@ const label = (id: string) => labels.get(id) as string
 const onClose = vi.fn()
 const onSaved = vi.fn()
 
-function renderForm(opts: { initial?: GtIssue | null; systems?: GtPaintSystem[] } = {}) {
+/** i-4 (50 L of Acetone to «Chung cả gói», 10/12): inside the contractor's window. */
+const OWN: GtIssue = RP_ISSUES[3]
+
+function renderForm(opts: { initial?: GtIssue; systems?: GtPaintSystem[] } = {}) {
   return renderApp(
     <IssueForm
       open
-      initial={opts.initial ?? null}
+      initial={opts.initial ?? OWN}
       materials={RP_MATERIALS}
       systems={opts.systems ?? RP_PAINT_SYSTEMS}
       steps={RP_STEPS}
@@ -93,14 +96,14 @@ afterEach(() => {
 describe('IssueForm (GT-STK-2/3/5)', () => {
   it('takes the one step a system paint serves on the leaf, says it, and saves it', async () => {
     renderForm()
-    expect(screen.getByRole('dialog', { name: 'Thêm phiếu xuất' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Sửa dòng phiếu xuất' })).toBeInTheDocument()
     await fill(label('it-struct'), 'Interzinc 52E, Grey (Lít)', '10')
     expect(within(dialog()).getByText('Bước: Lớp 1')).toBeInTheDocument()
     expect(within(dialog()).queryByRole('combobox', { name: 'Bước' })).toBeNull()
     expect(within(dialog()).getByText('Tồn: 32 Lít')).toBeInTheDocument()
     await save()
     await waitFor(() => expect(api.saveIssue).toHaveBeenCalledWith({
-      id: null, packageId: DAILY_RP.pkg.id, workDate: '2026-12-12', itemId: 'it-struct', stepId: 'st-s1',
+      id: 'i-4', packageId: DAILY_RP.pkg.id, workDate: '2026-12-10', itemId: 'it-struct', stepId: 'st-s1',
       materialId: 'm-01', qty: 10, note: '',
     }))
     expect(await screen.findByText('Đã lưu phiếu xuất')).toBeInTheDocument()
@@ -195,15 +198,15 @@ describe('IssueForm (GT-STK-2/3/5)', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('offers a contractor only the window\'s days; offers no inactive material for a new issue', async () => {
+  it('offers a contractor only the window\'s days; offers no other inactive material', async () => {
     renderApp(
       <IssueForm
-        open initial={null} materials={RP_MATERIALS.map((m) => (m.id === 'm-17' ? { ...m, active: false } : m))}
+        open initial={OWN} materials={RP_MATERIALS.map((m) => (m.id === 'm-17' ? { ...m, active: false } : m))}
         systems={RP_PAINT_SYSTEMS} steps={RP_STEPS} nodes={nodes} stock={RP_STOCK} pkg={DAILY_RP.pkg}
         onClose={onClose} onSaved={onSaved}
       />,
     )
-    expect(within(dialog()).getByLabelText('Ngày xuất')).toHaveValue('12/12/2026')
+    expect(within(dialog()).getByLabelText('Ngày xuất')).toHaveValue('10/12/2026')
     await userEvent.click(within(dialog()).getByLabelText('Ngày xuất'))
     const cell = (day: string) => document.querySelector<HTMLElement>(`.ant-picker-dropdown td[title="${day}"]`)!
     await waitFor(() => expect(cell('2026-12-08')).not.toBeNull())
@@ -218,7 +221,7 @@ describe('IssueForm (GT-STK-2/3/5)', () => {
     restore()
     restore = setViewport(390)
     renderForm()
-    await waitFor(() => expect(document.querySelector('.ant-drawer-bottom .ant-drawer-title')).toHaveTextContent('Thêm phiếu xuất'))
+    await waitFor(() => expect(document.querySelector('.ant-drawer-bottom .ant-drawer-title')).toHaveTextContent('Sửa dòng phiếu xuất'))
     expect(document.querySelector('.ant-modal')).toBeNull()
     expect(document.querySelector<HTMLElement>('.ant-drawer-content-wrapper')).toHaveStyle({ height: '100%' })
   })

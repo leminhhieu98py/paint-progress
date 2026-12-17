@@ -24,8 +24,9 @@ const isSystemPaint = (m: GtMaterial | undefined, systems: GtPaintSystem[]): boo
   m !== undefined && m.grp === 'paint' && systems.some((s) => s.paintId === m.id)
 
 /**
- * «Thêm phiếu xuất» / «Sửa dòng phiếu xuất» (GT-STK-2/3/5; a slip's line since R8-VT-4): the day (inside the
- * window for a contractor), the target -- a leaf or «Chung cả gói» --, an
+ * «Sửa dòng phiếu xuất» (GT-STK-2/3/5, R8-VT-4): one stored issue line (new
+ * issues are slips, `IssueSlipModal`) -- the day (inside the window for a
+ * contractor or GS), the target -- a leaf or «Chung cả gói» --, an
  * active material, then the step as the paint systems resolve it: one step
  * taken and named, several asked for (those only), a system paint without a
  * leaf or on a leaf that does not use it refused at once. The quantity shows
@@ -37,8 +38,8 @@ const isSystemPaint = (m: GtMaterial | undefined, systems: GtPaintSystem[]): boo
  */
 export function IssueForm({ open, initial, materials, systems, steps, nodes, stock, pkg, onClose, onSaved }: {
   open: boolean
-  /** The issue edited; null adds one. */
-  initial: GtIssue | null
+  /** The issue line edited; its slip number is not edited here (CR5-14). */
+  initial: GtIssue
   materials: GtMaterial[]
   systems: GtPaintSystem[]
   steps: GtStep[]
@@ -52,18 +53,18 @@ export function IssueForm({ open, initial, materials, systems, steps, nodes, sto
   const { isAdmin } = useGtCan(pkg)
   const phone = useFieldPhone()
   const [today] = useState(gtToday)
-  const [day, setDay] = useState<DayKey | null>(initial?.workDate ?? today)
-  const [itemId, setItemId] = useState<string | null>(initial?.itemId ?? null)
-  const [materialId, setMaterialId] = useState<string | null>(initial?.materialId ?? null)
-  const [picked, setPicked] = useState<string | null>(initial?.stepId ?? null)
-  const [qty, setQty] = useState<number | null>(initial?.qty ?? null)
-  const [note, setNote] = useState(initial?.note ?? '')
+  const [day, setDay] = useState<DayKey | null>(initial.workDate)
+  const [itemId, setItemId] = useState<string | null>(initial.itemId)
+  const [materialId, setMaterialId] = useState<string | null>(initial.materialId)
+  const [picked, setPicked] = useState<string | null>(initial.stepId)
+  const [qty, setQty] = useState<number | null>(initial.qty)
+  const [note, setNote] = useState(initial.note)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
   // AM3-11: a system paint's issue that lost its step chooses it in a select, even when one step is left.
   const [stepLost] = useState(
-    () => initial !== null && initial.stepId === null && isSystemPaint(materials.find((m) => m.id === initial.materialId), systems),
+    () => initial.stepId === null && isSystemPaint(materials.find((m) => m.id === initial.materialId), systems),
   )
 
   const leaves = useMemo(() => leafNodes(nodes), [nodes])
@@ -72,7 +73,7 @@ export function IssueForm({ open, initial, materials, systems, steps, nodes, sto
     isAdmin, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, latest: null,
   })
   const material = materials.find((m) => m.id === materialId) ?? null
-  const offered = materials.filter((m) => m.active || m.id === initial?.materialId)
+  const offered = materials.filter((m) => m.active || m.id === initial.materialId)
   const resolution: IssueStep = material === null ? { kind: 'none' } : issueStepOptions(itemId, material, systems, steps)
   const stepId = resolution.kind === 'auto'
     ? resolution.stepId
@@ -98,7 +99,7 @@ export function IssueForm({ open, initial, materials, systems, steps, nodes, sto
     setSaving(true)
     try {
       await saveIssue({
-        id: initial?.id ?? null, packageId: pkg.id, workDate: day, itemId, stepId, materialId: material.id, qty,
+        id: initial.id, packageId: pkg.id, workDate: day, itemId, stepId, materialId: material.id, qty,
         note: note.trim(),
       })
       message.success('Đã lưu phiếu xuất')
@@ -113,7 +114,7 @@ export function IssueForm({ open, initial, materials, systems, steps, nodes, sto
 
   return (
     <EntryDialog
-      title={initial === null ? 'Thêm phiếu xuất' : 'Sửa dòng phiếu xuất'}
+      title="Sửa dòng phiếu xuất"
       saving={saving}
       onCancel={onClose}
       onSave={() => void save()}

@@ -26,6 +26,13 @@ describe('receiptSlipError (R8-VT-4, as gt_save_receipt_slip checks)', () => {
       .toEqual({ line: 1, message: 'Dòng 1: Số lượng tối đa 3 chữ số thập phân' })
   })
 
+  it('refuses an inactive or unknown material before a duplicate, as the server does', () => {
+    const materials = RP_MATERIALS.map((m) => (m.id === 'm-01' ? { ...m, active: false } : m))
+    expect(receiptSlipError([line(1, 'm-13', 1), line(2, 'm-01', 1), line(3, 'm-01', 1)], materials))
+      .toEqual({ line: 2, message: 'Dòng 2: Vật tư «Interzinc 52E, Grey» đã ngưng dùng' })
+    expect(receiptSlipError([line(1, 'm-99', 1)], RP_MATERIALS)).toEqual({ line: 1, message: 'Dòng 1: Không tìm thấy vật tư' })
+  })
+
   it('asks for a line when there is none', () => {
     expect(receiptSlipError([], RP_MATERIALS)).toEqual({ line: null, message: 'Thêm ít nhất một dòng vật tư' })
   })
@@ -61,6 +68,19 @@ describe('issueSlipError (R8-VT-4, as gt_save_issue_slip checks)', () => {
       .toEqual({ line: 2, message: 'Dòng 2: Vật tư «Acetone» bị trùng với dòng 1' })
     const ask = { ...issueInput, systems: ASK_SYSTEMS, stock: ASK_STOCK, itemId: 'it-struct' }
     expect(issueSlipError({ ...ask, lines: [line(1, 'm-02', 1, 'st-s2'), line(2, 'm-02', 1, 'st-s3')] })).toBeNull()
+  })
+
+  it('refuses an inactive material before a duplicate', () => {
+    const materials = RP_MATERIALS.map((m) => (m.id === 'm-13' ? { ...m, active: false } : m))
+    expect(issueSlipError({ ...issueInput, materials, itemId: null, lines: [line(1, 'm-13', 1), line(2, 'm-13', 1)] }))
+      .toEqual({ line: 1, message: 'Dòng 1: Vật tư «Acetone» đã ngưng dùng' })
+  })
+
+  it('checks every line\'s own fields before any stock, as the server\'s two passes do', () => {
+    expect(issueSlipError({ ...issueInput, itemId: null, lines: [line(1, 'm-13', 151), line(2, null, 1)] }))
+      .toEqual({ line: 2, message: 'Dòng 2: Chọn vật tư' })
+    expect(issueSlipError({ ...issueInput, itemId: null, lines: [line(1, 'm-13', 151), line(2, 'm-14', 0)] }))
+      .toEqual({ line: 2, message: 'Dòng 2: Số lượng phải lớn hơn 0' })
   })
 
   it('counts the earlier lines of the slip against the stock (GT-STK-5)', () => {

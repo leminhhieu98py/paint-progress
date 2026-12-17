@@ -68,18 +68,19 @@ export function EntryDialog({ title, saving, width, onCancel, onSave, children }
 }
 
 /**
- * «Thêm phiếu nhận» / «Sửa dòng phiếu nhận» (GT-STK-1; a slip's line since R8-VT-4): the day (inside the
- * package's window for a contractor), an active material -- an edited
- * receipt keeps its own --, the quantity in the material's unit, the slip
- * number and a note. What the server would refuse on its face, including an
- * edit that takes the former material's stock below 0 (GT-STK-5), is said
- * before calling; the server's own refusals are said as they come, the form
- * open.
+ * «Sửa dòng phiếu nhận» (GT-STK-1, R8-VT-4): one stored receipt line -- the
+ * day (inside the package's window for a contractor or GS), an active
+ * material or the line's own, the quantity in the material's unit, the slip
+ * number (read-only on a line saved with a slip: its lines share it) and a
+ * note. New receipts are slips (`ReceiptSlipModal`). What the server would
+ * refuse on its face, including an edit that takes the former material's
+ * stock below 0 (GT-STK-5), is said before calling; the server's own
+ * refusals are said as they come, the form open.
  */
 export function ReceiptForm({ open, initial, materials, stock, pkg, onClose, onSaved }: {
   open: boolean
-  /** The receipt edited; null adds one. */
-  initial: GtReceipt | null
+  /** The receipt line edited. */
+  initial: GtReceipt
   materials: GtMaterial[]
   stock: GtStockRow[]
   pkg: GtPackage
@@ -90,25 +91,26 @@ export function ReceiptForm({ open, initial, materials, stock, pkg, onClose, onS
   const { isAdmin } = useGtCan(pkg)
   const phone = useFieldPhone()
   const [today] = useState(gtToday)
-  const [day, setDay] = useState<DayKey | null>(initial?.workDate ?? today)
-  const [materialId, setMaterialId] = useState<string | null>(initial?.materialId ?? null)
-  const [qty, setQty] = useState<number | null>(initial?.qty ?? null)
-  const [slipNo, setSlipNo] = useState(initial?.slipNo ?? '')
-  const [note, setNote] = useState(initial?.note ?? '')
+  const [day, setDay] = useState<DayKey | null>(initial.workDate)
+  const [materialId, setMaterialId] = useState<string | null>(initial.materialId)
+  const [qty, setQty] = useState<number | null>(initial.qty)
+  const [slipNo, setSlipNo] = useState(initial.slipNo ?? '')
+  const [note, setNote] = useState(initial.note)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
+  // A line saved with a slip shares its number with the slip's other lines (CR5-14).
+  const slipLocked = (initial.slipId ?? null) !== null
 
   if (!open) return null
   const allowed = workDateWindow({
     isAdmin, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, latest: null,
   })
   const material = materials.find((m) => m.id === materialId) ?? null
-  const offered = materials.filter((m) => m.active || m.id === initial?.materialId)
+  const offered = materials.filter((m) => m.active || m.id === initial.materialId)
 
   /** An edit that leaves the former material with less than it has issued (R3-STOCK: totals). */
   const negative = (): boolean => {
-    if (initial === null) return false
     const row = stock.find((s) => s.materialId === initial.materialId)
     const kept = materialId === initial.materialId ? qty ?? 0 : 0
     return (row?.received ?? 0) - initial.qty + kept - (row?.issued ?? 0) < -ZERO
@@ -127,7 +129,7 @@ export function ReceiptForm({ open, initial, materials, stock, pkg, onClose, onS
     setSaving(true)
     try {
       await saveReceipt({
-        id: initial?.id ?? null,
+        id: initial.id,
         packageId: pkg.id,
         workDate: day,
         materialId: material.id,
@@ -147,7 +149,7 @@ export function ReceiptForm({ open, initial, materials, stock, pkg, onClose, onS
 
   return (
     <EntryDialog
-      title={initial === null ? 'Thêm phiếu nhận' : 'Sửa dòng phiếu nhận'}
+      title="Sửa dòng phiếu nhận"
       saving={saving}
       onCancel={onClose}
       onSave={() => void save()}
@@ -192,7 +194,13 @@ export function ReceiptForm({ open, initial, materials, stock, pkg, onClose, onS
           />
         </Form.Item>
         <Form.Item label="Số phiếu">
-          <Input aria-label="Số phiếu" maxLength={50} value={slipNo} onChange={(e) => setSlipNo(e.target.value)} />
+          <Input
+            aria-label="Số phiếu"
+            maxLength={50}
+            readOnly={slipLocked}
+            value={slipNo}
+            onChange={(e) => setSlipNo(e.target.value)}
+          />
         </Form.Item>
         <Form.Item label="Ghi chú" style={{ marginBottom: 0 }}>
           <Input.TextArea

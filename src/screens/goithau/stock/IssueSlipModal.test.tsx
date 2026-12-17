@@ -102,6 +102,7 @@ describe('IssueSlipModal («Phiếu xuất», R8-VT-4)', () => {
     await fillLine(1, 'Interzinc 52E, Grey (Lít)', '10')
     expect(within(dialog()).getByText('Tồn: 32 Lít')).toBeInTheDocument()
     await addLine()
+    expect(within(dialog()).getByRole('combobox', { name: 'Vật tư dòng 2' })).toHaveFocus()
     await fillLine(2, 'Acetone (Lít)', '5')
     // No line asks for its step: no «Lớp» column.
     expect(headers()).toEqual(['Vật tư', 'Số lượng'])

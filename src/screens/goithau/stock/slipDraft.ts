@@ -37,13 +37,25 @@ export function slipErrorLine(message: string): number | null {
   return m ? Number(m[1]) : null
 }
 
-/** A receipt slip's lines: a material, not twice (CR5-15), a quantity. */
+/**
+ * A line's material as the slip RPCs read it: chosen, of the package,
+ * active; the message of the first that fails, else the material.
+ */
+function lineMaterial(materialId: string | null, byId: Map<string, GtMaterial>): GtMaterial | string {
+  if (materialId === null) return GT_MSG.materialRequired
+  const material = byId.get(materialId)
+  if (material === undefined) return GT_MSG.materialNotFound
+  if (!material.active) return GT_MSG.materialInactive(material.name)
+  return material
+}
+
+/** A receipt slip's lines: a material (of the package, active), not twice (CR5-15), a quantity. */
 export function receiptSlipError(lines: SlipLineDraft[], materials: GtMaterial[]): SlipError | null {
   if (lines.length === 0) return { line: null, message: GT_MSG.slipLinesRequired }
   const byId = new Map(materials.map((m) => [m.id, m]))
   for (const [i, l] of lines.entries()) {
-    const material = l.materialId === null ? null : byId.get(l.materialId) ?? null
-    if (material === null) return lineError(i + 1, GT_MSG.materialRequired)
+    const material = lineMaterial(l.materialId, byId)
+    if (typeof material === 'string') return lineError(i + 1, material)
     const dup = lines.findIndex((o) => o.materialId === material.id)
     if (dup < i) return lineError(i + 1, GT_MSG.slipMaterialDuplicate(material.name, dup + 1))
     const err = receiptDraftError({ material, qty: l.qty, slipNo: null, note: '' })
@@ -74,9 +86,11 @@ export function issueLineStep(
 }
 
 /**
- * An issue slip's lines: a material, its step, not the same material on the
- * same step twice (CR5-15), a quantity, then the stock -- the earlier lines
- * of the slip taken from it first (GT-STK-5).
+ * An issue slip's lines, in gt_save_issue_slip's two passes: first each
+ * line's own fields -- a material (of the package, active), its step, not
+ * the same material on the same step twice (CR5-15), a quantity --, then
+ * the stock line by line, the earlier lines of the slip taken from it first
+ * (GT-STK-5).
  */
 export function issueSlipError(input: IssueContext & {
   itemId: string | null
@@ -85,26 +99,32 @@ export function issueSlipError(input: IssueContext & {
 }): SlipError | null {
   if (input.lines.length === 0) return { line: null, message: GT_MSG.slipLinesRequired }
   const byId = new Map(input.materials.map((m) => [m.id, m]))
-  const taken = new Map<string, number>()
-  const seen: { materialId: string; stepId: string | null }[] = []
+  const checked: { material: GtMaterial; stepId: string | null; qty: number; resolution: IssueStep }[] = []
   for (const [i, l] of input.lines.entries()) {
     const n = i + 1
-    const material = l.materialId === null ? null : byId.get(l.materialId) ?? null
-    if (material === null) return lineError(n, GT_MSG.materialRequired)
+    const material = lineMaterial(l.materialId, byId)
+    if (typeof material === 'string') return lineError(n, material)
     const { resolution, stepId } = issueLineStep(l, input.itemId, input)
     if (resolution.kind === 'needLeaf') return lineError(n, GT_MSG.issueNeedsLeaf)
     if (resolution.kind === 'refused') return lineError(n, GT_MSG.issuePaintNotInSystem)
     if (resolution.kind === 'ask' && stepId === null) return lineError(n, GT_MSG.issueStepRequired)
-    const dup = seen.findIndex((s) => s.materialId === material.id && s.stepId === stepId)
+    const dup = checked.findIndex((c) => c.material.id === material.id && c.stepId === stepId)
     if (dup >= 0) return lineError(n, GT_MSG.slipMaterialDuplicate(material.name, dup + 1))
-    const row = input.stock.find((s) => s.materialId === material.id)
-    const available = (row?.received ?? 0) - (row?.issued ?? 0) - (taken.get(material.id) ?? 0)
     const err = issueDraftError({
-      itemId: input.itemId, stepId, material, qty: l.qty, available: Math.max(0, available), resolution, note: '',
+      itemId: input.itemId, stepId, material, qty: l.qty, available: Number.POSITIVE_INFINITY, resolution, note: '',
     })
     if (err !== null) return lineError(n, err)
-    seen.push({ materialId: material.id, stepId })
-    taken.set(material.id, (taken.get(material.id) ?? 0) + (l.qty as number))
+    checked.push({ material, stepId, qty: l.qty as number, resolution })
+  }
+  const taken = new Map<string, number>()
+  for (const [i, c] of checked.entries()) {
+    const row = input.stock.find((s) => s.materialId === c.material.id)
+    const available = Math.max(0, (row?.received ?? 0) - (row?.issued ?? 0) - (taken.get(c.material.id) ?? 0))
+    const err = issueDraftError({
+      itemId: input.itemId, stepId: c.stepId, material: c.material, qty: c.qty, available, resolution: c.resolution, note: '',
+    })
+    if (err !== null) return lineError(i + 1, err)
+    taken.set(c.material.id, (taken.get(c.material.id) ?? 0) + c.qty)
   }
   return null
 }

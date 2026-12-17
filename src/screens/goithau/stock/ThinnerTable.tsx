@@ -12,7 +12,7 @@ import { formatGtQty } from '../../../domain/goithau/stock'
 import type { GtMaterial } from '../../../domain/goithau/types'
 import { MISSING } from '../../../lib/format'
 import { useFieldPhone } from '../../gs/fieldSections'
-import { fixedText } from './stockCells'
+import { ALL, fixedText } from './stockCells'
 
 /** The package rows' target. */
 const PACKAGE_LABEL = 'Cả gói'
@@ -26,15 +26,20 @@ const pctNumber = (n: number): string => formatGtQty(round2(n))
  * paint issued) and the gap in points with its verdict (R3-9); the same per
  * thinner over the whole package, «Chung cả gói» issues included, last.
  */
-export function ThinnerTable({ rows, materials, labelOf }: {
+export function ThinnerTable({ rows, materials, labelOf, itemId = ALL }: {
   rows: { leaf: ThinnerRow[]; package: ThinnerRow[] }
   materials: GtMaterial[]
   labelOf: (itemId: string) => string
+  /** Kiểm soát sơn's «Hạng mục» filter: a leaf keeps its rows only; the package rows show under `ALL` alone. */
+  itemId?: string
 }) {
   const phone = useFieldPhone()
   const names = useMemo(() => new Map(materials.map((m) => [m.id, m.name])), [materials])
-  const shown = useMemo(() => [...rows.leaf, ...rows.package], [rows])
-  const pagination = useTablePagination(shown.length, null)
+  const shown = useMemo(
+    () => (itemId === ALL ? [...rows.leaf, ...rows.package] : rows.leaf.filter((r) => r.itemId === itemId)),
+    [rows, itemId],
+  )
+  const pagination = useTablePagination(shown.length, itemId)
 
   const number = (title: string, key: string, value: (r: ThinnerRow) => string) => ({
     title, key, align: 'center' as const, render: (_v: unknown, r: ThinnerRow) => value(r),

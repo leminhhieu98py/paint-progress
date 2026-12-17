@@ -56,6 +56,8 @@ export function IssueSlipModal({ materials, systems, steps, nodes, stock, pkg, o
   const [saving, setSaving] = useState(false)
   const [fault, setFault] = useState<SlipError | null>(null)
   const busy = useRef(false)
+  // The line «Thêm dòng» added: its material select takes the focus as it mounts.
+  const [focusKey, setFocusKey] = useState<number | null>(null)
 
   const leaves = useMemo(() => leafNodes(nodes), [nodes])
   const allowed = workDateWindow({
@@ -67,8 +69,11 @@ export function IssueSlipModal({ materials, systems, steps, nodes, stock, pkg, o
   const asks = resolved.some((r) => r.resolution.kind === 'ask')
   const stepName = (id: string) => steps.find((s) => s.id === id)?.name ?? id
   const materialOf = (id: string | null) => materials.find((m) => m.id === id)
-  const setLine = (index: number, patch: Partial<SlipLineDraft>) =>
+  const setLine = (index: number, patch: Partial<SlipLineDraft>) => {
     setLines((ls) => ls.map((l, i) => (i === index ? { ...l, ...patch } : l)))
+    // A marked line that changes is no longer the one refused.
+    if (fault?.line === index + 1) setFault(null)
+  }
   const status = (index: number) => (fault?.line === index + 1 ? 'error' as const : undefined)
 
   const save = async () => {
@@ -109,6 +114,7 @@ export function IssueSlipModal({ materials, systems, steps, nodes, stock, pkg, o
         <Select<string>
           aria-label={`Vật tư dòng ${index + 1}`}
           {...searchSelectProps}
+          autoFocus={lines[index].key === focusKey}
           placeholder="Chọn vật tư"
           status={status(index)}
           value={lines[index].materialId ?? undefined}
@@ -218,7 +224,11 @@ export function IssueSlipModal({ materials, systems, steps, nodes, stock, pkg, o
         <SlipLines
           keys={lines.map((l) => l.key)}
           error={fault?.message ?? null}
-          onAdd={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((l) => l.key)) + 1, materialId: null, qty: null, stepId: null }])}
+          onAdd={() => {
+            const key = Math.max(...lines.map((l) => l.key)) + 1
+            setLines((ls) => [...ls, { key, materialId: null, qty: null, stepId: null }])
+            setFocusKey(key)
+          }}
           onRemove={(index) => {
             setLines((ls) => ls.filter((_l, i) => i !== index))
             setFault(null)

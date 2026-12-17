@@ -40,14 +40,19 @@ export function ReceiptSlipModal({ materials, pkg, onClose, onSaved }: {
   const [saving, setSaving] = useState(false)
   const [fault, setFault] = useState<SlipError | null>(null)
   const busy = useRef(false)
+  // The line «Thêm dòng» added: its material select takes the focus as it mounts.
+  const [focusKey, setFocusKey] = useState<number | null>(null)
 
   const allowed = workDateWindow({
     isAdmin, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, latest: null,
   })
   const offered = materials.filter((m) => m.active).map(materialOption)
   const unitOf = (id: string | null) => materials.find((m) => m.id === id)?.unit
-  const setLine = (index: number, patch: Partial<SlipLineDraft>) =>
+  const setLine = (index: number, patch: Partial<SlipLineDraft>) => {
     setLines((ls) => ls.map((l, i) => (i === index ? { ...l, ...patch } : l)))
+    // A marked line that changes is no longer the one refused.
+    if (fault?.line === index + 1) setFault(null)
+  }
   const status = (index: number) => (fault?.line === index + 1 ? 'error' as const : undefined)
 
   const save = async () => {
@@ -112,7 +117,11 @@ export function ReceiptSlipModal({ materials, pkg, onClose, onSaved }: {
         <SlipLines
           keys={lines.map((l) => l.key)}
           error={fault?.message ?? null}
-          onAdd={() => setLines((ls) => [...ls, { key: Math.max(...ls.map((l) => l.key)) + 1, materialId: null, qty: null, stepId: null }])}
+          onAdd={() => {
+            const key = Math.max(...lines.map((l) => l.key)) + 1
+            setLines((ls) => [...ls, { key, materialId: null, qty: null, stepId: null }])
+            setFocusKey(key)
+          }}
           onRemove={(index) => {
             setLines((ls) => ls.filter((_l, i) => i !== index))
             setFault(null)
@@ -125,6 +134,7 @@ export function ReceiptSlipModal({ materials, pkg, onClose, onSaved }: {
                 <Select<string>
                   aria-label={`Vật tư dòng ${index + 1}`}
                   {...searchSelectProps}
+                  autoFocus={lines[index].key === focusKey}
                   placeholder="Chọn vật tư"
                   status={status(index)}
                   value={lines[index].materialId ?? undefined}

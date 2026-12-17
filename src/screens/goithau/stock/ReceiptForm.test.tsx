@@ -19,11 +19,14 @@ vi.mock('../../../lib/goithauApi/stock', () => ({ saveReceipt: (input: unknown) 
 const onClose = vi.fn()
 const onSaved = vi.fn()
 
-function renderForm(opts: { initial?: GtReceipt | null; materials?: GtMaterial[] } = {}) {
+/** r-4 (200 L of Acetone, 50 L issued) moved into the contractor's window: a line he may edit. */
+const OWN: GtReceipt = { ...RP_RECEIPTS[3], workDate: '2026-12-11' }
+
+function renderForm(opts: { initial?: GtReceipt; materials?: GtMaterial[] } = {}) {
   return renderApp(
     <ReceiptForm
       open
-      initial={opts.initial ?? null}
+      initial={opts.initial ?? OWN}
       materials={opts.materials ?? RP_MATERIALS}
       stock={RP_STOCK}
       pkg={DAILY_RP.pkg}
@@ -78,32 +81,41 @@ afterEach(() => {
 })
 
 describe('ReceiptForm (GT-STK-1)', () => {
-  it('saves a new receipt with the material\'s unit beside the quantity', async () => {
+  it('saves an edited line with the material\'s unit beside the quantity', async () => {
     renderForm()
-    expect(screen.getByRole('dialog', { name: 'Thêm phiếu nhận' })).toBeInTheDocument()
-    expect(within(dialog()).getByLabelText('Ngày nhận')).toHaveValue('12/12/2026')
-    await pick('Vật tư', 'Interzinc 52E, Grey (Lít)', dialog())
+    expect(screen.getByRole('dialog', { name: 'Sửa dòng phiếu nhận' })).toBeInTheDocument()
+    expect(within(dialog()).getByLabelText('Ngày nhận')).toHaveValue('11/12/2026')
     expect(within(dialog()).getByText('Lít')).toBeInTheDocument()
-    await typeQty('12,5')
-    await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Số phiếu' }), ' PN-010 ')
+    await typeQty('150,5')
+    const slip = within(dialog()).getByRole('textbox', { name: 'Số phiếu' })
+    await userEvent.clear(slip)
+    await userEvent.type(slip, ' PN-010 ')
     await userEvent.type(within(dialog()).getByRole('textbox', { name: 'Ghi chú' }), 'Lô 2')
     await save()
     await waitFor(() => expect(api.saveReceipt).toHaveBeenCalledWith({
-      id: null, packageId: DAILY_RP.pkg.id, workDate: '2026-12-12', materialId: 'm-01', qty: 12.5, slipNo: 'PN-010',
+      id: 'r-4', packageId: DAILY_RP.pkg.id, workDate: '2026-12-11', materialId: 'm-13', qty: 150.5, slipNo: 'PN-010',
       note: 'Lô 2',
     }))
     expect(await screen.findByText('Đã lưu phiếu nhận')).toBeInTheDocument()
     expect(onSaved).toHaveBeenCalled()
   })
 
-  it('names what is missing before calling', async () => {
-    renderForm()
+  it('keeps the slip number of a line saved with a slip: read-only, sent as it is', async () => {
+    renderForm({ initial: { ...OWN, slipId: 's-1', slipNo: 'PN-9' } })
+    const slip = within(dialog()).getByRole('textbox', { name: 'Số phiếu' })
+    expect(slip).toHaveAttribute('readonly')
+    await userEvent.type(slip, 'x')
+    expect(slip).toHaveValue('PN-9')
     await save()
-    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('Chọn vật tư')
-    await pick('Vật tư', 'Acetone (Lít)', dialog())
+    await waitFor(() => expect(api.saveReceipt).toHaveBeenCalledWith(expect.objectContaining({ id: 'r-4', slipNo: 'PN-9' })))
+  })
+
+  it('names a bad quantity before calling', async () => {
+    renderForm()
+    await userEvent.clear(qtyInput())
     await save()
     expect(await within(dialog()).findByText('Số lượng phải lớn hơn 0')).toBeInTheDocument()
-    await typeQty('1,2345')
+    await typeQty('200,2345')
     await save()
     expect(await within(dialog()).findByText('Số lượng tối đa 3 chữ số thập phân')).toBeInTheDocument()
     expect(api.saveReceipt).not.toHaveBeenCalled()
@@ -131,28 +143,21 @@ describe('ReceiptForm (GT-STK-1)', () => {
   it('shows the server\'s refusal inside the dialog, which stays open', async () => {
     api.saveReceipt.mockRejectedValue(new Error('Chỉ được nhập trong 3 ngày gần nhất'))
     renderForm()
-    await pick('Vật tư', 'Acetone (Lít)', dialog())
-    await typeQty('5')
     await save()
     expect(await within(dialog()).findByText('Chỉ được nhập trong 3 ngày gần nhất')).toBeInTheDocument()
     expect(onSaved).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('offers no inactive material, except the one an edited receipt already holds', async () => {
-    const materials = RP_MATERIALS.map((m) => (m.id === 'm-01' || m.id === 'm-17' ? { ...m, active: false } : m))
-    renderForm({ materials })
-    const titles = await optionTitles('Vật tư', dialog())
-    expect(titles).not.toContain('Interzinc 52E, Grey (Lít)')
-    expect(titles).not.toContain('Garnet 20/40 (Tấn)')
-  })
-
-  it('keeps the inactive material of an edited receipt', async () => {
+  it('offers no inactive material, except the one the edited line already holds', async () => {
     role.value = 'admin'
-    const materials = RP_MATERIALS.map((m) => (m.id === 'm-01' ? { ...m, active: false } : m))
+    const materials = RP_MATERIALS.map((m) => (m.id === 'm-01' || m.id === 'm-17' ? { ...m, active: false } : m))
     renderForm({ initial: RP_RECEIPTS[0], materials })
     expect(within(dialog()).getByRole('combobox', { name: 'Vật tư' }).closest('.ant-select'))
       .toHaveTextContent('Interzinc 52E, Grey (Lít)')
+    const titles = await optionTitles('Vật tư', dialog())
+    expect(titles).toContain('Interzinc 52E, Grey (Lít)')
+    expect(titles).not.toContain('Garnet 20/40 (Tấn)')
   })
 
   it('offers a contractor only the window\'s days', async () => {
@@ -169,7 +174,7 @@ describe('ReceiptForm (GT-STK-1)', () => {
     restore()
     restore = setViewport(390)
     renderForm()
-    await waitFor(() => expect(document.querySelector('.ant-drawer-bottom .ant-drawer-title')).toHaveTextContent('Thêm phiếu nhận'))
+    await waitFor(() => expect(document.querySelector('.ant-drawer-bottom .ant-drawer-title')).toHaveTextContent('Sửa dòng phiếu nhận'))
     expect(document.querySelector('.ant-modal')).toBeNull()
     expect(document.querySelector<HTMLElement>('.ant-drawer-content-wrapper')).toHaveStyle({ height: '100%' })
   })

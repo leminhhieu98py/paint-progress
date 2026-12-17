@@ -293,6 +293,11 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       [label('it-floor'), 'GTA220', '100', '13', '13', '10', '+3,00 điểm', 'Trong định mức'],
       ['Cả gói', 'GTA220', '128', '13', '10,16', '10', '+0,16 điểm', 'Trong định mức'],
     ])
+    // The «Hạng mục» filter applies to both tables; the package rows only under «Tất cả hạng mục».
+    await pick('Hạng mục', label('it-floor'), filterBar())
+    expect(rowsOf('Thinner').map((r) => cellsOf(r)[0])).toEqual([label('it-floor')])
+    await pick('Hạng mục', 'Tất cả hạng mục', filterBar())
+    expect(rowsOf('Thinner').map((r) => cellsOf(r)[0])).toEqual([label('it-struct'), label('it-floor'), 'Cả gói'])
     expect(CATEGORY_TONE.gtThinnerStatus).toMatchObject({ 'Vượt định mức thinner': 'danger', 'Trong định mức': 'ok' })
   })
 
@@ -311,10 +316,10 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       renderTab({ url: '/?muc=nhan' })
       await waitFor(() => expect(rowsOf('Sổ nhận')).toHaveLength(4))
       expect(headersOf('Sổ nhận')).toEqual([
-        'Ngày nhận', 'Vật tư', 'Số lượng', 'ĐVT', 'Số phiếu', 'Ghi chú', 'Người nhập',
+        'Ngày nhận', 'Số phiếu', 'Vật tư', 'Số lượng', 'ĐVT', 'Ghi chú', 'Người nhập',
       ])
       expect(cellsOf(rowsOf('Sổ nhận')[0]).slice(0, 7)).toEqual([
-        '08/12/2026', 'Interzinc 52E, Grey', '60', 'Lít', 'PN-001', '-', 'Thợ TPP',
+        '08/12/2026', 'PN-001', 'Interzinc 52E, Grey', '60', 'Lít', '-', 'Thợ TPP',
       ])
       // 08/12 is before the window (12/12 − 3 days): no action for the contractor.
       expect(within(cardOf('Sổ nhận')!).queryByRole('button', { name: 'Sửa dòng phiếu nhận' })).toBeNull()
@@ -328,7 +333,7 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       renderTab({ url: '/?muc=nhan' })
       await waitFor(() => expect(rowsOf('Sổ nhận')).toHaveLength(5))
       // A null name (an admin's line, R8-NAME) reads «-».
-      expect(cellsOf(rowsOf('Sổ nhận').find((r) => cellsOf(r)[2] === '25,5') as HTMLElement)[6]).toBe('-')
+      expect(cellsOf(rowsOf('Sổ nhận').find((r) => cellsOf(r)[3] === '25,5') as HTMLElement)[6]).toBe('-')
       // Nothing chosen: one total per material present, in material order, title-less and bordered.
       expect(totalsOf('Sổ nhận')).toEqual({
         headers: ['Vật tư', 'Tổng', 'ĐVT'],
@@ -342,7 +347,7 @@ describe('StockTab (GT-STK-1..6, GT-MAT-5)', () => {
       await pick('Vật tư', 'Acetone', filterBar())
       await pick('Vật tư', 'Garnet 20/40', filterBar())
       expect(within(filterBar()).getByText('2 vật tư')).toBeInTheDocument()
-      expect(rowsOf('Sổ nhận').map((r) => cellsOf(r)[1])).toEqual(['Acetone', 'Acetone'])
+      expect(rowsOf('Sổ nhận').map((r) => cellsOf(r)[2])).toEqual(['Acetone', 'Acetone'])
       // A chosen material with no line totals 0.
       expect(totalsOf('Sổ nhận').rows).toEqual([['Acetone', '225,5', 'Lít'], ['Garnet 20/40', '0', 'Tấn']])
     })

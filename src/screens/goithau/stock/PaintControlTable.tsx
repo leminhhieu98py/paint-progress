@@ -1,6 +1,6 @@
 import { Select, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { EmptyState } from '../../../components/EmptyState'
@@ -57,15 +57,18 @@ function deltaText(deltaL: number, theoreticalL: number): string {
  * for the area done, what was issued, the loss factors (a negative actual
  * one when less was issued than the area needs) and the verdict --, then
  * the leaf's total «Cộng <leaf>» in bold: its LF lý thuyết weighted over
- * the rows, its KL cells blank. Filtered by leaf as the filter changes.
+ * the rows, its KL cells blank. Filtered by leaf as the filter changes (the
+ * filter also narrows «Thinner» below).
  */
-export function PaintControlTable({ leaves, labelOf }: {
+export function PaintControlTable({ leaves, labelOf, itemId, onItemChange }: {
   leaves: PaintControlLeaf[]
   labelOf: (itemId: string) => string
+  /** The «Hạng mục» filter (`ALL` or a leaf id), held by the section: «Thinner» below reads it too. */
+  itemId: string
+  onItemChange: (itemId: string) => void
 }) {
   const phone = useFieldPhone()
   const fullOptions = useFullOptionsProps()
-  const [itemId, setItemId] = useState<string>(ALL)
 
   const rows = useMemo<Row[]>(() => leaves
     .filter((l) => itemId === ALL || l.itemId === itemId)
@@ -120,7 +123,7 @@ export function PaintControlTable({ leaves, labelOf }: {
       {...searchSelectProps}
       {...fullOptions}
       value={itemId}
-      onChange={setItemId}
+      onChange={onItemChange}
       options={[
         { value: ALL, label: 'Tất cả hạng mục' },
         ...leaves.map((l) => ({ value: l.itemId, label: labelOf(l.itemId) })),
