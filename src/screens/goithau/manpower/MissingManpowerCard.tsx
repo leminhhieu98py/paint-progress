@@ -22,7 +22,8 @@ export function MissingManpowerCard({ missing, labelOf, canOpen, onOpen, locked 
   missing: Row[]
   labelOf: (itemId: string) => string
   canOpen: (day: DayKey) => boolean
-  onOpen: (day: DayKey) => void
+  /** Opens the form on that day for that leaf. */
+  onOpen: (day: DayKey, itemId: string) => void
   /** The form is saving: the way in waits. */
   locked?: boolean
 }) {
@@ -42,7 +43,7 @@ export function MissingManpowerCard({ missing, labelOf, canOpen, onOpen, locked 
       fixed: 'right',
       width: 110,
       render: (_v, r) => (canOpen(r.day)
-        ? <IconAction verb="open" label="Nhập nhân lực" disabled={locked} onClick={() => onOpen(r.day)} />
+        ? <IconAction verb="open" label="Nhập nhân lực" disabled={locked} onClick={() => onOpen(r.day, r.itemId)} />
         : null),
     },
   ]

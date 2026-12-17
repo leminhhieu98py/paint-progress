@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../../../auth/AuthProvider'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
+import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { useTypeScale } from '../../../components/typeScale'
@@ -30,6 +31,8 @@ import { readHiddenLeaves, writeHiddenLeaves } from './leafChoice'
 export interface ManpowerRequest {
   day: DayKey
   shift: GtShift
+  /** The leaf a missing day is about: shown for this ask even when «Hạng mục hiển thị» hides it (not remembered). */
+  itemId?: string
   seq: number
 }
 
@@ -69,13 +72,15 @@ const totalLine = (people: number, hours: number): string => `Tổng: ${formatGt
  * totals all come from `mergeSheetRows`, so a hidden leaf keeps its stored
  * figures (an edit made before hiding it is not sent).
  */
-export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
+export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy, onClose }: {
   roles: GtRole[]
   today: DayKey
   request: ManpowerRequest | null
   onSaved: () => void
   /** A save is in flight (true) or done (false): the tab locks its ways into another sheet meanwhile. */
   onBusy?: (busy: boolean) => void
+  /** The host hides the card again: «Đóng» in the header, after the confirmation when figures are unsaved. */
+  onClose?: () => void
 }) {
   const { message } = App.useApp()
   const type = useTypeScale()
@@ -90,14 +95,17 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   // The leaves hidden by «Hạng mục hiển thị», with the (user, package) they are of.
   const [hiddenLeaves, setHiddenLeaves] = useState(() => ({ key: choiceKey, ids: readHiddenLeaves(userId, pkg.id) }))
   if (hiddenLeaves.key !== choiceKey) setHiddenLeaves({ key: choiceKey, ids: readHiddenLeaves(userId, pkg.id) })
+  // The leaf the latest ask is about (a missing day): shown whatever the choice, until the next ask or choice.
+  const [askedLeaf, setAskedLeaf] = useState<string | null>(request?.itemId ?? null)
   const visibleLeaves = useMemo(() => {
     const hidden = new Set(hiddenLeaves.ids)
-    return leaves.filter((n) => !hidden.has(n.item.id))
-  }, [leaves, hiddenLeaves.ids])
+    return leaves.filter((n) => !hidden.has(n.item.id) || n.item.id === askedLeaf)
+  }, [leaves, hiddenLeaves.ids, askedLeaf])
   const visibleIds = useMemo(() => new Set(visibleLeaves.map((n) => n.item.id)), [visibleLeaves])
   const chooseLeaves = (ids: string[]) => {
     const shown = new Set(ids)
     const hidden = leaves.map((n) => n.item.id).filter((id) => !shown.has(id))
+    setAskedLeaf(null)
     setHiddenLeaves({ key: choiceKey, ids: hidden })
     if (userId !== '') writeHiddenLeaves(userId, pkg.id, hidden)
   }
@@ -106,7 +114,8 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   // The stored sheet and the draft with the (package, day, shift) they are of; another one's never shows.
   const [stored, setStored] = useState<{ key: string; data: GtManpowerSheetData | null; error: string | null } | null>(null)
   const [edited, setEdited] = useState<{ key: string; draft: ManpowerDraft } | null>(null)
-  const [pending, setPending] = useState<Target | null>(null)
+  // What waits on «Bỏ thay đổi chưa lưu?»: another (day, shift), or closing the card.
+  const [pending, setPending] = useState<Target | 'close' | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   /** Set synchronously: a fast double tap saves once. */
@@ -189,6 +198,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
   const [seenRequest, setSeenRequest] = useState(0)
   if (request !== null && request.seq !== seenRequest) {
     setSeenRequest(request.seq)
+    setAskedLeaf(request.itemId ?? null)
     choose({ day: request.day, shift: request.shift })
   }
   useEffect(() => {
@@ -422,6 +432,17 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
     <div ref={cardRef} style={{ display: 'flex', flexDirection: 'column', minWidth: 0, scrollMarginTop: space.lg }}>
       <SectionCard
         title="Nhập nhân lực"
+        extra={onClose && (
+          <IconAction
+            verb="close"
+            label="Đóng"
+            disabled={saving}
+            onClick={() => {
+              if (dirty) setPending('close')
+              else onClose()
+            }}
+          />
+        )}
         footer={phone || !saveBar ? undefined : saveBar}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }}>
@@ -484,7 +505,12 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy }: {
         consequences={[`Số liệu vừa nhập của ngày ${label} chưa được lưu`]}
         okText="Bỏ thay đổi"
         onOk={() => {
-          if (pending !== null) go(pending)
+          if (pending === 'close') {
+            setPending(null)
+            onClose?.()
+          } else if (pending !== null) {
+            go(pending)
+          }
         }}
         onCancel={() => setPending(null)}
       />

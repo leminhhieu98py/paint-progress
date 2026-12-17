@@ -47,8 +47,8 @@ const onSaved = vi.fn()
 const onBusy = vi.fn()
 
 function renderCard(
-  { roles = RP_ROLES, request = null, today = TODAY, hoursPerShift = DAILY_RP.pkg.hoursPerShift }: {
-    roles?: GtRole[]; request?: ManpowerRequest | null; today?: DayKey; hoursPerShift?: number
+  { roles = RP_ROLES, request = null, today = TODAY, hoursPerShift = DAILY_RP.pkg.hoursPerShift, onClose }: {
+    roles?: GtRole[]; request?: ManpowerRequest | null; today?: DayKey; hoursPerShift?: number; onClose?: () => void
   } = {},
 ) {
   const data = { ...DAILY_RP, pkg: { ...DAILY_RP.pkg, hoursPerShift } }
@@ -56,7 +56,7 @@ function renderCard(
   const ui = (r: ManpowerRequest | null) => (
     <MemoryRouter>
       <GtPackageContext.Provider value={value}>
-        <ManpowerEntryCard roles={roles} today={today} request={r} onSaved={onSaved} onBusy={onBusy} />
+        <ManpowerEntryCard roles={roles} today={today} request={r} onSaved={onSaved} onBusy={onBusy} onClose={onClose} />
       </GtPackageContext.Provider>
     </MemoryRouter>
   )
@@ -564,6 +564,38 @@ describe('ManpowerEntryCard (GT-MP-2, GT-MP-4)', () => {
       ]))
     })
 
+    it('keeps a hidden leaf\'s stored OT on save', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-truss']))
+      renderCard({ request: { day: '2026-12-11', shift: 'day', seq: 1 } })
+      await waitFor(() => expect(input('Painter · 1.1.1 Structure')).toHaveValue('10'))
+      expect(screen.queryByRole('spinbutton', { name: 'Tăng ca (giờ) · 1.1.2 Truss Row' })).toBeNull()
+      await typeInto('Tăng ca (giờ) · 1.1.1 Structure', '1,5')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(api.saveManpowerSheet).toHaveBeenCalledTimes(1))
+      const sent = api.saveManpowerSheet.mock.calls[0][0]
+      expect(sent.overtime).toHaveLength(2)
+      expect(sent.overtime).toEqual(expect.arrayContaining([
+        { itemId: 'it-truss', hours: 4 },
+        { itemId: 'it-struct', hours: 1.5 },
+      ]))
+      expect(sent.rows).toEqual(expect.arrayContaining([{ roleId: 'ro-pt', itemId: 'it-truss', headcount: 2 }]))
+    })
+
+    it('shows a hidden leaf a missing day asks for, once, without remembering it', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-floor']))
+      const { rerenderWith } = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row'])
+      rerenderWith({ day: '2026-12-11', shift: 'day', itemId: 'it-floor', seq: 1 })
+      await waitFor(() => expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD']))
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toHaveValue('11/12/2026'))
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')).toEqual(['it-floor'])
+      // The next ask without a leaf goes back to the remembered choice.
+      rerenderWith({ day: '2026-12-10', shift: 'day', seq: 2 })
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toHaveValue('10/12/2026'))
+      expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row'])
+    })
+
     it('shows every leaf when the storage cannot be read', async () => {
       const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
       try {
@@ -582,6 +614,53 @@ describe('ManpowerEntryCard (GT-MP-2, GT-MP-4)', () => {
       await screen.findByRole('spinbutton', { name: 'Foreman' })
       expect(chooser().style.width).toBe('100%')
       expectOneHeight(card())
+    })
+  })
+
+  describe('«Đóng»', () => {
+    const close = () => within(card()).getByRole('button', { name: 'Đóng' })
+
+    it('is offered only when the host can close the card', async () => {
+      renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      expect(within(card()).queryByRole('button', { name: 'Đóng' })).toBeNull()
+    })
+
+    it('closes at once when nothing is unsaved', async () => {
+      const onClose = vi.fn()
+      renderCard({ onClose })
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await userEvent.click(close())
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('asks before dropping unsaved figures: «Huỷ» keeps them, «Bỏ thay đổi» closes', async () => {
+      const onClose = vi.fn()
+      renderCard({ onClose })
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await typeInto('Foreman', '2')
+      await userEvent.click(close())
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Huỷ' }))
+      expect(onClose).not.toHaveBeenCalled()
+      expect(input('Foreman')).toHaveValue('2')
+      await userEvent.click(close())
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Bỏ thay đổi' }))
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('waits while a save is in flight', async () => {
+      let finish: () => void = () => {}
+      api.saveManpowerSheet.mockImplementation(() => new Promise<void>((r) => { finish = r }))
+      renderCard({ onClose: vi.fn() })
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await typeInto('Foreman', '2')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(close()).toBeDisabled())
+      finish()
+      await waitFor(() => expect(close()).toBeEnabled())
     })
   })
 })

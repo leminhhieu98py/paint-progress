@@ -179,6 +179,21 @@ describe('ManpowerTab (R8-MP-1, GT-MP-2..4, GT-CALC-15)', () => {
       expect(sections()).toEqual(['Nhân lực theo ngày', 'Nhập nhân lực', 'Chưa nhập nhân lực'])
     })
 
+    it('«Đóng» hides the card again and brings the button back; reopening starts on today\'s day shift', async () => {
+      renderTab()
+      const missing = await missingCard()
+      await userEvent.click(within(missing).getAllByRole('button', { name: 'Nhập nhân lực' })[0])
+      let entry = await waitFor(() => cardOf('Nhập nhân lực') ?? Promise.reject(new Error('no form')))
+      await waitFor(() => expect(within(entry).getByLabelText('Ngày')).toHaveValue('11/12/2026'))
+      await userEvent.click(within(entry).getByRole('button', { name: 'Đóng' }))
+      expect(cardOf('Nhập nhân lực')).toBeNull()
+      await userEvent.click(updateButton() as HTMLElement)
+      entry = await waitFor(() => cardOf('Nhập nhân lực') ?? Promise.reject(new Error('no form')))
+      expect(within(entry).getByLabelText('Ngày')).toHaveValue('12/12/2026')
+      expect(within(entry).getByText('Ca ngày')).toBeInTheDocument()
+      await waitFor(() => expect(api.loadManpowerSheet).toHaveBeenLastCalledWith(PKG_ID, '2026-12-12', 'day'))
+    })
+
     it('reads the slice and the chart again after a save', async () => {
       renderTab()
       await missingCard()
@@ -213,6 +228,17 @@ describe('ManpowerTab (R8-MP-1, GT-MP-2..4, GT-CALC-15)', () => {
       await waitFor(() => expect(api.loadManpowerSheet).toHaveBeenCalledWith(PKG_ID, '2026-12-11', 'day'))
       expect(api.loadManpowerSheet).toHaveBeenCalledTimes(1)
       expect(within(cardOf('Nhập nhân lực') as HTMLElement).getByLabelText('Ngày')).toHaveValue('11/12/2026')
+    })
+
+    it('shows the missing day\'s leaf even when «Hạng mục hiển thị» hides it', async () => {
+      localStorage.setItem(`pp:gtMpLeaves:u1:${PKG_ID}`, JSON.stringify(['it-floor']))
+      renderTab()
+      const card = await missingCard()
+      const first = card.querySelectorAll<HTMLElement>('.ant-table-tbody > tr.ant-table-row')[0]
+      await userEvent.click(within(first).getByRole('button', { name: 'Nhập nhân lực' }))
+      const entry = await waitFor(() => cardOf('Nhập nhân lực') ?? Promise.reject(new Error('no form')))
+      expect(await within(entry).findByRole('spinbutton', { name: 'Blaster · 1.2 Floor CD' })).toBeInTheDocument()
+      expect(JSON.parse(localStorage.getItem(`pp:gtMpLeaves:u1:${PKG_ID}`) ?? '[]')).toEqual(['it-floor'])
     })
 
     it('offers no way in for a day the contractor\'s window has passed', async () => {

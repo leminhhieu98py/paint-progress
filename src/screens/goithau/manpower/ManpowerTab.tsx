@@ -35,7 +35,7 @@ const loading = <Spin style={{ display: 'block', margin: `${space.xl}px auto` }}
  * Nhân lực (R8-MP-1, GT-MP-2..4, GT-CALC-15), in this order: the chart for
  * everybody; for a writer -- the admin, a contractor or GS of an active
  * package -- «Cập nhật nhân lực», which reveals the entry card (a missing day
- * or a log edit opens it on that day and shift), and the days with progress
+ * or a log edit opens it on that day and shift; «Đóng» hides it again), and the days with progress
  * but no manpower; for the admin the log, filtered by days and shift from its
  * own card header. The roles, saved days and direct hours are this tab's own
  * read (R3-LOAD), made only for a role that has something to show from it.
@@ -71,9 +71,14 @@ export function ManpowerTab() {
     isAdmin, today, startDate: pkg.startDate, editWindowDays: pkg.editWindowDays, latest: null,
   })
 
-  const open = (day: DayKey, shift: GtShift) => {
+  const open = (day: DayKey, shift: GtShift, itemId?: string) => {
     setEntryOpen(true)
-    setRequest((r) => ({ day, shift, seq: (r?.seq ?? 0) + 1 }))
+    setRequest((r) => ({ day, shift, itemId, seq: (r?.seq ?? 0) + 1 }))
+  }
+  // Closed, the card forgets its ask: «Cập nhật nhân lực» opens it on today's day shift again.
+  const close = () => {
+    setEntryOpen(false)
+    setRequest(null)
   }
 
   const chart = (
@@ -146,6 +151,7 @@ export function ManpowerTab() {
                 setChartKey((k) => k + 1)
               }}
               onBusy={setEntryBusy}
+              onClose={close}
             />
           )
           : (
@@ -163,7 +169,7 @@ export function ManpowerTab() {
             labelOf={labelOf}
             canOpen={(day) => day >= allowed.min && day <= allowed.max}
             locked={entryBusy}
-            onOpen={(day) => open(day, 'day')}
+            onOpen={(day, itemId) => open(day, 'day', itemId)}
           />
         )}
         {showLog && (
