@@ -79,10 +79,12 @@
 --   * Deck, zone, zone_cells and work_decks inserts keep working (seed and
 --     fill triggers, CR5-7). GS progress (cell_states) is untouched.
 
-set local lock_timeout = '10s';
+-- db push runs the file in one extended-protocol transaction without a transaction block, where
+-- SET LOCAL and LOCK TABLE are refused or ignored; inside a DO block both hold until commit.
+do $$ begin perform set_config('lock_timeout', '10s', true); end $$;
 -- No deck or work_decks row may appear or change between the snapshot and
 -- the proof (a deck inserted meanwhile would have no layout).
-lock table decks, work_decks in share row exclusive mode;
+do $$ begin lock table decks, work_decks in share row exclusive mode; end $$;
 
 -- ---------------------------------------------------------------------------
 -- 1. Tables (no triggers yet)

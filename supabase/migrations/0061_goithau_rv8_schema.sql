@@ -69,7 +69,9 @@
 --     backfill statements change stamps only, which gt_audit skips.
 -- Otherwise additive: no policy or client function changes here.
 
-set local lock_timeout = '10s';
+-- db push runs the file in one extended-protocol transaction without a transaction block, where
+-- SET LOCAL and LOCK TABLE are refused or ignored; inside a DO block both hold until commit.
+do $$ begin perform set_config('lock_timeout', '10s', true); end $$;
 
 -- ---------------------------------------------------------------------------
 -- 1. Columns (contract-rel5 §2.1)

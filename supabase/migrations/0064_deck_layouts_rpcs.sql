@@ -57,7 +57,9 @@
 --     row, layouts and cells; the client's drawing copy to the legacy path
 --     is then refused by the storage policies (0063).
 
-set local lock_timeout = '10s';
+-- db push runs the file in one extended-protocol transaction without a transaction block, where
+-- SET LOCAL and LOCK TABLE are refused or ignored; inside a DO block both hold until commit.
+do $$ begin perform set_config('lock_timeout', '10s', true); end $$;
 
 -- ---------------------------------------------------------------------------
 -- 1. Internal helpers (revoked from every client role)
