@@ -250,7 +250,8 @@ $$;
 
 -- update_deck_layout(p_layout, p_name, p_gs_edit, p_gs_ceiling_qty)
 --   returns void. Name, GS drawing right and ceiling (null keeps the stored
---   ceiling when GS drawing is off). GS drawing switched off (R8-RUL-2):
+--   ceiling; refused only when GS drawing ends up on with no ceiling at
+--   all). GS drawing switched off (R8-RUL-2):
 --   every cell becomes manual, mode 'manual', total_qty = Σ cell quantities
 --   (the denominator does not move); switched on: the cells stay, the
 --   denominator becomes Σ cells. Weights are not rescaled.
@@ -289,10 +290,10 @@ begin
   if p_gs_ceiling_qty is not null and (p_gs_ceiling_qty <= 0 or deck_qty_invalid(p_gs_ceiling_qty)) then
     raise exception 'Khối lượng không hợp lệ';
   end if;
-  if v_gs and p_gs_ceiling_qty is null then
+  v_ceiling := coalesce(p_gs_ceiling_qty, v_lay.gs_ceiling_qty);
+  if v_gs and v_ceiling is null then
     raise exception 'Nhập khối lượng trần khi cho Giám sát tự vẽ ô';
   end if;
-  v_ceiling := coalesce(p_gs_ceiling_qty, v_lay.gs_ceiling_qty);
   select coalesce(sum(c.area_m2), 0) into v_sum from cells c where c.layout_id = p_layout;
   if v_gs and v_ceiling < v_sum then
     raise exception using message = format('Khối lượng trần nhỏ hơn tổng khối lượng các ô hiện có (%s)',
@@ -1039,7 +1040,7 @@ comment on function save_layout_cells(uuid, jsonb, jsonb, numeric, text) is
 -- ---------------------------------------------------------------------------
 -- Shape, then behaviour on probe rows rolled back (SLPRB). Probe accounts:
 -- 1 admin / 2 gs (member of the probe project P, all works) / 3 gs2
--- (member of another project only). Fixture rows are written as the
+-- (member of another project only) / 4 gs3 (member of P, no work). Fixture rows are written as the
 -- migration role with the admin's claims; every function call runs as
 -- `authenticated` with its caller's claims, as the app calls it; checks
 -- read as the migration role. P has one work W and decks D1 (100), D2 (30,
@@ -1059,7 +1060,7 @@ declare
   today    date := gt_today();
   no_cfg   text := 'Chỉ admin được cấu hình sàn';
   no_draw  text := 'Bạn không có quyền vẽ ô trên bản vẽ này';
-  roles    text[] := array['admin', 'gs', 'gs'];
+  roles    text[] := array['admin', 'gs', 'gs', 'gs'];
   ids      uuid[] := '{}';
   uid      uuid;
   admin_id uuid;
@@ -1137,7 +1138,7 @@ begin
   end if;
 
   begin
-    for i in 1 .. 3 loop
+    for i in 1 .. 4 loop
       uid := gen_random_uuid();
       insert into auth.users (id, instance_id, aud, role, email)
       values (uid, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
@@ -1155,6 +1156,8 @@ begin
     insert into projects (name, code) values ('0064 probe', '__0064_probe_' || suffix) returning id into prj;
     insert into projects (name, code) values ('0064 probe 2', '__0064_probe2_' || suffix) returning id into prj2;
     insert into project_members (project_id, user_id) values (prj, gs_id), (prj2, ids[3]);
+    -- gs3: a member of P without any work (all_works off, no work_members).
+    insert into project_members (project_id, user_id, all_works) values (prj, ids[4], false);
     insert into works (project_id, seq, name, kind, weight, counts)
     values (prj, 1, 'W', 'bays', 1, true) returning id into wk;
     insert into decks (project_id, seq, name, code, total_area_m2) values (prj, 1, 'D1', '__0064_D1', 100)
@@ -1328,6 +1331,7 @@ begin
       '2', format('select duplicate_deck(%L, %L, %L)', d2, 'Copy', '__0064_C'), '42501', no_cfg,
       '2', format('select save_layout_cells(%L, %L::jsonb)', la, '[]'), '42501', no_draw,
       '3', format('select save_layout_cells(%L, %L::jsonb)', lg, '[]'), '42501', no_draw,
+      '4', format('select save_layout_cells(%L, %L::jsonb)', lg, '[]'), '42501', no_draw,
       '2', format('select gt_copy_deck_zones(%L, %L)', gd, d3), '42501', 'Chỉ admin được cấu hình gói thầu',
       -- GS on its layout: no layout quantity, no delete / reshape of a cell
       -- with progress, the ceiling.
@@ -1435,6 +1439,14 @@ begin
     n := gt_copy_deck_zones(p_drawing => gd, p_deck => d3);
     -- Gói thầu drawing -> new layout of D3 (manual cells = zones).
     lc := copy_gt_drawing_to_deck(d3, gd);
+    -- Renaming G without resending the ceiling keeps it.
+    perform update_deck_layout(lg, 'Gx', true, null);
+    perform set_config('role', me::text, true);
+    if not exists (select 1 from deck_layouts l where l.id = lg and l.name = 'Gx' and l.gs_edit
+                   and l.gs_ceiling_qty = 50) then
+      raise exception '0064: renaming a GS layout without its ceiling did not keep the ceiling';
+    end if;
+    perform set_config('role', 'authenticated', true);
     -- GS drawing off on G: cells manual, mode manual, total = Σ cells.
     perform update_deck_layout(lg, ' G ', false, null);
     res := deck_layout_impact(lg);

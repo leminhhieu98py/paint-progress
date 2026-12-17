@@ -53,6 +53,10 @@
 --     (deck_sync_total), for legacy readers.
 --   * deck_layouts and work_layouts are read-only for clients: written only
 --     by the definer functions of 0064 and the definer triggers here.
+--   * cells: cells_admin_all (0006) is kept for reads; client writes are
+--     revoked (INSERT, UPDATE, DELETE from authenticated and anon). Cells
+--     are written only by the 0064 definer functions (save_layout_cells,
+--     delete_deck_layout, the copies, duplicate_deck) and by cascades.
 --
 -- ---------------------------------------------------------------------------
 -- What changes for a deployed (4.1.0) app
@@ -61,7 +65,11 @@
 --     deck, its quantity = the old deck area).
 --   * The cells upsert on (deck_id, code) fails with 42P10 (no such unique
 --     any more) before the old syncCells reaches its delete: nothing lost.
---   * The stage_plans upsert on (stage_id) fails with 42P10 (CR5-3).
+--     Every other client write of cells is refused (42501, grants revoked).
+--   * KPI plan windows refused: the stage_plans upsert on (stage_id) fails
+--     with 42P10 (CR5-3). Clearing an override by stage still works; after
+--     the deploy a stale 4.1.0 tab clears it for every layout of that stage
+--     -- retype to recover.
 --   * Updating a deck's drawing or area columns is refused with «Sàn đã
 --     chuyển sang nhiều bản vẽ: tải lại trang để dùng bản mới».
 --   * Uploading a drawing to '{projectId}/{deckId}.png' is refused by the
@@ -72,6 +80,9 @@
 --     fill triggers, CR5-7). GS progress (cell_states) is untouched.
 
 set local lock_timeout = '10s';
+-- No deck or work_decks row may appear or change between the snapshot and
+-- the proof (a deck inserted meanwhile would have no layout).
+lock table decks, work_decks in share row exclusive mode;
 
 -- ---------------------------------------------------------------------------
 -- 1. Tables (no triggers yet)
@@ -617,6 +628,9 @@ create policy work_layouts_member_read on work_layouts for select using (
 revoke all on deck_layouts, work_layouts from anon;
 revoke insert, update, delete, truncate, references, trigger on deck_layouts, work_layouts from authenticated;
 grant select on deck_layouts, work_layouts to authenticated;
+-- Cells are written only through the 0064 definer functions; the read
+-- grant and cells_member_read / cells_admin_all stay for reads.
+revoke insert, update, delete on cells from authenticated, anon;
 
 revoke all on function layout_denominator(uuid) from public, anon, authenticated;
 revoke all on function layout_weight_qty(uuid) from public, anon, authenticated;
@@ -707,6 +721,11 @@ begin
      or not has_table_privilege('authenticated', 'public.deck_layouts', 'select')
      or not has_table_privilege('authenticated', 'public.work_layouts', 'select') then
     raise exception '0063: deck_layouts / work_layouts grants are not SELECT-only for authenticated, none for anon';
+  end if;
+  if has_table_privilege('authenticated', 'public.cells', 'insert, update, delete')
+     or has_table_privilege('anon', 'public.cells', 'insert, update, delete')
+     or not has_table_privilege('authenticated', 'public.cells', 'select') then
+    raise exception '0063: cells is not read-only for authenticated / anon';
   end if;
   -- Columns and keys.
   select count(*) into n from information_schema.columns
@@ -889,6 +908,13 @@ begin
       'P0001', 'Sàn đã chuyển sang nhiều bản vẽ: tải lại trang để dùng bản mới',
       format('insert into cells (deck_id, code, x, y, w, h, area_m2) values (%L, %L, 0, 0, 1, 1, 1) '
              'on conflict (deck_id, code) do update set x = excluded.x', d1, 'R1C1'),
+      '42P10|42501', null,
+      format('delete from cells where id = %L', c1), '42501', null,
+      format('insert into cells (deck_id, layout_id, code, x, y, w, h, area_m2) values (%L, %L, %L, 0, 0, 1, 1, 1)',
+             d1, l1, 'R8'), '42501', null,
+      format('update cells set area_m2 = 1 where id = %L', c1), '42501', null,
+      format('insert into stage_plans (stage_id, work_id, deck_id, start_date, end_date) values (%L, %L, %L, %L, %L) '
+             'on conflict (stage_id) do update set end_date = excluded.end_date', s1, w1, d1, current_date, current_date),
       '42P10', null,
       format('update decks set name = %L where id = %L', '0063 D1 renamed', d1),
       null, null];
@@ -902,12 +928,15 @@ begin
         get stacked diagnostics st = returned_sqlstate, msg = message_text;
       end;
       perform set_config('role', me::text, true);
-      if st is distinct from calls[i + 1] or (calls[i + 2] is not null and msg is distinct from calls[i + 2]) then
+      if not (coalesce(st, '') = any (coalesce(string_to_array(calls[i + 1], '|'), array[''])))
+         or (calls[i + 2] is not null and msg is distinct from calls[i + 2]) then
         raise exception '0063: authenticated admin ran % and got % % (expected % %)',
           calls[i], st, msg, calls[i + 1], calls[i + 2];
       end if;
     end loop;
     if (select name from decks where id = d1) <> '0063 D1 renamed'
+       or (select count(*) from cells where deck_id = d1) <> 2
+       or (select area_m2 from cells where id = c1) <> 60
        or (select image_path from decks where id = d1) is not null
        or (select total_area_m2 from decks where id = d1) <> 120.5 then
       raise exception '0063: the authenticated deck writes did not land as expected';
@@ -923,6 +952,9 @@ begin
       storage_ok := true;
     exception when others then
       perform set_config('role', me::text, true);
+      if sqlstate = '42501' then
+        raise exception '0063: the admin''s upload to a layout path was refused by RLS (% %)', sqlstate, sqlerrm;
+      end if;
       raise notice '0063: storage policy probe skipped, storage.objects not writable here (% %)', sqlstate, sqlerrm;
     end;
     if storage_ok then
@@ -938,6 +970,23 @@ begin
       end if;
     end if;
     perform set_config('role', me::text, true);
+
+    -- The deferred Σ check skips a group whose work_decks row is gone (W2
+    -- leaves D1) and every group of a deleted deck (D1).
+    msg := null;
+    begin
+      delete from work_decks where work_id = w2 and deck_id = d1;
+      set constraints work_layouts_assert_sum immediate;
+      set constraints work_layouts_assert_sum deferred;
+      delete from decks where id = d1;
+      set constraints work_layouts_assert_sum immediate;
+    exception when others then
+      get stacked diagnostics msg = message_text;
+    end;
+    set constraints work_layouts_assert_sum deferred;
+    if msg is not null or exists (select 1 from work_layouts where deck_id = d1) then
+      raise exception '0063: deleting a work_decks row / a deck tripped the weight check: %', coalesce(msg, 'rows left');
+    end if;
 
     raise exception using errcode = 'SLPRB', message = '0063 probe rolled back';
   exception when sqlstate 'SLPRB' then

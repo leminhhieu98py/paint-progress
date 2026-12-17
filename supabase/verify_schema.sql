@@ -1838,7 +1838,9 @@ end $$;
 --   61. 0063 schema: deck_layouts and work_layouts have RLS on and exactly
 --       one policy each, the SELECT <table>_member_read; authenticated
 --       holds SELECT only, anon nothing (written only by definer
---       functions); layout_id is not null on cells, zones and stage_plans;
+--       functions); cells is read-only for authenticated and anon (no
+--       INSERT, UPDATE, DELETE grant: written through the 0064 definers);
+--       layout_id is not null on cells, zones and stage_plans;
 --       cells is unique on (layout_id, code) and no longer on
 --       (deck_id, code); stage_plans_pkey is (stage_id, layout_id); the nine
 --       layout triggers are enabled. Data: every deck has a layout, the
@@ -1854,7 +1856,7 @@ end $$;
 create or replace function _verify_deck_layouts() returns setof text language plpgsql as $$
 declare
   rls_on int; policy_bad text; grant_bad int; not_null int; uniq_ok boolean; old_uniq int; pk_ok boolean;
-  trg int; no_layout int; bad_sum int; bad_total int;
+  trg int; no_layout int; bad_sum int; bad_total int; cells_ro boolean;
   admin_all int; admin_ok int; member_ok boolean;
   rpcs int; exec_ok int; anon_exec int; overloads text; copy_ok boolean;
   rpc_names text[] := array[
@@ -1880,6 +1882,9 @@ begin
                   or not has_table_privilege('authenticated', t.rel, 'select')
                   or has_table_privilege('anon', t.rel, 'select, insert, update, delete, truncate, references, trigger')
         end;
+  cells_ro := not has_table_privilege('authenticated', 'public.cells', 'insert, update, delete')
+              and not has_table_privilege('anon', 'public.cells', 'insert, update, delete')
+              and has_table_privilege('authenticated', 'public.cells', 'select');
   select count(*) into not_null from information_schema.columns
    where table_schema = 'public' and column_name = 'layout_id' and is_nullable = 'NO'
      and table_name in ('cells', 'zones', 'stage_plans');
@@ -1916,11 +1921,11 @@ begin
                                  from deck_layouts l where l.deck_id = d.id);
   end if;
   return next format(
-    '%s 0063 schema: deck_layouts / work_layouts RLS on %s (need 2), tables without exactly one <table>_member_read SELECT policy: %s, grant offenders %s (need 0: authenticated SELECT only, anon nothing), layout_id not null on %s of cells / zones / stage_plans, unique (layout_id, code) %s, unique (deck_id, code) left %s (need 0), stage_plans_pkey (stage_id, layout_id) %s, layout triggers enabled %s (need 9), decks without a layout %s, work_decks rows whose layout weights do not sum to 1: %s, decks whose total_area_m2 is not round(Σ layout denominators, 2): %s',
-    case when rls_on = 2 and policy_bad is null and grant_bad = 0 and not_null = 3 and uniq_ok and old_uniq = 0
+    '%s 0063 schema: deck_layouts / work_layouts RLS on %s (need 2), tables without exactly one <table>_member_read SELECT policy: %s, grant offenders %s (need 0: authenticated SELECT only, anon nothing), cells read-only for clients %s, layout_id not null on %s of cells / zones / stage_plans, unique (layout_id, code) %s, unique (deck_id, code) left %s (need 0), stage_plans_pkey (stage_id, layout_id) %s, layout triggers enabled %s (need 9), decks without a layout %s, work_decks rows whose layout weights do not sum to 1: %s, decks whose total_area_m2 is not round(Σ layout denominators, 2): %s',
+    case when rls_on = 2 and policy_bad is null and grant_bad = 0 and cells_ro and not_null = 3 and uniq_ok and old_uniq = 0
               and pk_ok and trg = 9 and no_layout = 0 and bad_sum = 0 and bad_total = 0
          then 'PASS' else 'FAIL' end,
-    rls_on, coalesce(policy_bad, 'none'), grant_bad, not_null, uniq_ok, old_uniq, pk_ok, trg,
+    rls_on, coalesce(policy_bad, 'none'), grant_bad, cells_ro, not_null, uniq_ok, old_uniq, pk_ok, trg,
     coalesce(no_layout::text, 'no deck_layouts'), coalesce(bad_sum::text, 'no work_layouts'),
     coalesce(bad_total::text, 'no deck_layouts'));
 
