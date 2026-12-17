@@ -212,11 +212,12 @@ describe('listLayoutCells / saveLayoutCells (contract §3.6)', () => {
     expect(b.range).toHaveBeenCalledWith(0, 999)
   })
 
-  it('saves through save_layout_cells: the complete set of ONE layout, quantities as qty', async () => {
+  // The server never infers qty_manual (T50): every cell carries it, a missing flag sent as false.
+  it('saves through save_layout_cells: the complete set of ONE layout, quantities as qty, qty_manual on every cell', async () => {
     rpc.mockResolvedValueOnce(ok({ inserted: 1, updated: 1, deleted: 2 }))
 
     const counts = await saveLayoutCells('LA', [
-      { code: 'A1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 60, qtyManual: false },
+      { code: 'A1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 60, qtyManual: true },
       { code: 'A2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 40 },
     ], { inheritFrom: { A1: ['A3'] }, totalQty: 100, qtyMode: 'area' })
 
@@ -224,7 +225,7 @@ describe('listLayoutCells / saveLayoutCells (contract §3.6)', () => {
     expect(rpc).toHaveBeenCalledWith('save_layout_cells', {
       p_layout: 'LA',
       p_cells: [
-        { code: 'A1', x: 0, y: 0, w: 0.5, h: 1, qty: 60, qty_manual: false },
+        { code: 'A1', x: 0, y: 0, w: 0.5, h: 1, qty: 60, qty_manual: true },
         { code: 'A2', x: 0.5, y: 0, w: 0.5, h: 1, qty: 40, qty_manual: false },
       ],
       p_inherit: { A1: ['A3'] },
