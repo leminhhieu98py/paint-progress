@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { WORKBOOK_DECKS, WORKBOOK_STAGES, deckFromCumulative } from './fixtures'
 import {
-  computeDeckProgress, computeProjectProgress, computeWorkProgress, stageSeqOf, summariseDeck,
+  computeDeckProgress, computeProjectProgress, computeWorkProgress, deckProgressOf, layoutStats, stageSeqOf,
+  summariseDeck,
 } from './progress'
-import type { Deck, Stage, Work, WorkModel } from './types'
+import type { Cell, Deck, DeckLayout, Stage, Work, WorkDeckEntry, WorkModel } from './types'
 
 const stages: Stage[] = WORKBOOK_STAGES
 
@@ -222,5 +223,166 @@ describe('deckFromCumulative', () => {
     expect(() => deckFromCumulative('SHORT', 'Short', 100, [10, 5], stages)).toThrow(
       /one entry per stage/,
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 5.0.0: a deck with many drawings (layouts), contract §4.4-§4.5.
+// ---------------------------------------------------------------------------
+
+const layoutOf = (id: string, seq: number, over: Partial<DeckLayout> = {}): DeckLayout => ({
+  id, deckId: 'd1', seq, name: `Bản vẽ ${seq}`, imagePath: null, imageW: null, imageH: null,
+  drawingName: null, drawingPage: null, totalQty: 1000, qtyMode: 'area', gsEdit: false, gsCeilingQty: null, ...over,
+})
+
+const ONE_COAT: Stage[] = [{ id: 's1', seq: 1, name: 'Sơn', color: '#000000', weight: 1 }]
+
+const bay = (id: string, layoutId: string | undefined, areaM2: number, stageId: string | null): Cell => ({
+  id, code: id, x: 0, y: 0, w: 0.1, h: 0.1, areaM2, stageId, ...(layoutId ? { layoutId } : {}),
+})
+
+/** Linh's example (S8 §10): L1 1.000 at w 0,6 with 500 done; L2 1.000 at w 0,4 with 800 done. */
+const linhDeck: Deck = {
+  id: 'd1', code: 'MD', name: 'Main Deck', totalAreaM2: 2000,
+  layouts: [layoutOf('L1', 1), layoutOf('L2', 2)],
+  cells: [
+    bay('a', 'L1', 500, 's1'), bay('b', 'L1', 500, null),
+    bay('c', 'L2', 800, 's1'), bay('d', 'L2', 200, null),
+  ],
+}
+const linhWeights = new Map([['L1', 0.6], ['L2', 0.4]])
+
+describe('computeDeckProgress over layouts', () => {
+  it('reproduces 4.1.0 to the last digit for a one-layout deck at weight 1 (golden fixture)', () => {
+    for (const deck of WORKBOOK_DECKS) {
+      const legacy = computeDeckProgress(deck, stages)
+      const layouted: Deck = { ...deck, layouts: [layoutOf('L1', 1, { deckId: deck.id, totalQty: deck.totalAreaM2 })] }
+      for (const result of [
+        computeDeckProgress(layouted, stages),
+        computeDeckProgress(layouted, stages, new Map([['L1', 1]])),
+      ]) {
+        expect(result.progress).toBe(legacy.progress)
+        expect(result.stages).toEqual(legacy.stages)
+        expect(result.layouts).toEqual([{
+          layoutId: 'L1', denominator: deck.totalAreaM2, weight: 1, progress: legacy.progress,
+          doneQty: deck.totalAreaM2 * legacy.progress, stages: legacy.stages,
+        }])
+      }
+    }
+  })
+
+  it('gives the only layout every bay, whatever its layoutId says', () => {
+    const deck: Deck = {
+      id: 'd1', code: 'MD', name: 'Main', totalAreaM2: 0,
+      layouts: [layoutOf('L1', 1, { totalQty: 100 })],
+      cells: [bay('a', undefined, 30, 's1'), bay('b', 'stale', 20, 's1')],
+    }
+    expect(computeDeckProgress(deck, ONE_COAT).progress).toBeCloseTo(0.5, 12)
+  })
+
+  it('divides a GS-drawn layout by the sum of its bays', () => {
+    const deck: Deck = {
+      id: 'd1', code: 'MD', name: 'Main', totalAreaM2: 0,
+      layouts: [layoutOf('L1', 1, { gsEdit: true, gsCeilingQty: 1000, totalQty: 0 })],
+      cells: [bay('a', 'L1', 30, 's1'), bay('b', 'L1', 10, null)],
+    }
+    expect(computeDeckProgress(deck, ONE_COAT).progress).toBeCloseTo(0.75, 12)
+  })
+
+  it('is Σ w × P_L on Linh\'s example: 60 % × 50 % + 40 % × 80 % = 62 %', () => {
+    const p = computeDeckProgress(linhDeck, ONE_COAT, linhWeights)
+    expect(p.progress).toBeCloseTo(0.62, 12)
+    expect(p.layouts?.map((l) => [l.layoutId, l.weight, l.denominator, l.progress, l.doneQty]))
+      .toEqual([['L1', 0.6, 1000, 0.5, 500], ['L2', 0.4, 1000, 0.8, 800]])
+    // The stage row sums m² across layouts and weights its ratio.
+    expect(p.stages[0].cumulativeAreaM2).toBe(1300)
+    expect(p.stages[0].ratio).toBeCloseTo(0.62, 12)
+    // m² share, where m² is shown: 1.300 / 2.000 = 65 %.
+    const totalQty = (p.layouts ?? []).reduce((s, l) => s + l.denominator, 0)
+    expect(p.stages[0].cumulativeAreaM2 / totalQty).toBeCloseTo(0.65, 12)
+  })
+
+  it('keeps Σ stage weight × stage ratio equal to the progress across several coats', () => {
+    const coats: Stage[] = [
+      { id: 'k1', seq: 1, name: 'Lót', color: '#111111', weight: 0.7 },
+      { id: 'k2', seq: 2, name: 'Phủ', color: '#222222', weight: 0.3 },
+    ]
+    const deck: Deck = {
+      ...linhDeck,
+      cells: [bay('a', 'L1', 500, 'k2'), bay('b', 'L1', 500, 'k1'), bay('c', 'L2', 250, 'k1'), bay('d', 'L2', 750, null)],
+    }
+    const p = computeDeckProgress(deck, coats, linhWeights)
+    // L1: 0,7 × 1 + 0,3 × 0,5 = 0,85; L2: 0,7 × 0,25 = 0,175 -> 0,6 × 0,85 + 0,4 × 0,175 = 0,58.
+    expect(p.progress).toBeCloseTo(0.58, 12)
+    expect(p.stages.reduce((s, sp) => s + sp.stage.weight * sp.ratio, 0)).toBeCloseTo(p.progress, 12)
+    expect(p.stages.map((sp) => sp.cumulativeAreaM2)).toEqual([1250, 500])
+  })
+
+  it('takes the default quantity shares when no weights are given', () => {
+    const deck: Deck = {
+      ...linhDeck,
+      layouts: [layoutOf('L1', 1, { totalQty: 3000 }), layoutOf('L2', 2, { totalQty: 1000 })],
+    }
+    const p = computeDeckProgress(deck, ONE_COAT)
+    expect(p.layouts?.map((l) => l.weight)).toEqual([0.75, 0.25])
+    // L1 500/3000, L2 800/1000.
+    expect(p.progress).toBeCloseTo(0.75 * (500 / 3000) + 0.25 * 0.8, 12)
+  })
+
+  it('reads 0 for a layout whose denominator is 0, rather than dividing by it', () => {
+    const deck: Deck = { ...linhDeck, layouts: [layoutOf('L1', 1, { totalQty: 0 }), layoutOf('L2', 2)] }
+    const p = computeDeckProgress(deck, ONE_COAT, new Map([['L1', 0.5], ['L2', 0.5]]))
+    expect(p.layouts?.[0].progress).toBe(0)
+    expect(p.progress).toBeCloseTo(0.4, 12)
+  })
+})
+
+describe('deckProgressOf and the rollups over layouts', () => {
+  const entry: WorkDeckEntry = { deck: linhDeck, stages: ONE_COAT, weight: 1, layoutWeights: linhWeights }
+
+  it('passes the entry\'s own layout weights', () => {
+    expect(deckProgressOf(entry).progress).toBeCloseTo(0.62, 12)
+  })
+
+  it('feeds computeWorkProgress, computeProjectProgress and summariseDeck', () => {
+    const models: WorkModel[] = [{ work: work(), decks: [entry] }]
+    expect(computeWorkProgress(models[0]).progress).toBeCloseTo(0.62, 12)
+    expect(computeProjectProgress(models).progress).toBeCloseTo(0.62, 12)
+    expect(summariseDeck('d1', models).progress).toBeCloseTo(0.62, 12)
+  })
+
+  it('reproduces the 4.1.0 project rollup exactly with one layout per deck at weight 1', () => {
+    const legacy = computeProjectProgress([singleWork(WORKBOOK_DECKS)]).progress
+    const base = singleWork(WORKBOOK_DECKS)
+    const layouted: WorkModel = {
+      ...base,
+      decks: base.decks.map((e) => ({
+        ...e,
+        deck: { ...e.deck, layouts: [layoutOf(`L-${e.deck.id}`, 1, { deckId: e.deck.id, totalQty: e.deck.totalAreaM2 })] },
+        layoutWeights: new Map([[`L-${e.deck.id}`, 1]]),
+      })),
+    }
+    expect(computeProjectProgress([layouted]).progress).toBe(legacy)
+  })
+})
+
+describe('layoutStats (CR5-22)', () => {
+  it('reads Linh\'s example per layout and for «Cả sàn», weighted', () => {
+    const stats = layoutStats({ deck: linhDeck, stages: ONE_COAT, weight: 1, layoutWeights: linhWeights })
+    expect(stats.layouts).toEqual([
+      { layoutId: 'L1', total: 1000, done: 500, pct: 0.5 },
+      { layoutId: 'L2', total: 1000, done: 800, pct: 0.8 },
+    ])
+    expect(stats.deck.total).toBe(2000)
+    expect(stats.deck.done).toBe(1300)
+    expect(stats.deck.pct).toBeCloseTo(0.62, 12)
+  })
+
+  it('reads a legacy deck as one block on its own total', () => {
+    const cd = WORKBOOK_DECKS.find((d) => d.code === 'CD')!
+    const stats = layoutStats({ deck: cd, stages, weight: 1 })
+    const p = computeDeckProgress(cd, stages).progress
+    expect(stats.layouts).toEqual([])
+    expect(stats.deck).toEqual({ total: cd.totalAreaM2, done: cd.totalAreaM2 * p, pct: p })
   })
 })

@@ -53,12 +53,17 @@ function normaliseColor(color: string | null | undefined, stages: Stage[]): stri
  * the guard below refuses to create: it takes a row, labels nothing on the
  * drawing, and `setZoneActual` over it writes to nothing while reporting
  * success.
+ *
+ * `layoutId` (0063): the drawing the zone is on; its cells must be that
+ * layout's (`zone_cells_assert_layout`). Omitted, the server fills the deck's
+ * only layout and refuses a deck with several («Sàn có nhiều bản vẽ…»).
  */
 export async function createZone(
   deckId: string,
   draft: ZoneDraft,
   cellIds: string[],
   stages: Stage[] = [],
+  layoutId?: string,
 ): Promise<string> {
   if (cellIds.length === 0) {
     throw new Error('A zone needs at least one cell')
@@ -79,6 +84,7 @@ export async function createZone(
     .from('zones')
     .insert({
       deck_id: deckId,
+      ...(layoutId ? { layout_id: layoutId } : {}),
       seq,
       name: draft.name,
       stage_id: draft.stageId,
@@ -245,7 +251,7 @@ export async function setZoneActual(zoneId: string, stageId: string): Promise<nu
 export async function listDeckZones(deckId: string): Promise<Zone[]> {
   const { data, error } = await supabase
     .from('zones')
-    .select('id, name, stage_id, start_date, finish_date, color, zone_cells(cell_id)')
+    .select('id, name, stage_id, start_date, finish_date, color, layout_id, zone_cells(cell_id)')
     .eq('deck_id', deckId)
     .order('seq')
   if (error) throw new Error(error.message)
@@ -258,5 +264,6 @@ export async function listDeckZones(deckId: string): Promise<Zone[]> {
     finishDate: (z.finish_date as string | null) ?? null,
     color: (z.color as string | null) ?? null,
     cellIds: ((z.zone_cells ?? []) as { cell_id: string }[]).map((zc) => zc.cell_id),
+    ...(z.layout_id ? { layoutId: z.layout_id as string } : {}),
   }))
 }

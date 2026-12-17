@@ -31,6 +31,44 @@ export interface Cell {
    * of them read. Treat undefined and '' as the same thing.
    */
   note?: string
+  /**
+   * The drawing (deck_layouts row, 0063) the bay is drawn on. Optional for
+   * the same reason as `note`; absent on a deck with one layout means "that
+   * layout" (the single-layout rule, `cellsOfLayout`).
+   */
+  layoutId?: string
+  /** The quantity was typed by hand and survives every re-split (0063). Absent reads false. */
+  qtyManual?: boolean
+}
+
+/** How a layout's total is divided over its bays (0063 `deck_layouts.qty_mode`). */
+export type LayoutQtyMode = 'area' | 'even' | 'manual'
+
+/** One drawing of a deck (0063 `deck_layouts`): a deck holds one or more, in `seq` order. */
+export interface DeckLayout {
+  id: string
+  deckId: string
+  seq: number
+  name: string
+  imagePath: string | null
+  imageW: number | null
+  imageH: number | null
+  drawingName: string | null
+  drawingPage: number | null
+  /** The admin's total; the denominator unless `gsEdit` (then Σ cell qty, `layoutDenominator`). */
+  totalQty: number
+  qtyMode: LayoutQtyMode
+  /** The GS draws the bays of this layout (R8-SAN-5). */
+  gsEdit: boolean
+  gsCeilingQty: number | null
+}
+
+/** One (work, layout) weight (0063 `work_layouts`): across a (work, deck)'s layouts they sum to 1. */
+export interface WorkLayout {
+  workId: string
+  deckId: string
+  layoutId: string
+  weight: number
 }
 
 export interface Deck {
@@ -40,6 +78,11 @@ export interface Deck {
   /** Authoritative deck area. The denominator for every percentage. */
   totalAreaM2: number
   cells: Cell[]
+  /**
+   * The deck's drawings in seq order (5.0.0). Absent: the legacy single
+   * drawing, and every percentage is the 4.1.0 maths byte for byte.
+   */
+  layouts?: DeckLayout[]
 }
 
 export interface StageProgress {
@@ -50,11 +93,27 @@ export interface StageProgress {
   ratio: number
 }
 
+/** One layout of a deck as `computeDeckProgress` reads it (contract §4.4). */
+export interface LayoutProgress {
+  layoutId: string
+  /** D_L: `layoutDenominator`. */
+  denominator: number
+  /** w_L for the work the deck was computed in. */
+  weight: number
+  /** P_L, 0..1. */
+  progress: number
+  /** D_L × P_L: the weighted-equivalent quantity done (CR5-22). */
+  doneQty: number
+  stages: StageProgress[]
+}
+
 export interface DeckProgress {
   deckId: string
   stages: StageProgress[]
   /** Σ wᵢ·pᵢ */
   progress: number
+  /** Per layout, in seq order; absent for a legacy deck (no `layouts`). */
+  layouts?: LayoutProgress[]
 }
 
 export type WeightedDeckProgress = DeckProgress & {
@@ -123,6 +182,11 @@ export interface WorkDeckEntry {
    * null as the same thing: no deadline set.
    */
   deadline?: string | null
+  /**
+   * w_L of this work for each layout of the deck (layoutId → weight, Σ 1).
+   * Absent: the default quantity shares (`defaultLayoutWeights`).
+   */
+  layoutWeights?: ReadonlyMap<string, number>
 }
 
 export interface WorkModel {
@@ -186,6 +250,8 @@ export interface Zone {
   color: string | null
   /** cells.id, not code. */
   cellIds: string[]
+  /** The layout the zone is drawn on (0063). Absent when the read did not select it. */
+  layoutId?: string
 }
 
 /**

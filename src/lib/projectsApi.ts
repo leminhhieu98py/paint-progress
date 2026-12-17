@@ -1,9 +1,11 @@
 import { computeProjectProgress } from '../domain/progress'
 import {
-  assembleProjectModel, type DeckRowIn, type StateRowIn, type WorkDeckRow, type WorkRow,
+  LAYOUT_COLUMNS, assembleProjectModel, layoutRowsOf, weightRowsOf, withCells,
+  type CellRowIn, type DeckRowIn, type StateRowIn, type WorkDeckRow, type WorkRow,
 } from './workModel'
 import { supabase } from './supabase'
 import { DRAWINGS_BUCKET } from './decksApi'
+import { listCellStates, listDeckCellRows } from './progressApi'
 
 export interface ProjectRow {
   id: string
@@ -142,30 +144,50 @@ export async function listProjectCards(): Promise<ProjectCard[]> {
   })
 }
 
+/** Deck ids per paged state read, so a project-wide `.in()` keeps its URL short. */
+const DECK_ID_BATCH = 100
+
 export async function listProjects(): Promise<ProjectRow[]> {
-  // One query: works with their deck weights, decks with geometry, coats and
-  // states. Assembled by the same function every other loader uses.
+  // Works with their deck and layout weights, decks with coats and layouts in
+  // one query; the bays and their states in paged reads of their own (T7: an
+  // embed is one request, and PostgREST's row cap would cut it silently).
+  // Assembled by the same function every other loader uses.
   const { data, error } = await supabase
     .from('projects')
     .select(
       'id, name, code, active, manager, start_date, end_date,'
-      + ' works(id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit, work_decks(deck_id, weight)),'
+      + ' works(id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit,'
+      + ' work_decks(deck_id, weight, work_layouts(layout_id, weight))),'
       + ' decks(id, seq, code, name, total_area_m2, image_path,'
       + ' deck_stages(id, work_id, deck_id, seq, name, color, weight),'
-      + ' cells(id, code, area_m2), cell_states(cell_id, work_id, stage_id))',
+      + ` deck_layouts(${LAYOUT_COLUMNS}))`,
     )
     .order('name')
   if (error) throw new Error(error.message)
 
-  return (data ?? []).map((row) => {
-    const r = row as unknown as Record<string, unknown>
+  const projects = (data ?? []) as unknown as Record<string, unknown>[]
+  const deckIds = projects.flatMap((r) => ((r.decks ?? []) as DeckRowIn[]).map((d) => d.id))
+  let cells: CellRowIn[] = []
+  const states: StateRowIn[] = []
+  if (deckIds.length > 0) {
+    cells = await listDeckCellRows(deckIds, 'id, deck_id, layout_id, code, area_m2')
+    for (let i = 0; i < deckIds.length; i += DECK_ID_BATCH) {
+      states.push(...await listCellStates('cell_id, work_id, deck_id, stage_id', deckIds.slice(i, i + DECK_ID_BATCH)))
+    }
+  }
+
+  return projects.map((r) => {
     const works = (r.works ?? []) as (WorkRow & { work_decks?: WorkDeckRow[] })[]
-    const deckRows = (r.decks ?? []) as (DeckRowIn & { cell_states?: StateRowIn[] })[]
+    const deckRows = (r.decks ?? []) as DeckRowIn[]
+    const mine = new Set(deckRows.map((d) => d.id))
+    const workDecks = works.flatMap((w) => (w.work_decks ?? []).map((wd) => ({ ...wd, work_id: w.id })))
     const model = assembleProjectModel({
       works,
-      workDecks: works.flatMap((w) => (w.work_decks ?? []).map((wd) => ({ ...wd, work_id: w.id }))),
-      decks: deckRows,
-      states: deckRows.flatMap((d) => (d.cell_states ?? []).map((st) => ({ ...st, deck_id: d.id }))),
+      workDecks,
+      decks: withCells(deckRows, cells),
+      states: states.filter((st) => st.deck_id !== undefined && mine.has(st.deck_id)),
+      layouts: layoutRowsOf(deckRows),
+      layoutWeights: weightRowsOf(workDecks),
     })
 
     return {
@@ -173,7 +195,10 @@ export async function listProjects(): Promise<ProjectRow[]> {
       name: r.name as string,
       code: r.code as string,
       deckCount: model.decks.length,
-      decksWithDrawing: model.decks.filter((d) => d.imagePath !== null).length,
+      // Since 5.0.0 a drawing hangs on a layout; `decks.image_path` is frozen legacy.
+      decksWithDrawing: model.decks.filter((d) => (d.layouts
+        ? d.layouts.some((l) => l.imagePath !== null)
+        : d.imagePath !== null)).length,
       cellCount: model.decks.reduce((sum, d) => sum + d.cellCount, 0),
       totalAreaM2: model.decks.reduce((sum, d) => sum + d.totalAreaM2, 0),
       progress: computeProjectProgress(model.models).progress,
@@ -200,12 +225,15 @@ export async function deleteProject(
 ): Promise<{ drawingsRemoved: number; drawingsTotal: number }> {
   const { data: decks, error: listError } = await supabase
     .from('decks')
-    .select('image_path')
+    .select('image_path, deck_layouts(image_path)')
     .eq('project_id', projectId)
   if (listError) throw new Error(listError.message)
-  const paths = ((decks ?? []) as { image_path: string | null }[])
-    .map((d) => d.image_path)
-    .filter((p): p is string => p !== null)
+  // The legacy path and every layout's (0063), each once: a migrated layout names the legacy file.
+  const paths = [...new Set(
+    ((decks ?? []) as { image_path: string | null; deck_layouts?: { image_path: string | null }[] }[])
+      .flatMap((d) => [d.image_path, ...(d.deck_layouts ?? []).map((l) => l.image_path)])
+      .filter((p): p is string => p !== null),
+  )]
 
   const { error } = await supabase.from('projects').delete().eq('id', projectId)
   if (error) {
