@@ -798,7 +798,7 @@ describe('DecksScreen — duplicating a deck (Feedback Rv2, item 3)', () => {
   it('proposes a name and a code, says what is copied, and opens the copy', async () => {
     const dialog = await openDuplicate()
     expect(within(dialog).getByText('Nhân bản sàn «Main Deck»')).toBeInTheDocument()
-    expect(within(dialog).getByText('Sao chép bản vẽ, khung và lưới ô nhưng không sao chép công việc, lớp sơn, tiến độ hay kế hoạch.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Sao chép các bản vẽ, khung và lưới ô nhưng không sao chép công việc, lớp sơn, tiến độ hay kế hoạch.')).toBeInTheDocument()
     expect(within(dialog).getByLabelText('Tên sàn mới')).toHaveValue('Main Deck (bản sao)')
     expect(within(dialog).getByLabelText('Mã sàn mới')).toHaveValue('MD-2')
 
@@ -1162,5 +1162,46 @@ describe('DecksScreen — the rollup card (RLP-01, PRG-01)', () => {
     const donut = await screen.findByTestId('rollup-donut')
     expect(within(donut).getByText('Tiến độ tích luỹ')).toBeInTheDocument()
     expect(within(donut).queryByText('Tiến độ dự án')).toBeNull()
+  })
+})
+
+describe('DecksScreen — decks with several drawings (5.0.0)', () => {
+  const layout = (id: string, seq: number, totalQty: number, imagePath: string | null) => ({
+    id, deckId: 'd1', seq, name: `Bản vẽ ${seq}`,
+    imagePath, imageW: imagePath ? 2000 : null, imageH: imagePath ? 1400 : null, drawingName: null, drawingPage: null,
+    totalQty, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
+  })
+  const deckWith = (layouts: ReturnType<typeof layout>[], legacy: string | null = null) => ({
+    id: 'd1', projectId: 'p1', seq: 1, name: 'Main Deck', code: 'MD',
+    imagePath: legacy, imageW: null, imageH: null, drawingName: null, drawingPage: null,
+    totalAreaM2: 1, areaSource: 'prorated', cellCount: 24, layouts,
+  })
+
+  it('says a deck has a drawing when any of its layouts has one, not by the frozen deck column', async () => {
+    listDecks.mockResolvedValue([deckWith([layout('L1', 1, 1000, null), layout('L2', 2, 234.5, 'p1/d1/L2.png')])])
+    renderScreen()
+    const row = within((await screen.findByText(/^Main Deck/)).closest('tr') as HTMLElement)
+    expect(row.getByText('Đã có')).toBeInTheDocument()
+  })
+
+  it('says Chưa có when none of its layouts has an image, whatever the legacy column holds', async () => {
+    listDecks.mockResolvedValue([deckWith([layout('L1', 1, 1000, null)], 'p1/d1.png')])
+    renderScreen()
+    const row = within((await screen.findByText(/^Main Deck/)).closest('tr') as HTMLElement)
+    expect(row.getByText('Chưa có')).toBeInTheDocument()
+  })
+
+  it('totals the deck as the sum of its layouts (R8-SAN-3)', async () => {
+    listDecks.mockResolvedValue([deckWith([layout('L1', 1, 1000, null), layout('L2', 2, 234.5, null)])])
+    renderScreen()
+    expect(await screen.findByText('1.234,50 m²')).toBeInTheDocument()
+  })
+
+  it('counts the drawings a delete takes with the deck', async () => {
+    listDecks.mockResolvedValue([deckWith([layout('L1', 1, 1000, 'p1/d1/L1.png'), layout('L2', 2, 234.5, 'p1/d1/L2.png')])])
+    renderScreen()
+    await userEvent.click(await screen.findByRole('button', { name: 'Xóa sàn' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Bản vẽ đã tải lên').parentElement).toHaveTextContent('2 bản vẽ')
   })
 })
