@@ -190,18 +190,6 @@ export interface GtPctEvent {
   wasteReason?: string | null
 }
 
-export interface GtAuditRow {
-  id: number
-  packageId: string | null
-  tableName: string
-  rowId: string
-  op: 'INSERT' | 'UPDATE' | 'DELETE'
-  oldRow: Record<string, unknown> | null
-  newRow: Record<string, unknown> | null
-  actorName: string | null
-  at: string
-}
-
 export interface StepDraft {
   id: string | null
   name: string
