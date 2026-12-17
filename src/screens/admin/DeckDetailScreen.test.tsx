@@ -4,41 +4,53 @@ import { useEffect, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../../test/renderApp'
-import { consequenceItems, keyFactTexts, pageSubtitle } from '../../test/copy'
+import { keyFactTexts, pageSubtitle } from '../../test/copy'
 import { chooseOption, optionTitles } from '../../test/select'
+import type { DeckLayout } from '../../domain/types'
 import { DeckDetailScreen } from './DeckDetailScreen'
 
 const getDeck = vi.hoisted(() => vi.fn())
 const listDecks = vi.hoisted(() => vi.fn())
 const createDeck = vi.hoisted(() => vi.fn())
 const updateDeckIdentity = vi.hoisted(() => vi.fn())
-const updateDeckArea = vi.hoisted(() => vi.fn())
-const reprorateDeckCells = vi.hoisted(() => vi.fn())
-const uploadDrawing = vi.hoisted(() => vi.fn())
-const pdfPageCount = vi.hoisted(() => vi.fn())
-const renderPdfPage = vi.hoisted(() => vi.fn())
+const listWorkLayoutWeights = vi.hoisted(() => vi.fn())
 
 vi.mock('../../lib/decksApi', () => ({
   getDeck: (id: string) => getDeck(id),
   listDecks: (p: string) => listDecks(p),
   createDeck: (i: unknown) => createDeck(i),
   updateDeckIdentity: (a: string, b: string, c: string) => updateDeckIdentity(a, b, c),
-  updateDeckArea: (a: string, b: number, c: string) => updateDeckArea(a, b, c),
-  reprorateDeckCells: (a: string, b: number) => reprorateDeckCells(a, b),
-  uploadDrawing: (...args: unknown[]) => uploadDrawing(...args),
-}))
-vi.mock('../../lib/pdfToPng', () => ({
-  pdfPageCount: (f: File) => pdfPageCount(f),
-  renderPdfPage: (f: File, n: number) => renderPdfPage(f, n),
-  PDF_RENDER_WIDTH: 2000,
+  listWorkLayoutWeights: (p: string) => listWorkLayoutWeights(p),
 }))
 // The drawing tools are their own screen with their own tests; here all that
-// matters is whether they are on the page and which deck they were handed.
+// matters is whether they are on the page and which deck and layout they were
+// handed -- and the layout chooser the screen puts in their header.
 vi.mock('./DeckEditor', () => ({
-  DeckEditor: ({ deck, editable, quantityLabel, unit }: {
-    deck: { code: string }; editable?: boolean; quantityLabel?: string; unit?: string | null
+  DeckEditor: ({ deck, layout, editable, quantityLabel, unit, layoutSelect }: {
+    deck: { code: string }; layout: { id: string }; editable?: boolean; quantityLabel?: string; unit?: string | null
+    layoutSelect?: ReactNode
   }) => (
-    <div>{`editor ${deck.code} ${editable ? 'sửa' : 'xem'} ${quantityLabel ?? '?'}/${unit === null ? 'none' : unit ?? '?'}`}</div>
+    <div>
+      <div>{`editor ${deck.code} ${layout.id} ${editable ? 'sửa' : 'xem'} ${quantityLabel ?? '?'}/${unit === null ? 'none' : unit ?? '?'}`}</div>
+      {layoutSelect}
+    </div>
+  ),
+}))
+// The layout list and the weights have their own test files (layouts/*).
+vi.mock('./layouts/LayoutListCard', () => ({
+  LayoutListCard: ({ deck, editable, onDraw, onChanged }: {
+    deck: { layouts?: { name: string }[] }; editable: boolean; onDraw: (id: string) => void; onChanged: () => void
+  }) => (
+    <div>
+      <span>{`layouts ${(deck.layouts ?? []).map((l) => l.name).join(',')} ${editable ? 'sửa' : 'xem'}`}</span>
+      <button onClick={() => onDraw('L2')}>vẽ L2</button>
+      <button onClick={onChanged}>đổi bản vẽ</button>
+    </div>
+  ),
+}))
+vi.mock('./layouts/WeightsCard', () => ({
+  WeightsCard: ({ workId, deckId, editable }: { workId: string; deckId: string; editable: boolean }) => (
+    <div>{`weights ${workId} ${deckId} ${editable ? 'sửa' : 'xem'}`}</div>
   ),
 }))
 // Stubbed for the same reason DeckEditor is: this file is about the deck's own
@@ -56,7 +68,11 @@ vi.mock('./StageConfigPanel', () => ({
 }))
 // The works the deck is part of, which A3.2 chooses between since 0024.
 const listDeckWorks = vi.hoisted(() => vi.fn())
-vi.mock('../../lib/gsApi', () => ({ listDeckWorks: (id: string) => listDeckWorks(id) }))
+const listDeckCells = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/gsApi', () => ({
+  listDeckWorks: (id: string) => listDeckWorks(id),
+  listDeckCells: (id: string) => listDeckCells(id),
+}))
 const WORK1 = {
   id: 'w1', projectId: 'p1', seq: 1, name: 'Sơn', kind: 'bays' as const, weight: 0.6, counts: true, manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²',
 }
@@ -91,28 +107,35 @@ vi.mock('./DeckProgressPanel', () => ({
   },
 }))
 
+const layout = (id: string, seq: number, over: Partial<DeckLayout> = {}): DeckLayout => ({
+  id, deckId: 'd1', seq, name: `Bản vẽ ${seq}`,
+  imagePath: null, imageW: null, imageH: null, drawingName: null, drawingPage: null,
+  totalQty: 0, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+  ...over,
+})
+const TOP = layout('L1', 1, { name: 'Mặt trên', totalQty: 1000, imagePath: 'p1/d1.png', imageW: 2000, imageH: 1414 })
+const BOTTOM = layout('L2', 2, { name: 'Mặt dưới', totalQty: 234.5 })
+/** A migrated deck: one layout holding the old drawing and total (R8-SAN-11). */
 const DECK = {
   id: 'd1', projectId: 'p1', seq: 1, name: 'Main Deck', code: 'MD',
   imagePath: 'p1/d1.png', imageW: 2000, imageH: 1414,
   drawingName: 'ban-ve.pdf', drawingPage: null,
   totalAreaM2: 5258.5, areaSource: 'prorated' as const, cellCount: 24,
+  layouts: [{ ...TOP, name: 'ban-ve.pdf', totalQty: 5258.5 }],
 }
 
 beforeEach(() => {
   listDeckEvents.mockReset()
   listDeckEvents.mockResolvedValue([{ id: 1 }, { id: 2 }])
-  for (const m of [getDeck, listDecks, createDeck, updateDeckIdentity, updateDeckArea, reprorateDeckCells, uploadDrawing, pdfPageCount, renderPdfPage]) {
+  for (const m of [getDeck, listDecks, createDeck, updateDeckIdentity, listWorkLayoutWeights, listDeckCells]) {
     m.mockReset()
   }
   getDeck.mockResolvedValue(DECK)
   listDecks.mockResolvedValue([DECK])
   createDeck.mockResolvedValue('d9')
   updateDeckIdentity.mockResolvedValue(undefined)
-  updateDeckArea.mockResolvedValue(undefined)
-  reprorateDeckCells.mockResolvedValue(undefined)
-  uploadDrawing.mockResolvedValue(undefined)
-  pdfPageCount.mockResolvedValue(1)
-  renderPdfPage.mockResolvedValue({ blob: new Blob(['x']), width: 2000, height: 1414 })
+  listWorkLayoutWeights.mockResolvedValue([])
+  listDeckCells.mockResolvedValue([])
   listDeckWorks.mockReset()
   listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }])
 })
@@ -126,8 +149,6 @@ const renderAt = (path: string) =>
       </Routes>
     </MemoryRouter>,
   )
-
-const pdfFile = () => new File(['%PDF-1.4'], 'deck.pdf', { type: 'application/pdf' })
 
 /** The facts beside the page title (HLT-01). */
 const headerFacts = () => keyFactTexts(screen.getByRole('heading', { level: 1 }).parentElement as HTMLElement)
@@ -158,299 +179,109 @@ describe('DeckDetailScreen', () => {
     // what the deck's percentages are computed from, so reading them must not
     // require entering a mode that can overwrite them. What Xem withholds is
     // the writing: no file picker, and both panels told they are read-only.
-    expect(screen.queryByLabelText('Bản vẽ (PDF)')).not.toBeInTheDocument()
-    expect(screen.getByText(/^editor MD xem/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Tên sàn')).not.toBeInTheDocument()
+    expect(screen.getByText(/^editor MD L1 xem/)).toBeInTheDocument()
     expect(await screen.findByText('stages w1 d1 xem')).toBeInTheDocument()
 
     // The Segmented's radio input carries pointer-events:none -- its visible
     // label is what a person clicks, so that is what the test clicks.
     await userEvent.click(screen.getByText('Sửa'))
 
-    expect(await screen.findByLabelText('Bản vẽ (PDF)')).toBeInTheDocument()
-    expect(screen.getByText(/^editor MD sửa/)).toBeInTheDocument()
+    expect(await screen.findByLabelText('Tên sàn')).toBeInTheDocument()
+    expect(screen.getByText(/^editor MD L1 sửa/)).toBeInTheDocument()
     expect(await screen.findByText('stages w1 d1 sửa')).toBeInTheDocument()
   })
 
-  it('names the file the drawing came from', async () => {
-    // The stored image is a render named from ids, so "Đã có" was the whole of
-    // what the admin got back. On a project whose sheets are all called things
-    // like 00171-14, that is not a small thing to be unsure about.
-    renderAt('/decks/d1')
-
-    // Scoped to the identity cards: the panel header repeats the same label as
-    // its collapsed summary, which is the point of a summary, so an unscoped
-    // query cannot say which of the two it found.
-    const identity = await screen.findByTestId('deck-identity')
-    expect(within(identity).getByText('ban-ve.pdf')).toBeInTheDocument()
-  })
-
-  it('sets every identity value at one size, and wraps a file name between words (M4)', async () => {
-    getDeck.mockResolvedValue({ ...DECK, drawingName: 'ban-ve.pdf', drawingPage: null })
+  it('totals the deck as the sum of its drawings, and counts them (R8-SAN-3)', async () => {
+    getDeck.mockResolvedValue({ ...DECK, totalAreaM2: 1, layouts: [TOP, BOTTOM] })
     renderAt('/decks/d1')
     const identity = await screen.findByTestId('deck-identity')
-    const values = [
-      within(identity).getByText('Main Deck'),
-      within(identity).getByText(DECK.code),
-      within(identity).getByText('ban-ve.pdf'),
-    ]
-    for (const v of values) {
-      expect(v).toHaveStyle({ fontSize: '15px', fontWeight: '600', overflowWrap: 'anywhere' })
-      expect(v.style.wordBreak).not.toBe('break-all')
-    }
+    // 1.000 (Mặt trên) + 234,5 (Mặt dưới), whatever the stored legacy figure.
+    expect(within(identity).getByText('1.234,50')).toBeInTheDocument()
+    expect(within(identity).getByText('Số bản vẽ').nextElementSibling).toHaveTextContent('2')
+    expect(keyFactTexts(cardOf('Thông tin sàn'))).toEqual(['2 bản vẽ'])
   })
 
-  it('says which page of a multi-page file was taken', async () => {
-    getDeck.mockResolvedValue({ ...DECK, drawingName: 'ban-ve.pdf', drawingPage: 3 })
+  it('reads the bays of a drawing the GS draws to total it, and of no other deck', async () => {
+    listDeckCells.mockResolvedValue([
+      { id: 'c1', code: 'A', x: 0, y: 0, w: 1, h: 1, areaM2: 80.25, layoutId: 'L2', stageId: null },
+      { id: 'c2', code: 'B', x: 0, y: 0, w: 1, h: 1, areaM2: 20, layoutId: 'L2', stageId: null },
+    ])
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, { ...BOTTOM, gsEdit: true, gsCeilingQty: 500 }] })
     renderAt('/decks/d1')
-
     const identity = await screen.findByTestId('deck-identity')
-    expect(within(identity).getByText('ban-ve.pdf (trang 3)')).toBeInTheDocument()
-    // The card's fact names the same file (HLT-01).
-    expect(keyFactTexts(cardOf('Thông tin sàn & bản vẽ'))).toEqual(['ban-ve.pdf (trang 3)'])
+    await waitFor(() => expect(within(identity).getByText('1.100,25')).toBeInTheDocument())
+    expect(listDeckCells).toHaveBeenCalledWith('d1')
   })
 
-  it('admits it does not know, on a deck whose drawing predates recording it', async () => {
-    // Every deck that already had a drawing has one whose origin nobody
-    // recorded. Inventing a name would be worse than saying so.
-    getDeck.mockResolvedValue({ ...DECK, drawingName: null, drawingPage: null })
+  it('does not read the bays when no drawing is the GS\'s', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
     renderAt('/decks/d1')
-
-    const identity = await screen.findByTestId('deck-identity')
-    expect(within(identity).getByText('Đã có (không rõ tên tệp)')).toBeInTheDocument()
+    await screen.findByTestId('deck-identity')
+    expect(listDeckCells).not.toHaveBeenCalled()
   })
 
-  it('shows what is on the deck now, above the picker that would replace it', async () => {
-    // Choosing a file is destructive on a deck that already has one.
+  it('lists the drawings, writable only in Sửa', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    renderAt('/decks/d1')
+    expect(await screen.findByText('layouts Mặt trên,Mặt dưới xem')).toBeInTheDocument()
+    await userEvent.click(screen.getByText('Sửa'))
+    expect(await screen.findByText('layouts Mặt trên,Mặt dưới sửa')).toBeInTheDocument()
+  })
+
+  it('opens the first drawing in the cell editor, another from its chooser, and the one «Vẽ ô» names', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    renderAt('/decks/d1')
+    expect(await screen.findByText(/^editor MD L1 xem/)).toBeInTheDocument()
+    // A searchable select (FLT-07), in the editor card's header.
+    await chooseOption('Bản vẽ · Phân ô', 'Mặt dưới')
+    expect(await screen.findByText(/^editor MD L2 xem/)).toBeInTheDocument()
+    await chooseOption('Bản vẽ · Phân ô', 'Mặt trên')
+    expect(await screen.findByText(/^editor MD L1 xem/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'vẽ L2' }))
+    expect(await screen.findByText(/^editor MD L2 xem/)).toBeInTheDocument()
+  })
+
+  it('offers no drawing chooser on a deck with one drawing', async () => {
+    renderAt('/decks/d1')
+    expect(await screen.findByText(/^editor MD L1 xem/)).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Bản vẽ · Phân ô' })).toBeNull()
+  })
+
+  it('re-reads the deck and its weights after a drawing changes', async () => {
+    // A fresh row per read, as the API returns.
+    getDeck.mockImplementation(async () => ({ ...DECK, layouts: [TOP, BOTTOM] }))
+    renderAt('/decks/d1')
+    await screen.findByText(/^layouts/)
+    await waitFor(() => expect(listWorkLayoutWeights).toHaveBeenCalledWith('p1'))
+    const [decks, weights] = [getDeck.mock.calls.length, listWorkLayoutWeights.mock.calls.length]
+    await userEvent.click(screen.getByRole('button', { name: 'đổi bản vẽ' }))
+    await waitFor(() => expect(getDeck.mock.calls.length).toBeGreaterThan(decks))
+    await waitFor(() => expect(listWorkLayoutWeights.mock.calls.length).toBeGreaterThan(weights))
+  })
+
+  it('has no area field and no drawing picker in the deck form: both belong to a drawing now', async () => {
     renderAt('/decks/d1')
     await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    // The Segmented's radio input carries pointer-events:none -- its visible
-    // label is what a person clicks, so that is what the test clicks.
     await userEvent.click(screen.getByText('Sửa'))
-
-    expect(await screen.findByText('Đang dùng: ban-ve.pdf')).toBeInTheDocument()
+    await screen.findByLabelText('Tên sàn')
+    expect(screen.queryByLabelText('Diện tích sàn (m²)')).toBeNull()
+    expect(screen.queryByLabelText('Bản vẽ (PDF)')).toBeNull()
   })
 
-  it('records what the uploaded file was called', async () => {
-    renderAt('/decks/new?project=p1')
-
-    await userEvent.type(await screen.findByLabelText('Tên sàn'), 'Cellar Deck')
-    await userEvent.type(screen.getByLabelText('Mã sàn'), 'CD')
-    await userEvent.upload(screen.getByLabelText('Bản vẽ (PDF)'), pdfFile())
-    await userEvent.click(screen.getByRole('button', { name: 'Tạo sàn' }))
-
-    await waitFor(() => expect(uploadDrawing).toHaveBeenCalled())
-    expect(uploadDrawing.mock.calls[0][5]).toEqual({ name: 'deck.pdf', page: null })
-  })
-
-  it('reads a dot in the page number as a thousands separator, not a decimal point', async () => {
-    // With no parser antd read "1.230" as page 1.23, a page that does not exist.
-    pdfPageCount.mockResolvedValue(2000)
-    renderAt('/decks/new?project=p1')
-
-    await userEvent.type(await screen.findByLabelText('Tên sàn'), 'Cellar Deck')
-    await userEvent.type(screen.getByLabelText('Mã sàn'), 'CD')
-    await userEvent.upload(screen.getByLabelText('Bản vẽ (PDF)'), pdfFile())
-    await screen.findByText('Tệp có 2000 trang')
-    await userEvent.type(screen.getByLabelText('Trang'), '{Backspace}1.230')
-    await userEvent.click(screen.getByRole('button', { name: 'Tạo sàn' }))
-
-    await waitFor(() => expect(uploadDrawing).toHaveBeenCalled())
-    expect(uploadDrawing.mock.calls[0][5]).toEqual({ name: 'deck.pdf', page: 1230 })
-  })
-
-  it('keeps the page whole when a comma is typed in it', async () => {
-    // "2,5" used to lose its comma and read as page 25.
-    pdfPageCount.mockResolvedValue(30)
-    renderAt('/decks/new?project=p1')
-
-    await userEvent.type(await screen.findByLabelText('Tên sàn'), 'Cellar Deck')
-    await userEvent.type(screen.getByLabelText('Mã sàn'), 'CD')
-    await userEvent.upload(screen.getByLabelText('Bản vẽ (PDF)'), pdfFile())
-    await screen.findByText('Tệp có 30 trang')
-    await userEvent.type(screen.getByLabelText('Trang'), '{Backspace}2,5')
-    await userEvent.click(screen.getByRole('button', { name: 'Tạo sàn' }))
-
-    await waitFor(() => expect(uploadDrawing).toHaveBeenCalled())
-    expect(uploadDrawing.mock.calls[0][5]).toEqual({ name: 'deck.pdf', page: 2 })
-  })
-
-  it('records the page too, when the file had more than one', async () => {
-    pdfPageCount.mockResolvedValue(3)
-    renderAt('/decks/new?project=p1')
-
-    await userEvent.type(await screen.findByLabelText('Tên sàn'), 'Cellar Deck')
-    await userEvent.type(screen.getByLabelText('Mã sàn'), 'CD')
-    await userEvent.upload(screen.getByLabelText('Bản vẽ (PDF)'), pdfFile())
-    await screen.findByText('Tệp có 3 trang')
-    await userEvent.type(screen.getByLabelText('Trang'), '{Backspace}2')
-    await userEvent.click(screen.getByRole('button', { name: 'Tạo sàn' }))
-
-    await waitFor(() => expect(uploadDrawing).toHaveBeenCalled())
-    expect(uploadDrawing.mock.calls[0][5]).toEqual({ name: 'deck.pdf', page: 2 })
-  })
-
-  it('takes PDFs and nothing else', async () => {
-    // A drawing that arrives as a photo or a screenshot has already lost the
-    // dashed beam centrelines detection reads, and no message afterwards
-    // explains why the deck came back with a tenth of its bays.
+  it('writes the name and the code, and nothing else', async () => {
     renderAt('/decks/d1')
     await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    // The Segmented's radio input carries pointer-events:none -- its visible
-    // label is what a person clicks, so that is what the test clicks.
     await userEvent.click(screen.getByText('Sửa'))
-
-    expect(await screen.findByLabelText('Bản vẽ (PDF)')).toHaveAttribute('accept', 'application/pdf')
-  })
-
-  it('writes the name, the code and the area together', async () => {
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    // The Segmented's radio input carries pointer-events:none -- its visible
-    // label is what a person clicks, so that is what the test clicks.
-    await userEvent.click(screen.getByText('Sửa'))
-
     const name = await screen.findByLabelText('Tên sàn')
     await userEvent.clear(name)
     await userEvent.type(name, 'Cellar Deck')
     await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-
     await waitFor(() => expect(updateDeckIdentity).toHaveBeenCalledWith('d1', 'Cellar Deck', 'MD'))
-    expect(updateDeckArea).toHaveBeenCalledWith('d1', 5258.5, 'prorated')
+    // A rename goes straight through: nothing to confirm.
+    expect(screen.queryByText('Lưu thay đổi cho sàn này?')).toBeNull()
   })
 
-  it('re-prorates every bay right after writing the new total, on a deck that has bays', async () => {
-    // DECK.cellCount is 24. RV6-19: this runs on every such save, not only
-    // when the area actually changed, so a deck whose bays already disagree
-    // with its total is repaired by the next save.
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await userEvent.click(screen.getByText('Sửa'))
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-
-    await waitFor(() => expect(reprorateDeckCells).toHaveBeenCalledWith('d1', 5258.5))
-    // updateDeckArea first, then the cells: a failure between the two should
-    // leave the total right and the bays stale, not the other way round.
-    expect(updateDeckArea.mock.invocationCallOrder[0])
-      .toBeLessThan(reprorateDeckCells.mock.invocationCallOrder[0])
-  })
-
-  it('does not re-prorate a deck with no bays yet', async () => {
-    getDeck.mockResolvedValue({ ...DECK, cellCount: 0 })
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await userEvent.click(screen.getByText('Sửa'))
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-
-    await waitFor(() => expect(updateDeckArea).toHaveBeenCalled())
-    expect(reprorateDeckCells).not.toHaveBeenCalled()
-  })
-
-  it('never re-prorates while creating a deck', async () => {
-    renderAt('/decks/new?project=p1')
-
-    await userEvent.type(await screen.findByLabelText('Tên sàn'), 'Cellar Deck')
-    await userEvent.type(screen.getByLabelText('Mã sàn'), 'CD')
-    await userEvent.click(screen.getByRole('button', { name: 'Tạo sàn' }))
-
-    await waitFor(() => expect(createDeck).toHaveBeenCalled())
-    expect(reprorateDeckCells).not.toHaveBeenCalled()
-  })
-
-  it('surfaces a re-prorate failure through the same error path as any other save failure', async () => {
-    reprorateDeckCells.mockRejectedValue(new Error('re-prorate failed'))
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await userEvent.click(screen.getByText('Sửa'))
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-
-    expect(await screen.findByText('re-prorate failed')).toBeInTheDocument()
-  })
-
-  it('asks before replacing a drawing that already has bays on it', async () => {
-    // uploadDrawing swaps the image and leaves cells.x/y untouched, so a mesh
-    // traced against the old sheet lands wherever those fractions fall on the
-    // new one. Nothing afterwards says the bays moved; the drawing simply looks
-    // subtly wrong, and every area under it is already being billed.
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await userEvent.click(screen.getByText('Sửa'))
-    // Said before a file is chosen, and true of the code: the image is
-    // replaced, the bays stay (uploadDrawing touches no cell) (RUL-01).
-    expect(screen.getByText('Tệp mới thay bản vẽ hiện tại và giữ nguyên các ô đã dựng.')).toBeInTheDocument()
-    expect(screen.queryByText(/xoá bản vẽ hiện tại và toàn bộ hình học ô/)).toBeNull()
-    await userEvent.upload(await screen.findByLabelText('Bản vẽ (PDF)'), pdfFile())
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-
-    expect(await screen.findByText('Lưu thay đổi cho sàn này?')).toBeInTheDocument()
-    // One helper sentence, no reasoning (RUL-01); the panel named as the admin
-    // sees it, not by its mockup code (CPY-04).
-    expect(consequenceItems()).toEqual(['Ô đã dựng giữ vị trí cũ trên bản vẽ mới, cần kiểm tra lại ở Phân ô'])
-    expect(screen.queryByText(/A3\.3/)).not.toBeInTheDocument()
-    expect(uploadDrawing).not.toHaveBeenCalled()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
-    await waitFor(() => expect(uploadDrawing).toHaveBeenCalled())
-  })
-
-  it('asks before an area change re-prorates every bay under it', async () => {
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await userEvent.click(screen.getByText('Sửa'))
-    const area = await screen.findByLabelText('Diện tích sàn (m²)')
-    await userEvent.clear(area)
-    await userEvent.type(area, '6000')
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-
-    expect(await screen.findByText('Lưu thay đổi cho sàn này?')).toBeInTheDocument()
-    expect(consequenceItems()).toEqual([
-      'Diện tích từng ô được chia lại theo con số mới',
-      // The done m², the KPI actuals and the report read the cells' areas.
-      'Diện tích đã làm, KPI thực hiện và báo cáo tính theo diện tích sàn mới',
-    ])
-    expect(screen.queryByText(/mẫu số/)).toBeNull()
-    expect(screen.queryByText(/pixel/)).not.toBeInTheDocument()
-    expect(updateDeckArea).not.toHaveBeenCalled()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
-    await waitFor(() => expect(updateDeckArea).toHaveBeenCalledWith('d1', 6000, 'prorated'))
-  })
-
-  it('reads an area typed with thousands dots and a decimal comma', async () => {
-    // decimalSeparator="," alone replaced the comma but kept the dots, so
-    // "6.000,5" never parsed and the field kept the "6.000" it had read on
-    // the way -- a deck of 6 m² instead of 6000.5.
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await userEvent.click(screen.getByText('Sửa'))
-    const area = await screen.findByLabelText('Diện tích sàn (m²)')
-    await userEvent.clear(area)
-    await userEvent.type(area, '6.000,5')
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Lưu' }))
-
-    await waitFor(() => expect(updateDeckArea).toHaveBeenCalledWith('d1', 6000.5, 'prorated'))
-  })
-
-  it('reads "6.000" in the area as six thousand m², not six', async () => {
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await userEvent.click(screen.getByText('Sửa'))
-    const area = await screen.findByLabelText('Diện tích sàn (m²)')
-    await userEvent.clear(area)
-    await userEvent.type(area, '6.000')
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Lưu' }))
-
-    await waitFor(() => expect(updateDeckArea).toHaveBeenCalledWith('d1', 6000, 'prorated'))
-  })
-
-  it('shows the area with a decimal comma and no grouping, so an edit keeps its magnitude', async () => {
-    renderAt('/decks/d1')
-    await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await userEvent.click(screen.getByText('Sửa'))
-
-    expect(await screen.findByLabelText('Diện tích sàn (m²)')).toHaveValue('5258,5')
-  })
 
   it('says the deck was saved, because the form looks the same afterwards', async () => {
     renderAt('/decks/d1')
@@ -481,38 +312,6 @@ describe('DeckDetailScreen', () => {
     // Straight to the deck it just made, replacing the create form in history
     // so Back does not offer to make it again.
     await waitFor(() => expect(getDeck).toHaveBeenCalledWith('d9'))
-  })
-
-  it('uploads the drawing as part of creating the deck', async () => {
-    renderAt('/decks/new?project=p1')
-
-    await userEvent.type(await screen.findByLabelText('Tên sàn'), 'Cellar Deck')
-    await userEvent.type(screen.getByLabelText('Mã sàn'), 'CD')
-    await userEvent.upload(screen.getByLabelText('Bản vẽ (PDF)'), pdfFile())
-    await userEvent.click(screen.getByRole('button', { name: 'Tạo sàn' }))
-
-    await waitFor(() => expect(uploadDrawing).toHaveBeenCalled())
-    // The deck exists before the drawing is attached to it: a run that stops in
-    // between leaves a deck with no drawing, which the admin can see and
-    // finish, rather than a drawing belonging to nothing.
-    expect(createDeck).toHaveBeenCalled()
-    expect(uploadDrawing.mock.calls[0][0]).toBe('d9')
-    expect(uploadDrawing.mock.calls[0][1]).toBe('p1')
-  })
-
-  it('asks which page of a multi-page PDF to take', async () => {
-    pdfPageCount.mockResolvedValue(3)
-    renderAt('/decks/new?project=p1')
-
-    await userEvent.upload(await screen.findByLabelText('Bản vẽ (PDF)'), pdfFile())
-
-    expect(await screen.findByText('Tệp có 3 trang')).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Trang'), '{Backspace}2')
-    await userEvent.type(screen.getByLabelText('Tên sàn'), 'Cellar Deck')
-    await userEvent.type(screen.getByLabelText('Mã sàn'), 'CD')
-    await userEvent.click(screen.getByRole('button', { name: 'Tạo sàn' }))
-
-    await waitFor(() => expect(renderPdfPage.mock.calls[0][1]).toBe(2))
   })
 
   it('will not create a deck with no name or no code', async () => {
@@ -577,6 +376,22 @@ describe('DeckDetailScreen — công việc', () => {
     expect(screen.queryByRole('combobox', { name: 'Công việc · Cấu hình lớp sơn' })).toBeNull()
   })
 
+  it('puts each work\'s drawing weights beside its coats, only when the deck has several drawings (R8-SAN-2)', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
+    renderAt('/decks/d1')
+    expect(await screen.findByText('weights w1 d1 xem')).toBeVisible()
+    await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
+    expect(await screen.findByText('weights w2 d1 xem')).toBeVisible()
+    expect(screen.getByText('weights w1 d1 xem')).not.toBeVisible()
+  })
+
+  it('shows no weights for a deck with one drawing: it holds 100 %', async () => {
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 d1 xem')
+    expect(screen.queryByText(/^weights/)).toBeNull()
+  })
+
   it('chooses the work of the coat configuration from a searchable select when the deck is in several (FLT-07)', async () => {
     listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
     renderAt('/decks/d1')
@@ -624,7 +439,7 @@ describe('DeckDetailScreen — công việc', () => {
     renderAt('/decks/d1')
     await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
     const identity = screen.getByTestId('deck-identity')
-    const tip = within(identity).getByRole('img', { name: 'Mẫu số của mọi phần trăm trên sàn' })
+    const tip = within(identity).getByRole('img', { name: 'Tổng khối lượng các bản vẽ của sàn' })
     expect(tip.parentElement).toHaveTextContent(/^Diện tích sàn \(m²\)$/)
     // IDN-R4 and IDN-R5 were rationale, and with both gone the footer goes.
     expect(screen.queryByRole('button', { name: /Quy tắc áp dụng/ })).not.toBeInTheDocument()
@@ -655,9 +470,10 @@ describe('DeckDetailScreen: the quantity and unit of the deck\'s works (RV6-36)'
     await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
     await waitFor(() => expect(headerFacts()).toEqual(['24 ô', '5.258,50 tấn']))
     expect(screen.getByText('Khối lượng sàn (tấn)')).toBeInTheDocument()
-    expect(screen.getByText('editor MD xem Khối lượng/tấn')).toBeInTheDocument()
+    expect(screen.getByText('editor MD L1 xem Khối lượng/tấn')).toBeInTheDocument()
     await userEvent.click(screen.getByText('Sửa'))
-    expect(await screen.findByLabelText('Khối lượng sàn (tấn)')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Tên sàn')).toBeInTheDocument()
+    expect(screen.getByText('Khối lượng sàn (tấn)')).toBeInTheDocument()
     expect(screen.queryByText(/m²/)).toBeNull()
   })
 
@@ -671,14 +487,14 @@ describe('DeckDetailScreen: the quantity and unit of the deck\'s works (RV6-36)'
     // Sơn (m², seq 1) and Tháo giáo (tấn, seq 2): the deck's figure names Sơn's unit.
     await waitFor(() => expect(screen.getByText('Số lượng sàn (m²)')).toBeInTheDocument())
     expect(headerFacts()).toEqual(['24 ô', '5.258,50 m²'])
-    expect(screen.getByText('editor MD xem Số lượng/m²')).toBeInTheDocument()
+    expect(screen.getByText('editor MD L1 xem Số lượng/m²')).toBeInTheDocument()
   })
 
   it('keeps Diện tích sàn (m²) for a deck in no work yet', async () => {
     listDeckWorks.mockResolvedValue([])
     renderAt('/decks/d1')
     await screen.findByRole('heading', { level: 1, name: 'Main Deck' })
-    await waitFor(() => expect(screen.getByText('editor MD xem Diện tích/m²')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('editor MD L1 xem Diện tích/m²')).toBeInTheDocument())
     expect(screen.getByText('Diện tích sàn (m²)')).toBeInTheDocument()
     expect(headerFacts()).toEqual(['24 ô', '5.258,50 m²'])
   })
