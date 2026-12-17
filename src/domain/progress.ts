@@ -1,12 +1,15 @@
+import { cellsOfLayout, defaultLayoutQty, defaultLayoutWeights, layoutDenominator } from './layouts'
 import type {
   AreaWeightedProjectProgress,
   Deck,
   DeckProgress,
   DeckSummary,
+  LayoutProgress,
   ProjectProgress,
   Stage,
   StageProgress,
   WeightedDeckProgress,
+  WorkDeckEntry,
   WorkModel,
   WorkProgress,
 } from './types'
@@ -21,7 +24,109 @@ export function stageSeqOf(stages: Stage[], stageId: string | null): number {
   return stages.find((s) => s.id === stageId)?.seq ?? 0
 }
 
-export function computeDeckProgress(deck: Deck, stages: Stage[]): DeckProgress {
+/**
+ * One deck's progress in one work's coats.
+ *
+ * A deck without `layouts` is the 4.1.0 maths, untouched. With layouts
+ * (5.0.0, contract §4.5) each layout L is a pseudo-deck -- its bays over its
+ * own denominator D_L (`layoutDenominator`) -- and P = Σ w_L·P_L, the weights
+ * being `layoutWeights` (this work's, Σ 1) or, when absent or not covering
+ * every layout, the default quantity shares. A deck with one layout gives it
+ * every bay whatever its `layoutId` and is the legacy maths over D_L exactly.
+ * The deck's stage rows sum m² across layouts and weight the ratios, so
+ * Σ stage weight × ratio is still the progress.
+ */
+export function computeDeckProgress(
+  deck: Deck, stages: Stage[], layoutWeights?: ReadonlyMap<string, number>,
+): DeckProgress {
+  if (!deck.layouts || deck.layouts.length === 0) return legacyDeckProgress(deck, stages)
+  const layouts = [...deck.layouts].sort((a, b) => a.seq - b.seq)
+
+  if (layouts.length === 1) {
+    const [only] = layouts
+    const denominator = layoutDenominator(only, deck.cells.map(({ areaM2 }) => ({ areaM2 })))
+    const result = legacyDeckProgress({ ...deck, totalAreaM2: denominator }, stages)
+    return {
+      ...result,
+      layouts: [{
+        layoutId: only.id, denominator, weight: 1, progress: result.progress,
+        doneQty: denominator * result.progress, stages: result.stages,
+      }],
+    }
+  }
+
+  const parts = layouts.map((layout) => {
+    const cells = cellsOfLayout(deck, layout.id)
+    const denominator = layoutDenominator(layout, cells)
+    return {
+      layout, denominator,
+      qty: defaultLayoutQty(layout, cells),
+      result: legacyDeckProgress({ ...deck, totalAreaM2: denominator, cells }, stages),
+    }
+  })
+  const covered = layoutWeights !== undefined && layouts.every((l) => layoutWeights.has(l.id))
+  const defaults = covered
+    ? null
+    : new Map(defaultLayoutWeights(parts.map((p) => ({ layoutId: p.layout.id, seq: p.layout.seq, qty: p.qty })))
+      .map((w) => [w.layoutId, w.weight]))
+  const weightOf = (id: string): number => (covered ? layoutWeights.get(id)! : defaults!.get(id) ?? 0)
+
+  const layoutProgress: LayoutProgress[] = parts.map((p) => ({
+    layoutId: p.layout.id,
+    denominator: p.denominator,
+    weight: weightOf(p.layout.id),
+    progress: p.result.progress,
+    doneQty: p.denominator * p.result.progress,
+    stages: p.result.stages,
+  }))
+  const ordered = [...stages].sort((a, b) => a.seq - b.seq)
+  const stageProgress: StageProgress[] = ordered.map((stage, i) => ({
+    stage,
+    cumulativeAreaM2: parts.reduce((sum, p) => sum + p.result.stages[i].cumulativeAreaM2, 0),
+    ratio: layoutProgress.reduce((sum, l) => sum + l.weight * l.stages[i].ratio, 0),
+  }))
+  return {
+    deckId: deck.id,
+    stages: stageProgress,
+    progress: layoutProgress.reduce((sum, l) => sum + l.weight * l.progress, 0),
+    layouts: layoutProgress,
+  }
+}
+
+/** One (work, deck) entry's progress, in that work's coats and layout weights. Every consumer reads it so. */
+export function deckProgressOf(entry: WorkDeckEntry): DeckProgress {
+  return computeDeckProgress(entry.deck, entry.stages, entry.layoutWeights)
+}
+
+/**
+ * The per-layout figures of one (work, deck) (CR5-22): per layout total D_L,
+ * done D_L × P_L and P_L; «Cả sàn» total Σ D_L, done Σ done_L and the
+ * WEIGHTED Σ w_L·P_L -- not done / total, which is why the screens label it
+ * «Tiến độ (theo tỷ trọng)». A legacy deck has no layout rows and reads its
+ * own total.
+ */
+export function layoutStats(entry: WorkDeckEntry): {
+  layouts: { layoutId: string; total: number; done: number; pct: number }[]
+  deck: { total: number; done: number; pct: number }
+} {
+  const p = deckProgressOf(entry)
+  if (!p.layouts) {
+    const total = entry.deck.totalAreaM2
+    return { layouts: [], deck: { total, done: total * p.progress, pct: p.progress } }
+  }
+  const layouts = p.layouts.map((l) => ({ layoutId: l.layoutId, total: l.denominator, done: l.doneQty, pct: l.progress }))
+  return {
+    layouts,
+    deck: {
+      total: layouts.reduce((s, l) => s + l.total, 0),
+      done: layouts.reduce((s, l) => s + l.done, 0),
+      pct: p.progress,
+    },
+  }
+}
+
+/** The 4.1.0 deck maths: Σ stage weight × (Σ area at or past the stage / deck.totalAreaM2). */
+function legacyDeckProgress(deck: Deck, stages: Stage[]): DeckProgress {
   const ordered = [...stages].sort((a, b) => a.seq - b.seq)
   const total = deck.totalAreaM2
 
@@ -79,7 +184,7 @@ export function computeWorkProgress(model: WorkModel): WorkProgress {
     return { work: model.work, progress: model.work.manualProgress, decks: [] }
   }
   const decks: WeightedDeckProgress[] = model.decks.map((entry) => ({
-    ...computeDeckProgress(entry.deck, entry.stages),
+    ...deckProgressOf(entry),
     weight: entry.weight,
   }))
   return {
@@ -122,7 +227,7 @@ export function summariseDeck(deckId: string, models: WorkModel[]): DeckSummary 
     if (model.work.kind !== 'bays') continue
     const entry = model.decks.find((d) => d.deck.id === deckId)
     if (!entry) continue
-    const progress = computeDeckProgress(entry.deck, entry.stages).progress
+    const progress = deckProgressOf(entry).progress
     perWork.push({ work: model.work, weight: entry.weight, progress })
     if (!model.work.counts) continue
     const share = model.work.weight * entry.weight
