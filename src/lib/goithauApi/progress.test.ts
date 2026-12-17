@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { GT_MSG } from '../../domain/goithau/messages'
 import { builder } from '../../test/supabaseBuilder'
 import { PIPING_PAGE } from '../pipingApi/shared'
 import { listZoneNotes, setItemPcts, setZoneSteps, undoPctEvent, undoZoneEvent } from './progress'
@@ -18,7 +19,9 @@ describe('setZoneSteps (GT-UPD-2/3)', () => {
     rpc.mockResolvedValue({ data: { changed: 2, skipped: 1, batch_id: 'b1' }, error: null })
     expect(await setZoneSteps({ zoneIds: ['z1', 'z2', 'z3'], stepId: 's2', workDate: '2026-12-14', note: 'xong' }))
       .toEqual({ changed: 2, skipped: 1 })
-    expect(rpc).toHaveBeenCalledWith('gt_set_zone_steps', { p_zones: ['z1', 'z2', 'z3'], p_step: 's2', p_work_date: '2026-12-14', p_note: 'xong' })
+    expect(rpc).toHaveBeenCalledWith('gt_set_zone_steps', {
+      p_zones: ['z1', 'z2', 'z3'], p_step: 's2', p_work_date: '2026-12-14', p_note: 'xong', p_waste_hours: 0, p_waste_reason: null,
+    })
   })
 
   it('sends a move back to not started as p_step null', async () => {
@@ -50,6 +53,7 @@ describe('setItemPcts (GT-UPD-5)', () => {
     })).toEqual({ changed: 2 })
     expect(rpc).toHaveBeenCalledWith('gt_set_item_pcts', {
       p_item: 'i1', p_pcts: [{ step_id: 's1', pct: 80 }, { step_id: 's2', pct: 60.5 }], p_work_date: '2026-12-14', p_note: '',
+      p_waste_hours: 0, p_waste_reason: null,
     })
   })
 
@@ -89,5 +93,32 @@ describe('listZoneNotes', () => {
     expect(b.neq).toHaveBeenCalledWith('note', '')
     expect(b.order).toHaveBeenCalledWith('id', { ascending: false })
     expect(b.range).toHaveBeenCalledWith(0, PIPING_PAGE - 1)
+  })
+})
+
+describe('waste on progress entry (R8-WASTE, contract-rel5 §3.2)', () => {
+  it('sends the waste hours and reason of a zone save', async () => {
+    rpc.mockResolvedValue({ data: { changed: 3, skipped: 0, batch_id: 'b1' }, error: null })
+    await setZoneSteps({ zoneIds: ['z1', 'z2', 'z3'], stepId: 's1', workDate: '2026-12-14', note: '', wasteHours: 1, wasteReason: 'Mưa' })
+    expect(rpc).toHaveBeenCalledWith('gt_set_zone_steps', {
+      p_zones: ['z1', 'z2', 'z3'], p_step: 's1', p_work_date: '2026-12-14', p_note: '', p_waste_hours: 1, p_waste_reason: 'Mưa',
+    })
+  })
+
+  it('sends the waste hours and reason of a percent save', async () => {
+    rpc.mockResolvedValue({ data: { changed: 1, batch_id: 'b2' }, error: null })
+    await setItemPcts({ itemId: 'i1', pcts: [{ stepId: 's1', pct: 10 }], workDate: '2026-12-14', note: '', wasteHours: 2.5, wasteReason: 'Chờ vật tư' })
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_waste_hours: 2.5, p_waste_reason: 'Chờ vật tư' })
+  })
+
+  it('passes the waste refusals through', async () => {
+    const input = { zoneIds: ['z1'], stepId: 's1', workDate: '2026-12-14', note: '', wasteHours: 1, wasteReason: null }
+    for (const message of [GT_MSG.wasteHoursRange, GT_MSG.wasteReason, GT_MSG.wasteReasonTooLong]) {
+      rpc.mockResolvedValue({ data: null, error: { code: 'P0001', message } })
+      await expect(setZoneSteps(input)).rejects.toThrow(message)
+      await expect(setItemPcts({ itemId: 'i1', pcts: [], workDate: '2026-12-14', note: '', wasteHours: 1, wasteReason: null }))
+        .rejects.toThrow(message)
+    }
+    expect(GT_MSG.wasteReasonTooLong).toBe('Lý do hao phí tối đa 200 ký tự')
   })
 })

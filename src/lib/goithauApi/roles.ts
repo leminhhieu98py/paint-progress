@@ -15,10 +15,15 @@ export async function saveRole(input: {
   name: string
   kind: GtRoleKind
   active: boolean
+  /** '#rrggbb'; absent / null = keep the stored colour (a new role: the palette colour of its seq). */
+  color?: string | null
 }): Promise<string> {
   return callRpc<string>(
     'gt_save_role',
-    { p_id: input.id, p_package: input.packageId, p_name: input.name, p_kind: input.kind, p_active: input.active },
+    {
+      p_id: input.id, p_package: input.packageId, p_name: input.name, p_kind: input.kind, p_active: input.active,
+      p_color: input.color ?? null,
+    },
     { unique: GT_MSG.uniqueRole },
   )
 }
