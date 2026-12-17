@@ -256,9 +256,14 @@ export function mapCellGeometry(c: CellRowIn): Omit<Cell, 'stageId' | 'note'> {
   }
 }
 
-/** Σ D_L over a deck's layouts, its bays sorted onto them by the single-layout rule. */
-function layoutsTotal(layouts: DeckLayout[], cells: Pick<Cell, 'areaM2' | 'layoutId'>[]): number {
-  return layouts.reduce((sum, l) => sum + layoutDenominator(l, cellsOfLayout({ cells, layouts }, l.id)), 0)
+/**
+ * Σ D_L over a deck's layouts, its bays sorted onto them by the single-layout
+ * rule, at 3 decimals (the scale of `total_qty` and `cells.area_m2`), so a
+ * floating sum never shows as 0,30000000000000004.
+ */
+export function layoutsTotal(layouts: DeckLayout[], cells: Pick<Cell, 'areaM2' | 'layoutId'>[]): number {
+  const total = layouts.reduce((sum, l) => sum + layoutDenominator(l, cellsOfLayout({ cells, layouts }, l.id)), 0)
+  return Math.round(total * 1000) / 1000
 }
 
 export function mapDeckMeta(row: DeckRowIn, layouts?: DeckLayout[]): DeckMeta {

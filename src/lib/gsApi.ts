@@ -5,7 +5,8 @@ import {
 import { readAll } from './pipingApi/shared'
 import { listCellStates, listDeckCellRows } from './progressApi'
 import {
-  LAYOUT_COLUMNS, assembleProjectModel, layoutRowsOf, mapLayout, mapStage, mapWork, weightRowsOf, withCells,
+  LAYOUT_COLUMNS, assembleProjectModel, layoutRowsOf, layoutsTotal, mapLayout, mapStage, mapWork, weightRowsOf,
+  withCells,
   type CellRowIn, type DeckRowIn, type LayoutRowIn, type StageRowIn, type WorkDeckRow, type WorkRow,
 } from './workModel'
 import { supabase } from './supabase'
@@ -164,6 +165,20 @@ export async function loadGsProject(projectId: string): Promise<GsProject> {
 
   const projectRow = ((membershipResult.data ?? []) as { id: string; name: string }[])[0]
   const deckRows = ((decksResult.data ?? []) as unknown as Record<string, unknown>[]).filter((d) => covered.has(d.id as string))
+  const layoutsOf = (d: Record<string, unknown>): DeckLayout[] | undefined => {
+    const rows = d.deck_layouts as GsLayoutRow[] | undefined
+    return rows ? rows.map(mapLayout).sort((a, b) => a.seq - b.seq) : undefined
+  }
+  // A GS-drawn layout's denominator is the sum of its bays (R8-SAN-5): those
+  // bays' quantities, paged; nothing to read when no layout is GS-drawn.
+  const gsLayoutIds = deckRows.flatMap((d) => (layoutsOf(d) ?? []).filter((l) => l.gsEdit).map((l) => l.id))
+  const gsCells = gsLayoutIds.length === 0 ? [] : await readAll<CellRowIn>((a, b) => supabase
+    .from('cells')
+    .select('id, deck_id, layout_id, area_m2')
+    .in('layout_id', gsLayoutIds)
+    .order('code', { ascending: true })
+    .order('id', { ascending: true })
+    .range(a, b))
   const layoutWeights: WorkLayout[] = deckRows.flatMap((d) => ((d.deck_layouts ?? []) as GsLayoutRow[])
     .flatMap((l) => (l.work_layouts ?? []).map((w) => ({
       workId: w.work_id, deckId: l.deck_id, layoutId: l.id, weight: Number(w.weight),
@@ -172,7 +187,9 @@ export async function loadGsProject(projectId: string): Promise<GsProject> {
     isMember: projectRow !== undefined,
     name: projectRow?.name ?? null,
     decks: deckRows.map((d) => {
-      const layoutRows = d.deck_layouts as GsLayoutRow[] | undefined
+      const layouts = layoutsOf(d)
+      const cells = gsCells.filter((c) => c.deck_id === d.id)
+        .map((c) => ({ areaM2: Number(c.area_m2), ...(c.layout_id ? { layoutId: c.layout_id } : {}) }))
       return {
         id: d.id as string,
         seq: d.seq as number,
@@ -181,9 +198,10 @@ export async function loadGsProject(projectId: string): Promise<GsProject> {
         imagePath: (d.image_path as string | null) ?? null,
         imageW: (d.image_w as number | null) ?? null,
         imageH: (d.image_h as number | null) ?? null,
-        totalAreaM2: Number(d.total_area_m2),
+        // Σ D_L at 3 decimals, as the other loaders; the stored total is a 2-decimal legacy copy.
+        totalAreaM2: layouts ? layoutsTotal(layouts, cells) : Number(d.total_area_m2),
         areaSource: d.area_source as 'guides' | 'prorated',
-        ...(layoutRows ? { layouts: layoutRows.map(mapLayout).sort((a, b) => a.seq - b.seq) } : {}),
+        ...(layouts ? { layouts } : {}),
       }
     }),
     layoutWeights,

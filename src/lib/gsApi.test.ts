@@ -550,9 +550,19 @@ describe('layouts on the field screen (5.0.0, contract §4.6)', () => {
     from.mockImplementationOnce(() => decks)
     from.mockImplementationOnce(() => builder({ data: MEMBER }))
     from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd1' }] }))
+    // L2 is GS-drawn: its denominator is the sum of its bays, read paged.
+    const gsCells = builder({ data: [
+      { id: 'c1', deck_id: 'd1', layout_id: 'L2', area_m2: '300.25' },
+      { id: 'c2', deck_id: 'd1', layout_id: 'L2', area_m2: '0.1' },
+    ] })
+    from.mockImplementationOnce(() => gsCells)
 
     const project = await loadGsProject('p1')
 
+    expect(gsCells.in).toHaveBeenCalledWith('layout_id', ['L2'])
+    expect(gsCells.range).toHaveBeenCalledWith(0, 999)
+    // Σ D_L: L1 admin total 1.000 + L2 Σ bays 300,35 (3 decimals), not the stored 2.000.
+    expect(project.decks[0].totalAreaM2).toBe(1300.35)
     const selected = String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])
     expect(selected).toContain('deck_layouts(')
     expect(selected).toContain('work_layouts(work_id, weight)')
@@ -563,6 +573,21 @@ describe('layouts on the field screen (5.0.0, contract §4.6)', () => {
       { workId: 'w1', deckId: 'd1', layoutId: 'L2', weight: 0.4 },
       { workId: 'w1', deckId: 'd1', layoutId: 'L1', weight: 0.6 },
     ])
+  })
+
+  it('loadGsProject reads no bays when no layout is GS-drawn, the total then Σ admin totals', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{
+      id: 'd1', seq: 1, name: 'Main', code: 'MD', image_path: null, image_w: null, image_h: null,
+      total_area_m2: '1500.00', area_source: 'guides', deck_layouts: [LAYOUT('L1', 1, { total_qty: '0.2' }), LAYOUT('L2', 2, { total_qty: '0.1' })],
+    }] }))
+    from.mockImplementationOnce(() => builder({ data: MEMBER }))
+    from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd1' }] }))
+
+    const project = await loadGsProject('p1')
+
+    expect(from).toHaveBeenCalledTimes(3)
+    // 0,2 + 0,1 in floating point is 0,30000000000000004; kept at 3 decimals.
+    expect(project.decks[0].totalAreaM2).toBe(0.3)
   })
 
   it('listDeckCells pages the deck\'s bays by (code, id) and carries their layout', async () => {
