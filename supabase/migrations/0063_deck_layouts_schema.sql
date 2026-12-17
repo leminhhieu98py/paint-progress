@@ -796,7 +796,7 @@ begin
     -- A new deck is seeded with its layout.
     insert into decks (project_id, seq, name, code, total_area_m2)
     values (prj, 1, '0063 D1', '__0063_D1', 120.5) returning id into d1;
-    select string_agg(format('%s:%s:%s:%s:%s', l.seq, l.name, l.total_qty, l.qty_mode, l.gs_edit), ','), min(l.id::text)::uuid
+    select string_agg(format('%s:%s:%s:%s:%s', l.seq, l.name, l.total_qty, l.qty_mode, l.gs_edit::text), ','), min(l.id::text)::uuid
       into f, l1
     from deck_layouts l where l.deck_id = d1;
     if f is distinct from '1:Bản vẽ 1:120.500:area:false' then

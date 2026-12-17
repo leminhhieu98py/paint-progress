@@ -1292,7 +1292,7 @@ begin
                                     "qty_manual": false}]'::jsonb);
     perform set_config('role', me::text, true);
     if res is distinct from '{"inserted": 1, "updated": 0, "deleted": 0}'::jsonb
-       or (select string_agg(c.code || ':' || c.area_m2 || ':' || c.qty_manual, ',' order by c.code)
+       or (select string_agg(c.code || ':' || c.area_m2 || ':' || c.qty_manual::text, ',' order by c.code)
              from cells c where c.layout_id = lg) is distinct from 'G1:20.000:true,G2:20.000:true,G3:5.000:true'
        or (select string_agg(wl.weight::text, ' ' order by l.seq) from work_layouts wl
              join deck_layouts l on l.id = wl.layout_id where wl.work_id = wk and wl.deck_id = d2)
@@ -1453,7 +1453,7 @@ begin
     if not exists (select 1 from deck_layouts l where l.id = lc and l.deck_id = d3 and l.seq = 2 and l.name = 'GD'
                    and l.qty_mode = 'manual' and not l.gs_edit and l.total_qty = 50 and l.image_path is null
                    and l.image_w = 200 and l.drawing_page = 2)
-       or (select string_agg(c.code || ':' || c.area_m2 || ':' || c.qty_manual, ',' order by c.code)
+       or (select string_agg(c.code || ':' || c.area_m2 || ':' || c.qty_manual::text, ',' order by c.code)
              from cells c where c.layout_id = lc) is distinct from 'R1C1:30.000:true,R1C2:20.000:true'
        or (select string_agg(wl.weight::text, ' ' order by l.seq) from work_layouts wl
              join deck_layouts l on l.id = wl.layout_id where wl.work_id = wk and wl.deck_id = d3)
