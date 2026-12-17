@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { summariseDeck } from '../domain/progress'
 import { STATE_PAGE } from './progressApi'
 import {
   listCoworkerNames, listDeckCells, listDeckStates, listDeckWorks, listProjectIndex,
@@ -463,11 +464,14 @@ describe('listProjectIndex', () => {
       ],
     })
     const states = builder({ data: [{ cell_id: 'c1', work_id: 'wA', deck_id: 'd1', stage_id: 'a1', note: '' }] })
-    from.mockImplementationOnce(() => works).mockImplementationOnce(() => decks).mockImplementationOnce(() => states)
+    // 5.0.0: the bays come from their own paged read (T7), not the deck embed.
+    const cells = builder({ data: [{ id: 'c1', deck_id: 'd1', code: 'R1C1', area_m2: '100' }] })
+    from.mockImplementationOnce(() => works).mockImplementationOnce(() => decks)
+      .mockImplementationOnce(() => cells).mockImplementationOnce(() => states)
 
     const index = await listProjectIndex('p1', ['d1', 'd2'])
 
-    expect(from.mock.calls.map((c) => c[0])).toEqual(['works', 'decks', 'cell_states'])
+    expect(from.mock.calls.map((c) => c[0])).toEqual(['works', 'decks', 'cells', 'cell_states'])
     expect(works.eq).toHaveBeenCalledWith('project_id', 'p1')
     expect(decks.in).toHaveBeenCalledWith('id', ['d1', 'd2'])
     expect(states.in).toHaveBeenCalledWith('deck_id', ['d1', 'd2'])
@@ -500,6 +504,7 @@ describe('listProjectIndex', () => {
     from.mockImplementation((table: string) => {
       if (table === 'works') return works
       if (table === 'decks') return decks
+      if (table === 'cells') return builder({ data: [{ id: 'c1', deck_id: 'd1', code: 'R1C1', area_m2: '100' }] })
       if (table === 'cell_states') return pages.shift()
       throw new Error(`unexpected table ${table}`)
     })
@@ -515,12 +520,106 @@ describe('listProjectIndex', () => {
     from.mockImplementationOnce(() => builder({ data: [] }))
       .mockImplementationOnce(() => builder({ data: [{ id: 'd9', seq: 1, code: 'X', name: 'X', total_area_m2: '0', cells: [], deck_stages: [] }] }))
       .mockImplementationOnce(() => builder({ data: [] }))
+      .mockImplementationOnce(() => builder({ data: [] }))
     expect(await listProjectIndex('p1', ['d9'])).toEqual({ d9: [] })
   })
 
   it('asks for nothing when there are no decks', async () => {
     expect(await listProjectIndex('p1', [])).toEqual({})
     expect(from).not.toHaveBeenCalled()
+  })
+})
+
+describe('layouts on the field screen (5.0.0, contract §4.6)', () => {
+  const LAYOUT = (id: string, seq: number, extra: Record<string, unknown> = {}) => ({
+    id, deck_id: 'd1', seq, name: `Bản vẽ ${seq}`, image_path: `p1/d1/${id}.png`, image_w: 100, image_h: 80,
+    drawing_name: null, drawing_page: null, total_qty: '1000', qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null, ...extra,
+  })
+
+  it('loadGsProject reads each deck\'s layouts and this session\'s weights in the deck read', async () => {
+    const decks = builder({
+      data: [{
+        id: 'd1', seq: 1, name: 'Main', code: 'MD', image_path: null, image_w: null, image_h: null,
+        total_area_m2: '2000', area_source: 'guides',
+        deck_layouts: [
+          LAYOUT('L2', 2, { gs_edit: true, gs_ceiling_qty: '500', work_layouts: [{ work_id: 'w1', weight: '0.4' }] }),
+          LAYOUT('L1', 1, { work_layouts: [{ work_id: 'w1', weight: '0.6' }] }),
+        ],
+      }],
+    })
+    from.mockImplementationOnce(() => decks)
+    from.mockImplementationOnce(() => builder({ data: MEMBER }))
+    from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd1' }] }))
+
+    const project = await loadGsProject('p1')
+
+    const selected = String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])
+    expect(selected).toContain('deck_layouts(')
+    expect(selected).toContain('work_layouts(work_id, weight)')
+    expect(project.decks[0].layouts?.map((l) => [l.id, l.seq, l.gsEdit, l.gsCeilingQty]))
+      .toEqual([['L1', 1, false, null], ['L2', 2, true, 500]])
+    expect(project.decks[0].layouts?.[0]).not.toHaveProperty('work_layouts')
+    expect(project.layoutWeights).toEqual([
+      { workId: 'w1', deckId: 'd1', layoutId: 'L2', weight: 0.4 },
+      { workId: 'w1', deckId: 'd1', layoutId: 'L1', weight: 0.6 },
+    ])
+  })
+
+  it('listDeckCells pages the deck\'s bays by (code, id) and carries their layout', async () => {
+    const pad = Array.from({ length: 1000 }, (_, i) => ({
+      id: `p${i}`, code: `P${i}`, x: '0', y: '0', w: '0.1', h: '0.1', area_m2: '1', layout_id: 'L1', qty_manual: false,
+    }))
+    const first = builder({ data: pad })
+    const second = builder({ data: [{ id: 'c9', code: 'Z', x: '0', y: '0', w: '0.1', h: '0.1', area_m2: '2', layout_id: 'L2', qty_manual: true }] })
+    from.mockImplementationOnce(() => first).mockImplementationOnce(() => second)
+
+    const cells = await listDeckCells('d1')
+
+    expect(cells).toHaveLength(1001)
+    expect(cells[1000]).toEqual({
+      id: 'c9', code: 'Z', x: 0, y: 0, w: 0.1, h: 0.1, areaM2: 2, stageId: null, note: '', layoutId: 'L2', qtyManual: true,
+    })
+    expect(first.order).toHaveBeenCalledWith('id')
+    expect(first.range).toHaveBeenCalledWith(0, 999)
+    expect(second.range).toHaveBeenCalledWith(1000, 1999)
+    expect(String((first.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('layout_id')
+  })
+
+  it('listProjectIndex weighs each deck by its layouts and this work\'s weights', async () => {
+    const works = builder({
+      data: [{ id: 'wA', project_id: 'p1', seq: 1, name: 'Sơn', kind: 'bays', weight: '1', counts: true, manual_progress: '0',
+        work_decks: [{ deck_id: 'd1', weight: '1', work_layouts: [{ layout_id: 'L1', weight: '0.6' }, { layout_id: 'L2', weight: '0.4' }] }] }],
+    })
+    const decks = builder({
+      data: [{ id: 'd1', seq: 1, code: 'MD', name: 'Main', total_area_m2: '2000', deck_layouts: [LAYOUT('L1', 1), LAYOUT('L2', 2)],
+        deck_stages: [{ id: 'a1', work_id: 'wA', deck_id: 'd1', seq: 1, name: 'Sơn', color: '#111111', weight: '1' }] }],
+    })
+    const cells = builder({ data: [
+      { id: 'c1', deck_id: 'd1', layout_id: 'L1', code: 'A', area_m2: '500' },
+      { id: 'c2', deck_id: 'd1', layout_id: 'L2', code: 'A', area_m2: '800' },
+    ] })
+    const states = builder({ data: [
+      { cell_id: 'c1', work_id: 'wA', deck_id: 'd1', stage_id: 'a1', note: '' },
+      { cell_id: 'c2', work_id: 'wA', deck_id: 'd1', stage_id: 'a1', note: '' },
+    ] })
+    from.mockImplementationOnce(() => works).mockImplementationOnce(() => decks)
+      .mockImplementationOnce(() => cells).mockImplementationOnce(() => states)
+
+    const index = await listProjectIndex('p1', ['d1'])
+
+    expect(String((works.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('work_layouts(layout_id, weight)')
+    expect(String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).not.toContain('cells(')
+    expect(cells.in).toHaveBeenCalledWith('deck_id', ['d1'])
+    expect(summariseDeck('d1', index.d1).progress).toBeCloseTo(0.62, 12)
+  })
+
+  it('carries the layout of a bay delivered by realtime', () => {
+    const ch = fakeChannel()
+    channel.mockReturnValue(ch)
+    const onCellChange = vi.fn()
+    subscribeDeckStates('d1', { onStateChange: vi.fn(), onCellChange, onCellDelete: vi.fn(), onStatus: vi.fn() })
+    ch.deliver('INSERT', 'cells', { id: 'c1', code: 'A', x: 0, y: 0, w: 0.1, h: 0.1, area_m2: '3', layout_id: 'L2', qty_manual: true })
+    expect(onCellChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1', layoutId: 'L2', qtyManual: true }))
   })
 })
 

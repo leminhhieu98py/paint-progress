@@ -1,9 +1,12 @@
 import { REALTIME_SUBSCRIBE_STATES } from '@supabase/supabase-js'
-import { EMPTY_EFFORT, type Cell, type Effort, type Stage, type Work, type WorkModel } from '../domain/types'
-import { listCellStates } from './progressApi'
 import {
-  assembleProjectModel, mapStage, mapWork, type DeckRowIn, type StageRowIn,
-  type WorkDeckRow, type WorkRow,
+  EMPTY_EFFORT, type Cell, type DeckLayout, type Effort, type Stage, type Work, type WorkLayout, type WorkModel,
+} from '../domain/types'
+import { readAll } from './pipingApi/shared'
+import { listCellStates, listDeckCellRows } from './progressApi'
+import {
+  LAYOUT_COLUMNS, assembleProjectModel, layoutRowsOf, mapLayout, mapStage, mapWork, weightRowsOf, withCells,
+  type CellRowIn, type DeckRowIn, type LayoutRowIn, type StageRowIn, type WorkDeckRow, type WorkRow,
 } from './workModel'
 import { supabase } from './supabase'
 
@@ -27,6 +30,12 @@ export interface GsDeck {
   /** Authoritative deck area. The denominator for every percentage (spec §3.2). */
   totalAreaM2: number
   areaSource: 'guides' | 'prorated'
+  /**
+   * The deck's drawings in seq order (0063). `loadGsProject` always reads
+   * them (every deck has at least one); absent only on a row read without
+   * the embed, which the domain treats as the legacy single drawing.
+   */
+  layouts?: DeckLayout[]
 }
 
 export interface GsProject {
@@ -58,6 +67,11 @@ export interface GsProject {
    * of its own (M-1).
    */
   name: string | null
+  /**
+   * The layout weights of every (work, deck) this session may read (0063
+   * `work_layouts`, RLS: `my_works()`); `layoutWeightMap` picks one pair's.
+   */
+  layoutWeights: WorkLayout[]
 }
 
 export type GsRealtimeStatus = 'subscribed' | 'disconnected'
@@ -87,8 +101,14 @@ function mapCellRow(row: Record<string, unknown>): Cell {
     areaM2: Number(row.area_m2),
     stageId: (row.stage_id as string | null) ?? null,
     note: (row.note as string | null) ?? '',
+    // 0063; only when the row carries them (a select or payload without the columns leaves them out).
+    ...(row.layout_id ? { layoutId: row.layout_id as string } : {}),
+    ...(row.qty_manual === undefined || row.qty_manual === null ? {} : { qtyManual: Boolean(row.qty_manual) }),
   }
 }
+
+/** A deck_layouts row embedded with this session's weights of it. */
+type GsLayoutRow = LayoutRowIn & { work_layouts?: { work_id: string; weight: string | number }[] }
 
 /**
  * The project's decks and whether the caller is a member of it at all -- in one
@@ -104,9 +124,12 @@ function mapCellRow(row: Record<string, unknown>): Cell {
  */
 export async function loadGsProject(projectId: string): Promise<GsProject> {
   const [decksResult, membershipResult, coveredResult] = await Promise.all([
+    // The layouts ride on the deck read, each with the weights RLS lets this
+    // session see (0063: work_layouts_member_read, my_works()).
     supabase
       .from('decks')
-      .select('id, seq, name, code, image_path, image_w, image_h, total_area_m2, area_source')
+      .select('id, seq, name, code, image_path, image_w, image_h, total_area_m2, area_source,'
+        + ` deck_layouts(${LAYOUT_COLUMNS}, work_layouts(work_id, weight))`)
       .eq('project_id', projectId)
       .order('seq'),
     supabase
@@ -140,37 +163,49 @@ export async function loadGsProject(projectId: string): Promise<GsProject> {
   )
 
   const projectRow = ((membershipResult.data ?? []) as { id: string; name: string }[])[0]
+  const deckRows = ((decksResult.data ?? []) as unknown as Record<string, unknown>[]).filter((d) => covered.has(d.id as string))
+  const layoutWeights: WorkLayout[] = deckRows.flatMap((d) => ((d.deck_layouts ?? []) as GsLayoutRow[])
+    .flatMap((l) => (l.work_layouts ?? []).map((w) => ({
+      workId: w.work_id, deckId: l.deck_id, layoutId: l.id, weight: Number(w.weight),
+    }))))
   return {
     isMember: projectRow !== undefined,
     name: projectRow?.name ?? null,
-    decks: (decksResult.data ?? []).filter((d) => covered.has(d.id as string)).map((d) => ({
-      id: d.id as string,
-      seq: d.seq as number,
-      name: d.name as string,
-      code: d.code as string,
-      imagePath: (d.image_path as string | null) ?? null,
-      imageW: (d.image_w as number | null) ?? null,
-      imageH: (d.image_h as number | null) ?? null,
-      totalAreaM2: Number(d.total_area_m2),
-      areaSource: d.area_source as 'guides' | 'prorated',
-    })),
+    decks: deckRows.map((d) => {
+      const layoutRows = d.deck_layouts as GsLayoutRow[] | undefined
+      return {
+        id: d.id as string,
+        seq: d.seq as number,
+        name: d.name as string,
+        code: d.code as string,
+        imagePath: (d.image_path as string | null) ?? null,
+        imageW: (d.image_w as number | null) ?? null,
+        imageH: (d.image_h as number | null) ?? null,
+        totalAreaM2: Number(d.total_area_m2),
+        areaSource: d.area_source as 'guides' | 'prorated',
+        ...(layoutRows ? { layouts: layoutRows.map(mapLayout).sort((a, b) => a.seq - b.seq) } : {}),
+      }
+    }),
+    layoutWeights,
   }
 }
 
-/** One deck's cells. Ordered by code so the cell list is stable across reloads. */
 /**
- * A deck's bays, geometry only. Since 0024 a bay's position lives in
- * cell_states, one row per work; the screen lays the selected work's states
- * (listDeckStates) over these, so every bay comes back not started here.
+ * A deck's bays, geometry only, every layout's, with the layout each is drawn
+ * on. Since 0024 a bay's position lives in cell_states, one row per work; the
+ * screen lays the selected work's states (listDeckStates) over these, so every
+ * bay comes back not started here. Paged by (code, id) -- codes repeat across
+ * layouts since 0063, and a deck can pass PostgREST's 1000-row cap (T7).
  */
 export async function listDeckCells(deckId: string): Promise<Cell[]> {
-  const { data, error } = await supabase
+  const rows = await readAll<Record<string, unknown>>((a, b) => supabase
     .from('cells')
-    .select('id, code, x, y, w, h, area_m2')
+    .select('id, code, x, y, w, h, area_m2, layout_id, qty_manual')
     .eq('deck_id', deckId)
     .order('code')
-  if (error) throw new Error(error.message)
-  return (data ?? []).map((c) => mapCellRow(c as Record<string, unknown>))
+    .order('id')
+    .range(a, b))
+  return rows.map(mapCellRow)
 }
 
 /**
@@ -304,23 +339,30 @@ export async function listProjectIndex(
   if (deckIds.length === 0) return {}
   const worksQuery = await supabase
     .from('works')
-    .select('id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit, work_decks(deck_id, weight)')
+    .select('id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit,'
+      + ' work_decks(deck_id, weight, work_layouts(layout_id, weight))')
     .eq('project_id', projectId)
     .order('seq')
   if (worksQuery.error) throw new Error(worksQuery.error.message)
   const decksQuery = await supabase
     .from('decks')
-    .select('id, seq, code, name, total_area_m2, cells(id, code, area_m2), deck_stages(id, work_id, deck_id, seq, name, color, weight)')
+    .select('id, seq, code, name, total_area_m2, deck_stages(id, work_id, deck_id, seq, name, color, weight),'
+      + ` deck_layouts(${LAYOUT_COLUMNS})`)
     .in('id', deckIds)
   if (decksQuery.error) throw new Error(decksQuery.error.message)
+  const cells: CellRowIn[] = await listDeckCellRows(deckIds, 'id, deck_id, layout_id, code, area_m2')
   const states = await listCellStates('cell_id, work_id, deck_id, stage_id, note', deckIds)
 
   const works = (worksQuery.data ?? []) as unknown as (WorkRow & { work_decks?: WorkDeckRow[] })[]
+  const deckRows = (decksQuery.data ?? []) as unknown as DeckRowIn[]
+  const workDecks = works.flatMap((w) => (w.work_decks ?? []).map((wd) => ({ ...wd, work_id: w.id })))
   const { models } = assembleProjectModel({
     works,
-    workDecks: works.flatMap((w) => (w.work_decks ?? []).map((wd) => ({ ...wd, work_id: w.id }))),
-    decks: (decksQuery.data ?? []) as unknown as DeckRowIn[],
+    workDecks,
+    decks: withCells(deckRows, cells),
     states,
+    layouts: layoutRowsOf(deckRows),
+    layoutWeights: weightRowsOf(workDecks),
   })
   const index: Record<string, WorkModel[]> = {}
   for (const id of deckIds) {
