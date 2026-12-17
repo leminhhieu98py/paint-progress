@@ -220,7 +220,18 @@ describe('HistoryTab (contract §6.8, GT-UPD-8)', () => {
       expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
     })
 
-    for (const r of ['viewer', 'gs', 'storekeeper']) {
+    it('offers a GS the undo on an active package, nothing on a done one (R8-ROLE-2)', async () => {
+      role.current = 'gs'
+      const { unmount } = renderTab()
+      await chooseOption('Hạng mục', '1.2 Floor CD')
+      expect(rowWith('Lớp 4: 0,00% → 20,00%').getByRole('button', { name: 'Hoàn tác' })).toBeInTheDocument()
+      unmount()
+      renderTab({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, status: 'done' } })
+      await waitFor(() => expect(bodyRows()).toHaveLength(10))
+      expect(screen.queryByRole('button', { name: 'Hoàn tác' })).toBeNull()
+    })
+
+    for (const r of ['viewer', 'storekeeper']) {
       it(`gives ${r} no undo and no action column (AC-2)`, async () => {
         role.current = r
         renderTab()

@@ -1,10 +1,12 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { App as AntApp } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { DAILY_RP } from '../../../domain/goithau/__fixtures__/dailyRp'
 import { GT_MSG } from '../../../domain/goithau/messages'
-import type { GtContractorAccount } from '../../../domain/goithau/types'
+import type { GtContractorAccount, GtPackage } from '../../../domain/goithau/types'
+import { KPI_COLOR_DEFAULTS } from '../../../theme/kpiColors'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption } from '../../../test/select'
 import { setViewport } from '../../../test/viewport'
@@ -17,11 +19,13 @@ vi.mock('../../../auth/AuthProvider', () => ({
 }))
 const api = vi.hoisted(() => ({
   savePackage: vi.fn(), savePackageSettings: vi.fn(), setPackageAccounts: vi.fn(), listContractors: vi.fn(), listProjectNames: vi.fn(),
+  savePackageKpiColors: vi.fn(),
 }))
 vi.mock('../../../lib/goithauApi/packages', () => ({
   savePackage: (input: unknown) => api.savePackage(input),
   savePackageSettings: (input: unknown) => api.savePackageSettings(input),
   setPackageAccounts: (p: string, ids: string[]) => api.setPackageAccounts(p, ids),
+  savePackageKpiColors: (input: unknown) => api.savePackageKpiColors(input),
 }))
 vi.mock('../../../lib/goithauApi/contractors', () => ({ listContractors: () => api.listContractors() }))
 vi.mock('../../../lib/projectsApi', () => ({ listProjectNames: (o: unknown) => api.listProjectNames(o) }))
@@ -38,9 +42,10 @@ const ACCOUNTS = [
 const reload = vi.fn()
 const onAccountsChanged = vi.fn()
 
-function renderCard(accounts: GtContractorAccount[] | null = ACCOUNTS, accountsError = false) {
+function renderCard(accounts: GtContractorAccount[] | null = ACCOUNTS, accountsError = false, pkg: GtPackage = DAILY_RP.pkg) {
+  const data = { ...DAILY_RP, pkg }
   return renderApp(
-    <GtPackageContext.Provider value={{ data: DAILY_RP, urls: {}, ...derivePackage(DAILY_RP), reload }}>
+    <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload }}>
       <PackageInfoCard accounts={accounts} accountsError={accountsError} onAccountsChanged={onAccountsChanged} />
     </GtPackageContext.Provider>,
   )
@@ -71,6 +76,7 @@ beforeEach(() => {
   api.savePackage.mockResolvedValue(DAILY_RP.pkg.id)
   api.setPackageAccounts.mockResolvedValue(undefined)
   api.savePackageSettings.mockResolvedValue(undefined)
+  api.savePackageKpiColors.mockResolvedValue(undefined)
 })
 
 describe('PackageInfoCard (GT-CFG-1)', () => {
@@ -111,6 +117,7 @@ describe('PackageInfoCard (GT-CFG-1)', () => {
       'Ngưỡng cảnh báo vật tư (%)': '5,00',
       'Định mức thinner (%)': '10,00',
       'Tài khoản được giao': 'Nguyễn An (an.tpp)',
+      'Màu biểu đồ KPI': 'Kế hoạchThực hiện',
     })
   })
 
@@ -198,6 +205,113 @@ describe('PackageInfoCard (GT-CFG-1)', () => {
     renderCard(null)
     expect(facts()['Mã gói']).toBe('BB1_CPPTS')
     expect(facts()).not.toHaveProperty('Tài khoản được giao')
+    expect(facts()).not.toHaveProperty('Màu biểu đồ KPI')
     expect(screen.queryAllByRole('button')).toEqual([])
+    expect(screen.queryByLabelText('Mã màu · Kế hoạch')).toBeNull()
+  })
+
+  describe('«Màu biểu đồ KPI» (R8-KPI-4, contract-rel5 §5.2)', () => {
+    const hexBox = (family: 'Kế hoạch' | 'Thực hiện') => screen.getByRole('textbox', { name: `Mã màu · ${family}` })
+    const swatch = (family: 'Kế hoạch' | 'Thực hiện') => screen.getByLabelText(`Chọn màu · ${family}`)
+
+    it('shows the default pair while the package stores none, and «Màu mặc định» off', () => {
+      renderCard()
+      expect(hexBox('Kế hoạch')).toHaveValue(KPI_COLOR_DEFAULTS.plan.toLowerCase())
+      expect(hexBox('Thực hiện')).toHaveValue(KPI_COLOR_DEFAULTS.actual.toLowerCase())
+      expect(screen.getByRole('button', { name: 'Màu mặc định' })).toBeDisabled()
+    })
+
+    it('shows the stored pair', () => {
+      renderCard(ACCOUNTS, false, { ...DAILY_RP.pkg, kpiPlanColor: '#112233', kpiActualColor: '#445566' })
+      expect(hexBox('Kế hoạch')).toHaveValue('#112233')
+      expect(hexBox('Thực hiện')).toHaveValue('#445566')
+      expect(screen.getByRole('button', { name: 'Màu mặc định' })).toBeEnabled()
+    })
+
+    it('saves a typed plan colour lowercased, keeps the actual at its default (null), and reloads', async () => {
+      renderCard()
+      await userEvent.clear(hexBox('Kế hoạch'))
+      await userEvent.type(hexBox('Kế hoạch'), '#12AB3C')
+      await waitFor(() => expect(api.savePackageKpiColors).toHaveBeenCalledWith({
+        packageId: DAILY_RP.pkg.id, plan: '#12ab3c', actual: null,
+      }))
+      expect(api.savePackageKpiColors).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(reload).toHaveBeenCalled())
+    })
+
+    it('saves an actual colour with the stored plan colour carried', async () => {
+      renderCard(ACCOUNTS, false, { ...DAILY_RP.pkg, kpiPlanColor: '#112233', kpiActualColor: null })
+      await userEvent.clear(hexBox('Thực hiện'))
+      await userEvent.type(hexBox('Thực hiện'), '#abcdef')
+      await waitFor(() => expect(api.savePackageKpiColors).toHaveBeenCalledWith({
+        packageId: DAILY_RP.pkg.id, plan: '#112233', actual: '#abcdef',
+      }))
+    })
+
+    it('saves a swatch pick once, when the swatch is left', async () => {
+      renderCard()
+      fireEvent.change(swatch('Thực hiện'), { target: { value: '#00ff00' } })
+      fireEvent.change(swatch('Thực hiện'), { target: { value: '#00ff11' } })
+      expect(api.savePackageKpiColors).not.toHaveBeenCalled()
+      fireEvent.blur(swatch('Thực hiện'))
+      await waitFor(() => expect(api.savePackageKpiColors).toHaveBeenCalledWith({
+        packageId: DAILY_RP.pkg.id, plan: null, actual: '#00ff11',
+      }))
+      expect(api.savePackageKpiColors).toHaveBeenCalledTimes(1)
+    })
+
+    it('writes nothing for a half-typed colour', async () => {
+      renderCard()
+      await userEvent.clear(hexBox('Kế hoạch'))
+      await userEvent.type(hexBox('Kế hoạch'), '#12')
+      await userEvent.tab()
+      expect(api.savePackageKpiColors).not.toHaveBeenCalled()
+      expect(hexBox('Kế hoạch')).toHaveValue(KPI_COLOR_DEFAULTS.plan.toLowerCase())
+    })
+
+    it('holds both fields until the package is read again, so a second change carries the first', async () => {
+      let reloaded!: () => void
+      reload.mockReturnValue(new Promise<void>((res) => { reloaded = res }))
+      const card = (pkg: GtPackage) => (
+        <AntApp>
+          <GtPackageContext.Provider value={{ data: { ...DAILY_RP, pkg }, urls: {}, ...derivePackage({ ...DAILY_RP, pkg }), reload }}>
+            <PackageInfoCard accounts={ACCOUNTS} onAccountsChanged={onAccountsChanged} />
+          </GtPackageContext.Provider>
+        </AntApp>
+      )
+      const view = render(card(DAILY_RP.pkg))
+      await userEvent.clear(hexBox('Kế hoạch'))
+      await userEvent.type(hexBox('Kế hoạch'), '#111111')
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+      // The write went through but the read has not landed: no field takes a change yet.
+      expect(hexBox('Thực hiện')).toBeDisabled()
+      expect(screen.getByLabelText('Chọn màu · Thực hiện')).toBeDisabled()
+      view.rerender(card({ ...DAILY_RP.pkg, kpiPlanColor: '#111111', kpiActualColor: null }))
+      await act(async () => reloaded())
+      await waitFor(() => expect(hexBox('Thực hiện')).toBeEnabled())
+      await userEvent.clear(hexBox('Thực hiện'))
+      await userEvent.type(hexBox('Thực hiện'), '#222222')
+      await waitFor(() => expect(api.savePackageKpiColors).toHaveBeenLastCalledWith({
+        packageId: DAILY_RP.pkg.id, plan: '#111111', actual: '#222222',
+      }))
+    })
+
+    it('«Màu mặc định» sends null for both and reloads', async () => {
+      renderCard(ACCOUNTS, false, { ...DAILY_RP.pkg, kpiPlanColor: '#112233', kpiActualColor: '#445566' })
+      await userEvent.click(screen.getByRole('button', { name: 'Màu mặc định' }))
+      await waitFor(() => expect(api.savePackageKpiColors).toHaveBeenCalledWith({
+        packageId: DAILY_RP.pkg.id, plan: null, actual: null,
+      }))
+      await waitFor(() => expect(reload).toHaveBeenCalled())
+    })
+
+    it('shows the server\'s refusal as is and reloads nothing', async () => {
+      api.savePackageKpiColors.mockRejectedValue(new Error('Màu kế hoạch không hợp lệ'))
+      renderCard()
+      await userEvent.clear(hexBox('Kế hoạch'))
+      await userEvent.type(hexBox('Kế hoạch'), '#123456')
+      expect(await screen.findByText('Màu kế hoạch không hợp lệ')).toBeInTheDocument()
+      expect(reload).not.toHaveBeenCalled()
+    })
   })
 })

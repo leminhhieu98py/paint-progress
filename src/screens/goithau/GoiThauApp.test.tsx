@@ -90,7 +90,7 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/tong-quan`))
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'Tổng quan', 'Tiến độ', 'Kế hoạch', 'KPI', 'Nhân lực', 'Năng suất', 'Vật tư', 'Lịch sử', 'Cấu hình',
+      'Tổng quan', 'Tiến độ', 'KPI', 'Nhân lực', 'Năng suất', 'Vật tư', 'Lịch sử', 'Cấu hình',
     ])
     expect(screen.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('Đang thi công')).toBeInTheDocument()
@@ -103,6 +103,57 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/tien-do`), LAZY)
   })
 
+  it.each(['gs', 'viewer', 'storekeeper'] as const)('opens a package on Tổng quan for a %s', async (r) => {
+    role.value = r
+    renderAt(`/${ID}`)
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/tong-quan`), LAZY)
+  })
+
+  it.each(['contractor', 'gs', 'viewer', 'storekeeper'] as const)(
+    'gives a %s the six tabs, no Lịch sử and no Cấu hình (R8-ROLE-3, CR5-2)',
+    async (r) => {
+      role.value = r
+      renderAt(`/${ID}/tong-quan`)
+      await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)
+      expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+        'Tổng quan', 'Tiến độ', 'KPI', 'Nhân lực', 'Năng suất', 'Vật tư',
+      ])
+    },
+  )
+
+  it.each(['contractor', 'gs', 'viewer', 'storekeeper'] as const)(
+    'sends a %s from Lịch sử, Cấu hình and every address under them to Tổng quan (R8-ROLE-3)',
+    async (r) => {
+      role.value = r
+      for (const path of [
+        'lich-su', 'cau-hinh', 'cau-hinh/ban-ve/dr-1', 'cau-hinh/ban-ve/dr-1?che-do=ke-hoach', 'cau-hinh/khac', 'lich-su/khac',
+      ]) {
+        const view = renderAt(`/${ID}/${path}`)
+        await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(new RegExp(`^${GT}/${ID}/tong-quan$`)), LAZY)
+        expect(screen.queryByText('Không tìm thấy trang', { selector: 'div' })).toBeNull()
+        view.unmount()
+      }
+    },
+    SLOW,
+  )
+
+  it('opens Lịch sử and Cấu hình for the admin', async () => {
+    for (const [path, label] of [['lich-su', 'Lịch sử'], ['cau-hinh', 'Cấu hình']] as const) {
+      const view = renderAt(`/${ID}/${path}`)
+      await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)
+      await waitFor(() => expect(screen.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true'), LAZY)
+      expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/${path}`)
+      view.unmount()
+    }
+  }, SLOW)
+
+  it.each(['admin', 'contractor', 'gs', 'viewer', 'storekeeper'] as const)('sends a %s from the old Kế hoạch address to KPI (R8-KPI-1)', async (r) => {
+    role.value = r
+    renderAt(`/${ID}/ke-hoach`)
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(new RegExp(`^${GT}/${ID}/kpi$`)), LAZY)
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'KPI' })).toHaveAttribute('aria-selected', 'true'), LAZY)
+  })
+
   it('moves between tabs by the tab bar', async () => {
     renderAt(`/${ID}/tong-quan`)
     await userEvent.click(await screen.findByRole('tab', { name: 'Lịch sử' }, LAZY))
@@ -112,7 +163,7 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
   })
 
   it.each([
-    ['ke-hoach', 'Kế hoạch'], ['kpi', 'KPI'], ['nhan-luc', 'Nhân lực'], ['nang-suat', 'Năng suất'], ['vat-tu', 'Vật tư'],
+    ['kpi', 'KPI'], ['nhan-luc', 'Nhân lực'], ['nang-suat', 'Năng suất'], ['vat-tu', 'Vật tư'],
   ])('routes /%s to its own tab (GT-NAV-5)', async (path, label) => {
     renderAt(`/${ID}/${path}`)
     await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)
@@ -158,13 +209,22 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     }
   })
 
-  it('opens the drawing editor for the admin only', async () => {
+  it('opens the drawing editor for the admin only, anyone else lands on Tổng quan', async () => {
     const { unmount } = renderAt(`/${ID}/cau-hinh/ban-ve/dr-1`)
     expect(await screen.findByRole('heading', { level: 1, name: 'Bản vẽ Mặt bằng tầng 1' }, LAZY)).toBeInTheDocument()
     unmount()
     role.value = 'contractor'
     renderAt(`/${ID}/cau-hinh/ban-ve/dr-1`)
-    expect(await notFound()).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(new RegExp(`^${GT}/${ID}/tong-quan$`)), LAZY)
+    expect(screen.queryByRole('heading', { level: 1, name: 'Bản vẽ Mặt bằng tầng 1' })).toBeNull()
+  })
+
+  it('keeps the not-found page for the admin under Cấu hình and Lịch sử', async () => {
+    for (const path of ['cau-hinh/khac', 'lich-su/khac']) {
+      const view = renderAt(`/${ID}/${path}`)
+      expect(await notFound()).toBeInTheDocument()
+      view.unmount()
+    }
   })
 
   it.each([`/${ID}/khac`, '/khong-co/ma'])('shows the not-found page at %s', async (path) => {
@@ -187,6 +247,16 @@ describe('GoiThauApp on a phone', () => {
     // The bottom tabs follow the package being read (setPackageReady): wait for them, not only for the badge.
     expect(await screen.findByRole('navigation', { name: 'Điều hướng' }, LAZY)).toBeInTheDocument()
     expect(await screen.findByText('Hoàn thành', undefined, LAZY)).toBeInTheDocument()
+  }, SLOW)
+
+  it('gives a GS the writers\' bar and only Thêm\'s remaining visible tabs', async () => {
+    role.value = 'gs'
+    renderAt(`/${ID}/tong-quan`)
+    const bar = await screen.findByRole('navigation', { name: 'Điều hướng' }, LAZY)
+    expect(within(bar).getAllByRole('link').map((l) => l.textContent)).toEqual(['Tiến độ', 'Nhân lực', 'Vật tư', 'Tổng quan'])
+    await userEvent.click(within(bar).getByRole('button', { name: 'Thêm' }))
+    const sheet = await screen.findByRole('navigation', { name: 'Các mục khác' })
+    expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual(['KPI', 'Năng suất'])
   }, SLOW)
 
   it('gives no bottom tabs to a package that cannot be read', async () => {

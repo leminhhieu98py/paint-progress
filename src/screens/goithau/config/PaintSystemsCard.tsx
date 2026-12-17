@@ -39,7 +39,7 @@ interface Row {
  * after a confirmation, deletes a system; the server refuses a paint or a
  * delete that issues already use. Everybody else reads.
  */
-export function PaintSystemsCard({ slice, onChanged }: { slice: GtMaterialsRead; onChanged?: () => void }) {
+export function PaintSystemsCard({ slice }: { slice: GtMaterialsRead }) {
   const { message } = App.useApp()
   const phone = useFieldPhone()
   const { data, nodes, leaves } = useGtPackage()
@@ -68,7 +68,6 @@ export function PaintSystemsCard({ slice, onChanged }: { slice: GtMaterialsRead;
     try {
       await deletePaintSystem(target.step.id)
       message.success('Đã xoá hệ sơn')
-      onChanged?.()
       void reload()
     } catch (e) {
       message.error((e as Error).message)
@@ -165,7 +164,6 @@ export function PaintSystemsCard({ slice, onChanged }: { slice: GtMaterialsRead;
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)
-            onChanged?.()
             void reload()
           }}
         />

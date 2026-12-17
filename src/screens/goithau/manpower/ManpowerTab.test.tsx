@@ -267,8 +267,18 @@ describe('ManpowerTab (GT-MP-2..4, GT-CALC-15)', () => {
     expect(sections).toEqual(['Nhập nhân lực', 'Chưa nhập nhân lực', 'Nhật ký nhân lực'])
   })
 
+  it('at 390 px a GS of an active package gets the form, as a contractor does (R8-ROLE-2)', async () => {
+    restore()
+    restore = setViewport(390)
+    role.value = 'gs'
+    renderTab()
+    await waitFor(() => expect(logRows()).toHaveLength(6))
+    expect(cardOf('Nhập nhân lực')).not.toBeNull()
+    expect(cardOf('Chưa nhập nhân lực')).not.toBeNull()
+  })
+
   it.each<[string, Role, GtPackage['status']]>([
-    ['gs', 'gs', 'active'],
+    ['a GS of a done package', 'gs', 'done'],
     ['viewer', 'viewer', 'active'],
     ['Thủ kho', 'storekeeper', 'active'],
     ['a contractor of a done package', 'contractor', 'done'],

@@ -17,12 +17,11 @@ export const CATEGORY_TONE = {
   counts: { Có: 'ok', Không: 'off' },
   drawing: { 'Đã có': 'ok', 'Chưa có': 'warn' },
   // Gói thầu (contract §6.10): a package's status, a leaf item's mode, a
-  // contractor's status, an undone update, an audit log line's operation.
+  // contractor's status, an undone update.
   gtPackageStatus: { 'Đang thi công': 'accent', 'Hoàn thành': 'ok' },
   gtItemMode: { 'Theo zone': 'accent', 'Theo %': 'info' },
   gtContractorStatus: { 'Đang hợp tác': 'ok', 'Ngưng hợp tác': 'off' },
   gtUndone: { 'Đã hoàn tác': 'warn' },
-  gtAuditOp: { Thêm: 'ok', Sửa: 'info', Xoá: 'danger' },
   // Gói thầu 4.1.0 (contract-p23 §6): a manpower role's kind, a configuration row in use or not.
   gtRoleKind: { 'Trực tiếp': 'accent', 'Gián tiếp': 'info' },
   gtActive: { 'Đang dùng': 'ok', 'Ngưng dùng': 'off' },

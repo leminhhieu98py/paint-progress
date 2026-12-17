@@ -47,7 +47,6 @@ describe('CategoryBadge', () => {
     expect(CATEGORY_TONE.gtItemMode).toEqual({ 'Theo zone': 'accent', 'Theo %': 'info' })
     expect(CATEGORY_TONE.gtContractorStatus).toEqual({ 'Đang hợp tác': 'ok', 'Ngưng hợp tác': 'off' })
     expect(CATEGORY_TONE.gtUndone).toEqual({ 'Đã hoàn tác': 'warn' })
-    expect(CATEGORY_TONE.gtAuditOp).toEqual({ Thêm: 'ok', Sửa: 'info', Xoá: 'danger' })
   })
 })
 

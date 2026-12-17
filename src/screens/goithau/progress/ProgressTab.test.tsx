@@ -277,7 +277,23 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
   })
 
   describe('read-only (GT-UPD-9, AC-2)', () => {
-    for (const r of ['viewer', 'gs', 'storekeeper']) {
+    it('gives a GS of an active package the entry controls, as a contractor (R8-ROLE-2)', async () => {
+      role.current = 'gs'
+      renderTab()
+      await screen.findByTestId('canvas')
+      expect(screen.getByRole('button', { name: /Chọn nhiều/ })).toBeInTheDocument()
+      expect(within(screen.getByTestId('gt-percent-items')).getAllByRole('button', { name: 'Nhập %' }).length).toBeGreaterThan(0)
+    })
+
+    it('makes a done package read-only for a GS', async () => {
+      role.current = 'gs'
+      renderTab({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, status: 'done' } })
+      await screen.findByTestId('canvas')
+      expect(screen.queryByRole('button', { name: /Chọn nhiều/ })).toBeNull()
+      expect(within(screen.getByTestId('gt-percent-items')).queryByRole('button', { name: 'Nhập %' })).toBeNull()
+    })
+
+    for (const r of ['viewer', 'storekeeper']) {
       it(`gives ${r} no «Chọn nhiều», a read-only zone dialog and «Xem» on percent items`, async () => {
         role.current = r
         renderTab()

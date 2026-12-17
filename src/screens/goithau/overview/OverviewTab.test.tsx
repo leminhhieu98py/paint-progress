@@ -344,7 +344,7 @@ describe('OverviewTab forecast and missing manpower (GT-FC-1, GT-FC-2)', () => {
     expect(facts().some((f) => f.includes('chưa đủ dữ liệu'))).toBe(false)
   })
 
-  for (const r of ['admin', 'contractor']) {
+  for (const r of ['admin', 'contractor', 'gs']) {
     it(`links ${r} to Nhân lực with the days of progress without manpower, in amber`, async () => {
       role.current = r
       renderTab()
@@ -357,18 +357,21 @@ describe('OverviewTab forecast and missing manpower (GT-FC-1, GT-FC-2)', () => {
     })
   }
 
-  it('gives no missing-manpower link to a read-only role or to the contractor of a done package', async () => {
-    for (const r of ['gs', 'viewer', 'storekeeper']) {
+  it('gives no missing-manpower link to a read-only role or to a writer of a done package', async () => {
+    for (const r of ['viewer', 'storekeeper']) {
       role.current = r
       const { unmount } = renderTab()
       await waitFor(() => expect(facts()).toContain('Sớm 42 ngày'))
       expect(screen.queryByRole('link', { name: /Chưa nhập nhân lực/ })).toBeNull()
       unmount()
     }
-    role.current = 'contractor'
-    renderTab({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, status: 'done' } })
-    await waitFor(() => expect(facts()).toContain('Sớm 42 ngày'))
-    expect(screen.queryByRole('link', { name: /Chưa nhập nhân lực/ })).toBeNull()
+    for (const r of ['contractor', 'gs']) {
+      role.current = r
+      const { unmount } = renderTab({ ...DAILY_RP, pkg: { ...DAILY_RP.pkg, status: 'done' } })
+      await waitFor(() => expect(facts()).toContain('Sớm 42 ngày'))
+      expect(screen.queryByRole('link', { name: /Chưa nhập nhân lực/ })).toBeNull()
+      unmount()
+    }
   })
 
   it('shows no link when every day with progress has manpower', async () => {

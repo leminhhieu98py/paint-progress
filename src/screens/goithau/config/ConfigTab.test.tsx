@@ -17,14 +17,13 @@ vi.mock('../../../auth/AuthProvider', () => ({
   useAuth: () => ({ profile: { id: 'u1', username: 'linh', fullName: 'Linh', role: role.value, active: true } }),
 }))
 const api = vi.hoisted(() => ({
-  listContractorAccounts: vi.fn(), listAuditLog: vi.fn(), listRoles: vi.fn(), deleteRole: vi.fn(),
+  listContractorAccounts: vi.fn(), listRoles: vi.fn(), deleteRole: vi.fn(),
   loadMaterialsSlice: vi.fn(), deleteMaterial: vi.fn(), deletePaintSystem: vi.fn(),
 }))
 vi.mock('../../../lib/goithauApi/contractors', () => ({
   listContractorAccounts: () => api.listContractorAccounts(),
   listContractors: vi.fn().mockResolvedValue([]),
 }))
-vi.mock('../../../lib/goithauApi/audit', () => ({ listAuditLog: (p: string) => api.listAuditLog(p) }))
 vi.mock('../../../lib/goithauApi/roles', () => ({
   listRoles: (p: string) => api.listRoles(p),
   deleteRole: (id: string) => api.deleteRole(id),
@@ -63,8 +62,6 @@ beforeEach(() => {
     userId: 'u-an', username: 'an.tpp', fullName: 'Nguyễn An', active: true, hidden: false, contractorId: 'ct-tpp',
     packageIds: [DAILY_RP.pkg.id],
   }])
-  api.listAuditLog.mockReset()
-  api.listAuditLog.mockResolvedValue([])
   api.listRoles.mockReset()
   api.listRoles.mockResolvedValue(RP_ROLES)
   api.deleteRole.mockReset()
@@ -79,11 +76,10 @@ beforeEach(() => {
 afterEach(() => restore())
 
 describe('ConfigTab (GT-CFG, contract §6.5)', () => {
-  it('shows the admin the package, items, drawings, roles, materials, paint systems and the configuration log, in that order', async () => {
+  it('shows the admin the package, items, drawings, roles, materials and paint systems, in that order, and no configuration log (R8-CFG-1)', async () => {
     renderTab()
-    expect(cardTitles()).toEqual([
-      'Thông tin gói', 'Hạng mục', 'Bản vẽ', 'Vai trò nhân lực', 'Vật tư', 'Hệ sơn', 'Nhật ký cấu hình',
-    ])
+    expect(cardTitles()).toEqual(['Thông tin gói', 'Hạng mục', 'Bản vẽ', 'Vai trò nhân lực', 'Vật tư', 'Hệ sơn'])
+    expect(screen.queryByText('Nhật ký cấu hình')).toBeNull()
     expect(await screen.findByRole('button', { name: 'Thêm vật tư' })).toBeInTheDocument()
     expect(await screen.findByText('Acetone')).toBeInTheDocument()
     // One read of the package's materials and paint systems for both cards.
@@ -97,27 +93,13 @@ describe('ConfigTab (GT-CFG, contract §6.5)', () => {
     expectNoSpecIds()
   })
 
-  it('reads the open configuration log again after a role write, which the package read does not see', async () => {
+  it('reads the materials and paint systems again after a material or paint system write', async () => {
     renderTab()
-    await userEvent.click(screen.getByRole('button', { name: 'Nhật ký cấu hình' }))
-    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(1))
-    const helper = (await screen.findByText('Helper')).closest('tr') as HTMLElement
-    await userEvent.click(within(helper).getByRole('button', { name: 'Xoá vai trò' }))
-    const confirm = screen.getAllByRole('dialog').at(-1) as HTMLElement
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Xoá vai trò' }))
-    await waitFor(() => expect(api.deleteRole).toHaveBeenCalledWith('ro-hp'))
-    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(2))
-  })
-
-  it('reads the open configuration log again after a material or paint system write', async () => {
-    renderTab()
-    await userEvent.click(screen.getByRole('button', { name: 'Nhật ký cấu hình' }))
-    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(api.loadMaterialsSlice).toHaveBeenCalledTimes(1))
     const acetone = (await screen.findByText('Acetone')).closest('tr') as HTMLElement
     await userEvent.click(within(acetone).getByRole('button', { name: 'Xoá vật tư' }))
     await userEvent.click(within(screen.getAllByRole('dialog').at(-1) as HTMLElement).getByRole('button', { name: 'Xoá vật tư' }))
     await waitFor(() => expect(api.deleteMaterial).toHaveBeenCalledWith('m-13'))
-    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(2))
     // Both cards read the one slice again.
     await waitFor(() => expect(api.loadMaterialsSlice).toHaveBeenCalledTimes(2))
     const lop1 = screen.getAllByText('Lớp 1').map((c) => c.closest('tr') as HTMLElement)
@@ -125,7 +107,6 @@ describe('ConfigTab (GT-CFG, contract §6.5)', () => {
     await userEvent.click(within(lop1).getByRole('button', { name: 'Xoá hệ sơn' }))
     await userEvent.click(within(screen.getAllByRole('dialog').at(-1) as HTMLElement).getByRole('button', { name: 'Xoá hệ sơn' }))
     await waitFor(() => expect(api.deletePaintSystem).toHaveBeenCalledWith('st-s1'))
-    await waitFor(() => expect(api.listAuditLog).toHaveBeenCalledTimes(3))
     await waitFor(() => expect(api.loadMaterialsSlice).toHaveBeenCalledTimes(3))
   })
 
@@ -144,7 +125,7 @@ describe('ConfigTab (GT-CFG, contract §6.5)', () => {
   })
 
   it.each(['gs', 'viewer', 'storekeeper', 'contractor'] as Role[])(
-    '%s reads the configuration with no write control and no log (AC-2)',
+    '%s reads the configuration with no write control (AC-2)',
     async (r) => {
       role.value = r
       renderTab()
@@ -157,7 +138,6 @@ describe('ConfigTab (GT-CFG, contract §6.5)', () => {
       expect(writeButtons()).toEqual([])
       expect(document.body.textContent).not.toMatch(/Tính theo định mức|PMC chốt/)
       expect(api.listContractorAccounts).not.toHaveBeenCalled()
-      expect(api.listAuditLog).not.toHaveBeenCalled()
     },
   )
 

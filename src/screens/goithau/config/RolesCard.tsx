@@ -7,6 +7,7 @@ import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
+import { roleColorOf } from '../../../domain/goithau/colors'
 import { ACTIVE_LABEL, ROLE_KIND_LABEL } from '../../../domain/goithau/format'
 import type { GtRole } from '../../../domain/goithau/types'
 import { deleteRole, listRoles, reorderRoles } from '../../../lib/goithauApi/roles'
@@ -22,15 +23,15 @@ import { RoleModal } from './RoleModal'
 const LAST_ROLE = 'Gói phải còn ít nhất một vai trò'
 
 /**
- * «Vai trò nhân lực» of Cấu hình (GT-MP-1): the package's manpower roles in
- * their order, with kind and status. The admin adds, edits (rename, kind,
- * deactivate), deletes after a confirmation -- the server refuses a role
- * with headcounts and says so -- and drags a row to reorder (saved on drop
- * with the whole set, ORD-01). Everybody else reads the list only. The roles
- * are this card's own read (R3-LOAD), never the package's core read, so a
- * write that went through is told to `onChanged` (the configuration log).
+ * «Vai trò nhân lực» of Cấu hình (GT-MP-1, R8-MP-4): the package's manpower
+ * roles in their order, with colour, kind and status. The admin adds, edits
+ * (rename, kind, deactivate, colour), deletes after a confirmation -- the
+ * server refuses a role with headcounts and says so -- and drags a row to
+ * reorder (saved on drop with the whole set, ORD-01). Everybody else reads
+ * the list only. The roles are this card's own read (R3-LOAD), never the
+ * package's core read.
  */
-export function RolesCard({ onChanged }: { onChanged?: () => void }) {
+export function RolesCard() {
   const { message } = App.useApp()
   const phone = useFieldPhone()
   const { data } = useGtPackage()
@@ -59,7 +60,6 @@ export function RolesCard({ onChanged }: { onChanged?: () => void }) {
     setDropped({ base: roles, rows: next })
     setReordering(true)
     reorderRoles(data.pkg.id, next.map((r) => r.id))
-      .then(() => onChanged?.())
       .catch((e: unknown) => {
         message.error((e as Error).message)
       })
@@ -79,7 +79,6 @@ export function RolesCard({ onChanged }: { onChanged?: () => void }) {
     try {
       await deleteRole(target.id)
       message.success(`Đã xoá vai trò ${target.name}`)
-      onChanged?.()
       void reload()
     } catch (e) {
       message.error((e as Error).message)
@@ -92,6 +91,19 @@ export function RolesCard({ onChanged }: { onChanged?: () => void }) {
   const columns: ColumnsType<GtRole> = [
     ...(admin ? [drag.handleColumn] : []),
     { title: 'Vai trò', key: 'name', fixed: phone ? 'left' : undefined, render: (_v, r) => r.name },
+    {
+      title: 'Màu',
+      key: 'color',
+      align: 'center',
+      // A plain filled circle (CLR-01), the colour the manpower chart paints the role in.
+      render: (_v, r) => (
+        <span
+          role="img"
+          aria-label={`Màu của ${r.name}`}
+          style={{ display: 'inline-block', width: 12, height: 12, borderRadius: '50%', background: roleColorOf(r) }}
+        />
+      ),
+    },
     {
       title: 'Loại',
       key: 'kind',
@@ -150,7 +162,8 @@ export function RolesCard({ onChanged }: { onChanged?: () => void }) {
       title="Vai trò nhân lực"
       facts={[roles !== null && { value: roles.length, label: 'vai trò' }]}
       bodyPadding={rows.length === 0 ? undefined : 0}
-      extra={admin && <Button type="primary" onClick={() => setEditing({ role: null })}>Thêm vai trò</Button>}
+      // Only once the roles are read: a new role's default colour follows their highest seq.
+      extra={admin && roles !== null && <Button type="primary" onClick={() => setEditing({ role: null })}>Thêm vai trò</Button>}
     >
       {body}
 
@@ -159,10 +172,10 @@ export function RolesCard({ onChanged }: { onChanged?: () => void }) {
           open
           packageId={data.pkg.id}
           role={editing.role}
+          nextSeq={Math.max(0, ...(roles ?? []).map((r) => r.seq)) + 1}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)
-            onChanged?.()
             void reload()
           }}
         />
