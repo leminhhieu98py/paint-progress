@@ -175,13 +175,14 @@ export function DeckDetailScreen() {
   const quantityTitle = `${quantityLabel} sàn (${unit})`
 
   /**
-   * Reads the deck (with its layouts). `quiet` keeps the page on screen --
-   * the reload after a layout or a bay write -- so the cards below keep
-   * their state instead of being swapped for the spinner.
+   * Reads the deck (with its layouts). Every write below reloads through
+   * here, spinner and all, as before 5.0.0: the panels under it (progress,
+   * forecast) re-read on mount, so a layout, weight or bay change shows in
+   * them at once.
    */
-  const load = useCallback(async (quiet = false) => {
+  const load = useCallback(async () => {
     if (creating || !deckId) return
-    if (!quiet) setLoading(true)
+    setLoading(true)
     try {
       const row = await getDeck(deckId)
       setDeck(row)
@@ -196,7 +197,7 @@ export function DeckDetailScreen() {
       setLoading(false)
     }
   }, [creating, deckId])
-  const reload = useCallback(() => void load(true), [load])
+  const reload = useCallback(() => void load(), [load])
 
   useEffect(() => {
     void load()
