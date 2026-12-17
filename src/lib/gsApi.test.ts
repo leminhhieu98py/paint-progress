@@ -590,6 +590,28 @@ describe('layouts on the field screen (5.0.0, contract §4.6)', () => {
     expect(project.decks[0].totalAreaM2).toBe(0.3)
   })
 
+  it('loadGsProject reads the bays of 250 GS-drawn layouts in 3 requests of at most 100 ids', async () => {
+    const layouts = Array.from({ length: 250 }, (_, i) => LAYOUT(`G${i}`, i + 1, { gs_edit: true, gs_ceiling_qty: '10' }))
+    from.mockImplementationOnce(() => builder({ data: [{
+      id: 'd1', seq: 1, name: 'Main', code: 'MD', image_path: null, image_w: null, image_h: null,
+      total_area_m2: '0', area_source: 'guides', deck_layouts: layouts,
+    }] }))
+    from.mockImplementationOnce(() => builder({ data: MEMBER }))
+    from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd1' }] }))
+    const reads = [
+      builder({ data: [{ id: 'c1', deck_id: 'd1', layout_id: 'G0', area_m2: '2' }] }),
+      builder({ data: [] }),
+      builder({ data: [{ id: 'c2', deck_id: 'd1', layout_id: 'G249', area_m2: '3' }] }),
+    ]
+    for (const r of reads) from.mockImplementationOnce(() => r)
+
+    const project = await loadGsProject('p1')
+
+    expect(from).toHaveBeenCalledTimes(6)
+    expect(reads.map((r) => ((r.in as ReturnType<typeof vi.fn>).mock.calls[0][1] as string[]).length)).toEqual([100, 100, 50])
+    expect(project.decks[0].totalAreaM2).toBe(5)
+  })
+
   it('listDeckCells pages the deck\'s bays by (code, id) and carries their layout', async () => {
     const pad = Array.from({ length: 1000 }, (_, i) => ({
       id: `p${i}`, code: `P${i}`, x: '0', y: '0', w: '0.1', h: '0.1', area_m2: '1', layout_id: 'L1', qty_manual: false,

@@ -54,6 +54,9 @@ const BUCKET = 'drawings'
 /** The same bucket, for the one other module that deletes from it (projectsApi). */
 export const DRAWINGS_BUCKET = BUCKET
 
+/** Ids per `.in()` filter, so a long list keeps the request URL short. */
+const ID_BATCH = 100
+
 const DECK_COLUMNS =
   'id, project_id, seq, name, code, image_path, image_w, image_h, drawing_name, drawing_page, total_area_m2, area_source,'
   + ` deck_layouts(${LAYOUT_COLUMNS})`
@@ -65,15 +68,17 @@ const DECK_COLUMNS =
  */
 async function countCells(deckIds: string[]): Promise<Map<string, number>> {
   const counts = new Map<string, number>()
-  if (deckIds.length === 0) return counts
-  const rows = await readAll<{ deck_id: string }>((a, b) => supabase
-    .from('cells')
-    .select('id, deck_id')
-    .in('deck_id', deckIds)
-    .order('deck_id', { ascending: true })
-    .order('id', { ascending: true })
-    .range(a, b))
-  for (const r of rows) counts.set(r.deck_id, (counts.get(r.deck_id) ?? 0) + 1)
+  for (let i = 0; i < deckIds.length; i += ID_BATCH) {
+    const batch = deckIds.slice(i, i + ID_BATCH)
+    const rows = await readAll<{ deck_id: string }>((a, b) => supabase
+      .from('cells')
+      .select('id, deck_id')
+      .in('deck_id', batch)
+      .order('deck_id', { ascending: true })
+      .order('id', { ascending: true })
+      .range(a, b))
+    for (const r of rows) counts.set(r.deck_id, (counts.get(r.deck_id) ?? 0) + 1)
+  }
   return counts
 }
 

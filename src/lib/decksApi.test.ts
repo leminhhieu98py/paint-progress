@@ -120,6 +120,20 @@ describe('listDecks / getDeck over layouts (5.0.0)', () => {
     expect(second.range).toHaveBeenCalledWith(1000, 1999)
   })
 
+  it('counts the bays of 250 decks in 3 requests of at most 100 ids', async () => {
+    const decks = Array.from({ length: 250 }, (_, i) => ({ ...DECK, id: `d${i}`, deck_layouts: [] }))
+    const reads = [builder({ data: [{ id: 'c', deck_id: 'd0' }] }), builder({ data: [] }), builder({ data: [{ id: 'z', deck_id: 'd249' }] })]
+    from.mockImplementationOnce(() => builder({ data: decks }))
+    for (const r of reads) from.mockImplementationOnce(() => r)
+
+    const rows = await listDecks('p1')
+
+    expect(from).toHaveBeenCalledTimes(4)
+    expect(reads.map((r) => ((r.in as ReturnType<typeof vi.fn>).mock.calls[0][1] as string[]).length)).toEqual([100, 100, 50])
+    expect(rows[0].cellCount).toBe(1)
+    expect(rows[249].cellCount).toBe(1)
+  })
+
   it('reads one deck the same way', async () => {
     from.mockImplementationOnce(() => builder({ data: DECK }))
       .mockImplementationOnce(() => builder({ data: [{ id: 'c1', deck_id: 'd1' }] }))

@@ -172,13 +172,18 @@ export async function loadGsProject(projectId: string): Promise<GsProject> {
   // A GS-drawn layout's denominator is the sum of its bays (R8-SAN-5): those
   // bays' quantities, paged; nothing to read when no layout is GS-drawn.
   const gsLayoutIds = deckRows.flatMap((d) => (layoutsOf(d) ?? []).filter((l) => l.gsEdit).map((l) => l.id))
-  const gsCells = gsLayoutIds.length === 0 ? [] : await readAll<CellRowIn>((a, b) => supabase
-    .from('cells')
-    .select('id, deck_id, layout_id, area_m2')
-    .in('layout_id', gsLayoutIds)
-    .order('code', { ascending: true })
-    .order('id', { ascending: true })
-    .range(a, b))
+  // Layout ids in batches of 100 per `.in()`, so the URL stays short.
+  const gsCells: CellRowIn[] = []
+  for (let i = 0; i < gsLayoutIds.length; i += 100) {
+    const batch = gsLayoutIds.slice(i, i + 100)
+    gsCells.push(...await readAll<CellRowIn>((a, b) => supabase
+      .from('cells')
+      .select('id, deck_id, layout_id, area_m2')
+      .in('layout_id', batch)
+      .order('code', { ascending: true })
+      .order('id', { ascending: true })
+      .range(a, b)))
+  }
   const layoutWeights: WorkLayout[] = deckRows.flatMap((d) => ((d.deck_layouts ?? []) as GsLayoutRow[])
     .flatMap((l) => (l.work_layouts ?? []).map((w) => ({
       workId: w.work_id, deckId: l.deck_id, layoutId: l.id, weight: Number(w.weight),
