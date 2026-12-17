@@ -1834,7 +1834,7 @@ begin
     stock_ok, p3_audit);
 end $$;
 
--- Checks 61-62 (migration 0063): Sàn with many drawings (layouts).
+-- Checks 61-63 (migrations 0063, 0064): Sàn with many drawings (layouts).
 --   61. 0063 schema: deck_layouts and work_layouts have RLS on and exactly
 --       one policy each, the SELECT <table>_member_read; authenticated
 --       holds SELECT only, anon nothing (written only by definer
@@ -1847,11 +1847,20 @@ end $$;
 --   62. 0063 storage: drawings_admin_all is gone; the admin reads and
 --       deletes in the bucket, and inserts / updates only two-folder paths;
 --       drawings_member_read is the project-scoped read of 0010.
+--   63. 0064 functions: the eleven layout functions are security definers
+--       with a pinned search_path and one overload each, authenticated
+--       executes them, anon none; gt_copy_deck_zones takes 3 arguments, 1
+--       defaulted (the 4.1.0 two-argument call keeps working).
 create or replace function _verify_deck_layouts() returns setof text language plpgsql as $$
 declare
   rls_on int; policy_bad text; grant_bad int; not_null int; uniq_ok boolean; old_uniq int; pk_ok boolean;
   trg int; no_layout int; bad_sum int; bad_total int;
   admin_all int; admin_ok int; member_ok boolean;
+  rpcs int; exec_ok int; anon_exec int; overloads text; copy_ok boolean;
+  rpc_names text[] := array[
+    'create_deck_layout', 'update_deck_layout', 'set_deck_layout_image', 'reorder_deck_layouts',
+    'deck_layout_impact', 'delete_deck_layout', 'save_work_layout_weights', 'save_layout_cells',
+    'copy_gt_drawing_to_deck', 'duplicate_deck', 'gt_copy_deck_zones'];
 begin
   -- 61.
   select count(*) into rls_on from pg_class
@@ -1938,6 +1947,26 @@ begin
     '%s 0063 storage: drawings_admin_all left %s (need 0), admin read / delete / two-folder insert / update %s of 4, drawings_member_read project-scoped %s',
     case when admin_all = 0 and admin_ok = 4 and member_ok then 'PASS' else 'FAIL' end,
     admin_all, admin_ok, member_ok);
+
+  -- 63.
+  select count(*) filter (where prosecdef and proconfig @> array['search_path=public, pg_temp']),
+         count(*) filter (where has_function_privilege('authenticated', oid, 'execute')),
+         count(*) filter (where has_function_privilege('anon', oid, 'execute'))
+    into rpcs, exec_ok, anon_exec
+  from pg_proc
+  where pronamespace = 'public'::regnamespace and proname = any (rpc_names);
+  select string_agg(proname, ', ' order by proname) into overloads
+  from (select proname from pg_proc
+         where pronamespace = 'public'::regnamespace and proname = any (rpc_names)
+         group by proname having count(*) > 1) o;
+  copy_ok := exists (select 1 from pg_proc
+                      where pronamespace = 'public'::regnamespace and proname = 'gt_copy_deck_zones'
+                        and pronargs = 3 and pronargdefaults = 1);
+  return next format(
+    '%s 0064 layout functions: pinned definers %s (need 11), authenticated executes %s of 11, anon executes %s (need 0), overloaded: %s, gt_copy_deck_zones 3 arguments with 1 default %s',
+    case when rpcs = 11 and exec_ok = 11 and anon_exec = 0 and overloads is null and copy_ok
+         then 'PASS' else 'FAIL' end,
+    rpcs, exec_ok, anon_exec, coalesce(overloads, 'none'), copy_ok);
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
