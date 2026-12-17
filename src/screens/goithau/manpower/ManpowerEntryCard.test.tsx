@@ -596,6 +596,45 @@ describe('ManpowerEntryCard (GT-MP-2, GT-MP-4)', () => {
       expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row'])
     })
 
+    it('keeps an asked leaf and its figures when a second missing row of the same sheet asks for another', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-floor', 'it-truss']))
+      const { rerenderWith } = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      rerenderWith({ day: '2026-12-11', shift: 'day', itemId: 'it-floor', seq: 1 })
+      await waitFor(() => expect(input('Foreman')).toHaveValue('1'))
+      await typeInto('Blaster · 1.2 Floor CD', '3')
+      rerenderWith({ day: '2026-12-11', shift: 'day', itemId: 'it-truss', seq: 2 })
+      await waitFor(() => expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD']))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(input('Blaster · 1.2 Floor CD')).toHaveValue('3')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(api.saveManpowerSheet).toHaveBeenCalledTimes(1))
+      expect(api.saveManpowerSheet.mock.calls[0][0].rows).toEqual(expect.arrayContaining([
+        { roleId: 'ro-bl', itemId: 'it-floor', headcount: 3 },
+      ]))
+    })
+
+    it('keeps an asked leaf shown and its figures unsaved when another day\'s ask is refused with «Huỷ»', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-floor']))
+      const { rerenderWith } = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      rerenderWith({ day: '2026-12-11', shift: 'day', itemId: 'it-floor', seq: 1 })
+      await waitFor(() => expect(input('Foreman')).toHaveValue('1'))
+      await typeInto('Blaster · 1.2 Floor CD', '3')
+      rerenderWith({ day: '2026-12-09', shift: 'day', itemId: 'it-truss', seq: 2 })
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Huỷ' }))
+      expect(leafTitles()).toContain('1.2 Floor CD')
+      expect(input('Blaster · 1.2 Floor CD')).toHaveValue('3')
+      expect(screen.getByRole('button', { name: 'Lưu' })).toBeEnabled()
+      // Another sheet, accepted: only that ask's leaf is shown beyond the choice.
+      rerenderWith({ day: '2026-12-10', shift: 'day', itemId: 'it-struct', seq: 3 })
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Bỏ thay đổi' }))
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toHaveValue('10/12/2026'))
+      expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row'])
+    })
+
     it('shows every leaf when the storage cannot be read', async () => {
       const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
       try {

@@ -41,6 +41,9 @@ interface Target {
   shift: GtShift
 }
 
+/** A (day, shift) to open, with the leaf a missing day asks to show. */
+type Asked = Target & { itemId?: string }
+
 const SHIFTS: GtShift[] = ['day', 'night']
 const INACTIVE_SUFFIX = ' (ngưng dùng)'
 
@@ -96,16 +99,18 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy, onCl
   const [hiddenLeaves, setHiddenLeaves] = useState(() => ({ key: choiceKey, ids: readHiddenLeaves(userId, pkg.id) }))
   if (hiddenLeaves.key !== choiceKey) setHiddenLeaves({ key: choiceKey, ids: readHiddenLeaves(userId, pkg.id) })
   // The leaf the latest ask is about (a missing day): shown whatever the choice, until the next ask or choice.
-  const [askedLeaf, setAskedLeaf] = useState<string | null>(request?.itemId ?? null)
+  // The leaves missing days asked for on the current (day, shift): shown whatever the choice, never
+  // remembered. Cleared only when the day or shift changes, or when the user changes the choice.
+  const [askedLeaves, setAskedLeaves] = useState<ReadonlySet<string>>(() => new Set())
   const visibleLeaves = useMemo(() => {
     const hidden = new Set(hiddenLeaves.ids)
-    return leaves.filter((n) => !hidden.has(n.item.id) || n.item.id === askedLeaf)
-  }, [leaves, hiddenLeaves.ids, askedLeaf])
+    return leaves.filter((n) => !hidden.has(n.item.id) || askedLeaves.has(n.item.id))
+  }, [leaves, hiddenLeaves.ids, askedLeaves])
   const visibleIds = useMemo(() => new Set(visibleLeaves.map((n) => n.item.id)), [visibleLeaves])
   const chooseLeaves = (ids: string[]) => {
     const shown = new Set(ids)
     const hidden = leaves.map((n) => n.item.id).filter((id) => !shown.has(id))
-    setAskedLeaf(null)
+    setAskedLeaves(new Set())
     setHiddenLeaves({ key: choiceKey, ids: hidden })
     if (userId !== '') writeHiddenLeaves(userId, pkg.id, hidden)
   }
@@ -115,7 +120,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy, onCl
   const [stored, setStored] = useState<{ key: string; data: GtManpowerSheetData | null; error: string | null } | null>(null)
   const [edited, setEdited] = useState<{ key: string; draft: ManpowerDraft } | null>(null)
   // What waits on «Bỏ thay đổi chưa lưu?»: another (day, shift), or closing the card.
-  const [pending, setPending] = useState<Target | 'close' | null>(null)
+  const [pending, setPending] = useState<Asked | 'close' | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   /** Set synchronously: a fast double tap saves once. */
@@ -181,16 +186,21 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy, onCl
   )
   const dirty = draft !== null && base !== null && effective !== null && draftKey(effective, roles) !== draftKey(base, roles)
 
-  const go = (next: Target) => {
+  /** Shows an asked leaf on top of the ones already asked for this (day, shift). */
+  const ask = (itemId: string | undefined) => {
+    if (itemId !== undefined) setAskedLeaves((s) => (s.has(itemId) ? s : new Set([...s, itemId])))
+  }
+  const go = (next: Asked) => {
     setPending(null)
     setSaveError(null)
     setEdited(null)
-    setTarget(next)
+    setTarget({ day: next.day, shift: next.shift })
+    setAskedLeaves(next.itemId === undefined ? new Set() : new Set([next.itemId]))
   }
-  /** Another (day, shift): at once when nothing is unsaved, else after the confirmation. */
-  const choose = (next: Target) => {
-    if (next.day === target.day && next.shift === target.shift) return
-    if (dirty) setPending(next)
+  /** Another (day, shift): at once when nothing is unsaved, else after the confirmation; the same one keeps its draft. */
+  const choose = (next: Asked) => {
+    if (next.day === target.day && next.shift === target.shift) ask(next.itemId)
+    else if (dirty) setPending(next)
     else go(next)
   }
 
@@ -198,8 +208,7 @@ export function ManpowerEntryCard({ roles, today, request, onSaved, onBusy, onCl
   const [seenRequest, setSeenRequest] = useState(0)
   if (request !== null && request.seq !== seenRequest) {
     setSeenRequest(request.seq)
-    setAskedLeaf(request.itemId ?? null)
-    choose({ day: request.day, shift: request.shift })
+    choose({ day: request.day, shift: request.shift, itemId: request.itemId })
   }
   useEffect(() => {
     if (request !== null) cardRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
