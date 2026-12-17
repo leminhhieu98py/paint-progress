@@ -125,11 +125,30 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(lastDialog()).toHaveTextContent('Thêm vai trò')
     await userEvent.type(within(lastDialog()).getByRole('textbox', { name: 'Tên vai trò' }), 'Scaffolder')
     await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Lưu' }))
-    // The next place in the list (6 roles, seq 1..6) picks its palette colour.
+    // An untouched colour goes as null: the server colours the role by the seq it really gets.
     await waitFor(() => expect(api.saveRole).toHaveBeenCalledWith({
-      id: null, packageId: PKG_ID, name: 'Scaffolder', kind: 'direct', active: true, color: roleDefaultColor(7),
+      id: null, packageId: PKG_ID, name: 'Scaffolder', kind: 'direct', active: true, color: null,
     }))
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
+  })
+
+  it('offers a new role the palette colour after the highest seq, gaps and inactive roles included', async () => {
+    api.listRoles.mockResolvedValue([
+      RP_ROLES[0], { ...RP_ROLES[1], active: false }, { ...RP_ROLES[4], active: false },
+    ])
+    renderCard()
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm vai trò' }))
+    expect(within(lastDialog()).getByRole('textbox', { name: 'Mã màu · Màu' })).toHaveValue(roleDefaultColor(6))
+  })
+
+  it('offers «Thêm vai trò» only once the roles are read', async () => {
+    let finish!: (rows: typeof RP_ROLES) => void
+    api.listRoles.mockReturnValue(new Promise((res) => { finish = res }))
+    renderCard()
+    expect(screen.queryByRole('button', { name: 'Thêm vai trò' })).toBeNull()
+    finish(RP_ROLES)
+    expect(await screen.findByRole('button', { name: 'Thêm vai trò' })).toBeInTheDocument()
   })
 
   it('edits a role from its row', async () => {

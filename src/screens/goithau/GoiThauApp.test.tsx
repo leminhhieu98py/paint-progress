@@ -125,7 +125,9 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     'sends a %s from Lịch sử, Cấu hình and every address under them to Tổng quan (R8-ROLE-3)',
     async (r) => {
       role.value = r
-      for (const path of ['lich-su', 'cau-hinh', 'cau-hinh/ban-ve/dr-1', 'cau-hinh/khac', 'lich-su/khac']) {
+      for (const path of [
+        'lich-su', 'cau-hinh', 'cau-hinh/ban-ve/dr-1', 'cau-hinh/ban-ve/dr-1?che-do=ke-hoach', 'cau-hinh/khac', 'lich-su/khac',
+      ]) {
         const view = renderAt(`/${ID}/${path}`)
         await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(new RegExp(`^${GT}/${ID}/tong-quan$`)), LAZY)
         expect(screen.queryByText('Không tìm thấy trang', { selector: 'div' })).toBeNull()
@@ -145,7 +147,7 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
     }
   }, SLOW)
 
-  it.each(['admin', 'contractor', 'gs', 'viewer'] as const)('sends a %s from the old Kế hoạch address to KPI (R8-KPI-1)', async (r) => {
+  it.each(['admin', 'contractor', 'gs', 'viewer', 'storekeeper'] as const)('sends a %s from the old Kế hoạch address to KPI (R8-KPI-1)', async (r) => {
     role.value = r
     renderAt(`/${ID}/ke-hoach`)
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(new RegExp(`^${GT}/${ID}/kpi$`)), LAZY)

@@ -38,7 +38,8 @@ describe('RoleModal (GT-MP-1)', () => {
     await userEvent.type(nameBox(), '  Scaffolder ')
     await save()
     await waitFor(() => expect(saveRole).toHaveBeenCalledWith({
-      id: null, packageId: 'pk-rp', name: 'Scaffolder', kind: 'direct', active: true, color: roleDefaultColor(7),
+      // Colour untouched: null, so the server picks the palette colour of the seq it really assigns.
+      id: null, packageId: 'pk-rp', name: 'Scaffolder', kind: 'direct', active: true, color: null,
     }))
     expect(await screen.findByText('Đã thêm vai trò Scaffolder')).toBeInTheDocument()
     expect(onSaved).toHaveBeenCalledTimes(1)

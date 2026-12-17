@@ -162,7 +162,8 @@ export function RolesCard() {
       title="Vai trò nhân lực"
       facts={[roles !== null && { value: roles.length, label: 'vai trò' }]}
       bodyPadding={rows.length === 0 ? undefined : 0}
-      extra={admin && <Button type="primary" onClick={() => setEditing({ role: null })}>Thêm vai trò</Button>}
+      // Only once the roles are read: a new role's default colour follows their highest seq.
+      extra={admin && roles !== null && <Button type="primary" onClick={() => setEditing({ role: null })}>Thêm vai trò</Button>}
     >
       {body}
 

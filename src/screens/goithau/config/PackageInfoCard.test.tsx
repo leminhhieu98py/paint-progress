@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { App as AntApp } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { DAILY_RP } from '../../../domain/goithau/__fixtures__/dailyRp'
@@ -266,6 +267,33 @@ describe('PackageInfoCard (GT-CFG-1)', () => {
       await userEvent.tab()
       expect(api.savePackageKpiColors).not.toHaveBeenCalled()
       expect(hexBox('Kế hoạch')).toHaveValue(KPI_COLOR_DEFAULTS.plan.toLowerCase())
+    })
+
+    it('holds both fields until the package is read again, so a second change carries the first', async () => {
+      let reloaded!: () => void
+      reload.mockReturnValue(new Promise<void>((res) => { reloaded = res }))
+      const card = (pkg: GtPackage) => (
+        <AntApp>
+          <GtPackageContext.Provider value={{ data: { ...DAILY_RP, pkg }, urls: {}, ...derivePackage({ ...DAILY_RP, pkg }), reload }}>
+            <PackageInfoCard accounts={ACCOUNTS} onAccountsChanged={onAccountsChanged} />
+          </GtPackageContext.Provider>
+        </AntApp>
+      )
+      const view = render(card(DAILY_RP.pkg))
+      await userEvent.clear(hexBox('Kế hoạch'))
+      await userEvent.type(hexBox('Kế hoạch'), '#111111')
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+      // The write went through but the read has not landed: no field takes a change yet.
+      expect(hexBox('Thực hiện')).toBeDisabled()
+      expect(screen.getByLabelText('Chọn màu · Thực hiện')).toBeDisabled()
+      view.rerender(card({ ...DAILY_RP.pkg, kpiPlanColor: '#111111', kpiActualColor: null }))
+      await act(async () => reloaded())
+      await waitFor(() => expect(hexBox('Thực hiện')).toBeEnabled())
+      await userEvent.clear(hexBox('Thực hiện'))
+      await userEvent.type(hexBox('Thực hiện'), '#222222')
+      await waitFor(() => expect(api.savePackageKpiColors).toHaveBeenLastCalledWith({
+        packageId: DAILY_RP.pkg.id, plan: '#111111', actual: '#222222',
+      }))
     })
 
     it('«Màu mặc định» sends null for both and reloads', async () => {

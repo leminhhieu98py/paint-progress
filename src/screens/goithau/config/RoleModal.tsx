@@ -17,7 +17,8 @@ const ACTIVE_OPTIONS = [true, false].map((a) => ({ value: String(a), label: ACTI
  * «Thêm vai trò» / «Sửa vai trò» (GT-MP-1, R8-MP-4): name, kind, whether it
  * is in use and its chart colour. A new role is direct and in use, coloured
  * as the palette colours its place in the list; an edited one shows its
- * stored colour. The colour shown is the colour saved. A missing name is
+ * stored colour. A new role whose colour was not changed saves none (null):
+ * the server colours it by the seq it really assigns. A missing name is
  * named beside the field once a save was tried; what the server refuses (a
  * duplicate name, a kind change of a role with headcounts) stays at the top,
  * the dialog open.
@@ -39,6 +40,7 @@ export function RoleModal({ open, packageId, role, nextSeq, onClose, onSaved }: 
   // The last complete colour; `hex` is the field's text while it is not yet one (dropped on blur).
   const [color, setColor] = useState(() => (role === null ? roleDefaultColor(nextSeq) : roleColorOf(role)).toLowerCase())
   const [hex, setHex] = useState<string | undefined>(undefined)
+  const [colorTouched, setColorTouched] = useState(false)
   const [tried, setTried] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -54,7 +56,9 @@ export function RoleModal({ open, packageId, role, nextSeq, onClose, onSaved }: 
     setSaving(true)
     setError(null)
     try {
-      await saveRole({ id: role?.id ?? null, packageId, name: trimmed, kind, active, color })
+      await saveRole({
+        id: role?.id ?? null, packageId, name: trimmed, kind, active, color: role === null && !colorTouched ? null : color,
+      })
       message.success(role === null ? `Đã thêm vai trò ${trimmed}` : `Đã lưu vai trò ${trimmed}`)
       onSaved()
     } catch (e) {
@@ -110,7 +114,10 @@ export function RoleModal({ open, packageId, role, nextSeq, onClose, onSaved }: 
             label="Màu"
             value={color}
             hex={hex}
-            onColor={setColor}
+            onColor={(c) => {
+              setColor(c)
+              setColorTouched(true)
+            }}
             onHex={setHex}
             onHexBlur={() => setHex(undefined)}
           />

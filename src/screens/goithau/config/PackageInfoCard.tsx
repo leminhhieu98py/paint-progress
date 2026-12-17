@@ -98,12 +98,13 @@ const KPI_FAMILY_LABEL: Record<KpiFamily, string> = { plan: 'Kế hoạch', actu
  * actual colours, each a ColorField, and «Màu mặc định» putting both back
  * (null). Written on change as the Sàn KPI colour table writes a deck's
  * (RV6-28, RV6-31): both colours every time -- a colour not chosen stays
- * null, the default -- then the package is read again. A typed hex goes out
+ * null, the default -- then the package is read again, the fields held
+ * until it is. A typed hex goes out
  * once complete; a half-typed one goes nowhere and is let go on blur. A
  * swatch drag goes out once, 400 ms after its last step or when the swatch
  * is left.
  */
-function KpiColorFields({ pkg, onSaved }: { pkg: GtPackage; onSaved: () => void }) {
+function KpiColorFields({ pkg, onSaved }: { pkg: GtPackage; onSaved: () => Promise<unknown> }) {
   const { message } = App.useApp()
   const [saving, setSaving] = useState(false)
   const [hexDraft, setHexDraft] = useState<Partial<Record<KpiFamily, string>>>({})
@@ -130,7 +131,8 @@ function KpiColorFields({ pkg, onSaved }: { pkg: GtPackage; onSaved: () => void 
     setSaving(true)
     try {
       await savePackageKpiColors({ packageId: pkg.id, ...colors })
-      onSaved()
+      // Held until the package is read again: a change made before would carry the old stored colour.
+      await onSaved()
     } catch (e) {
       message.error((e as Error).message)
     } finally {
@@ -277,7 +279,7 @@ export function PackageInfoCard({ accounts, accountsError = false, onAccountsCha
       key: 'kpiColors',
       label: 'Màu biểu đồ KPI',
       span: 'filled' as const,
-      children: <KpiColorFields pkg={pkg} onSaved={() => void reload()} />,
+      children: <KpiColorFields pkg={pkg} onSaved={reload} />,
     }] : []),
   ]
 
