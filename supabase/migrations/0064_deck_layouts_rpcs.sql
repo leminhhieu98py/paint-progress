@@ -698,8 +698,12 @@ begin
     if v_q[v_i] is null or deck_qty_invalid(v_q[v_i]) then
       raise exception using message = format('Ô %s: khối lượng không hợp lệ', v_codes[v_i]);
     end if;
+    -- qty_manual: the payload's flag (§3.6); a missing or non-boolean key is
+    -- false (jsonb_typeof of a missing key is null, hence the coalesce); a
+    -- GS write is always manual (R8-RUL-2). Never null.
     v_man[v_i] := not v_admin
-                  or (jsonb_typeof(v_e -> 'qty_manual') = 'boolean' and (v_e -> 'qty_manual')::boolean);
+                  or coalesce(case when jsonb_typeof(v_e -> 'qty_manual') = 'boolean'
+                                   then (v_e -> 'qty_manual')::boolean end, false);
   end loop;
   select coalesce(sum(q), 0) into v_sum from unnest(v_q) q;
   -- 5. The admin's layout quantity.
