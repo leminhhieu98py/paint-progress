@@ -28,17 +28,19 @@ export function installDevConsole(): void {
   if (!import.meta.env.DEV) return
 
   /**
-   * One deck through one work (0024): the mesh, that work's coats, and where
-   * each bay stands in it. The first bays work the deck is in unless a name is
-   * given -- the paint work, on every project so far.
+   * One deck through one work (0024): the mesh of every layout (0063, paged),
+   * that work's coats, and where each bay stands in it. The first bays work
+   * the deck is in unless a name is given -- the paint work, on every project
+   * so far. A deck with several layouts is weighed by the default quantity
+   * shares here (the simulation takes no per-work weights).
    */
   const load = async (deckId: string, workName?: string) => {
-    const { getDeck, listCells } = await import('./lib/decksApi')
-    const { listDeckStates, listDeckWorks } = await import('./lib/gsApi')
+    const { getDeck, listDeckLayouts } = await import('./lib/decksApi')
+    const { listDeckCells, listDeckStates, listDeckWorks } = await import('./lib/gsApi')
     const row = await getDeck(deckId)
     if (!row) throw new Error(`Không có sàn nào mang id ${deckId}`)
-    const [cells, works, states] = await Promise.all([
-      listCells(deckId), listDeckWorks(deckId), listDeckStates(deckId),
+    const [cells, works, states, layouts] = await Promise.all([
+      listDeckCells(deckId), listDeckWorks(deckId), listDeckStates(deckId), listDeckLayouts(deckId),
     ])
     const view = workName ? works.find((w) => w.work.name === workName) : works[0]
     if (!view) {
@@ -52,10 +54,8 @@ export function installDevConsole(): void {
       code: row.code,
       name: row.name,
       totalAreaM2: row.totalAreaM2,
-      cells: cells.map((c) => ({
-        id: c.id, code: c.code, x: c.x, y: c.y, w: c.w, h: c.h,
-        areaM2: c.areaM2, stageId: byCell[c.id]?.stageId ?? null,
-      })),
+      cells: cells.map((c) => ({ ...c, stageId: byCell[c.id]?.stageId ?? null })),
+      layouts,
     }
     return { deck, stages: view.stages, projectId: row.projectId, work: view.work }
   }
