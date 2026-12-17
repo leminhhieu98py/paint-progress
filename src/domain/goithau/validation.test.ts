@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { RP_STEPS } from './__fixtures__/dailyRp'
 import { DEFAULT_STEPS } from './defaults'
-import { itemFormError, normalizeText, pctsError, stepsError, textLength } from './validation'
+import { GT_MSG } from './messages'
+import { itemFormError, normalizeText, pctsError, stepsError, textLength, wasteDraftError } from './validation'
 import type { GtStep, StepDraft } from './types'
 
 const draft = (over: Partial<StepDraft> = {}): StepDraft => ({ id: null, name: 'A', weight: 1, color: '#000000', ...over })
@@ -116,5 +117,27 @@ describe('itemFormError', () => {
     expect(itemFormError({ name: 'A', weightPct: 100.01 })).toBe('Tỉ trọng phải lớn hơn 0% và không quá 100%')
     expect(itemFormError({ name: 'A', weightPct: 100 })).toBeNull()
     expect(itemFormError({ name: 'A', weightPct: 0.01 })).toBeNull()
+  })
+})
+
+describe('wasteDraftError (R8-WASTE-1, contract-rel5 §3.2)', () => {
+  it('asks for the hours, 0 meaning none', () => {
+    expect(GT_MSG.wasteHours).toBe('Nhập giờ hao phí (0 nếu không hao phí)')
+    expect(wasteDraftError(null, '')).toBe(GT_MSG.wasteHours)
+    expect(wasteDraftError(0, '')).toBeNull()
+  })
+
+  it('refuses hours out of 0..9999,99 or with more than two decimals, as the server does', () => {
+    expect(GT_MSG.wasteHoursRange).toBe('Giờ hao phí phải từ 0 đến 9999,99')
+    for (const h of [-0.5, 10000, 1.234, Number.NaN]) expect(wasteDraftError(h, 'Mưa')).toBe(GT_MSG.wasteHoursRange)
+    expect(wasteDraftError(9999.99, 'Mưa')).toBeNull()
+    expect(wasteDraftError(10000, '')).toBe(GT_MSG.wasteHoursRange)
+  })
+
+  it('needs a reason when the hours are above 0', () => {
+    expect(GT_MSG.wasteReason).toBe('Chọn lý do hao phí')
+    expect(wasteDraftError(1.5, '')).toBe(GT_MSG.wasteReason)
+    expect(wasteDraftError(1.5, '   ')).toBe(GT_MSG.wasteReason)
+    expect(wasteDraftError(1.5, 'Mưa')).toBeNull()
   })
 })

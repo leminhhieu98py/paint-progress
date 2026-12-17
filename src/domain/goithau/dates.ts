@@ -1,6 +1,6 @@
 import { effortDayKey } from '../effort'
 import { GT_MSG } from './messages'
-import type { DayKey, GtPackageStatus, GtZone, GtZoneEvent, GtZoneState } from './types'
+import type { DayKey, GtPackage, GtPackageData, GtPackageStatus, GtZone, GtZoneEvent, GtZoneState } from './types'
 
 /**
  * Work days of Gói thầu (GT-UPD-6/7, CR-12, CR-18). Days are `YYYY-MM-DD`
@@ -143,4 +143,26 @@ export function canEditEntry(a: {
 }): boolean {
   if (a.isAdmin) return true
   return a.pkgStatus === 'active' && a.workDate >= addDays(a.today, -a.editWindowDays)
+}
+
+/**
+ * The Excel's range, downloaded without a dialog (R8 Excel): from the
+ * earlier of the package start and the first work date of any progress
+ * event (undone ones included), manpower day, receipt or issue -- the lists
+ * are passed in, GtPackageData holds no manpower or stock -- to today (never
+ * before `from`).
+ */
+export function gtExportRange(input: {
+  pkg: Pick<GtPackage, 'startDate'>
+  data: Pick<GtPackageData, 'zoneEvents' | 'pctEvents'>
+  manpowerDays: { workDate: DayKey }[]
+  receipts: { workDate: DayKey }[]
+  issues: { workDate: DayKey }[]
+  today: DayKey
+}): { from: DayKey; to: DayKey } {
+  let from = input.pkg.startDate
+  for (const list of [input.data.zoneEvents, input.data.pctEvents, input.manpowerDays, input.receipts, input.issues]) {
+    for (const r of list) if (r.workDate < from) from = r.workDate
+  }
+  return { from, to: maxDay(input.today, from) }
 }

@@ -23,8 +23,9 @@ export interface GtHistoryRow {
   target: string
   change: string
   areaM2: number
+  /** The author's name; «-» when it is hidden (an admin, R8-NAME) or missing. */
   who: string | null
-  /** Who, as a filter key: the author's id, or the name when there is none. */
+  /** Who, as a filter key: the author's id, or the name when there is none; every hidden name is one group `name:-`. */
   whoKey: string
   note: string
   undone: boolean
@@ -52,7 +53,7 @@ export function historyRows(
     ...data.zones.filter((z) => z.itemId === id).map((z) => z.drawingId),
   ])]
   const whoKeyOf = (e: { createdById: string | null; createdByName: string | null }) =>
-    e.createdById ?? `name:${e.createdByName ?? ''}`
+    (e.createdByName === null ? `name:${MISSING}` : e.createdById ?? `name:${e.createdByName}`)
 
   const zoneRows = data.zoneEvents.map((e): GtHistoryRow => {
     const zone = zoneById.get(e.zoneId)
@@ -66,7 +67,7 @@ export function historyRows(
       target: `${zone?.code ?? e.zoneCode} · ${labelOf(e.itemId)}`,
       change: `${e.fromStepName ?? NOT_STARTED_LABEL} → ${e.toStepName ?? NOT_STARTED_LABEL}`,
       areaM2: zone?.areaM2 ?? e.areaM2,
-      who: e.createdByName,
+      who: e.createdByName ?? MISSING,
       whoKey: whoKeyOf(e),
       note: e.note,
       undone: e.undoneAt !== null,
@@ -85,7 +86,7 @@ export function historyRows(
       target: labelOf(e.itemId),
       change: `${e.stepName}: ${formatPctValue(e.fromPct)} → ${formatPctValue(e.toPct)}`,
       areaM2: ((e.toPct - e.fromPct) / 100) * (item?.areaM2 ?? e.areaM2 ?? 0),
-      who: e.createdByName,
+      who: e.createdByName ?? MISSING,
       whoKey: whoKeyOf(e),
       note: e.note,
       undone: e.undoneAt !== null,

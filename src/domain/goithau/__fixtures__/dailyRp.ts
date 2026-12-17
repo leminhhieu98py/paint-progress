@@ -1,3 +1,4 @@
+import { roleDefaultColor } from '../colors'
 import type {
   DayKey, GtDirectHours, GtDrawing, GtIssue, GtItem, GtItemPct, GtManpowerDay, GtManpowerRow, GtMaterial,
   GtMaterialGroup, GtOvertimeRow, GtPackage, GtPackageData, GtPaintSystem, GtPctEvent, GtPlan, GtPlanZone, GtReceipt,
@@ -45,6 +46,8 @@ export const RP_PACKAGE: GtPackage = {
   hoursPerShift: 8,
   warnPct: 5,
   thinnerNormPct: 10,
+  kpiPlanColor: null,
+  kpiActualColor: null,
 }
 
 const item = (over: Partial<GtItem> & Pick<GtItem, 'id' | 'name' | 'weight' | 'level' | 'seq'>): GtItem => ({
@@ -133,6 +136,7 @@ function zev(
     fromSeq: stepSeq(from), toSeq: stepSeq(to), areaM2, workDate, note: id === 5 ? 'Xong lớp 3' : '',
     createdAt: `${workDate}T03:00:00Z`, createdById: 'u-tpp', createdByName: 'Thợ TPP',
     undoneAt: undone ? `${workDate}T04:00:00Z` : null, undoneByName: undone ? 'Thợ TPP' : null,
+    wasteHours: 0, wasteReason: null,
   }
 }
 
@@ -151,6 +155,7 @@ function pev(id: number, batch: string, stepId: string, from: number, to: number
     id, packageId: P, itemId: 'it-floor', stepId, batchId: batch, stepName: stepName(stepId) as string,
     stepSeq: stepSeq(stepId), fromPct: from, toPct: to, areaM2: 4500, workDate, note: '',
     createdAt: `${workDate}T05:00:00Z`, createdById: 'u-tpp', createdByName: 'Thợ TPP', undoneAt: null, undoneByName: null,
+    wasteHours: 0, wasteReason: null,
   }
 }
 
@@ -198,7 +203,9 @@ export const RP_PLAN_ZONES: GtPlanZone[] = [{
   startDate: '2026-12-12', endDate: '2026-12-16', color: null, zoneIds: ['z-s2', 'z-s3', 'z-s4'],
 }]
 
-const role = (id: string, name: string, kind: GtRoleKind, seq: number): GtRole => ({ id, packageId: P, name, kind, seq, active: true })
+const role = (id: string, name: string, kind: GtRoleKind, seq: number): GtRole => ({
+  id, packageId: P, name, kind, seq, active: true, color: roleDefaultColor(seq),
+})
 
 export const RP_ROLES: GtRole[] = [
   role('ro-fm', 'Foreman', 'indirect', 1),
@@ -325,7 +332,7 @@ const entryStamps = (workDate: DayKey) => ({
 })
 
 const receipt = (id: string, workDate: DayKey, materialId: string, qty: number, slipNo: string): GtReceipt => ({
-  id, packageId: P, workDate, materialId, qty, slipNo, note: '', ...entryStamps(workDate),
+  id, packageId: P, workDate, materialId, qty, slipNo, note: '', ...entryStamps(workDate), slipId: null,
 })
 
 export const RP_RECEIPTS: GtReceipt[] = [
@@ -337,7 +344,9 @@ export const RP_RECEIPTS: GtReceipt[] = [
 
 const issue = (
   id: string, workDate: DayKey, itemId: string | null, stepId: string | null, materialId: string, qty: number,
-): GtIssue => ({ id, packageId: P, workDate, itemId, stepId, materialId, qty, note: '', ...entryStamps(workDate) })
+): GtIssue => ({
+  id, packageId: P, workDate, itemId, stepId, materialId, qty, note: '', ...entryStamps(workDate), slipId: null, slipNo: null,
+})
 
 export const RP_ISSUES: GtIssue[] = [
   issue('i-1', '2026-12-09', 'it-struct', 'st-s1', 'm-01', 28),

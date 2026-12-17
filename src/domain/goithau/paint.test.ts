@@ -35,10 +35,18 @@ describe('paint formulas (GT-CALC-P1..P4, R3-8)', () => {
     expect(actualLossFactor(1000, 25, 85, 65, 0)).toBeNull()
   })
 
-  it('has no actual LF when less was issued than the area done needs (a negative LF means nothing); 0 stays 0', () => {
-    // Net paint for 1000 m² is 1000 × 0,25 × 85 / 650 = 32,6923 L: 10 L issued would read −227 %.
-    expect(actualLossFactor(1000, 25, 85, 65, 10)).toBeNull()
+  it('keeps a negative actual LF when less was issued than the area done needs (R8-VT-3); 0 stays 0', () => {
+    // Net paint for 1000 m² is 1000 × 0,25 × 85 / 650 = 32,6923 L: 10 L issued reads 1 − 32,6923 / 10.
+    expect(actualLossFactor(1000, 25, 85, 65, 10)).toBeCloseTo(1 - 32.6923077 / 10, 6)
     expect(actualLossFactor(1000, 25, 85, 65, (1000 * 0.25 * 85) / 650)).toBe(0)
+    expect(actualLossFactor(1000, 25, 85, 65, -1)).toBeNull()
+  })
+
+  it('gives Coat 3: theoretical 153,248 L at LF 45 %, 80 L issued → −5,36 %', () => {
+    // coef 100 %, NDFT 100, VS 50 → 0,2 L/m²; 421,432 m² → net 84,2864 L, theoretical 84,2864 / 0,55 = 153,248 L.
+    expect(theoreticalForDoneL(421.432, 100, 100, 50, 45)).toBeCloseTo(153.248, 6)
+    expect(actualLossFactor(421.432, 100, 100, 50, 80)).toBeCloseTo(-0.05358, 5)
+    expect(paintStatus(80, 153.248, 421.432, 5)).toBe('under')
   })
 
   it('reads the status in order: no issue, before work, over, under, within', () => {
@@ -141,16 +149,62 @@ describe('paintControl (GT-CALC-P3/P4, GT-STK-6 Kiểm soát sơn)', () => {
     expect(control[1].total).toMatchObject({ issuedL: 0, status: 'noIssue', lfActual: null })
   })
 
-  it('leaves the actual LF out, row and leaf total, when less was issued than the area done needs', () => {
-    // Structure Lớp 1: done 400 m², net 400 × 0,25 × 85 / 650 = 13,0769 L; 10 L issued would read −30,77 %.
+  it('keeps the negative actual LF, row and leaf total, when less was issued than the area done needs (R8-VT-3)', () => {
+    // Structure Lớp 1: done 400 m², net 400 × 0,25 × 85 / 650 = 13,0769 L; 10 L issued reads −30,77 %.
     const under = paintControl({
       nodes: tree, steps: RP_STEPS, systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS,
       issues: RP_ISSUES.map((i) => (i.id === 'i-1' ? { ...i, qty: 10 } : i)),
       doneByStep: DONE, leafArea: FIXTURE_AREAS, warnPct: 5, upTo: '2026-12-15',
     })
-    expect(under[0].rows[0]).toMatchObject({ issuedL: 10, lfActual: null, status: 'under' })
+    expect(under[0].rows[0]).toMatchObject({ issuedL: 10, status: 'under' })
+    expect(under[0].rows[0].lfActual).toBeCloseTo(-0.307692, 6)
     expect(under[0].rows[0].deltaL).toBeCloseTo(10 - under[0].rows[0].theoreticalL, 9)
-    expect(under[0].total).toMatchObject({ issuedL: 10, lfActual: null, status: 'under' })
+    expect(under[0].total).toMatchObject({ issuedL: 10, status: 'under' })
+    expect(under[0].total.lfActual).toBeCloseTo(-0.307692, 6)
+  })
+
+  it('gives KL thi công = done × coef / 100 per row (R8-VT-3)', () => {
+    expect(control[0].rows[0]).toMatchObject({ doneM2: 400, coefPct: 25, builtM2: 100 })
+    expect(control[0].rows[2]).toMatchObject({ doneM2: 300, coefPct: 100, builtM2: 300 })
+    const systems = RP_PAINT_SYSTEMS.map((s) => (s.stepId === 'st-s1' ? { ...s, coefPct: 120 } : s))
+    const out = paintControl({
+      nodes: tree, steps: RP_STEPS, systems, materials: RP_MATERIALS, issues: RP_ISSUES,
+      doneByStep: new Map([['st-s1', 200]]), leafArea: FIXTURE_AREAS, warnPct: 5, upTo: '2026-12-15',
+    })
+    expect(out[0].rows[0]).toMatchObject({ doneM2: 200, coefPct: 120, builtM2: 240 })
+  })
+
+  describe('Coat 3 and the Cộng row LF lý thuyết (R8-VT-3)', () => {
+    // Truss: Lớp 1 T 100 L at LF 40 % (300 m² × 0,2 L/m² = 60 L net); Lớp 2 T 153,248 L at LF 45 %, 80 L issued.
+    const coat = (stepId: string, lfPct: number) => ({ ...system(stepId), coefPct: 100, ndftUm: 100, vsPct: 50, lfPct })
+    const systems = RP_PAINT_SYSTEMS.map((s) => (s.stepId === 'st-t1' ? coat('st-t1', 40) : s.stepId === 'st-t2' ? coat('st-t2', 45) : s))
+    const issue: GtIssue = { ...RP_ISSUES[0], id: 'i-c3', itemId: 'it-truss', stepId: 'st-t2', materialId: 'm-02', qty: 80 }
+    const truss = paintControl({
+      nodes: tree, steps: RP_STEPS, systems, materials: RP_MATERIALS, issues: [issue],
+      doneByStep: new Map([['st-t1', 300], ['st-t2', 421.432]]), leafArea: FIXTURE_AREAS, warnPct: 5, upTo: '2026-12-15',
+    }).find((l) => l.itemId === 'it-truss')!
+
+    it('shows Coat 3’s LF thực tế −5,36 %, status under', () => {
+      const row = truss.rows.find((r) => r.stepId === 'st-t2')!
+      expect(row.theoreticalL).toBeCloseTo(153.248, 6)
+      expect(row.lfActual).toBeCloseTo(-0.05358, 5)
+      expect(row.status).toBe('under')
+    })
+
+    it('weights LF lý thuyết over the rows with a theoretical figure: 1 − 144,2864 / 253,248 = 43,03 %', () => {
+      expect(truss.rows.find((r) => r.stepId === 'st-t1')!.theoreticalL).toBeCloseTo(100, 9)
+      expect(truss.total.lfTheory).toBeCloseTo(1 - 144.2864 / 253.248, 9)
+      expect(truss.total.lfTheory).toBeCloseTo(0.4303, 4)
+      expect(truss.total.lfActual).toBeCloseTo(-0.05358, 5)
+    })
+
+    it('has no LF lý thuyết while nothing is done', () => {
+      const idle = paintControl({
+        nodes: tree, steps: RP_STEPS, systems, materials: RP_MATERIALS, issues: [issue],
+        doneByStep: new Map(), leafArea: FIXTURE_AREAS, warnPct: 5, upTo: '2026-12-15',
+      }).find((l) => l.itemId === 'it-truss')!
+      expect(idle.total.lfTheory).toBeNull()
+    })
   })
 
   it('counts issues up to upTo only, and flags an issue before any work', () => {

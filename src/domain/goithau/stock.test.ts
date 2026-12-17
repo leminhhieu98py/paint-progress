@@ -4,7 +4,8 @@ import {
 } from './__fixtures__/dailyRp'
 import { computedPlans, materialPlans } from './paint'
 import {
-  availableFor, formatGtQty, issueDraftError, issueStepOptions, otherMaterials, receiptDraftError, stockSummary,
+  availableFor, formatGtQty, issueDraftError, issueStepOptions, ledgerTotals, materialTableRows, otherMaterials, receiptDraftError,
+  stockSummary,
 } from './stock'
 import type { GtMaterial, GtStockRow } from './types'
 
@@ -124,5 +125,56 @@ describe('receiptDraftError', () => {
     expect(receiptDraftError({ ...ok, qty: 100000000000 })).toBe('Số lượng quá lớn')
     expect(receiptDraftError({ ...ok, slipNo: 'x'.repeat(51) })).toBe('Số phiếu tối đa 50 ký tự')
     expect(receiptDraftError({ ...ok, note: 'x'.repeat(1001) })).toBe('Ghi chú tối đa 1000 ký tự')
+  })
+})
+
+describe('materialTableRows (R8-VT-2 Bảng vật tư)', () => {
+  const computed = computedPlans({ systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS, leafArea: RP_WORKBOOK_AREAS, packageNormPct: 10 })
+
+  it('lists every material of every group in seq order with its name, unit and group', () => {
+    const rows = materialTableRows(RP_MATERIALS, RP_STOCK, materialPlans(RP_MATERIALS, computed, false))
+    expect(rows.map((r) => r.materialId)).toEqual(RP_MATERIALS.map((m) => m.id))
+    expect(rows[0]).toMatchObject({
+      materialId: 'm-01', name: 'Interzinc 52E, Grey', unit: 'Lít', grp: 'paint', plan: 408, received: 60, receivedPct: 60 / 408,
+      issued: 28, stock: 32, remaining: 348, status: 'partial',
+    })
+    expect(rows.find((r) => r.materialId === 'm-13')).toMatchObject({ grp: 'solvent', plan: 3000, received: 200, remaining: 2800 })
+    expect(rows.find((r) => r.materialId === 'm-14')).toMatchObject({ grp: 'thinner', plan: 160, received: 20, remaining: 140 })
+  })
+
+  it('gives SL còn phải cấp = max(0, PMC dự kiến cấp − Đã nhận), null without a plan', () => {
+    const plans = new Map([['m-01', { effective: 50 }], ['m-05', { effective: null }]])
+    const rows = materialTableRows([mat('m-01'), mat('m-05')], RP_STOCK, plans)
+    expect(rows[0]).toMatchObject({ plan: 50, received: 60, remaining: 0, status: 'over' })
+    expect(rows[1]).toMatchObject({ plan: null, remaining: null, status: null })
+  })
+
+  it('carries the computed / override split to the admin only (AC-9)', () => {
+    const typed = RP_MATERIALS.map((m) => (m.id === 'm-01' ? { ...m, planQty: 400 } : m))
+    const admin = materialTableRows(typed, RP_STOCK, materialPlans(typed, computed, true))
+    expect(admin[0]).toMatchObject({ plan: 400, computed: 408, override: 400 })
+    const viewer = materialTableRows(typed, RP_STOCK, materialPlans(typed, computed, false))
+    expect('computed' in viewer[0]).toBe(false)
+    expect('override' in viewer[0]).toBe(false)
+  })
+})
+
+describe('ledgerTotals (Sổ nhận / Sổ xuất totals)', () => {
+  const rows = [
+    { materialId: 'm-05', qty: 100 }, { materialId: 'm-01', qty: 28 }, { materialId: 'm-01', qty: 0.1 }, { materialId: 'm-01', qty: 0.2 },
+  ]
+
+  it('totals every material present, in material seq, without float noise', () => {
+    expect(ledgerTotals(rows, RP_MATERIALS, [])).toEqual([
+      { materialId: 'm-01', name: 'Interzinc 52E, Grey', unit: 'Lít', total: 28.3 },
+      { materialId: 'm-05', name: 'Intergard 251, Grey', unit: 'Lít', total: 100 },
+    ])
+  })
+
+  it('totals the selected materials only, 0 for one without a line', () => {
+    expect(ledgerTotals(rows, RP_MATERIALS, ['m-13', 'm-05'])).toEqual([
+      { materialId: 'm-05', name: 'Intergard 251, Grey', unit: 'Lít', total: 100 },
+      { materialId: 'm-13', name: 'Acetone', unit: 'Lít', total: 0 },
+    ])
   })
 })
