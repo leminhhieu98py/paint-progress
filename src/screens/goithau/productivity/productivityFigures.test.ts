@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DAILY_RP, RP_DIRECT_HOURS, RP_PLANS, RP_TODAY } from '../../../domain/goithau/__fixtures__/dailyRp'
 import type { GtDirectHours, GtProductivitySlice } from '../../../domain/goithau/types'
 import { derivePackage } from '../package/usePackageData'
-import { leafFigures, packageForecast, scopeTrend } from './productivityFigures'
+import { hoursChartRows, leafFigures, packageForecast, scopeTrend } from './productivityFigures'
 
 const { nodes, leaves } = derivePackage(DAILY_RP)
 const SLICE: GtProductivitySlice = { hours: RP_DIRECT_HOURS, plans: RP_PLANS }
@@ -74,5 +74,43 @@ describe('scopeTrend (R3-TREND, AM3-1)', () => {
   it('is null for a scope without direct hours', () => {
     expect(scopeTrend(figures.filter((f) => f.node.item.id === 'it-floor'), RP_TODAY)).toBeNull()
     expect(scopeTrend([], RP_TODAY)).toBeNull()
+  })
+})
+
+describe('hoursChartRows (R8-WASTE-3)', () => {
+  // Struct 1,5 h on 10/12, Truss 2 h on 11/12 (and 5 h on an undone event), Floor 0,5 h on 11/12.
+  const WASTED = {
+    zoneEvents: DAILY_RP.zoneEvents.map((e) => (
+      e.id === 2 ? { ...e, wasteHours: 1.5 } : e.id === 6 ? { ...e, wasteHours: 2 } : e.id === 7 ? { ...e, wasteHours: 5 } : e
+    )),
+    pctEvents: DAILY_RP.pctEvents.map((e) => (e.id === 4 ? { ...e, wasteHours: 0.5 } : e)),
+  }
+  const trend = scopeTrend(figures, RP_TODAY) ?? []
+
+  it('adds the scope\'s live waste of each day: 0 on a day with hours only, null on a padded day', () => {
+    expect(hoursChartRows(trend, WASTED, new Set(['it-struct', 'it-truss', 'it-floor']))).toEqual([
+      { day: '2026-12-08', hours: 80, wasteHours: 0 },
+      { day: '2026-12-09', hours: 160, wasteHours: 0 },
+      { day: '2026-12-10', hours: 150, wasteHours: 1.5 },
+      { day: '2026-12-11', hours: 180, wasteHours: 2.5 },
+      { day: '2026-12-12', hours: null, wasteHours: null },
+      { day: '2026-12-13', hours: null, wasteHours: null },
+      { day: '2026-12-14', hours: null, wasteHours: null },
+      { day: '2026-12-15', hours: null, wasteHours: null },
+    ])
+  })
+
+  it('counts the scope\'s items only, and leaves the hours as they are (productivity unchanged)', () => {
+    const rows = hoursChartRows(trend, WASTED, new Set(['it-truss']))
+    expect(rows.map((r) => r.wasteHours)).toEqual([0, 0, 0, 2, null, null, null, null])
+    expect(rows.map((r) => r.hours)).toEqual(trend.map((p) => p.hours))
+  })
+
+  it('sums a day\'s waste back to cents: 0,1 + 0,2 reads 0,3', () => {
+    const events = {
+      zoneEvents: [{ ...DAILY_RP.zoneEvents[1], wasteHours: 0.1 }, { ...DAILY_RP.zoneEvents[2], wasteHours: 0.2 }],
+      pctEvents: [],
+    }
+    expect(hoursChartRows(trend, events, new Set(['it-struct']))[2]).toEqual({ day: '2026-12-10', hours: 150, wasteHours: 0.3 })
   })
 })

@@ -7,6 +7,7 @@ import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { gtToday } from '../../../domain/goithau/dates'
 import { flattenTree, itemLabel, leafNodes } from '../../../domain/goithau/tree'
+import { wasteByLeaf } from '../../../domain/goithau/waste'
 import { loadProductivitySlice } from '../../../lib/goithauApi/manpower'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
@@ -20,8 +21,9 @@ import { ProductivityTreeTable, TREE_CARD_TITLE } from './ProductivityTreeTable'
 const PACKAGE = '__package__'
 
 /**
- * Năng suất (GT-PROD-1, GT-FC-1): giờ/m² quy đổi per item, the daily chart of
- * the package or one item, and the finish forecast. Direct hours and plans
+ * Năng suất (GT-PROD-1, GT-FC-1): giờ/m² tương ứng and waste hours per item
+ * (R8-WASTE-3), the daily chart of the package or one item, and the finish
+ * forecast. Direct hours and plans
  * are this tab's own read (R3-LOAD, keyed by the package only); the m² come
  * from the package's events by work date. Read-only for every role; the
  * filter narrows the chart only.
@@ -47,6 +49,7 @@ export function ProductivityTab() {
     return figures.filter((f) => ids.has(f.node.item.id))
   }, [figures, node])
   const scopeName = node === undefined ? 'Cả gói' : itemLabel(node)
+  const waste = useMemo(() => wasteByLeaf(data, today), [data, today])
 
   const controls = (
     <Select<string>
@@ -76,8 +79,8 @@ export function ProductivityTab() {
   } else {
     body = (
       <>
-        <ProductivityTreeTable nodes={nodes} figures={figures} />
-        <ProductivityChartsCard figures={scopeFigures} name={scopeName} today={today} />
+        <ProductivityTreeTable nodes={nodes} figures={figures} waste={waste} />
+        <ProductivityChartsCard data={data} figures={scopeFigures} name={scopeName} today={today} />
         <ForecastCard figures={figures} endDate={data.pkg.endDate} />
       </>
     )

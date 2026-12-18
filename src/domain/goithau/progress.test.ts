@@ -3,7 +3,7 @@ import { computeDeckProgress } from '../progress'
 import { DAILY_RP, RP_ITEMS, RP_STATES, RP_STEPS, RP_ZONES } from './__fixtures__/dailyRp'
 import { stepsToStages, zoneToCell } from './mapping'
 import {
-  convertedM2, leafProgressOf, packageProgress, packageProgressById, percentLeafProgress, percentPseudoCells,
+  leafProgressOf, packageProgress, packageProgressById, percentLeafProgress, percentPseudoCells,
   treeProgress, zonesLeafProgress, type LeafProgress,
 } from './progress'
 import { buildItemTree, leafNodes } from './tree'
@@ -112,7 +112,7 @@ describe('percentPseudoCells (R-PCT)', () => {
   })
 })
 
-describe('leafProgressOf / treeProgress / packageProgress / convertedM2 (AC-3)', () => {
+describe('leafProgressOf / treeProgress / packageProgress (AC-3)', () => {
   it('rolls the DailyRP leaves up to 1.1, 1.2, the root and the package', () => {
     const tree = buildItemTree(DAILY_RP.items)
     const leaves = rpLeaves()
@@ -123,7 +123,6 @@ describe('leafProgressOf / treeProgress / packageProgress / convertedM2 (AC-3)',
     expect(progress.get('it-floor')).toBeCloseTo(0.54, 12)
     expect(progress.get('it-root')).toBeCloseTo(0.530375, 12)
     expect(packageProgress(tree, leaves)).toBeCloseTo(0.530375, 12)
-    expect(convertedM2(leaves.values())).toBeCloseTo(2732.5, 9)
   })
 
   it('dispatches by mode and only reads the leaf’s own zones and steps', () => {
