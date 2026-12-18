@@ -61,17 +61,6 @@ export function planCurveArea(plan: GtPlan, leafAreaM2: number, rows: ActualStag
 const minDay = (a: DayKey, b: DayKey): DayKey => (b < a ? b : a)
 const maxDay = (a: DayKey, b: DayKey): DayKey => (b > a ? b : a)
 
-/** GT-KPI-2: from the earlier of the package start and the first plan start to the later of today and the last plan end. */
-export function kpiRange(pkg: GtPackage, plans: GtPlan[], today: DayKey): { from: DayKey; to: DayKey } {
-  let from = pkg.startDate
-  let to = today
-  for (const p of plans) {
-    from = minDay(from, p.startDate)
-    to = maxDay(to, p.endDate)
-  }
-  return { from, to: maxDay(to, from) }
-}
-
 /**
  * R8-KPI-3: the x-axis of a scope spans only the plans of its leaves (and
  * of `stepId` when one is chosen): from the first plan start to the later

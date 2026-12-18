@@ -2,12 +2,15 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WASTE_REASONS, wasteReasonLabel } from '../../../domain/effort'
 import {
   DAILY_RP, RP_ITEMS, RP_PLAN_ZONES, RP_STEPS, RP_ZONES,
 } from '../../../domain/goithau/__fixtures__/dailyRp'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { GtPlanZone, GtZone, GtZoneState } from '../../../domain/goithau/types'
 import { renderApp } from '../../../test/renderApp'
+import { chooseOption, optionTitles } from '../../../test/select'
+import { setViewport } from '../../../test/viewport'
 import { SetActualModal } from './SetActualModal'
 
 const api = vi.hoisted(() => ({ setZoneSteps: vi.fn() }))
@@ -53,6 +56,9 @@ function renderModal(planZone: GtPlanZone = KHU_A, zones: GtZone[] = RP_ZONES) {
 }
 
 const dialog = () => within(screen.getByRole('dialog'))
+const wasteInput = () => screen.getByRole('spinbutton', { name: 'Giờ hao phí' })
+/** «Giờ hao phí» typed in (R8-WASTE-1): every raise needs it, 0 when nothing was lost. */
+const typeWaste = (value: string) => userEvent.type(wasteInput(), value)
 
 /** The day cell of the open DatePicker panel. */
 async function dayCell(day: string): Promise<HTMLElement> {
@@ -88,10 +94,11 @@ describe('SetActualModal (GT-PLAN-5, R3-PZ)', () => {
     expect(list.getByText('2 zone · 200,00 m² lên Lớp 3')).toBeInTheDocument()
     expect(list.getByText('Bỏ qua 1 zone đã đạt hoặc vượt Lớp 3')).toBeInTheDocument()
 
+    await typeWaste('0')
     await userEvent.click(dialog().getByRole('button', { name: 'Cập nhật' }))
     await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
     expect(api.setZoneSteps).toHaveBeenCalledWith({
-      zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-14', note: '',
+      zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-14', note: '', wasteHours: 0, wasteReason: null,
     })
     expect(await screen.findByText('Đã cập nhật 2 zone')).toBeInTheDocument()
     expect(onDone).toHaveBeenCalledTimes(1)
@@ -106,6 +113,7 @@ describe('SetActualModal (GT-PLAN-5, R3-PZ)', () => {
     expect(before.classList.contains('ant-picker-cell-disabled')).toBe(true)
     expect((await dayCell('2026-12-15')).classList.contains('ant-picker-cell-disabled')).toBe(true)
     await userEvent.click(await dayCell('2026-12-12'))
+    await typeWaste('0')
     await userEvent.click(dialog().getByRole('button', { name: 'Cập nhật' }))
     await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledWith(
       expect.objectContaining({ workDate: '2026-12-12' }),
@@ -122,7 +130,9 @@ describe('SetActualModal (GT-PLAN-5, R3-PZ)', () => {
   it('says the server refusal inside the dialog, as is, and stays open', async () => {
     api.setZoneSteps.mockRejectedValue(new Error('Ngày thi công không được trước 10/12/2026 (Zone S3)'))
     renderModal()
-    await userEvent.click(await screen.findByRole('button', { name: 'Cập nhật' }))
+    await dialog().findByRole('list', { name: 'Hệ quả' })
+    await typeWaste('0')
+    await userEvent.click(screen.getByRole('button', { name: 'Cập nhật' }))
     expect(await dialog().findByText('Ngày thi công không được trước 10/12/2026 (Zone S3)')).toBeInTheDocument()
     expect(onDone).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
@@ -157,6 +167,7 @@ describe('SetActualModal (GT-PLAN-5, R3-PZ)', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(list.getByText('1 zone · 100,00 m² lên Lớp 3')).toBeInTheDocument()
     expect(list.getByText('Bỏ qua 2 zone đã đạt hoặc vượt Lớp 3')).toBeInTheDocument()
+    await typeWaste('0')
     await userEvent.click(dialog().getByRole('button', { name: 'Cập nhật' }))
     await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledWith(expect.objectContaining({ zoneIds: ['z-s3'] })))
   })
@@ -193,5 +204,61 @@ describe('SetActualModal (GT-PLAN-5, R3-PZ)', () => {
     await userEvent.click(dialog().getByRole('button', { name: 'Cập nhật' }))
     expect(api.setZoneSteps).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
+  })
+
+  describe('Giờ hao phí (R8-WASTE-1)', () => {
+    let undoViewport = () => {}
+    afterEach(() => {
+      undoViewport()
+      undoViewport = () => {}
+    })
+
+    it('refuses «Giờ hao phí» left empty under the field, the dialog open, without a call', async () => {
+      renderModal()
+      await dialog().findByRole('list', { name: 'Hệ quả' })
+      expect(wasteInput()).toHaveValue('')
+      await userEvent.click(dialog().getByRole('button', { name: 'Cập nhật' }))
+      const said = await dialog().findByText(GT_MSG.wasteHours)
+      expect(said.closest('[role="alert"]')).not.toBeNull()
+      expect(api.setZoneSteps).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      // Typed in, the same dialog raises.
+      await typeWaste('0')
+      await userEvent.click(dialog().getByRole('button', { name: 'Cập nhật' }))
+      await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
+    })
+
+    it('asks «Lý do hao phí» above 0 from the Sàn list and sends the total once for the plan zone', async () => {
+      renderModal()
+      await dialog().findByRole('list', { name: 'Hệ quả' })
+      expect(screen.queryByRole('combobox', { name: 'Lý do hao phí' })).toBeNull()
+      await typeWaste('1,5')
+      await userEvent.click(dialog().getByRole('button', { name: 'Cập nhật' }))
+      expect(await dialog().findByText(GT_MSG.wasteReason)).toBeInTheDocument()
+      expect(api.setZoneSteps).not.toHaveBeenCalled()
+      expect(await optionTitles('Lý do hao phí')).toEqual(WASTE_REASONS.map(wasteReasonLabel))
+      await chooseOption('Lý do hao phí', '5.4 Thiếu nguồn lực')
+      await userEvent.click(dialog().getByRole('button', { name: 'Cập nhật' }))
+      await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledTimes(1))
+      // The server splits the hours over the zones (CR5-9); the dialog sends the total once.
+      expect(api.setZoneSteps).toHaveBeenCalledWith({
+        zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-14', note: '',
+        wasteHours: 1.5, wasteReason: '5.4 Thiếu nguồn lực',
+      })
+    })
+
+    it('lays the fields full width on a 390 px phone, under Ngày thi công', async () => {
+      undoViewport = setViewport(390)
+      renderModal()
+      await dialog().findByRole('list', { name: 'Hệ quả' })
+      await typeWaste('2')
+      expect(wasteInput().closest('.ant-input-number')).toHaveStyle({ width: '100%' })
+      const reason = screen.getByRole('combobox', { name: 'Lý do hao phí' })
+      expect(reason.closest('.ant-select')).toHaveStyle({ width: '100%' })
+      const order = [screen.getByLabelText('Ngày thi công'), wasteInput(), reason]
+      for (let i = 1; i < order.length; i += 1) {
+        expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      }
+    })
   })
 })

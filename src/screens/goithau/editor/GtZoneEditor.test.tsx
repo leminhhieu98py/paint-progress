@@ -749,6 +749,7 @@ describe('GtZoneEditor «Kế hoạch» mode (GT-PLAN-3, CR3-21)', () => {
     // Counted on the package read again as the dialog opened.
     await raise.findByRole('list', { name: 'Hệ quả' })
     expect(reload).toHaveBeenCalledTimes(1)
+    await userEvent.type(raise.getByRole('spinbutton', { name: 'Giờ hao phí' }), '0')
     await userEvent.click(raise.getByRole('button', { name: 'Cập nhật' }))
     await waitFor(() => expect(setZoneSteps).toHaveBeenCalledWith(expect.objectContaining({
       zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', note: '',

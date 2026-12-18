@@ -493,9 +493,11 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
       // Counted on the package read again as the dialog opened.
       expect(await screen.findByText('2 zone · 200,00 m² lên Lớp 3')).toBeInTheDocument()
       expect(reload).toHaveBeenCalledTimes(1)
+      // R8-WASTE-1 applies to the admin's raise too.
+      await userEvent.type(screen.getByRole('spinbutton', { name: 'Giờ hao phí' }), '0')
       await userEvent.click(screen.getByRole('button', { name: 'Cập nhật' }))
       await waitFor(() => expect(api.setZoneSteps).toHaveBeenCalledWith({
-        zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-14', note: '',
+        zoneIds: ['z-s3', 'z-s4'], stepId: 'st-s3', workDate: '2026-12-14', note: '', wasteHours: 0, wasteReason: null,
       }))
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(2))
     })
