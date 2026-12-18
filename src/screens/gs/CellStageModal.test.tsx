@@ -1119,3 +1119,24 @@ describe('CellStageModal seams for another module (R-MODAL)', () => {
     expect(onCommit).toHaveBeenCalledWith('c1', 's2', '', EMPTY)
   })
 })
+
+describe('CellStageModal on a deck with several drawings (R8-SAN-7)', () => {
+  it('names the bay by its layout and code in the title and the code field', async () => {
+    render(
+      <AntApp>
+        <CellStageModal
+          cell={CELL}
+          stages={STAGES}
+          open
+          onClose={onClose}
+          onCommit={onCommit}
+          employees={CREW}
+          workName="Sơn"
+          codeText="Mặt dưới · R3C7"
+        />
+      </AntApp>,
+    )
+    expect(await screen.findByText('Ô Mặt dưới · R3C7 · Sơn')).toBeInTheDocument()
+    expect(info().getByText('Mặt dưới · R3C7')).toBeInTheDocument()
+  })
+})

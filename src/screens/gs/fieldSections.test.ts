@@ -1,7 +1,9 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { APP_BASE_PATH } from '../../config'
-import { FIELD_SECTIONS, GOITHAU_LINK, VATTU_LINK, fieldSectionOf, useFieldNarrowPhone } from './fieldSections'
+import {
+  FIELD_SECTIONS, GOITHAU_LINK, VATTU_LINK, fieldSectionOf, useFieldDrawWidth, useFieldNarrowPhone,
+} from './fieldSections'
 
 const original = window.matchMedia
 afterEach(() => {
@@ -63,6 +65,26 @@ describe('useFieldNarrowPhone (MOB-02, RR-M4)', () => {
     expect(result.current).toBe(true)
     unmount()
     expect(list.removeListener).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useFieldDrawWidth (R8-SAN-5: GS cell drawing at 1024 px and wider)', () => {
+  it('asks for a screen of at least 1024 px', () => {
+    const queries: string[] = []
+    window.matchMedia = ((q: string) => {
+      queries.push(q)
+      return { matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} }
+    }) as unknown as typeof window.matchMedia
+    renderHook(() => useFieldDrawWidth())
+    expect(new Set(queries)).toEqual(new Set(['(min-width: 1024px)']))
+  })
+
+  it('follows the query as it changes', () => {
+    const { flip } = fakeMedia('modern', true)
+    const { result } = renderHook(() => useFieldDrawWidth())
+    expect(result.current).toBe(true)
+    act(() => flip(false))
+    expect(result.current).toBe(false)
   })
 })
 

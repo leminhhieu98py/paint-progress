@@ -52,6 +52,7 @@ export function DeckProgressCard({
   perWork = [],
   quantityLabel = DEFAULT_QUANTITY_LABEL,
   unit = DEFAULT_UNIT,
+  footer,
 }: {
   /** See DeckFigureStatus. `progress` and `perWork` are read only when ready. */
   status?: DeckFigureStatus
@@ -67,6 +68,8 @@ export function DeckProgressCard({
    * second number to keep in step for nothing.
    */
   perWork?: { id: string; name: string; progress: number }[]
+  /** Under the deck quantity: a deck with several drawings shows its «Bản vẽ» / «Cả sàn» figures here (R8-SAN-9). */
+  footer?: ReactNode
 }) {
   const several = status === 'ready' && perWork.length > 1
   return (
@@ -120,6 +123,7 @@ export function DeckProgressCard({
             </span>
           </div>
         )}
+        {footer && <div style={{ marginTop: space.lg }}>{footer}</div>}
       </SectionCard>
     </div>
   )
