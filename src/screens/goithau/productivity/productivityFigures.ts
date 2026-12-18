@@ -5,6 +5,7 @@ import type { LeafProgress } from '../../../domain/goithau/progress'
 import { convertedByDay, firstLiveEventDay, stepDayFigures } from '../../../domain/goithau/stepAreas'
 import { leafNodes, type GtItemNode } from '../../../domain/goithau/tree'
 import type { DayKey, GtPackageData, GtProductivitySlice } from '../../../domain/goithau/types'
+import { wasteTotals } from '../../../domain/goithau/waste'
 
 /**
  * What Năng suất and Tổng quan read of each leaf (GT-CALC-13, GT-CALC-14),
@@ -93,4 +94,21 @@ export function scopeTrend(
     if (f.firstEventDay !== null && f.firstEventDay < from) from = f.firstEventDay
   }
   return productivityTrend(h, c, from, today)
+}
+
+/**
+ * The hours chart's rows (R8-WASTE-3): each day of a scope's trend with its
+ * direct hours as they are and the live waste of the scope's items that day
+ * (every leaf of the scope, with hours or not). As the Sàn dashboard draws
+ * it: 0 on a day with hours and no waste, null on a padded day with neither.
+ */
+export function hoursChartRows(
+  trend: { day: DayKey; hours: number | null }[],
+  data: Pick<GtPackageData, 'zoneEvents' | 'pctEvents'>,
+  itemIds: ReadonlySet<string>,
+): { day: DayKey; hours: number | null; wasteHours: number | null }[] {
+  return trend.map(({ day, hours }) => {
+    const waste = wasteTotals(data, day, itemIds).dayHours
+    return { day, hours, wasteHours: waste > 0 ? waste : hours === null ? null : 0 }
+  })
 }
