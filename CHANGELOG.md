@@ -209,6 +209,9 @@ What changes for packages, decks and screens already in use:
   anchored at column H, covered the history's columns H–N; it now starts
   at column O, the pie past it, and "Mã ô" is wider on decks with several
   drawings.
+- **`supabase/verify_schema.sql`** (4.1.0 and earlier) left
+  `_verify_effort`, `_verify_deadline` and `_verify_employees` behind after
+  a run; it now drops every helper it creates.
 
 ### Security
 
