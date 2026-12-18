@@ -101,7 +101,7 @@ vi.mock('./StagePlanTable', () => ({
     onClearArea: (stageId: string, row: StagePlanRow) => void
     scopeKey?: unknown
   }) => (
-    <div data-testid="plan-table" data-scope={String(scopeKey)}>
+    <div data-testid="plan-table" data-scope={String(scopeKey)} data-keys={rows.map((r) => r.rowKey ?? '-').join(',')}>
       {`BẢNG ${rows.map((r) => `${r.layoutName ? `${r.deckName} · ${r.layoutName} · ` : ''}${r.stageName}${r.plan === null ? '(trống)' : '(đã có)'}=${computedAreaFor(r, '2026-09-20')} đv=${r.quantityLabel}/${r.unit}`).join(' ; ')}`}
       <button
         type="button"
@@ -711,6 +711,46 @@ describe('KpiScreen: the work\'s quantity and unit (RV6-35)', () => {
     const table = await screen.findByTestId('plan-table')
     expect(table).toHaveTextContent('Lớp 1(đã có)=500 đv=Khối lượng/tấn')
     expect(screen.getByTestId('kpi-dashboard')).toHaveTextContent('đv=tấn')
+  })
+})
+
+describe('KpiScreen: a 5.0.0 deck of one drawing', () => {
+  // The shape the loaders give every deck since 0063: one layout, its bays naming it.
+  const ONE = {
+    id: 'L0', deckId: 'd1', seq: 1, name: 'Bản vẽ 1', imagePath: null, imageW: null, imageH: null, drawingName: null,
+    drawingPage: null, totalQty: 1000, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
+  }
+  beforeEach(() => {
+    const entry = MODELS[0].decks[0]
+    loadProjectModel.mockResolvedValue({
+      ...MODEL,
+      models: [{
+        ...MODELS[0],
+        decks: [{ ...entry, deck: { ...entry.deck, layouts: [ONE], cells: entry.deck.cells.map((c) => ({ ...c, layoutId: 'L0' })) } }],
+      }, MODELS[1]],
+    })
+    listProjectEvents.mockResolvedValue(EVENTS.map((e) => ({ ...e, layoutId: 'L0' })))
+  })
+
+  it('keeps one row per coat, labelled as in 4.1.0, with the 4.1.0 figures', async () => {
+    renderAdmin()
+    const table = await screen.findByTestId('plan-table')
+    expect(table).toHaveTextContent('BẢNG Lớp 1(đã có)=500 đv=Diện tích/m² ; Lớp 2(trống)=1000 đv=Diện tích/m²')
+    // Keyed by the coat alone, as in 4.1.0.
+    expect(table).toHaveAttribute('data-keys', 's1,s2')
+    expect(screen.getByTestId('kpi-dashboard')).toHaveTextContent('Sàn A/Lớp 1@2026-09-01 tt=1000 th=2 đv=m²')
+  })
+
+  it('saves and clears the window of its one layout', async () => {
+    renderAdmin()
+    await screen.findByTestId('plan-table')
+    await userEvent.click(screen.getByRole('button', { name: 'lưu thử' }))
+    await waitFor(() => expect(saveStagePlan).toHaveBeenCalledWith({
+      stageId: 's1', workId: 'w1', deckId: 'd1', layoutId: 'L0',
+      startDate: '2026-09-01', endDate: '2026-09-12', plannedAreaM2: null,
+    }))
+    await userEvent.click(screen.getByRole('button', { name: 'xoá ghi đè' }))
+    await waitFor(() => expect(clearStagePlanArea).toHaveBeenCalledWith('s1', 'L0'))
   })
 })
 

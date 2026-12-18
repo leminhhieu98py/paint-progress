@@ -97,11 +97,15 @@ describe('listStagePlans', () => {
 
   it('pages past the 1000-row cap until a short page comes back, never a silent short list', async () => {
     const full = Array.from({ length: PLAN_ROW_CAP }, (_, i) => ({ ...ROWS[0], stage_id: `s${i}` }))
-    const pages = [builder({ data: full }), builder({ data: [ROWS[1]] })]
+    const first = builder({ data: full })
+    const second = builder({ data: [ROWS[1]] })
+    const pages = [first, second]
     from.mockImplementation(() => pages.shift())
     const rows = await listStagePlans('p1')
     expect(rows).toHaveLength(PLAN_ROW_CAP + 1)
     expect(from).toHaveBeenCalledTimes(2)
+    expect(first.range).toHaveBeenCalledWith(0, PLAN_ROW_CAP - 1)
+    expect(second.range).toHaveBeenCalledWith(PLAN_ROW_CAP, 2 * PLAN_ROW_CAP - 1)
   })
 
   it('accepts a read one row short of the cap in one request', async () => {
@@ -128,6 +132,16 @@ describe('saveStagePlan', () => {
       // One window per (coat, layout) since 0063 (CR5-3).
       { onConflict: 'stage_id,layout_id' },
     )
+  })
+
+  it('writes a null layout for a deck read without its layouts, on the same conflict key', async () => {
+    // stage_plans_fill_layout (0063) fills the deck's only layout before the conflict check.
+    const b = builder({ data: [{ stage_id: 's1' }] })
+    from.mockReturnValue(b)
+    await saveStagePlan({ ...WRITE, layoutId: null })
+    const [payload, options] = (b.upsert as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(payload).toHaveProperty('layout_id', null)
+    expect(options).toEqual({ onConflict: 'stage_id,layout_id' })
   })
 
   it('writes a null area rather than omitting the column', async () => {
@@ -207,6 +221,15 @@ describe('clearStagePlanArea', () => {
     // The dates are the admin's and are not touched by clearing the area.
     const payload = (b.update as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(Object.keys(payload)).toEqual(['planned_area_m2'])
+  })
+
+  it('clears by the coat alone when the layout is not known (the deck\'s only one)', async () => {
+    const b = builder({ data: [{ stage_id: 's1' }] })
+    from.mockReturnValue(b)
+    await clearStagePlanArea('s1', null)
+    expect(b.eq).toHaveBeenCalledTimes(1)
+    expect(b.eq).toHaveBeenCalledWith('stage_id', 's1')
+    expect(b.update).toHaveBeenCalledWith({ planned_area_m2: null })
   })
 
   it("surfaces a PostgREST error as a thrown Error carrying the server's message", async () => {
