@@ -287,6 +287,12 @@ export interface DeckEvent {
   /** The deck the bay belongs to, named so a project-wide list can group by it. */
   deckName: string
   cellCode: string
+  /**
+   * The bay's layout (0063 `cells.layout_id`): codes are unique per layout
+   * only (R8-SAN-7), so a bay is (layoutId, cellCode). Absent on rows read
+   * without it, which match by code alone.
+   */
+  layoutId?: string
   cellAreaM2: number
   /** The work the change belongs to, denormalised on the event (0024). Null on
    *  rows older than the work model whose cell is gone. */

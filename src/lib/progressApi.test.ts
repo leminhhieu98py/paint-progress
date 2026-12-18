@@ -601,7 +601,7 @@ describe('listDeckEvents', () => {
 
     expect(from).toHaveBeenCalledWith('cell_events')
     expect(b.select).toHaveBeenCalledWith(
-      expect.stringContaining('cells!inner(deck_id, code, area_m2, decks!inner(name, project_id))'),
+      expect.stringContaining('cells!inner(deck_id, layout_id, code, area_m2, decks!inner(name, project_id))'),
     )
     expect(b.select).toHaveBeenCalledWith(expect.stringContaining('work_name'))
     expect(b.select).toHaveBeenCalledWith(
@@ -613,6 +613,14 @@ describe('listDeckEvents', () => {
     expect(b.order).toHaveBeenCalledWith('id', { ascending: true })
     expect(b.range).toHaveBeenCalledWith(0, EVENT_PAGE - 1)
     expect(events).toEqual([EXPECTED])
+  })
+
+  it('carries the bay\'s layout, so a code repeated on two drawings stays two bays (R8-SAN-7)', async () => {
+    from.mockImplementation(() => builder({
+      data: [row({ cells: { deck_id: 'd1', layout_id: 'L2', code: 'R1C1', area_m2: '60.00', decks: { name: 'Cellar Deck', project_id: 'p1' } } })],
+    }))
+    const [event] = await listDeckEvents('d1')
+    expect(event).toEqual({ ...EXPECTED, layoutId: 'L2' })
   })
 
   it('pages past the 1000-row cap until a short page comes back', async () => {
@@ -694,7 +702,7 @@ describe('listProjectEvents', () => {
 
     expect(from).toHaveBeenCalledWith('cell_events')
     expect(b.select).toHaveBeenCalledWith(
-      expect.stringContaining('cells!inner(deck_id, code, area_m2, decks!inner(name, project_id))'),
+      expect.stringContaining('cells!inner(deck_id, layout_id, code, area_m2, decks!inner(name, project_id))'),
     )
     expect(b.eq).toHaveBeenCalledWith('cells.decks.project_id', 'p1')
     expect(b.order).toHaveBeenCalledWith('at', { ascending: true })
