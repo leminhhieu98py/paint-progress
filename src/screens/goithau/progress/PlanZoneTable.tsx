@@ -1,7 +1,6 @@
 import { App, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
@@ -9,52 +8,43 @@ import { SectionCard } from '../../../components/SectionCard'
 import { useTablePagination } from '../../../components/tablePagination'
 import { formatDay } from '../../../domain/goithau/dates'
 import { liveMembers } from '../../../domain/goithau/planZones'
-import { flattenTree, itemLabel, type GtItemNode } from '../../../domain/goithau/tree'
-import type { GtDrawing, GtPlanZone, GtStep, GtZone } from '../../../domain/goithau/types'
+import { flattenTree, type GtItemNode } from '../../../domain/goithau/tree'
+import type { GtPlanZone, GtStep, GtZone } from '../../../domain/goithau/types'
 import { zoneColorMap } from '../../../domain/lens'
 import { deletePlanZone } from '../../../lib/goithauApi/plans'
 import { MISSING, formatAreaM2 } from '../../../lib/format'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
-import { GT_HREF } from '../gtSections'
 
 interface Row {
   pz: GtPlanZone
   color: string
-  item: string
   step: string
-  drawing: string
   count: number
   areaM2: number
 }
 
 /**
- * «Zone kế hoạch» (GT-PLAN-3/5): the plan zones with their colour, item,
- * step, drawing, dates and live members (CR3-13), on the Kế hoạch tab and,
- * `compact` (no item, no drawing), beside the drawing in the editor. The
- * admin's row actions: open the drawing in its Kế hoạch mode (tab only),
- * edit (`onEdit`), raise its zones to the step (`onSetActual`) and delete
- * (`onDelete`, told after the delete landed). Everybody else reads.
+ * «Zone kế hoạch» (GT-PLAN-3/5) beside the drawing in the editor: the plan
+ * zones with their colour, step, dates and live members (CR3-13). The admin's
+ * row actions: edit (`onEdit`), raise its zones to the step (`onSetActual`)
+ * and delete (`onDelete`, told after the delete landed). Everybody else reads.
  */
 export function PlanZoneTable({
-  planZones, zones, steps, drawings, nodes, admin, onEdit, onSetActual, onDelete, compact = false,
-  title = 'Zone kế hoạch',
+  planZones, zones, steps, nodes, admin, onEdit, onSetActual, onDelete, title = 'Zone kế hoạch',
 }: {
   planZones: GtPlanZone[]
   zones: GtZone[]
   steps: GtStep[]
-  drawings: GtDrawing[]
   nodes: GtItemNode[]
   admin: boolean
   onEdit?: (pz: GtPlanZone) => void
   onSetActual?: (pz: GtPlanZone) => void
   /** After a plan zone was deleted: the caller reads the plan zones again. */
   onDelete?: (pz: GtPlanZone) => void
-  compact?: boolean
   title?: string
 }) {
   const { message } = App.useApp()
-  const navigate = useNavigate()
   const phone = useFieldPhone()
   const [deleting, setDeleting] = useState<GtPlanZone | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -63,9 +53,7 @@ export function PlanZoneTable({
   const rows = useMemo((): Row[] => {
     const flat = flattenTree(nodes)
     const order = new Map(flat.map((n, i) => [n.item.id, i]))
-    const labelOf = new Map(flat.map((n) => [n.item.id, itemLabel(n)]))
     const stepOf = new Map(steps.map((s) => [s.id, s]))
-    const drawingOf = new Map(drawings.map((d) => [d.id, d]))
     const areaOf = new Map(zones.map((z) => [z.id, z.areaM2]))
     // Coloured per drawing, as Tiến độ draws a drawing's plan zones: never a step colour of their items.
     const colors: Record<string, string> = {}
@@ -80,9 +68,7 @@ export function PlanZoneTable({
         return {
           pz,
           color: colors[pz.id],
-          item: labelOf.get(pz.itemId) ?? MISSING,
           step: stepOf.get(pz.stepId)?.name ?? MISSING,
-          drawing: drawingOf.get(pz.drawingId)?.name ?? MISSING,
           count: live.length,
           areaM2: live.reduce((sum, id) => sum + (areaOf.get(id) ?? 0), 0),
         }
@@ -90,7 +76,7 @@ export function PlanZoneTable({
       .sort((a, b) => (order.get(a.pz.itemId) ?? 0) - (order.get(b.pz.itemId) ?? 0)
         || (stepOf.get(a.pz.stepId)?.seq ?? 0) - (stepOf.get(b.pz.stepId)?.seq ?? 0)
         || a.pz.name.localeCompare(b.pz.name, 'vi'))
-  }, [planZones, zones, steps, drawings, nodes])
+  }, [planZones, zones, steps, nodes])
   const pagination = useTablePagination(rows.length, title)
 
   const confirmDelete = async () => {
@@ -110,7 +96,7 @@ export function PlanZoneTable({
     }
   }
 
-  const actions = admin && (!compact || onEdit !== undefined || onSetActual !== undefined || onDelete !== undefined)
+  const actions = admin && (onEdit !== undefined || onSetActual !== undefined || onDelete !== undefined)
   const columns: ColumnsType<Row> = [
     {
       title: 'Tên zone kế hoạch',
@@ -128,9 +114,7 @@ export function PlanZoneTable({
         </span>
       ),
     },
-    ...(compact ? [] : [{ title: 'Hạng mục', key: 'item', render: (_v: unknown, r: Row) => r.item }]),
     { title: 'Bước', key: 'step', render: (_v, r) => r.step },
-    ...(compact ? [] : [{ title: 'Bản vẽ', key: 'drawing', render: (_v: unknown, r: Row) => r.drawing }]),
     { title: 'Bắt đầu', key: 'start', align: 'center', render: (_v, r) => formatDay(r.pz.startDate) },
     { title: 'Kết thúc', key: 'end', align: 'center', render: (_v, r) => formatDay(r.pz.endDate) },
     { title: 'Số zone', key: 'count', align: 'center', render: (_v, r) => String(r.count) },
@@ -142,13 +126,6 @@ export function PlanZoneTable({
       fixed: 'right' as const,
       render: (_v: unknown, r: Row) => (
         <span style={{ display: 'inline-flex', gap: space.sm }}>
-          {!compact && (
-            <IconAction
-              verb="open"
-              label="Mở bản vẽ"
-              onClick={() => navigate(`${GT_HREF}/${r.pz.packageId}/cau-hinh/ban-ve/${r.pz.drawingId}?che-do=ke-hoach`)}
-            />
-          )}
           {onEdit && <IconAction verb="edit" label="Sửa zone kế hoạch" onClick={() => onEdit(r.pz)} />}
           {onSetActual && (
             <IconAction verb="setActual" label="Cập nhật cả zone kế hoạch lên lớp này" onClick={() => onSetActual(r.pz)} />

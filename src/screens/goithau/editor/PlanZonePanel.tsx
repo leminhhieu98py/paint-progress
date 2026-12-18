@@ -1,5 +1,5 @@
 import { flattenTree, itemLabel, type GtItemNode } from '../../../domain/goithau/tree'
-import type { GtDrawing, GtPlanZone, GtStep, GtZone } from '../../../domain/goithau/types'
+import type { GtPlanZone, GtStep, GtZone } from '../../../domain/goithau/types'
 import { PlanZoneTable } from '../progress/PlanZoneTable'
 
 /**
@@ -8,14 +8,13 @@ import { PlanZoneTable } from '../progress/PlanZoneTable'
  * kế hoạch lên lớp này» and delete.
  */
 export function PlanZonePanel({
-  planZones, itemId, zones, steps, drawings, nodes, onEdit, onSetActual, onDelete,
+  planZones, itemId, zones, steps, nodes, onEdit, onSetActual, onDelete,
 }: {
   /** The drawing's plan zones; the item's are shown. */
   planZones: GtPlanZone[]
   itemId: string | null
   zones: GtZone[]
   steps: GtStep[]
-  drawings: GtDrawing[]
   nodes: GtItemNode[]
   onEdit: (pz: GtPlanZone) => void
   onSetActual: (pz: GtPlanZone) => void
@@ -27,10 +26,8 @@ export function PlanZonePanel({
       planZones={planZones.filter((pz) => pz.itemId === itemId)}
       zones={zones}
       steps={steps}
-      drawings={drawings}
       nodes={nodes}
       admin
-      compact
       title={node === undefined ? 'Zone kế hoạch' : `Zone kế hoạch · ${itemLabel(node)}`}
       onEdit={onEdit}
       onSetActual={onSetActual}
