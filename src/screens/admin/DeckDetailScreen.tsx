@@ -20,7 +20,7 @@ import { EffortHistoryPanel } from './EffortHistoryPanel'
 import { DeckForecastPanel } from './DeckForecastPanel'
 import { LayoutListCard } from './layouts/LayoutListCard'
 import { WeightsCard } from './layouts/WeightsCard'
-import { deckQuantityOf, type LayoutCellSums } from './layouts/weightPreview'
+import { deckRowQuantity, type LayoutCellSums } from './layouts/weightPreview'
 import { ConsequenceModal } from '../../components/ConsequenceModal'
 import { PageBody, PageHeader } from '../../components/PageHeader'
 import { InfoTip } from '../../components/InfoTip'
@@ -279,7 +279,7 @@ export function DeckDetailScreen() {
   const editorLayout = layouts.find((l) => l.id === editorLayoutId) ?? layouts[0] ?? null
   /** R8-SAN-3: the deck's quantity is the sum of its layouts'. */
   // Until a GS layout's bays are read, the stored total (kept = Σ by 0064) stands.
-  const deckQuantity = deck ? deckQuantityOf(deck, cellSums === NO_CELL_SUMS ? undefined : cellSums) : 0
+  const deckQuantity = deck ? deckRowQuantity(deck, cellSums === NO_CELL_SUMS ? undefined : cellSums) : 0
 
   // Loaded alongside the deck, and again after every save: the works a deck is
   // in are edited on the Công việc screen, so a stale list here would offer a

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DeckLayout, WorkLayout } from '../../../domain/types'
 import {
-  deckQuantityOf, layoutQtyOf, previewAddWeights, previewDeleteWeights, type LayoutCellSums,
+  deckRowQuantity, layoutQtyOf, previewAddWeights, previewDeleteWeights, type LayoutCellSums,
 } from './weightPreview'
 
 const layout = (id: string, seq: number, over: Partial<DeckLayout> = {}): DeckLayout => ({
@@ -103,20 +103,20 @@ describe('previewDeleteWeights', () => {
   })
 })
 
-describe('deckQuantityOf (deck total = Σ layouts)', () => {
+describe('deckRowQuantity (deck total = Σ layouts)', () => {
   it('adds the admin totals of the layouts', () => {
-    expect(deckQuantityOf({ totalAreaM2: 1, layouts: [layout('L1', 1, { totalQty: 1000 }), layout('L2', 2, { totalQty: 234.5 })] }))
+    expect(deckRowQuantity({ totalAreaM2: 1, layouts: [layout('L1', 1, { totalQty: 1000 }), layout('L2', 2, { totalQty: 234.5 })] }))
       .toBe(1234.5)
   })
 
   it('takes the sum of the bays for a GS layout', () => {
     const layouts = [layout('L1', 1, { totalQty: 1000 }), layout('L2', 2, { gsEdit: true, gsCeilingQty: 900, totalQty: 0 })]
-    expect(deckQuantityOf({ totalAreaM2: 1, layouts }, new Map([['L2', { qty: 80.25, count: 2 }]]))).toBe(1080.25)
+    expect(deckRowQuantity({ totalAreaM2: 1, layouts }, new Map([['L2', { qty: 80.25, count: 2 }]]))).toBe(1080.25)
   })
 
   it('keeps the stored total when a GS layout\'s bays are not known, or no layout is', () => {
     const layouts = [layout('L1', 1, { totalQty: 1000 }), layout('L2', 2, { gsEdit: true, gsCeilingQty: 900 })]
-    expect(deckQuantityOf({ totalAreaM2: 1080.25, layouts })).toBe(1080.25)
-    expect(deckQuantityOf({ totalAreaM2: 5258.5 })).toBe(5258.5)
+    expect(deckRowQuantity({ totalAreaM2: 1080.25, layouts })).toBe(1080.25)
+    expect(deckRowQuantity({ totalAreaM2: 5258.5 })).toBe(5258.5)
   })
 })
