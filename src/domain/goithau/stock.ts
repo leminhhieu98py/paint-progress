@@ -25,8 +25,8 @@ export interface GtStockSummaryRow {
   receivedPct: number | null
   issued: number
   stock: number
-  /** «Còn phải cấp»: max(0, plan − received). */
-  toSupply: number | null
+  /** «SL còn phải cấp»: max(0, plan − received); null without a plan. */
+  remaining: number | null
   status: GtReceiptStatus | null
 }
 
@@ -56,7 +56,7 @@ export function stockSummary(
       receivedPct: plan !== null && plan > 0 ? received / plan : null,
       issued,
       stock: received - issued,
-      toSupply: plan === null ? null : Math.max(0, plan - received),
+      remaining: plan === null ? null : Math.max(0, plan - received),
       status: plan === null ? null : receiptStatus(plan, received),
     }
   })
@@ -70,8 +70,6 @@ export interface GtMaterialTableRow extends GtStockSummaryRow {
   /** Admin only, as `materialPlans` gives them (AC-9): «Tính theo định mức» and «PMC chốt»; absent for anyone else. */
   computed?: number | null
   override?: number | null
-  /** «SL còn phải cấp»: max(0, PMC dự kiến cấp − Đã nhận); null without a plan. */
-  remaining: number | null
 }
 
 /**
@@ -94,7 +92,6 @@ export function materialTableRows(
       unit: m.unit,
       grp: m.grp,
       ...split,
-      remaining: row.plan === null ? null : Math.max(0, row.plan - row.received),
     }
   })
 }

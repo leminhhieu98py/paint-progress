@@ -403,7 +403,7 @@ interface SummaryRow {
   receivedPct: number | null
   issued: number
   stock: number
-  toSupply: number | null
+  remaining: number | null
   status: string | null
 }
 
@@ -734,7 +734,7 @@ function addReportSheets(
       receivedPct: r.receivedPct,
       issued: r.issued,
       stock: r.stock,
-      toSupply: r.toSupply,
+      remaining: r.remaining,
       status: r.status === null ? null : RECEIPT_STATUS_LABEL[r.status],
     }
   })
@@ -753,7 +753,7 @@ function addReportSheets(
     { header: '% đã nhận', value: (r) => r.receivedPct, width: 12, numFmt: PERCENT_FMT },
     { header: 'Đã xuất', value: (r) => r.issued, width: 12, numFmt: QTY_FMT },
     { header: 'Tồn kho', value: (r) => r.stock, width: 12, numFmt: QTY_FMT },
-    { header: 'SL còn phải cấp', value: (r) => r.toSupply, width: 16, numFmt: QTY_FMT },
+    { header: 'SL còn phải cấp', value: (r) => r.remaining, width: 16, numFmt: QTY_FMT },
     { header: 'Trạng thái', value: (r) => r.status, width: 20 },
   ], summaryRows)
 

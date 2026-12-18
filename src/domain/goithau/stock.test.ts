@@ -28,22 +28,22 @@ describe('stockSummary (GT-CALC-P7)', () => {
     const rows = stockSummary(RP_MATERIALS, RP_STOCK, planMap(RP_WORKBOOK_AREAS))
     expect(rows.map((r) => r.materialId)).toEqual(RP_MATERIALS.map((m) => m.id))
     const interzinc = rows[0]
-    expect(interzinc).toMatchObject({ materialId: 'm-01', plan: 408, received: 60, issued: 28, stock: 32, toSupply: 348, status: 'partial' })
+    expect(interzinc).toMatchObject({ materialId: 'm-01', plan: 408, received: 60, issued: 28, stock: 32, remaining: 348, status: 'partial' })
     expect(interzinc.receivedPct).toBeCloseTo(0.1471, 4)
   })
 
   it('with the fixture areas: plan 59, received 60 → «Nhận vượt dự kiến», còn 0', () => {
     const rows = stockSummary(RP_MATERIALS, RP_STOCK, planMap(new Map([['it-struct', 500], ['it-truss', 100], ['it-floor', 4500]])))
-    expect(rows[0]).toMatchObject({ plan: 59, received: 60, toSupply: 0, status: 'over' })
+    expect(rows[0]).toMatchObject({ plan: 59, received: 60, remaining: 0, status: 'over' })
   })
 
   it('reads none, full and no plan', () => {
     const rows = stockSummary(RP_MATERIALS, RP_STOCK, planMap(RP_WORKBOOK_AREAS))
-    expect(rows.find((r) => r.materialId === 'm-09')).toMatchObject({ plan: 60, received: 0, receivedPct: 0, toSupply: 60, status: 'none' })
+    expect(rows.find((r) => r.materialId === 'm-09')).toMatchObject({ plan: 60, received: 0, receivedPct: 0, remaining: 60, status: 'none' })
     const plans = new Map([['m-01', { effective: 60 }]])
-    expect(stockSummary([mat('m-01')], RP_STOCK, plans)[0]).toMatchObject({ status: 'full', toSupply: 0, receivedPct: 1 })
+    expect(stockSummary([mat('m-01')], RP_STOCK, plans)[0]).toMatchObject({ status: 'full', remaining: 0, receivedPct: 1 })
     expect(stockSummary([mat('m-01')], RP_STOCK, new Map([['m-01', { effective: null }]]))[0])
-      .toMatchObject({ plan: null, receivedPct: null, toSupply: null, status: null, stock: 32 })
+      .toMatchObject({ plan: null, receivedPct: null, remaining: null, status: null, stock: 32 })
     expect(stockSummary([mat('m-01')], [], new Map([['m-01', { effective: 0 }]]))[0])
       .toMatchObject({ received: 0, issued: 0, stock: 0, receivedPct: null, status: 'none' })
   })
