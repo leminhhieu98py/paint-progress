@@ -55,6 +55,22 @@ export function itemLabel(node: GtItemNode): string {
   return `${node.stt} ${node.item.name}`
 }
 
+/**
+ * Each item's sum of a per-leaf figure over its leaves (a leaf absent reads
+ * 0), and the package's, unrounded: a group or the package adds its leaves,
+ * not its children's rounded sums. Năng suất's tree and its Excel sheet.
+ */
+export function sumOverLeaves(nodes: GtItemNode[], own: Map<string, number>): { byItem: Map<string, number>; total: number } {
+  const byItem = new Map<string, number>()
+  const visit = (node: GtItemNode): number => {
+    const value = node.isLeaf ? (own.get(node.item.id) ?? 0) : node.children.reduce((sum, c) => sum + visit(c), 0)
+    byItem.set(node.item.id, value)
+    return value
+  }
+  const total = nodes.reduce((sum, n) => sum + visit(n), 0)
+  return { byItem, total }
+}
+
 /** Sibling weights must sum to 1 within this (GT-CALC-3); the server keeps weights to 6 places. */
 export const WEIGHT_TOLERANCE = 0.000001
 

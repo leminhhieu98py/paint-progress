@@ -12,7 +12,7 @@ import { hoursByLeaf, itemProductivity, leafProductivity } from '../../domain/go
 import { leafProgressOf, packageProgress, treeProgress, type LeafProgress } from '../../domain/goithau/progress'
 import { convertedByDay, cumulativeStepArea, stepDayFigures } from '../../domain/goithau/stepAreas'
 import { stockSummary } from '../../domain/goithau/stock'
-import { buildItemTree, flattenTree, itemLabel, leafNodes, type GtItemNode } from '../../domain/goithau/tree'
+import { buildItemTree, flattenTree, itemLabel, leafNodes, sumOverLeaves, type GtItemNode } from '../../domain/goithau/tree'
 import type { DayKey, GtPackageData, GtReportExtra, GtShift, GtStockRow, GtZoneState } from '../../domain/goithau/types'
 import { wasteByLeaf, wasteRows, type GtWasteRow } from '../../domain/goithau/waste'
 import { dayRange, kpiSeries, planDays, type ActualStageDay } from '../../domain/kpi'
@@ -433,22 +433,6 @@ interface ThinnerSheetRow {
   norm: number
   points: number | null
   status: string
-}
-
-/**
- * Each item's sum of a per-leaf figure over its leaves (a leaf absent reads
- * 0), and the package's, unrounded: a group or the package adds its leaves,
- * not its children's rounded sums (as ProductivityTreeTable).
- */
-function sumOverLeaves(nodes: GtItemNode[], own: Map<string, number>): { byItem: Map<string, number>; total: number } {
-  const byItem = new Map<string, number>()
-  const visit = (node: GtItemNode): number => {
-    const value = node.isLeaf ? (own.get(node.item.id) ?? 0) : node.children.reduce((sum, c) => sum + visit(c), 0)
-    byItem.set(node.item.id, value)
-    return value
-  }
-  const total = nodes.reduce((sum, n) => sum + visit(n), 0)
-  return { byItem, total }
 }
 
 /** Hours are numeric(8,2): a sum is shown back at cents, so 0,1 + 0,2 reads 0,3. */

@@ -6,7 +6,7 @@ import { InfoTip } from '../../../components/InfoTip'
 import { SectionCard } from '../../../components/SectionCard'
 import { useTypeScale } from '../../../components/typeScale'
 import { itemProductivity } from '../../../domain/goithau/productivity'
-import { flattenTree, type GtItemNode } from '../../../domain/goithau/tree'
+import { flattenTree, sumOverLeaves, type GtItemNode } from '../../../domain/goithau/tree'
 import { MISSING, formatAreaM2, formatHours, formatMhrPerM2 } from '../../../lib/format'
 import { useFieldPhone } from '../../gs/fieldSections'
 import type { GtLeafFigures } from './productivityFigures'
@@ -29,18 +29,6 @@ const rowsOf = (nodes: GtItemNode[]): Row[] => nodes.map((node) => ({
 type Sums = { totalHours: number; convertedM2: number; ratio: number | null }
 
 const ratioText = (ratio: number | null) => (ratio === null ? MISSING : formatMhrPerM2(ratio))
-
-/** Each item's sum of a per-leaf figure over all its leaves (a leaf absent reads 0), and the package's. */
-function sumOverLeaves(nodes: GtItemNode[], own: Map<string, number>): { byItem: Map<string, number>; total: number } {
-  const out = new Map<string, number>()
-  const visit = (node: GtItemNode): number => {
-    const value = node.isLeaf ? (own.get(node.item.id) ?? 0) : node.children.reduce((sum, c) => sum + visit(c), 0)
-    out.set(node.item.id, value)
-    return value
-  }
-  const total = nodes.reduce((sum, n) => sum + visit(n), 0)
-  return { byItem: out, total }
-}
 
 /**
  * «Năng suất theo hạng mục» (GT-PROD-1, GT-CALC-13): each item's direct hours,
