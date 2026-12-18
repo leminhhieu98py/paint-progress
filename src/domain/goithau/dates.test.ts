@@ -177,7 +177,10 @@ describe('gtExportRange (R8 Excel, direct download)', () => {
     expect(gtExportRange({ ...input, issues: early('2026-11-18') })).toEqual({ from: '2026-11-18', to: '2026-12-15' })
   })
 
-  it('never ends before it starts (a package starting after today)', () => {
-    expect(gtExportRange({ ...input, today: '2026-11-28' })).toEqual({ from: '2026-12-01', to: '2026-12-01' })
+  it('a package starting after today: today alone, never a day in the future', () => {
+    expect(gtExportRange({ ...input, today: '2026-11-28' })).toEqual({ from: '2026-11-28', to: '2026-11-28' })
+    // Earlier data still opens the range.
+    expect(gtExportRange({ ...input, today: '2026-11-28', receipts: [{ workDate: '2026-11-20' }] }))
+      .toEqual({ from: '2026-11-20', to: '2026-11-28' })
   })
 })

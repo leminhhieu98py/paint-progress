@@ -142,9 +142,9 @@ const PICTURE_WIDTH = 900
 const ROW_PX = 20
 
 /**
- * Info rows, then the item tree with the screen's columns (R8-OV-1: STT,
- * Hạng mục indented by level, Tỉ trọng, Tiến độ, m² tương ứng, Năng suất
- * from `ratios`, blank without hours), then each zones-mode drawing under a
+ * Info rows, then the item tree (STT, Hạng mục indented by level, Cấp,
+ * Tỉ trọng, Diện tích, then the screen's Tiến độ, m² tương ứng and Năng suất
+ * from `ratios`, blank without hours; R8-OV-1), then each zones-mode drawing under a
  * bold title, its picture or the line saying why there is none (R8-XLS-2).
  * Not frozen: the info rows would hold the screen. «Đến ngày» tells which
  * day the figures are of.
@@ -185,7 +185,15 @@ function addOverviewSheet(
   const columns: Column<GtItemNode>[] = [
     { header: 'STT', value: (n) => n.stt, width: 10 },
     { header: 'Hạng mục', value: (n) => n.item.name, width: 36 },
+    { header: 'Cấp', value: (n) => n.item.level, width: 8 },
     { header: 'Tỉ trọng (%)', value: (n) => n.item.weight, width: 14, numFmt: PERCENT_FMT },
+    {
+      header: 'Diện tích (m²)',
+      // A percent item's own area (blank until entered), a zones item's Σ of its zones; a group none.
+      value: (n) => (!n.isLeaf ? null : n.item.mode === 'percent' ? n.item.areaM2 : (f.leaves.get(n.item.id)?.areaM2 ?? 0)),
+      width: 16,
+      numFmt: AREA_FMT,
+    },
     { header: 'Tiến độ (%)', value: (n) => f.progress.get(n.item.id) ?? 0, width: 14, numFmt: PERCENT_FMT },
     { header: 'm² tương ứng', value: (n) => f.converted.get(n.item.id) ?? 0, width: 16, numFmt: AREA_FMT },
     { header: 'Năng suất (giờ/m²)', value: (n) => ratios.get(n.item.id) ?? null, width: 20, numFmt: RATIO_FMT },
@@ -204,13 +212,13 @@ function addOverviewSheet(
     const title = sheet.getCell(row, 1)
     title.value = image.title
     title.font = { bold: true }
-    if (image.png === null) {
+    if (image.jpeg === null) {
       sheet.getCell(row + 1, 1).value = image.note
       row += 3
       continue
     }
     const height = Math.round(PICTURE_WIDTH * image.aspect)
-    const id = wb.addImage({ base64: image.png, extension: 'png' })
+    const id = wb.addImage({ base64: image.jpeg, extension: 'jpeg' })
     // `tl.row` is zero-based: the picture starts on the row under its title.
     sheet.addImage(id, { tl: { col: 0, row }, ext: { width: PICTURE_WIDTH, height } })
     row += Math.ceil(height / ROW_PX) + 3
@@ -427,17 +435,24 @@ interface ThinnerSheetRow {
   status: string
 }
 
-/** Each item's sum of a per-leaf figure over its leaves (a leaf absent reads 0), rounded to cents as hours are kept. */
-function sumOverLeaves(nodes: GtItemNode[], own: Map<string, number>): Map<string, number> {
-  const out = new Map<string, number>()
+/**
+ * Each item's sum of a per-leaf figure over its leaves (a leaf absent reads
+ * 0), and the package's, unrounded: a group or the package adds its leaves,
+ * not its children's rounded sums (as ProductivityTreeTable).
+ */
+function sumOverLeaves(nodes: GtItemNode[], own: Map<string, number>): { byItem: Map<string, number>; total: number } {
+  const byItem = new Map<string, number>()
   const visit = (node: GtItemNode): number => {
     const value = node.isLeaf ? (own.get(node.item.id) ?? 0) : node.children.reduce((sum, c) => sum + visit(c), 0)
-    out.set(node.item.id, Math.round(value * 100) / 100)
+    byItem.set(node.item.id, value)
     return value
   }
-  for (const n of nodes) visit(n)
-  return out
+  const total = nodes.reduce((sum, n) => sum + visit(n), 0)
+  return { byItem, total }
 }
+
+/** Hours are numeric(8,2): a sum is shown back at cents, so 0,1 + 0,2 reads 0,3. */
+const cents = (h: number): number => Math.round(h * 100) / 100
 
 function addReportSheets(
   wb: ExcelWorkbook,
@@ -626,13 +641,13 @@ function addReportSheets(
       const own = sums.byItem.get(node.item.id)
       return {
         stt: node.stt, name: node.item.name, hours: own?.totalHours ?? 0, m2: at.converted.get(node.item.id) ?? 0,
-        ratio: own?.ratio ?? null, waste: waste.get(node.item.id) ?? 0,
+        ratio: own?.ratio ?? null, waste: cents(waste.byItem.get(node.item.id) ?? 0),
       }
     }),
     {
       stt: null, name: 'Cả gói', hours: sums.package.totalHours,
       m2: f.nodes.reduce((sum, n) => sum + (at.converted.get(n.item.id) ?? 0), 0), ratio: sums.package.ratio,
-      waste: Math.round(f.nodes.reduce((sum, n) => sum + (waste.get(n.item.id) ?? 0), 0) * 100) / 100,
+      waste: cents(waste.total),
     },
   ]
   addTableSheet<ProductivityRow>(wb, 'Năng suất', `Năng suất ${asOf}`, [

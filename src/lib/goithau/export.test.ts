@@ -90,10 +90,8 @@ function stubCanvas() {
     fillRect: noop, strokeRect: noop, drawImage: noop, createPattern: () => null, beginPath: noop, moveTo: noop,
     lineTo: noop, stroke: noop,
   })) as unknown as HTMLCanvasElement['getContext'])
-  // A 1 × 1 transparent PNG.
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-  )
+  // The start of a JPEG: ExcelJS stores the bytes as they are.
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==')
 }
 
 afterEach(() => {
@@ -131,23 +129,25 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18, R
     expect(ws.getCell('B11').numFmt).toBe('#,##0.00')
   })
 
-  it('Tổng quan: the tree with the screen\'s columns, Năng suất (giờ/m²) blank without hours (R8-OV-1, R8-XLS-2)', async () => {
+  it('Tổng quan: the tree with Cấp and Diện tích, the screen\'s figures, Năng suất blank without hours (R8-OV-1, R8-XLS-2)', async () => {
     const ws = (await readFull()).getWorksheet('Tổng quan')!
-    expect(rowValues(ws, 13, 7)).toEqual([
-      'STT', 'Hạng mục', 'Tỉ trọng (%)', 'Tiến độ (%)', 'm² tương ứng', 'Năng suất (giờ/m²)', null,
+    expect(rowValues(ws, 13, 9)).toEqual([
+      'STT', 'Hạng mục', 'Cấp', 'Tỉ trọng (%)', 'Diện tích (m²)', 'Tiến độ (%)', 'm² tương ứng', 'Năng suất (giờ/m²)', null,
     ])
     expect(ws.getCell('A13').fill).toMatchObject({ type: 'pattern', fgColor: { argb: 'FFFAE2D5' } })
-    expect(Array.from({ length: 5 }, (_v, i) => rowValues(ws, 14 + i, 6))).toEqual([
-      ['1', 'DailyRP', close(1), close(0.530375), close(2732.5), close(570 / 302.5)],
-      ['1.1', 'Structure & Truss Row', close(0.55), close(0.5225), close(302.5), close(570 / 302.5)],
-      ['1.1.1', 'Structure', close(0.9), close(0.55), close(275), close(2)],
-      ['1.1.2', 'Truss Row', close(0.1), close(0.275), close(27.5), close(20 / 27.5)],
-      ['1.2', 'Floor CD', close(0.45), close(0.54), close(2430), null],
+    // Diện tích: a percent item's own area, a zones item's Σ of its zones, a group blank.
+    expect(Array.from({ length: 5 }, (_v, i) => rowValues(ws, 14 + i, 8))).toEqual([
+      ['1', 'DailyRP', 1, close(1), null, close(0.530375), close(2732.5), close(570 / 302.5)],
+      ['1.1', 'Structure & Truss Row', 2, close(0.55), null, close(0.5225), close(302.5), close(570 / 302.5)],
+      ['1.1.1', 'Structure', 3, close(0.9), close(500), close(0.55), close(275), close(2)],
+      ['1.1.2', 'Truss Row', 3, close(0.1), close(100), close(0.275), close(27.5), close(20 / 27.5)],
+      ['1.2', 'Floor CD', 2, close(0.45), close(4500), close(0.54), close(2430), null],
     ])
-    expect(ws.getCell('C14').numFmt).toBe('0.00%')
     expect(ws.getCell('D14').numFmt).toBe('0.00%')
-    expect(ws.getCell('E14').numFmt).toBe('#,##0.00')
-    expect(ws.getCell('F14').numFmt).toBe('0.000')
+    expect(ws.getCell('E16').numFmt).toBe('#,##0.00')
+    expect(ws.getCell('F14').numFmt).toBe('0.00%')
+    expect(ws.getCell('G14').numFmt).toBe('#,##0.00')
+    expect(ws.getCell('H14').numFmt).toBe('0.000')
     expect(ws.getCell('B16').alignment?.indent).toBe(2)
   })
 
@@ -156,13 +156,20 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18, R
     expect(rowValues(ws, 9, 2)).toEqual(['Đến ngày', day('2026-12-10')])
     expect(rowValues(ws, 10, 2)).toEqual(['Tiến độ gói', close(0.29475)])
     expect(rowValues(ws, 11, 2)).toEqual(['m² tương ứng', close(1390)])
-    expect(Array.from({ length: 5 }, (_v, i) => rowValues(ws, 14 + i, 6))).toEqual([
-      ['1', 'DailyRP', close(1), close(0.29475), close(1390), close(390 / 175)],
-      ['1.1', 'Structure & Truss Row', close(0.55), close(0.315), close(175), close(390 / 175)],
-      ['1.1.1', 'Structure', close(0.9), close(0.35), close(175), close(390 / 175)],
-      ['1.1.2', 'Truss Row', close(0.1), close(0), close(0), null],
-      ['1.2', 'Floor CD', close(0.45), close(0.27), close(1215), null],
+    expect(Array.from({ length: 5 }, (_v, i) => rowValues(ws, 14 + i, 8))).toEqual([
+      ['1', 'DailyRP', 1, close(1), null, close(0.29475), close(1390), close(390 / 175)],
+      ['1.1', 'Structure & Truss Row', 2, close(0.55), null, close(0.315), close(175), close(390 / 175)],
+      ['1.1.1', 'Structure', 3, close(0.9), close(500), close(0.35), close(175), close(390 / 175)],
+      ['1.1.2', 'Truss Row', 3, close(0.1), close(100), close(0), close(0), null],
+      ['1.2', 'Floor CD', 2, close(0.45), close(4500), close(0.27), close(1215), null],
     ])
+  })
+
+  it('Tổng quan: a percent item without an area leaves Diện tích blank, its progress still counted', async () => {
+    const items = DAILY_RP.items.map((i) => (i.id === 'it-floor' ? { ...i, areaM2: null } : i))
+    const ws = (await readFull({}, { ...DAILY_RP, items })).getWorksheet('Tổng quan')!
+    expect(ws.getCell('E18').value).toBeNull()
+    expect(ws.getCell('F18').value).toBeCloseTo(0.54, 9)
   })
 
   it('Tổng quan: under the tree, each zones-mode drawing titled and painted, as a picture (R8-XLS-2)', async () => {
@@ -177,7 +184,7 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18, R
     // From row 21 (zero-based 20), column A, 900 px wide at the drawing's 2 : 1.
     expect(images[0].range.tl).toMatchObject({ nativeRow: 20, nativeCol: 0 })
     expect(wb.model.media).toHaveLength(1)
-    expect(wb.model.media[0]).toMatchObject({ type: 'image', extension: 'png' })
+    expect(wb.model.media[0]).toMatchObject({ type: 'image', extension: 'jpeg' })
   })
 
   it('Tổng quan: a drawing that cannot be painted gets «Không tải được bản vẽ» instead of a picture', async () => {
@@ -341,6 +348,18 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18, R
     // To 10/12: S2's 2,5 h and Floor CD's 0,5 h only.
     const early = (await readFull({ to: '2026-12-10' }, WASTE)).getWorksheet('Năng suất')!
     expect(bodyRows(early, 6).map((r) => r[5])).toEqual([close(3), close(2.5), close(2.5), 0, close(0.5), close(3)])
+  })
+
+  it('Năng suất: a group and Cả gói sum their leaves\' waste unrounded, rounded once to cents in the cell', async () => {
+    // 0,1 + 0,2 + 0,4 is 0,7000000000000001 in floating point: the cells read 0,3 and 0,7 exactly.
+    const data: GtPackageData = {
+      ...DAILY_RP,
+      zoneEvents: RP_ZONE_EVENTS.map((e) => (
+        e.id === 2 ? { ...e, wasteHours: 0.1, wasteReason: 'Khác' } : e.id === 6 ? { ...e, wasteHours: 0.2, wasteReason: 'Khác' } : e)),
+      pctEvents: RP_PCT_EVENTS.map((e) => (e.id === 1 ? { ...e, wasteHours: 0.4, wasteReason: 'Khác' } : e)),
+    }
+    const ws = (await readFull({}, data)).getWorksheet('Năng suất')!
+    expect(bodyRows(ws, 6).map((r) => r[5])).toEqual([0.7, 0.3, 0.1, 0.2, 0.4, 0.7])
   })
 
   it('Hao phí: each live event with waste by day, its item, zone or %, hours, reason and «-» for a hidden name (R8-XLS-3)', async () => {

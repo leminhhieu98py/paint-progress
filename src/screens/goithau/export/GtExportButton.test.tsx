@@ -21,13 +21,17 @@ vi.mock('../../../lib/goithau/export', async (importOriginal) => ({
 }))
 const loadExtra = vi.hoisted(() => vi.fn())
 vi.mock('../../../lib/goithauApi/report', () => ({ loadReportExtra: (...a: unknown[]) => loadExtra(...a) }))
+const sign = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/goithauApi/storage', () => ({ gtSignedUrls: (...a: unknown[]) => sign(...a) }))
 
 /** The loader's lists the range reads: the earliest work date is a receipt of 28/11, before the start (01/12). */
 const EXTRA = {
   from: '1900-01-01', to: '2026-12-14', marker: 'extra',
   days: [{ workDate: '2026-12-08' }], receipts: [{ workDate: '2026-11-28' }], issues: [{ workDate: '2026-12-09' }],
 }
-const URLS = { 'dr-1': 'https://storage.test/dr-1.png' }
+/** What the page signed when it loaded (possibly an hour ago). */
+const URLS = { 'dr-1': 'https://storage.test/dr-1.png?token=old' }
+const FRESH = 'https://storage.test/dr-1.png?token=fresh'
 
 function renderButton(data: GtPackageData = DAILY_RP) {
   const value = { data, urls: URLS, ...derivePackage(data), reload: vi.fn() }
@@ -43,6 +47,7 @@ beforeEach(() => {
   download.mockReset()
   build.mockReset().mockResolvedValue(new Blob(['x']))
   loadExtra.mockReset().mockResolvedValue(EXTRA)
+  sign.mockReset().mockImplementation(async (paths: string[]) => new Map(paths.map((p) => [p, FRESH])))
 })
 afterEach(() => {
   restore()
@@ -76,7 +81,20 @@ describe('GtExportButton (GT-XLS-1/2, R8-XLS-1)', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     // Every row up to today is read; the range is then taken from what came back (gtExportRange).
     expect(loadExtra).toHaveBeenCalledWith('pk-rp', '1900-01-01', '2026-12-14', false)
-    expect(build).toHaveBeenCalledWith(DAILY_RP, '2026-12-14', { ...EXTRA, from: '2026-11-28', to: '2026-12-14' }, URLS)
+    // The drawings are signed again for five minutes: the page's URLs may have expired.
+    expect(sign).toHaveBeenCalledWith([DAILY_RP.drawings[0].imagePath], 300)
+    expect(build).toHaveBeenCalledWith(
+      DAILY_RP, '2026-12-14', { ...EXTRA, from: '2026-11-28', to: '2026-12-14' }, { 'dr-1': FRESH },
+    )
+  })
+
+  it('falls back to the page\'s URLs when the drawings cannot be signed again', async () => {
+    restore = setViewport(1280)
+    sign.mockRejectedValue(new Error('offline'))
+    renderButton()
+    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1))
+    expect(build.mock.calls[0][3]).toEqual(URLS)
   })
 
   it('starts at the package start when no data is older (R8-XLS-1)', async () => {

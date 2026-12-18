@@ -19,6 +19,9 @@ let ops: Op[]
 let drawn: unknown[][]
 let dataUrl: () => string
 let failing: Set<string>
+/** URLs whose image never answers (neither load nor error). */
+let hanging: Set<string>
+let encode: ReturnType<typeof vi.fn<(...a: unknown[]) => void>>
 const PATTERN = { pattern: 'hatch' }
 
 class FakeImage {
@@ -26,6 +29,7 @@ class FakeImage {
   onload: (() => void) | null = null
   onerror: (() => void) | null = null
   set src(url: string) {
+    if (hanging.has(url)) return
     queueMicrotask(() => (failing.has(url) ? this.onerror?.() : this.onload?.()))
   }
 }
@@ -34,7 +38,8 @@ beforeEach(() => {
   ops = []
   drawn = []
   failing = new Set()
-  dataUrl = () => 'data:image/png;base64,UE5H'
+  hanging = new Set()
+  dataUrl = () => 'data:image/jpeg;base64,SlBH'
   vi.stubGlobal('Image', FakeImage)
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function () {
     const ctx = {
@@ -53,7 +58,11 @@ beforeEach(() => {
     }
     return ctx
   } as unknown as HTMLCanvasElement['getContext'])
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => dataUrl())
+  encode = vi.fn<(...a: unknown[]) => void>()
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation((...a: unknown[]) => {
+    encode(...a)
+    return dataUrl()
+  })
 })
 
 afterEach(() => {
@@ -99,8 +108,10 @@ describe('gtDrawingImages (R8-XLS-2)', () => {
   it('paints the drawing as the Tiến độ canvas: step colours, percent bands, hatched unassigned zones', async () => {
     const [image] = await gtDrawingImages(DAILY_RP, NODES, URLS)
     expect(image).toEqual({
-      title: 'Mặt bằng tầng 1 — 1.1.1 Structure, 1.1.2 Truss Row', png: 'UE5H', aspect: 0.5,
+      title: 'Mặt bằng tầng 1 — 1.1.1 Structure, 1.1.2 Truss Row', jpeg: 'SlBH', aspect: 0.5,
     })
+    // A JPEG on its white ground: a fraction of a PNG's size for a scanned drawing.
+    expect(encode).toHaveBeenCalledWith('image/jpeg', 0.85)
     // White ground, then the drawing over the whole 1400 × 700 picture.
     expect(ops[0]).toEqual({ op: 'fill', style: '#ffffff', alpha: 1, rect: [0, 0, 1400, 700] })
     expect(drawn).toEqual([[expect.any(FakeImage), 0, 0, 1400, 700]])
@@ -126,23 +137,53 @@ describe('gtDrawingImages (R8-XLS-2)', () => {
   it('a drawing the browser cannot load or read back (CORS) has no picture, «Không tải được bản vẽ»', async () => {
     failing.add(URLS['dr-1'])
     expect(await gtDrawingImages(DAILY_RP, NODES, URLS)).toEqual([{
-      title: 'Mặt bằng tầng 1 — 1.1.1 Structure, 1.1.2 Truss Row', png: null, note: DRAWING_UNPAINTABLE,
+      title: 'Mặt bằng tầng 1 — 1.1.1 Structure, 1.1.2 Truss Row', jpeg: null, note: DRAWING_UNPAINTABLE,
     }])
     failing.clear()
     dataUrl = () => { throw new DOMException('Tainted canvases may not be exported.', 'SecurityError') }
-    expect((await gtDrawingImages(DAILY_RP, NODES, URLS))[0]).toMatchObject({ png: null, note: 'Không tải được bản vẽ' })
+    expect((await gtDrawingImages(DAILY_RP, NODES, URLS))[0]).toMatchObject({ jpeg: null, note: 'Không tải được bản vẽ' })
+    // A canvas too big for the browser encodes to an empty data URL.
+    dataUrl = () => 'data:,'
+    expect((await gtDrawingImages(DAILY_RP, NODES, URLS))[0]).toMatchObject({ jpeg: null, note: DRAWING_UNPAINTABLE })
   })
 
   it('a drawing without a signed URL is not painted either', async () => {
-    expect((await gtDrawingImages(DAILY_RP, NODES, {}))[0]).toMatchObject({ png: null, note: DRAWING_UNPAINTABLE })
+    expect((await gtDrawingImages(DAILY_RP, NODES, {}))[0]).toMatchObject({ jpeg: null, note: DRAWING_UNPAINTABLE })
     expect(drawn).toEqual([])
   })
 
   it('a drawing without an image says so, as the Tổng quan tile', async () => {
     const data = { ...DAILY_RP, drawings: [drawing({ imagePath: null, imageW: null, imageH: null })] }
     expect(await gtDrawingImages(data, NODES, URLS)).toEqual([{
-      title: 'Mặt bằng tầng 1 — 1.1.1 Structure, 1.1.2 Truss Row', png: null, note: DRAWING_NO_IMAGE,
+      title: 'Mặt bằng tầng 1 — 1.1.1 Structure, 1.1.2 Truss Row', jpeg: null, note: DRAWING_NO_IMAGE,
     }])
     expect(DRAWING_NO_IMAGE).toBe('Bản vẽ chưa có ảnh')
+  })
+
+  it('gives up on an image that has not loaded after 15 s', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      hanging.add(URLS['dr-1'])
+      let result: unknown = null
+      void gtDrawingImages(DAILY_RP, NODES, URLS).then((r) => { result = r })
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(result).toBeNull()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(result).toEqual([{
+        title: 'Mặt bằng tầng 1 — 1.1.1 Structure, 1.1.2 Truss Row', jpeg: null, note: DRAWING_UNPAINTABLE,
+      }])
+      expect(drawn).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('draws a very tall drawing narrower, so the canvas stays under 16 million pixels', async () => {
+    // 1 000 × 20 000: at 1 400 px wide the canvas would be 1 400 × 28 000 (39,2 M px).
+    const data = { ...DAILY_RP, drawings: [drawing({ imageW: 1000, imageH: 20000 })] }
+    const [image] = await gtDrawingImages(data, NODES, URLS)
+    expect(drawn).toEqual([[expect.any(FakeImage), 0, 0, 894, 17880]])
+    expect(894 * 17880).toBeLessThanOrEqual(16e6)
+    expect(image).toMatchObject({ jpeg: 'SlBH', aspect: 20 })
   })
 })

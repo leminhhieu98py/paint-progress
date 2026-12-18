@@ -16,14 +16,18 @@ const LABEL = 'Xuất Excel'
  */
 const READ_FROM: DayKey = '1900-01-01'
 
+/** The drawings are signed again for the export: enough to load them, the page's own URLs may have expired. */
+const SIGN_SECONDS = 300
+
 /**
  * «Xuất Excel» of the package on screen (GT-XLS-2, R8-XLS-1), for every role
  * that reads it: downloads at once, no dialog. Reads the P2/P3 rows of the
  * package (`loadReportExtra`, the computed / override plan split for the
  * admin only, AC-9), takes the range from the package start (or its earliest
  * data, when older) to today (`gtExportRange`) and saves the report of
- * `buildGtWorkbook`, its drawings painted from the signed URLs the page
- * holds, as `GoiThau_<code>_<from>_<to>.xlsx`. A text button on a desktop;
+ * `buildGtWorkbook`, its drawings painted from URLs signed again at that
+ * moment (the page's own when signing fails), as
+ * `GoiThau_<code>_<from>_<to>.xlsx`. A text button on a desktop;
  * on a phone an item of the `⋯` menu (GS-09), like the Vật tư ExportButton.
  * The reads, ExcelJS and the file helpers load only when somebody exports.
  */
@@ -43,16 +47,27 @@ export function GtExportButton() {
     setBusy(true)
     try {
       const today = gtToday()
-      const [{ buildGtWorkbook, gtReportFileName }, { downloadWorkbook }, { loadReportExtra }] = await Promise.all([
+      const [
+        { buildGtWorkbook, gtReportFileName }, { downloadWorkbook }, { loadReportExtra }, { gtSignedUrls },
+      ] = await Promise.all([
         import('../../../lib/goithau/export'),
         import('../../../lib/projectReport'),
         import('../../../lib/goithauApi/report'),
+        import('../../../lib/goithauApi/storage'),
       ])
       const extra = await loadReportExtra(data.pkg.id, READ_FROM, today, can('seePlanSplit'))
       const { from, to } = gtExportRange({
         pkg: data.pkg, data, manpowerDays: extra.days, receipts: extra.receipts, issues: extra.issues, today,
       })
-      const blob = await buildGtWorkbook(data, today, { ...extra, from, to }, urls)
+      const drawings = data.drawings.flatMap((d) => (d.imagePath === null ? [] : [{ id: d.id, path: d.imagePath }]))
+      const signed = await gtSignedUrls(drawings.map((d) => d.path), SIGN_SECONDS).catch(() => null)
+      const fresh = signed === null
+        ? urls
+        : Object.fromEntries(drawings.flatMap((d) => {
+          const url = signed.get(d.path)
+          return url === undefined ? [] : [[d.id, url]]
+        }))
+      const blob = await buildGtWorkbook(data, today, { ...extra, from, to }, fresh)
       downloadWorkbook(blob, gtReportFileName(data.pkg.code, from, to))
     } catch (e) {
       message.error(`Không xuất được Excel: ${(e as Error).message}`)
