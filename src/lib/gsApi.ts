@@ -80,7 +80,7 @@ export type GsRealtimeStatus = 'subscribed' | 'disconnected'
 /**
  * One mapper for both read paths.
  *
- * decksApi.listCells produces the same shape from the same table, and this is a
+ * decksApi.listLayoutCells maps the same `cells` columns, and mapCellRow is a
  * deliberate near-duplicate rather than a call into it: the realtime payload is
  * not a PostgREST select result, and having the socket and the query disagree
  * about how a row becomes a Cell is exactly the divergence that would put two
