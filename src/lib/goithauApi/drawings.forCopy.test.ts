@@ -40,7 +40,11 @@ describe('listPackageDrawingsForCopy', () => {
   it('reads only the package\'s drawings with an image and their zone areas, paged by a total order', async () => {
     await listPackageDrawingsForCopy('g1')
     const drawings = queries.find((q) => q.table === 'gt_drawings')
-    expect(drawings?.filters).toEqual([['eq', 'package_id', 'g1'], ['not', 'image_path', 'is', null]])
+    // An image the server can size: path, width and height all set.
+    expect(drawings?.filters).toEqual([
+      ['eq', 'package_id', 'g1'], ['not', 'image_path', 'is', null],
+      ['not', 'image_w', 'is', null], ['not', 'image_h', 'is', null],
+    ])
     expect(drawings?.orders).toEqual(['seq', 'id'])
     const zones = queries.find((q) => q.table === 'gt_zones')
     expect(zones?.columns).toBe('id, drawing_id, area_m2')

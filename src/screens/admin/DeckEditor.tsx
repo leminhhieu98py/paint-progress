@@ -162,6 +162,7 @@ export function DeckEditor({
   layoutSelect,
   onSaved,
   onDirtyChange,
+  imageVersion = 0,
 }: {
   /** The deck the layout belongs to: its id scopes the zone and progress reads. */
   deck: DeckRow
@@ -197,6 +198,8 @@ export function DeckEditor({
   onSaved?: () => void
   /** Whether there are bays on screen that are not saved (the screen asks before dropping them). */
   onDirtyChange?: (dirty: boolean) => void
+  /** The screen's write counter: a change re-signs the picture (a re-upload keeps its path). */
+  imageVersion?: number
 }) {
   const { cells, commit: commitCells, reset: resetCells, undo, redo, clearHistory } = useMeshHistory<EditorCell>()
   const gs = mode === 'gs'
@@ -332,7 +335,9 @@ export function DeckEditor({
         listDeckWorks(deck.id),
         listDeckStates(deck.id),
       ])
-      settleCells(c.map(toEditorCell))
+      const read = c.map(toEditorCell)
+      resetCells(read)
+      setSavedCells(read)
       setCellStages(recordedProgressByCode(c, works, states))
       setLoadFailed(false)
       setError(null)
@@ -340,20 +345,27 @@ export function DeckEditor({
       setLoadFailed(true)
       setError((e as Error).message)
     }
-  }, [deck.id, layout.id, layout.totalQty, layout.qtyMode, layout.gsEdit]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [deck.id, layout.id])
 
+  // The layout's total, split or GS setting changed: the server re-split its bays.
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, layout.totalQty, layout.qtyMode, layout.gsEdit])
 
+  /*
+    The picture, re-signed whenever anything about it may have changed --
+    including a re-upload to the same path with the same size, which only the
+    screen's write counter (`imageVersion`) can tell. The counter also goes
+    on the URL, so neither the browser nor the canvas keeps the old image.
+  */
   useEffect(() => {
     if (!layout.imagePath) return
     let cancelled = false
     getDrawingUrl(layout.imagePath)
-      .then((url) => { if (!cancelled) setImageUrl(url) })
+      .then((url) => { if (!cancelled) setImageUrl(`${url}${url.includes('?') ? '&' : '?'}v=${imageVersion}`) })
       .catch((e: Error) => { if (!cancelled) setError(e.message) })
     return () => { cancelled = true }
-  }, [layout.imagePath])
+  }, [layout.imagePath, layout.imageW, layout.imageH, layout.drawingName, layout.drawingPage, imageVersion])
 
   /** Bays on screen that are not saved yet. */
   const dirty = useMemo(() => JSON.stringify(cells) !== JSON.stringify(savedCells), [cells, savedCells])

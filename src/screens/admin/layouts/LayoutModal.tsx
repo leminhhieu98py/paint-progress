@@ -167,6 +167,10 @@ export function LayoutModal({
       </Form>
       <Space direction="vertical" style={{ width: '100%' }}>
         {resplits && <Alert type="warning" showIcon message="Khối lượng các ô được chia lại theo tổng và cách chia mới" />}
+        {/* A new «Nhập tay» layout has no bays yet, so q = 0 and its default weight is 0 % (R8-RUL-4). */}
+        {layout === null && totalFromBays && !typedByGs && (
+          <Alert type="info" showIcon message="Tỷ trọng mặc định 0 % cho tới khi có khối lượng ô — chỉnh ở Tỷ trọng bản vẽ" />
+        )}
         {gsTurnedOff && (
           <Alert type="info" showIcon message="Bản vẽ chuyển sang Nhập tay, tổng khối lượng = Σ khối lượng các ô" />
         )}

@@ -52,8 +52,9 @@ vi.mock('../../lib/gsApi', () => ({
 // survivor's identity can be got wrong.
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
-    cells, selectedCodes, onCellClick, cellColors, onCellDraw, onSelectDraw,
+    cells, selectedCodes, onCellClick, cellColors, onCellDraw, onSelectDraw, imageUrl, imageW, imageH,
   }: {
+    imageUrl: string; imageW: number; imageH: number
     cells: { code: string; x: number; w: number }[]
     selectedCodes: string[]
     onCellClick?: (code: string, additive: boolean) => void
@@ -62,6 +63,8 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
     onSelectDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
   }) => (
     <div data-testid="canvas">
+      {/* The picture it was handed: the URL and the size. */}
+      <div data-testid="image">{`${imageUrl} ${imageW}x${imageH}`}</div>
       {/* What is selected, which no button on this screen reports any more. */}
       <div data-testid="selection">{[...selectedCodes].sort().join(',')}</div>
       {/* Whether the canvas was put in draw-a-bay mode is observable only as
@@ -1577,6 +1580,47 @@ describe('DeckEditor: one layout of a deck with many (5.0.0)', () => {
     await saveDeck()
     await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+  })
+
+  it('shows a drawing re-uploaded to the same path: new size, new URL (no stale signed image)', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    getDrawingUrl.mockResolvedValue('https://signed/p1/d1.png?token=t')
+    const view = renderInApp(deck, layoutA)
+    await waitFor(() => expect(screen.getByTestId('image')).toHaveTextContent('https://signed/p1/d1.png?token=t&v=0 2000x1600'))
+    const again = (layout: Partial<DeckLayout>, imageVersion: number) => view.rerender(
+      <AntApp>
+        <input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { ...layoutA, ...layout })} imageVersion={imageVersion} />
+      </AntApp>,
+    )
+    // Same path, a new page of another size.
+    again({ imageW: 3000, imageH: 2000, drawingPage: 2 }, 1)
+    await waitFor(() => expect(screen.getByTestId('image')).toHaveTextContent('https://signed/p1/d1.png?token=t&v=1 3000x2000'))
+    // Same path and size, a new file: the screen's write counter alone busts the cache.
+    again({ imageW: 3000, imageH: 2000, drawingPage: 2 }, 2)
+    await waitFor(() => expect(screen.getByTestId('image')).toHaveTextContent('&v=2 3000x2000'))
+    expect(getDrawingUrl).toHaveBeenCalledTimes(3)
+    expect(listLayoutCells).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-reads its bays when the layout\'s total or split changes (the server re-split them)', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    const view = renderInApp(deck, layoutA)
+    await screen.findByTestId('canvas')
+    view.rerender(
+      <AntApp>
+        <input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { ...layoutA, totalQty: 1200 })} />
+      </AntApp>,
+    )
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+    view.rerender(
+      <AntApp>
+        <input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { ...layoutA, totalQty: 1200, qtyMode: 'even' })} />
+      </AntApp>,
+    )
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(3))
   })
 
   it('keeps unsaved bays when only the layout\'s image changes', async () => {

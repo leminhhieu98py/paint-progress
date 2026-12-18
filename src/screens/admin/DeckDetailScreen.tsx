@@ -516,6 +516,7 @@ export function DeckDetailScreen() {
             cellSums={cellSums}
             onChanged={reload}
             onDraw={drawLayout}
+            confirmDrop={(layoutId, then) => (layoutId === editorLayout?.id ? confirmDrop(then) : then())}
           />
         )}
 
@@ -621,6 +622,7 @@ export function DeckDetailScreen() {
               layoutSelect={layoutSelect}
               onSaved={reload}
               onDirtyChange={setEditorDirty}
+              imageVersion={panelsVersion}
             />
           </div>
         )}

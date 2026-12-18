@@ -43,14 +43,19 @@ vi.mock('./DeckEditor', () => ({
   },
 }))
 // The layout list and the weights have their own test files (layouts/*).
+/** What a guarded layout write ran (`confirmDrop`'s `then`). */
+const layoutWrites = vi.hoisted(() => vi.fn())
 vi.mock('./layouts/LayoutListCard', () => ({
-  LayoutListCard: ({ deck, editable, onDraw, onChanged }: {
+  LayoutListCard: ({ deck, editable, onDraw, onChanged, confirmDrop }: {
     deck: { layouts?: { name: string }[] }; editable: boolean; onDraw: (id: string) => void; onChanged: () => void
+    confirmDrop?: (id: string, then: () => void) => void
   }) => (
     <div>
       <span>{`layouts ${(deck.layouts ?? []).map((l) => l.name).join(',')} ${editable ? 'sửa' : 'xem'}`}</span>
       <button onClick={() => onDraw('L2')}>vẽ L2</button>
       <button onClick={onChanged}>đổi bản vẽ</button>
+      <button onClick={() => confirmDrop?.('L1', () => layoutWrites('L1'))}>chia lại L1</button>
+      <button onClick={() => confirmDrop?.('L2', () => layoutWrites('L2'))}>chia lại L2</button>
     </div>
   ),
 }))
@@ -301,6 +306,31 @@ describe('DeckDetailScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
     await userEvent.click(screen.getByText('Xem'))
     expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument()
+  })
+
+  it('asks before a layout write rewrites the bays open in the editor; Huỷ writes nothing', async () => {
+    layoutWrites.mockReset()
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    renderAt('/decks/d1')
+    await screen.findByText(/^editor MD L1/)
+    // Nothing unsaved: straight through.
+    await userEvent.click(screen.getByRole('button', { name: 'chia lại L1' }))
+    expect(layoutWrites).toHaveBeenCalledWith('L1')
+    layoutWrites.mockReset()
+
+    await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
+    // Another layout's write leaves the editor's bays alone: no question.
+    await userEvent.click(screen.getByRole('button', { name: 'chia lại L2' }))
+    expect(layoutWrites).toHaveBeenCalledWith('L2')
+    layoutWrites.mockReset()
+
+    await userEvent.click(screen.getByRole('button', { name: 'chia lại L1' }))
+    expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    expect(layoutWrites).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'chia lại L1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }))
+    expect(layoutWrites).toHaveBeenCalledWith('L1')
   })
 
   it('has no area field and no drawing picker in the deck form: both belong to a drawing now', async () => {

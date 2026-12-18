@@ -36,4 +36,20 @@ describe('LayoutModal', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Cho Giám sát tự vẽ ô' }))
     expect(screen.getByText('Bản vẽ chuyển sang Nhập tay, tổng khối lượng = Σ khối lượng các ô')).toBeInTheDocument()
   })
+
+  it('creates a «Nhập tay» layout at total 0 and says its default weight is 0 % until it has bays', async () => {
+    const NOTE = 'Tỷ trọng mặc định 0 % cho tới khi có khối lượng ô — chỉnh ở Tỷ trọng bản vẽ'
+    renderModal(null)
+    expect(screen.queryByText(NOTE)).toBeNull()
+    await userEvent.type(screen.getByLabelText('Tên bản vẽ'), 'Mặt bên')
+    await chooseOption('Cách chia khối lượng', 'Nhập tay')
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bản vẽ' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ qtyMode: 'manual', totalQty: 0 })))
+  })
+
+  it('does not repeat the note when editing a «Nhập tay» layout', () => {
+    renderModal({ ...LAYOUT, qtyMode: 'manual' })
+    expect(screen.queryByText(/Tỷ trọng mặc định 0 %/)).toBeNull()
+  })
 })

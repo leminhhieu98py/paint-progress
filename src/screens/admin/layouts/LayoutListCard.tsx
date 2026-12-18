@@ -51,6 +51,7 @@ export function LayoutListCard({
   cellSums,
   onChanged,
   onDraw,
+  confirmDrop = (_layoutId, then) => then(),
 }: {
   deck: DeckRow
   editable: boolean
@@ -63,6 +64,13 @@ export function LayoutListCard({
   onChanged: () => void
   /** «Vẽ ô»: open this layout in the cell editor. */
   onDraw: (layoutId: string) => void
+  /**
+   * Before a write that rewrites or removes a layout's bays (a new total,
+   * split or GS setting; a delete): the screen asks first when that layout is
+   * open in the cell editor with unsaved bays, and runs `then` only if the
+   * admin drops them. Absent: straight through.
+   */
+  confirmDrop?: (layoutId: string, then: () => void) => void
 }) {
   const { message } = App.useApp()
   // The list as stored, until a drag moves a row ahead of the reload; a new
@@ -354,7 +362,14 @@ export function LayoutListCard({
           busy={busy}
           error={error}
           onCancel={() => setEditing(null)}
-          onSubmit={(v) => void saveLayout(v)}
+          onSubmit={(v) => {
+            const orig = editing.layout
+            // Bays re-split or retyped server-side: the editor's unsaved bays of it would go.
+            const rewritesBays = orig !== null && (v.gsEdit !== orig.gsEdit
+              || (!orig.gsEdit && !v.gsEdit && (v.totalQty !== orig.totalQty || v.qtyMode !== orig.qtyMode)))
+            if (orig && rewritesBays) confirmDrop(orig.id, () => void saveLayout(v))
+            else void saveLayout(v)
+          }}
         />
       )}
 
@@ -409,7 +424,7 @@ export function LayoutListCard({
         confirmLoading={removeBusy}
         error={removeError}
         onCancel={() => setRemoving(null)}
-        onOk={() => void remove()}
+        onOk={() => { if (removing) confirmDrop(removing.layout.id, () => void remove()) }}
       />
     </SectionCard>
   )

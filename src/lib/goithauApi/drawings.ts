@@ -120,7 +120,11 @@ export type GtDrawingForCopy = GtDrawing & { zones: number; zoneAreaM2: number }
  */
 export async function listPackageDrawingsForCopy(packageId: string): Promise<GtDrawingForCopy[]> {
   const [drawings, zones] = await Promise.all([
-    readTable('gt_drawings', DRAWING_COLUMNS, ['seq', 'id'], (q) => q.eq('package_id', packageId).not('image_path', 'is', null)),
+    readTable('gt_drawings', DRAWING_COLUMNS, ['seq', 'id'], (q) => q
+      .eq('package_id', packageId)
+      .not('image_path', 'is', null)
+      .not('image_w', 'is', null)
+      .not('image_h', 'is', null)),
     readTable('gt_zones', 'id, drawing_id, area_m2', ['drawing_id', 'id'], (q) => q.eq('package_id', packageId)),
   ])
   const byDrawing = new Map<string, { zones: number; area: number }>()

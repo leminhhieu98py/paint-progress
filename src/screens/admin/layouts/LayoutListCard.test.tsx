@@ -350,4 +350,54 @@ describe('LayoutListCard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sao chép từ gói thầu' }))
     expect(await screen.findByText('sao chép mở')).toBeInTheDocument()
   })
+
+  describe('the bays open in the cell editor', () => {
+    const held: (() => void)[] = []
+    const confirmDrop = vi.fn((_id: string, then: () => void) => { held.push(then) })
+    beforeEach(() => {
+      held.length = 0
+      confirmDrop.mockClear()
+      listLayoutCells.mockResolvedValue([])
+    })
+
+    it('asks before a new total re-splits them, and writes nothing until the admin drops them', async () => {
+      renderCard({ confirmDrop })
+      await userEvent.click(within(rowOf('Mặt trên')).getByRole('button', { name: 'Sửa' }))
+      const dialog = await dialogTitled('Sửa bản vẽ')
+      const total = within(dialog).getByLabelText('Tổng khối lượng')
+      await userEvent.clear(total)
+      await userEvent.type(total, '1200')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+      expect(confirmDrop).toHaveBeenCalledWith('L1', expect.any(Function))
+      // Huỷ in the screen's dialog = `then` never runs: nothing is written.
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+      expect(listLayoutCells).not.toHaveBeenCalled()
+      held[0]()
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledWith('L1', [], { totalQty: 1200, qtyMode: 'area' }))
+    })
+
+    it('asks before deleting the layout', async () => {
+      layoutImpact.mockResolvedValue({ cells: 5, cellsWithProgress: 0, workHours: 0, wasteHours: 0, zones: 0 })
+      renderCard({ confirmDrop })
+      await userEvent.click(within(rowOf('Mặt dưới')).getByRole('button', { name: 'Xoá' }))
+      const dialog = await dialogTitled('Xoá bản vẽ «Mặt dưới»?')
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Xoá$/ }))
+      expect(confirmDrop).toHaveBeenCalledWith('L2', expect.any(Function))
+      expect(deleteLayout).not.toHaveBeenCalled()
+      held[0]()
+      await waitFor(() => expect(deleteLayout).toHaveBeenCalledWith('L2', 'Mặt dưới'))
+    })
+
+    it('does not ask for a rename, which leaves the bays alone', async () => {
+      renderCard({ confirmDrop })
+      await userEvent.click(within(rowOf('Mặt trên')).getByRole('button', { name: 'Sửa' }))
+      const dialog = await dialogTitled('Sửa bản vẽ')
+      const name = within(dialog).getByLabelText('Tên bản vẽ')
+      await userEvent.clear(name)
+      await userEvent.type(name, 'Mặt trên A')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(updateLayout).toHaveBeenCalled())
+      expect(confirmDrop).not.toHaveBeenCalled()
+    })
+  })
 })
