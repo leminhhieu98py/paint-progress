@@ -305,7 +305,7 @@ export function DeckForecastPanel({
                 render: (_, r) => (r.mhrNeeded === null ? dash : formatHours(r.mhrNeeded)),
               },
               {
-                title: <>Số ngày cần<InfoTip text={DAYS_NEEDED_TIP} /></>,
+                title: <span>Số ngày cần<InfoTip text={DAYS_NEEDED_TIP} /></span>,
                 align: 'center',
                 render: (_, r) => (r.daysNeeded === null ? dash : String(r.daysNeeded)),
               },

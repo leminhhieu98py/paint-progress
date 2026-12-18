@@ -71,7 +71,7 @@ export function ProductivityTreeTable({ nodes, figures, waste }: {
       render: (_v, { node }) => formatAreaM2(allM2.byItem.get(node.item.id) ?? 0),
     },
     {
-      title: <>Giờ/m²<InfoTip text="Chỉ tính các hạng mục đã nhập giờ công trực tiếp" /></>,
+      title: <span>Giờ/m²<InfoTip text="Chỉ tính các hạng mục đã nhập giờ công trực tiếp" /></span>,
       key: 'ratio',
       align: 'center',
       render: (_v, { node }) => ratioText(of(node).ratio),
