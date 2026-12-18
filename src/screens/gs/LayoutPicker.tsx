@@ -1,6 +1,7 @@
-import { Segmented } from 'antd'
+import { ConfigProvider, Segmented } from 'antd'
 import type { DeckLayout } from '../../domain/types'
 import { ALL_LAYOUTS } from './lastLayout'
+import { layoutPickerTheme } from './layoutPickerTheme'
 
 /**
  * The drawing chooser of a deck with several layouts (R8-SAN-9): each
@@ -12,26 +13,31 @@ import { ALL_LAYOUTS } from './lastLayout'
  * page itself never does.
  */
 export function LayoutPicker({
-  layouts, value, onChange,
+  layouts, value, onChange, touch = false,
 }: {
   layouts: readonly DeckLayout[]
   /** A layout id, or `ALL_LAYOUTS`. */
   value: string
   onChange: (pick: string) => void
+  /** A phone: 48 px items (`layoutPickerTheme`). */
+  touch?: boolean
 }) {
   if (layouts.length < 2) return null
   const ordered = [...layouts].sort((a, b) => a.seq - b.seq)
+  const picker = (
+    <Segmented
+      aria-label="Bản vẽ"
+      value={value}
+      onChange={(v) => onChange(String(v))}
+      options={[
+        ...ordered.map((l) => ({ value: l.id, label: l.name })),
+        { value: ALL_LAYOUTS, label: 'Tất cả' },
+      ]}
+    />
+  )
   return (
     <div data-testid="layout-picker" style={{ maxWidth: '100%', overflowX: 'auto', minWidth: 0 }}>
-      <Segmented
-        aria-label="Bản vẽ"
-        value={value}
-        onChange={(v) => onChange(String(v))}
-        options={[
-          ...ordered.map((l) => ({ value: l.id, label: l.name })),
-          { value: ALL_LAYOUTS, label: 'Tất cả' },
-        ]}
-      />
+      {touch ? <ConfigProvider theme={layoutPickerTheme(true)}>{picker}</ConfigProvider> : picker}
     </div>
   )
 }

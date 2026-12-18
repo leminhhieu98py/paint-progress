@@ -316,8 +316,12 @@ export function GsScreen() {
    * picks, the layout remembered for the deck (`lastLayout`), else the first.
    */
   const [layoutPick, setLayoutPick] = useState<{ deckId: string; pick: string } | null>(null)
+  const chosen = deck && layoutPick?.deckId === deck.id ? layoutPick.pick : null
+  /** A choice still on the deck, else the opening one: a layout deleted under the screen leaves no empty picker. */
   const pick = deck && multi
-    ? (layoutPick?.deckId === deck.id ? layoutPick.pick : openingLayout(deck.id, layouts) ?? ALL_LAYOUTS)
+    ? (chosen !== null && (chosen === ALL_LAYOUTS || layouts.some((l) => l.id === chosen))
+      ? chosen
+      : openingLayout(deck.id, layouts) ?? ALL_LAYOUTS)
     : null
   const chooseLayout = (next: string) => {
     if (!deck) return
@@ -454,20 +458,39 @@ export function GsScreen() {
   }, [decks, activeDeckId])
   /** One model re-read at a time: a burst of new bays asks once. */
   const modelReread = useRef(false)
-  const rereadModel = useCallback((deckId: string) => {
+  /*
+    Also on a realtime reconnect and when the tab is shown again: the layouts
+    and their weights are not published on realtime (0063), so a screen left
+    open would otherwise keep a layout list the admin has since changed.
+    `withCells` re-reads the bays too, after the model, so both match.
+    Only what changed is replaced: an unchanged list keeps its identity, and
+    nothing downstream re-reads for it.
+  */
+  const rereadModel = useCallback((deckId: string, withCells = true) => {
     if (!projectId || modelReread.current) return
     modelReread.current = true
     loadGsProject(projectId)
       .then((project) => {
         if (wantedDeckId.current !== deckId) return
-        setDecks(project.decks)
-        setLayoutWeightRows(project.layoutWeights ?? [])
-        return refetchDeck(deckId)
+        setDecks((prev) => (JSON.stringify(prev) === JSON.stringify(project.decks) ? prev : project.decks))
+        const weights = project.layoutWeights ?? []
+        setLayoutWeightRows((prev) => (JSON.stringify(prev) === JSON.stringify(weights) ? prev : weights))
+        return withCells ? refetchDeck(deckId) : undefined
       })
-      // A failed re-read keeps the screen as it is; the next unknown bay asks again.
+      // A failed re-read keeps the screen as it is; the next trigger asks again.
       .catch(() => {})
       .finally(() => { modelReread.current = false })
   }, [projectId, refetchDeck])
+
+  /** The tab shown again (a tablet woken, another app left): the model and the bays, once. */
+  useEffect(() => {
+    if (!activeDeckId) return
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') rereadModel(activeDeckId)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [activeDeckId, rereadModel])
 
   const [realtimeStatus, setRealtimeStatus] = useState<GsRealtimeStatus>('subscribed')
   /**
@@ -594,6 +617,8 @@ export function GsScreen() {
         if (wasDisconnected.current) {
           wasDisconnected.current = false
           void refetchDeck(activeDeckId)
+          // The layouts and weights too (not on realtime); the bays are read just above.
+          rereadModel(activeDeckId, false)
         }
         // And once more shortly after every SUBSCRIBED, reconnect or not: the
         // server registers the subscription some time AFTER reporting
@@ -1820,7 +1845,7 @@ export function GsScreen() {
         */}
         {multi && pick !== null && (
           <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
-            <LayoutPicker layouts={layouts} value={pick} onChange={chooseLayout} />
+            <LayoutPicker layouts={layouts} value={pick} onChange={chooseLayout} touch={phone} />
           </div>
         )}
 

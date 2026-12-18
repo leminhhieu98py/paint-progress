@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { DeckLayout } from '../../domain/types'
 import { LayoutPicker } from './LayoutPicker'
+import { layoutPickerTheme } from './layoutPickerTheme'
 import { ALL_LAYOUTS } from './lastLayout'
 
 const layout = (id: string, seq: number, name: string): DeckLayout => ({
@@ -37,5 +38,15 @@ describe('LayoutPicker (R8-SAN-9, CR5-17)', () => {
     render(<LayoutPicker layouts={[layout('L1', 1, 'A'), layout('L2', 2, 'B')]} value="L1" onChange={() => {}} />)
     const row = screen.getByTestId('layout-picker')
     expect(row).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
+  })
+
+  it('gives each item a 48 px tap target on a phone, through its own theme (no field theme edit)', () => {
+    // antd: item min-height = controlHeight - 2 x trackPadding.
+    const seg = layoutPickerTheme(true).components!.Segmented!
+    expect((seg.controlHeight as number) - 2 * (seg.trackPadding as number)).toBe(48)
+    expect(layoutPickerTheme(false)).toEqual({})
+    render(<LayoutPicker layouts={[layout('L1', 1, 'A'), layout('L2', 2, 'B')]} value="L1" onChange={() => {}} touch />)
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('')
+    expect(css).toMatch(/min-height:48px/)
   })
 })

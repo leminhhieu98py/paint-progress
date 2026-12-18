@@ -76,7 +76,7 @@ vi.mock('react-router-dom', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-router-dom')>(),
   useNavigate: () => vi.fn(),
 }))
-const authRole = vi.hoisted(() => ({ value: 'gs' as 'gs' | 'viewer' }))
+const authRole = vi.hoisted(() => ({ value: 'gs' as 'gs' | 'viewer' | 'admin' }))
 vi.mock('../../auth/AuthProvider', () => ({
   useAuth: () => ({
     profile: { id: 'u1', username: 'gs1', fullName: 'Nguyễn Văn A', role: authRole.value, active: true },
@@ -342,6 +342,43 @@ describe('GsScreen on a deck with several drawings', () => {
       expect(screen.getByTestId('gs-deck-editor')).toBeInTheDocument()
     })
 
+    it('closes on «Bỏ thay đổi» after asking', async () => {
+      sessionStorage.setItem('pp:lastLayout:d1', 'L2')
+      renderScreen()
+      await userEvent.click(await screen.findByRole('button', { name: 'Vẽ ô' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'make dirty' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Vẽ ô · Mặt dưới' })).toBeNull())
+    })
+
+    it('closes at once, without asking, when nothing is unsaved', async () => {
+      sessionStorage.setItem('pp:lastLayout:d1', 'L2')
+      renderScreen()
+      await userEvent.click(await screen.findByRole('button', { name: 'Vẽ ô' }))
+      await screen.findByTestId('gs-deck-editor')
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Vẽ ô · Mặt dưới' })).toBeNull())
+      expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull()
+    })
+
+    it('is not offered to an admin on the field screen', async () => {
+      authRole.value = 'admin'
+      sessionStorage.setItem('pp:lastLayout:d1', 'L2')
+      renderScreen()
+      await waitFor(() => expect(canvases()).toHaveLength(1))
+      expect(screen.queryByRole('button', { name: 'Vẽ ô' })).toBeNull()
+    })
+
+    it('is not offered to a GS in no work containing the deck', async () => {
+      listDeckWorks.mockResolvedValue([])
+      sessionStorage.setItem('pp:lastLayout:d1', 'L2')
+      renderScreen()
+      await waitFor(() => expect(canvases()).toHaveLength(1))
+      await screen.findByText('Sàn này chưa được gán công việc nào')
+      expect(screen.queryByRole('button', { name: 'Vẽ ô' })).toBeNull()
+    })
+
     it('is not offered on a layout the admin draws', async () => {
       renderScreen()
       await waitFor(() => expect(canvases()).toHaveLength(1))
@@ -418,5 +455,69 @@ describe('GsScreen when the admin adds a layout while the deck is open', () => {
       })
     })
     expect(loadGsProject.mock.calls.length).toBe(reads)
+  })
+})
+
+describe('GsScreen keeps the deck model fresh (layouts and weights are not on realtime)', () => {
+  const single = () => ({
+    decks: [{ ...DECK, totalAreaM2: 1000, layouts: [L1] }], isMember: true, name: 'BlockB1', layoutWeights: [],
+  })
+  const setVisibility = (state: 'visible' | 'hidden') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState')
+  })
+
+  it('re-reads layouts and weights when the realtime channel reconnects', async () => {
+    loadGsProject.mockResolvedValueOnce(single())
+    listDeckCells.mockResolvedValue(CELLS)
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    expect(screen.queryByRole('radiogroup', { name: 'Bản vẽ' })).toBeNull()
+    act(() => { liveHandlers!.onStatus('disconnected') })
+    act(() => { liveHandlers!.onStatus('subscribed') })
+    expect(await screen.findByRole('radiogroup', { name: 'Bản vẽ' })).toBeInTheDocument()
+  })
+
+  it('re-reads the deck model and its bays when the tab is shown again', async () => {
+    loadGsProject.mockResolvedValueOnce(single())
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    const cellReads = listDeckCells.mock.calls.length
+    setVisibility('hidden')
+    expect(loadGsProject).toHaveBeenCalledTimes(1)
+    setVisibility('visible')
+    expect(await screen.findByRole('radiogroup', { name: 'Bản vẽ' })).toBeInTheDocument()
+    await waitFor(() => expect(listDeckCells.mock.calls.length).toBeGreaterThan(cellReads))
+  })
+
+  it('reads the model once while a re-read is in flight', async () => {
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    let release: (v: unknown) => void = () => {}
+    loadGsProject.mockImplementation(() => new Promise((r) => { release = r }))
+    setVisibility('visible')
+    setVisibility('visible')
+    act(() => { liveHandlers!.onStatus('disconnected') })
+    act(() => { liveHandlers!.onStatus('subscribed') })
+    expect(loadGsProject).toHaveBeenCalledTimes(2)
+    await act(async () => { release({ decks: [DECK], isMember: true, name: 'BlockB1', layoutWeights: WEIGHTS }) })
+  })
+
+  it('falls back to the opening layout when the picked one is gone', async () => {
+    renderScreen()
+    await userEvent.click(await screen.findByText('Mặt dưới'))
+    await waitFor(() => expect(imageOf(canvases()[0])).toBe('https://signed/p1/d1/L2.png'))
+    // The admin deleted «Mặt dưới» and added «Mặt bên».
+    const L3 = layout('L3', 2, 'Mặt bên')
+    loadGsProject.mockResolvedValue({
+      decks: [{ ...DECK, layouts: [L1, L3] }], isMember: true, name: 'BlockB1', layoutWeights: [],
+    })
+    listDeckCells.mockResolvedValue(CELLS.slice(0, 2))
+    setVisibility('visible')
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Mặt trên' })).toBeChecked())
+    await waitFor(() => expect(imageOf(canvases()[0])).toBe('https://signed/p1/d1/L1.png'))
   })
 })
