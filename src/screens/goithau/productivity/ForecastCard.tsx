@@ -17,11 +17,11 @@ import { useFieldPhone } from '../../gs/fieldSections'
 import { packageForecast, type GtLeafFigures } from './productivityFigures'
 
 const BASIS_TIP = 'Giờ công: m² còn lại × giờ/m² ÷ giờ trung bình mỗi ngày. '
-  + 'Tốc độ: m² còn lại ÷ m² quy đổi trung bình mỗi ngày từ ngày cập nhật đầu tiên.'
+  + 'Tốc độ: m² còn lại ÷ m² tương ứng trung bình mỗi ngày từ ngày cập nhật đầu tiên.'
 
 /**
  * «Dự báo hoàn thành» (GT-FC-1, GT-CALC-14): when the package finishes -- its
- * latest leaf -- against its end date, and for each leaf the m² quy đổi
+ * latest leaf -- against its end date, and for each leaf the m² tương ứng
  * left, how its finish is reckoned (hours, or speed when it has none), the
  * days and date, and the gap to its plan end. Leaves without data are
  * counted in amber.
@@ -42,7 +42,7 @@ export function ForecastCard({ figures, endDate }: { figures: GtLeafFigures[]; e
   const columns: ColumnsType<GtLeafFigures> = [
     { title: 'Hạng mục', key: 'item', fixed: phone ? 'left' : undefined, render: (_v, f) => itemLabel(f.node) },
     {
-      title: 'm² quy đổi còn lại', key: 'remaining', align: 'center',
+      title: 'm² tương ứng còn lại', key: 'remaining', align: 'center',
       render: (_v, f) => formatAreaM2(f.forecast.remainingM2),
     },
     {

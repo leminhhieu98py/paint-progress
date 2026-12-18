@@ -9,7 +9,7 @@ import { hoursChartRows, scopeTrend, type GtLeafFigures } from './productivityFi
 /**
  * «Giờ công và năng suất theo ngày» (GT-PROD-1, R3-TREND, CR3-17): the
  * scope's direct hours per day as bars with its waste stacked on them
- * (R8-WASTE-3, `showWaste`), and its cumulative giờ/m² quy đổi as a line, on
+ * (R8-WASTE-3, `showWaste`), and its cumulative giờ/m² tương ứng as a line, on
  * two charts, from its first hours or event day to today. `figures` are the
  * scope's leaves; the line leaves waste out.
  */
@@ -34,7 +34,7 @@ export function ProductivityChartsCard({ data, figures, name, today }: {
           <EfficiencyLineChart
             data={trend.map((d) => ({ day: d.day, [name]: d.ratio }))}
             stages={[{ name, color: palette.categorical[0] }]}
-            unit="m² quy đổi"
+            unit="m² tương ứng"
           />
         </div>
       )}

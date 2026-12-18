@@ -174,7 +174,7 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
         { day: '2026-12-14', hours: null, wasteHours: null },
         { day: '2026-12-15', hours: null, wasteHours: null },
       ])
-      expect(lastLine().unit).toBe('m² quy đổi')
+      expect(lastLine().unit).toBe('m² tương ứng')
       expect(lastLine().stages).toEqual([{ name: 'Cả gói', color: palette.categorical[0] }])
       expect(lastLine().data.map((d) => d.day)).toEqual(lastHours().data.map((d) => d.day))
       expect(lastLine().data[0]).toEqual({ day: '2026-12-08', 'Cả gói': null })
@@ -228,7 +228,7 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
       await waitFor(() => expect(bodyRows(forecastCard())).toHaveLength(3))
       expect(keyFactTexts(forecastCard())).toEqual(['dự kiến xong 20/12/2026', 'Sớm 42 ngày'])
       expect(headers(forecastCard())).toEqual([
-        'Hạng mục', 'm² quy đổi còn lại', 'Cách tính', 'Số ngày cần', 'Dự kiến xong', 'Kết thúc kế hoạch', 'So với kế hoạch',
+        'Hạng mục', 'm² tương ứng còn lại', 'Cách tính', 'Số ngày cần', 'Dự kiến xong', 'Kết thúc kế hoạch', 'So với kế hoạch',
       ])
       expect(bodyRows(forecastCard()).map(cellTexts)).toEqual([
         ['1.1.1 Structure', '225,00', 'Giờ công', '4', '18/12/2026', '13/12/2026', 'Trễ 5 ngày'],
@@ -236,7 +236,7 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
         ['1.2 Floor CD', '2.070,00', 'Tốc độ', '6', '20/12/2026', '18/12/2026', 'Trễ 2 ngày'],
       ])
       expect(within(forecastCard()).getByRole('img', {
-        name: 'Giờ công: m² còn lại × giờ/m² ÷ giờ trung bình mỗi ngày. Tốc độ: m² còn lại ÷ m² quy đổi trung bình mỗi ngày từ ngày cập nhật đầu tiên.',
+        name: 'Giờ công: m² còn lại × giờ/m² ÷ giờ trung bình mỗi ngày. Tốc độ: m² còn lại ÷ m² tương ứng trung bình mỗi ngày từ ngày cập nhật đầu tiên.',
       })).toBeInTheDocument()
       expectLeft(forecastCard().querySelectorAll('thead th')[0])
       expect(CATEGORY_TONE.gtForecastBasis).toEqual({
