@@ -1,7 +1,7 @@
 import { App as AntApp, theme } from 'antd'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { consequenceItems, expectHelperText, expectNoSpecIds, keyFactTexts, ruleTexts } from '../../test/copy'
 import { expectOnScale, weightOf } from '../../test/typography'
 import { palette, type } from '../../theme'
@@ -57,7 +57,7 @@ const canvasRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
     imageUrl, cells, cellColors, hatchedCodes, markedCodes, planLabels, selectedCodes,
-    outlineColors, cellOpacities, zoneLabels, onCellClick, onSelectDraw, zoom,
+    outlineColors, cellOpacities, zoneLabels, onCellClick, onSelectDraw, zoom, onZoomChange,
   }: {
     imageUrl: string
     cells: { code: string }[]
@@ -72,6 +72,7 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
     onCellClick?: (code: string, additive: boolean) => void
     onSelectDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
     zoom?: number
+    onZoomChange?: (zoom: number) => void
   }) => {
     canvasRenders.count += 1
     return (
@@ -101,6 +102,8 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
       ))}
       {/* Stands in for a Shift-drag across the whole drawing. */}
       <button data-testid="band-all" onClick={() => onSelectDraw?.({ x: 0, y: 0, w: 1, h: 1 })} />
+      {/* Stands in for a wheel zoom on this drawing alone. */}
+      <button data-testid="wheel-zoom" onClick={() => onZoomChange?.(2)} />
     </div>
     )
   },
@@ -2093,7 +2096,24 @@ describe('DeckProgressPanel on a deck with several drawings', () => {
     expect(await screen.findByText('Ghi chú · ô Mặt dưới · R1C1')).toBeInTheDocument()
   })
 
-  it('shows no picker and no layout figures on a deck with one drawing, and draws its layout\'s image', async () => {
+  it('reads exactly as the legacy deck on a deck with one drawing, and plans zones on that layout', async () => {
+    // The legacy deck first (no layouts): its header %, ring footer and coat chip.
+    loadDeckWorks.mockResolvedValue(ENTRY)
+    const legacy = renderPanel()
+    await screen.findByTestId('lens-A')
+    await waitFor(() => expect(keyFactTexts()).toHaveLength(2))
+    const before = {
+      facts: keyFactTexts(),
+      footer: screen.getByTestId('ring-footer').textContent,
+      chips: screen.getAllByTestId('lens-chip').map((c) => c.textContent),
+    }
+    // 500 m² at Tháo giáo, 500 at Coat 2: 0,25 + 0,15 + 0,6 × 0,5 = 70 %.
+    expect(before.facts[0]).toBe('70,00%')
+    expect(before.footer).toContain('1.000,00 m²')
+    expect(before.footer).toContain('70,00%')
+    expect(before.chips).toEqual(['Blast + Coat 1100,00%'])
+    legacy.unmount()
+
     const only = { ...LAYOUTS[0], name: 'Bản vẽ 1', imagePath: 'p1/d1/L1.png' }
     loadDeckWorks.mockResolvedValue({
       ...ENTRY,
@@ -2103,7 +2123,90 @@ describe('DeckProgressPanel on a deck with several drawings', () => {
     renderPanel()
     await screen.findByTestId('lens-A')
     await waitFor(() => expect(canvases()[0]).toHaveAttribute('data-image', 'https://signed/p1/d1/L1.png'))
+    await waitFor(() => expect(keyFactTexts()).toHaveLength(2))
+    expect({
+      facts: keyFactTexts(),
+      footer: screen.getByTestId('ring-footer').textContent,
+      chips: screen.getAllByTestId('lens-chip').map((c) => c.textContent),
+    }).toEqual(before)
     expect(screen.queryByRole('radiogroup', { name: 'Bản vẽ' })).toBeNull()
     expect(screen.queryByTestId('layout-stats')).toBeNull()
+
+    await userEvent.click(screen.getByTestId('band-all'))
+    await userEvent.click(await screen.findByRole('button', { name: /Gộp thành zone/ }))
+    await userEvent.type(screen.getByLabelText('Tên zone'), 'Khu A')
+    await userEvent.type(startInputOf('Coat 2'), '01/09/2026')
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạo zone' }))
+    await waitFor(() => expect(createZone).toHaveBeenCalledTimes(1))
+    expect(createZone.mock.calls[0][2]).toEqual(['c1', 'c2'])
+    expect(createZone.mock.calls[0][4]).toBe('L1')
+  })
+
+  it('keeps each layout\'s own zoom under «Tất cả»; the header buttons move them all', async () => {
+    renderPanel()
+    await screen.findByTestId('lens-A')
+    await userEvent.click(screen.getByText('Tất cả'))
+    await waitFor(() => expect(canvases()).toHaveLength(2))
+    await userEvent.click(within(canvases()[0]).getByTestId('wheel-zoom'))
+    expect(canvases()[0]).toHaveAttribute('data-zoom', '2')
+    expect(canvases()[1]).toHaveAttribute('data-zoom', '1')
+    await userEvent.click(screen.getByRole('button', { name: 'Vừa khung' }))
+    for (const canvas of canvases()) expect(canvas).toHaveAttribute('data-zoom', '1')
+  })
+
+  describe('the deck model kept fresh (layouts and weights are not on realtime)', () => {
+    let handlers: { onStateChange: () => void; onStatus: (s: string) => void } | null = null
+    const setVisibility = (state: 'visible' | 'hidden') => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    }
+    beforeEach(() => {
+      handlers = null
+      subscribeDeckStates.mockImplementation((_id: string, h: typeof handlers) => {
+        handlers = h
+        return () => {}
+      })
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'visibilityState')
+    })
+
+    it('re-reads the deck when the tab is shown again, once while a read is in flight', async () => {
+      renderPanel()
+      await screen.findByTestId('lens-A')
+      expect(loadDeckWorks).toHaveBeenCalledTimes(1)
+      setVisibility('hidden')
+      expect(loadDeckWorks).toHaveBeenCalledTimes(1)
+      let release: (v: unknown) => void = () => {}
+      loadDeckWorks.mockImplementation(() => new Promise((r) => { release = r }))
+      setVisibility('visible')
+      setVisibility('visible')
+      expect(loadDeckWorks).toHaveBeenCalledTimes(2)
+      await act(async () => { release(ML_ENTRY) })
+    })
+
+    it('re-reads the deck when the realtime channel reconnects', async () => {
+      renderPanel()
+      await screen.findByTestId('lens-A')
+      act(() => { handlers!.onStatus('disconnected') })
+      expect(loadDeckWorks).toHaveBeenCalledTimes(1)
+      act(() => { handlers!.onStatus('subscribed') })
+      await waitFor(() => expect(loadDeckWorks).toHaveBeenCalledTimes(2))
+    })
+
+    it('falls back to the opening layout when the picked one is gone', async () => {
+      renderPanel()
+      await screen.findByTestId('lens-A')
+      await userEvent.click(screen.getByText('Mặt dưới'))
+      await waitFor(() => expect(canvases()[0]).toHaveAttribute('data-image', 'https://signed/p1/d1/L2.png'))
+      const L3 = layout('L3', 2, 'Mặt bên')
+      loadDeckWorks.mockResolvedValue({
+        ...ML_ENTRY, deck: { ...ML_ENTRY.deck, layouts: [LAYOUTS[0], L3] }, layouts: [LAYOUTS[0], L3],
+      })
+      setVisibility('visible')
+      await waitFor(() => expect(screen.getByRole('radio', { name: 'Mặt trên' })).toBeChecked())
+      await waitFor(() => expect(canvases()[0]).toHaveAttribute('data-image', 'https://signed/p1/d1/L1.png'))
+    })
   })
 })
