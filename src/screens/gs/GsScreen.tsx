@@ -35,9 +35,8 @@ import { listDeckZones } from '../../lib/zonesApi'
 import { listEmployees } from '../../lib/employeesApi'
 import { listDeckEvents, loadDeckWorks, loadProjectModel } from '../../lib/progressApi'
 import { layoutsTotal } from '../../lib/workModel'
-import { buildReportWorkbook, reportFileName, type DeckImages, type PlanImage } from '../../lib/reportXlsx'
-import { buildProjectReport, downloadWorkbook } from '../../lib/projectReport'
-import { renderDeckDrawing, renderDeckPie, renderPlanDrawing } from '../../canvas/deckSnapshot'
+import { buildReportWorkbook, reportFileName, type DeckImages } from '../../lib/reportXlsx'
+import { buildProjectReport, deckReportImages, downloadWorkbook, planReportImages } from '../../lib/projectReport'
 import { CellStageModal } from './CellStageModal'
 import { fieldError, fieldType, palette, shadowCard, space } from '../../theme'
 import { CalendarOutlined, EllipsisOutlined, FileExcelOutlined, FolderOpenOutlined, LoadingOutlined } from '@ant-design/icons'
@@ -1202,21 +1201,20 @@ export function GsScreen() {
       const first = dw.works[0] ?? null
       const cells = first?.cells ?? dw.deck.cells
       const stages = first?.stages ?? []
-      const url = dw.imagePath ? await getDrawingUrl(dw.imagePath).catch(() => null) : null
+      // One drawing and pie per layout on a deck of several (R8-SAN-13), the
+      // same pictures as the admin's export.
       const images: Record<string, DeckImages> = {
-        [dw.deck.id]: {
-          drawingPng: url
-            ? await renderDeckDrawing(url, dw.imageW ?? 0, dw.imageH ?? 0, cells, stages)
-            : null,
-          piePng: renderDeckPie(dw.deck.totalAreaM2, cells, stages),
-          drawingAspect: dw.imageW && dw.imageH ? dw.imageH / dw.imageW : null,
-        },
+        [dw.deck.id]: await deckReportImages(dw, dw.deck.totalAreaM2, cells, stages),
       }
       // Each work with this one deck inside it: what the Overview would see,
-      // and what the deck sheet's per-work blocks read.
+      // and what the deck sheet's per-work blocks read -- in the work's layout
+      // weights, so the deck % is the weighted one (R8-SAN-6).
       const works = dw.works.map((v) => ({
         work: v.work,
-        decks: [{ deck: { ...dw.deck, cells: v.cells }, stages: v.stages, weight: v.weight }],
+        decks: [{
+          deck: { ...dw.deck, cells: v.cells }, stages: v.stages, weight: v.weight,
+          ...(v.layoutWeights ? { layoutWeights: v.layoutWeights } : {}),
+        }],
       }))
       const reportDecks = [{
         deck: { ...dw.deck, cells },
@@ -1227,20 +1225,7 @@ export function GsScreen() {
       }]
       // The Plan sheet's layouts (Feedback Rv2, item 10), same renderer as
       // the admin's export; a failed picture costs only itself.
-      const planImages: PlanImage[] = []
-      if (url && dw.imageW && dw.imageH) {
-        for (const pair of planImagePairs(reportDecks, works)) {
-          const png = await renderPlanDrawing(
-            url, dw.imageW, dw.imageH, pair.cells, pair.stages, pair.lastStage, pair.zones, pair.zoneColors,
-          )
-          if (png) {
-            planImages.push({
-              deckName: pair.deckName, workName: pair.workName, lastStageName: pair.lastStage.name,
-              png, aspect: dw.imageH / dw.imageW,
-            })
-          }
-        }
-      }
+      const planImages = await planReportImages(planImagePairs(reportDecks, works), () => dw)
       const blob = await buildReportWorkbook({
         projectName: project.name,
         projectCode: project.code,

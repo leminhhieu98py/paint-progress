@@ -415,7 +415,7 @@ const EVENT_SELECT =
   'id, at, to_stage_name, work_name, by, note, report_note, report_hidden,'
   + ' lead_name, painter_name, work_hours, waste_hours, waste_reason, waste_order, effort_edited_at,'
   + ' effort_editor:profiles!cell_events_effort_edited_by_fkey(full_name),'
-  + ' cells!inner(deck_id, code, area_m2, decks!inner(name, project_id))'
+  + ' cells!inner(deck_id, layout_id, code, area_m2, decks!inner(name, project_id))'
 
 const numberOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v))
 
@@ -424,12 +424,16 @@ function mapEventRow(r: unknown): DeckEvent {
   const row = r as Record<string, unknown>
   // A many-to-one embed: PostgREST returns one object, whatever supabase-js
   // infers without a generated Database type (see adminApi.listGsUsers).
-  const cell = row.cells as unknown as { code: string; area_m2: string | number; decks: { name: string } }
+  const cell = row.cells as unknown as {
+    code: string; layout_id?: string | null; area_m2: string | number; decks: { name: string }
+  }
   const editor = row.effort_editor as { full_name?: string } | null
   return {
     id: Number(row.id),
     deckName: cell.decks?.name ?? '',
     cellCode: cell.code,
+    // Codes repeat across a deck's layouts (R8-SAN-7): the bay is (layout, code).
+    ...(cell.layout_id ? { layoutId: cell.layout_id } : {}),
     cellAreaM2: Number(cell.area_m2),
     workName: (row.work_name as string | null) ?? null,
     toStageName: (row.to_stage_name as string | null) ?? null,

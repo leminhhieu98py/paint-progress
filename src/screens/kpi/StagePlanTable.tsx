@@ -68,8 +68,17 @@ export const DEFAULT_STAGE_PLAN_COPY: StagePlanTableCopy = {
 
 /** One coat of the project, with the window the admin has typed for it so far. */
 export interface StagePlanRow {
+  /**
+   * The row's identity when a coat has several rows -- one per (coat, layout)
+   * on a deck of several drawings (R8-SAN-8). Absent: `stageId`.
+   */
+  rowKey?: string
   /** `deck_stages.id` — the key `stage_plans` is keyed on. */
   stageId: string
+  /** The drawing the window plans (0063); null or absent: the deck's only one. */
+  layoutId?: string | null
+  /** Set on a deck of several drawings: the row reads «sàn · bản vẽ · công đoạn». */
+  layoutName?: string
   /** Carried through to the write: `stage_plans` denormalises both. */
   workId: string
   deckId: string
@@ -132,7 +141,8 @@ export function StagePlanTable({
    */
   computedAreaFor: (row: StagePlanRow, startDate: string | null) => number
   onSave: (row: StagePlanRow, window: StagePlanWindow) => void | Promise<void>
-  onClearArea: (stageId: string) => void | Promise<void>
+  /** The row rides along: on a deck of several drawings the window is the row's layout's. */
+  onClearArea: (stageId: string, row: StagePlanRow) => void | Promise<void>
   saving?: boolean
   /**
    * What the rows are of: the project. When it changes the pager goes back
@@ -172,16 +182,17 @@ export function StagePlanTable({
     setDrafts({})
   }
   const pagination = useTablePagination(rows.length, scopeKey)
-  const draft = (row: StagePlanRow): Draft => drafts[row.stageId] ?? draftOf(row)
+  const keyOf = (row: StagePlanRow): string => row.rowKey ?? row.stageId
+  const draft = (row: StagePlanRow): Draft => drafts[keyOf(row)] ?? draftOf(row)
   /** Whether the row on screen differs from what is stored: Lưu has something to write (M10). */
   const dirty = (row: StagePlanRow): boolean => {
-    const d = drafts[row.stageId]
+    const d = drafts[keyOf(row)]
     if (d === undefined) return false
     const s = draftOf(row)
     return d.startDate !== s.startDate || d.endDate !== s.endDate || d.plannedAreaM2 !== s.plannedAreaM2
   }
   const patch = (row: StagePlanRow, over: Partial<Draft>) =>
-    setDrafts((d) => ({ ...d, [row.stageId]: { ...draft(row), ...over } }))
+    setDrafts((d) => ({ ...d, [keyOf(row)]: { ...draft(row), ...over } }))
 
   /**
    * The one message this row is refused for, or null.
@@ -209,7 +220,9 @@ export function StagePlanTable({
       width: 150,
       render: (_v: unknown, row: StagePlanRow) => (
         // Sàn, Công việc, Công đoạn: three names, one class, one colour (AD5, UI-06).
-        <span style={{ ...type.body, color: palette.text }}>{row.deckName}</span>
+        <span style={{ ...type.body, color: palette.text }}>
+          {row.layoutName ? `${row.deckName} · ${row.layoutName}` : row.deckName}
+        </span>
       ),
     },
     ...(hideGroup ? [] : [{
@@ -263,7 +276,7 @@ export function StagePlanTable({
         return (
           <Tooltip title={datesWrong(d) ? DATE_ERROR : undefined}>
             <DatePicker.RangePicker
-              data-testid={`plan-range-${row.stageId}`}
+              data-testid={`plan-range-${keyOf(row)}`}
               format="DD/MM/YYYY"
               status={datesWrong(d) ? 'error' : undefined}
               // Room for `DD/MM/YYYY → DD/MM/YYYY` (QA F9): squeezed, the
@@ -299,7 +312,7 @@ export function StagePlanTable({
             ? String(planDays({ startDate: d.startDate, endDate: d.endDate }))
             : MISSING
         return (
-          <span data-testid={`plan-days-${row.stageId}`} style={type.body}>
+          <span data-testid={`plan-days-${keyOf(row)}`} style={type.body}>
             {shown}
           </span>
         )
@@ -381,7 +394,7 @@ export function StagePlanTable({
               disabled={saving || d.plannedAreaM2 === null}
               onClick={() => {
                 patch(row, { plannedAreaM2: null })
-                void onClearArea(row.stageId)
+                void onClearArea(row.stageId, row)
               }}
             />
             <IconAction
@@ -415,7 +428,7 @@ export function StagePlanTable({
       footer={<RulesDisclosure rules={copy.rules} />}
     >
       <Table<StagePlanRow>
-        rowKey="stageId"
+        rowKey={keyOf}
         size="middle"
         dataSource={rows}
         pagination={pagination}
@@ -425,7 +438,7 @@ export function StagePlanTable({
         // its content, the card scrolls sideways and every column keeps the
         // width it asked for.
         scroll={{ x: 'max-content' }}
-        onRow={(row) => ({ 'data-testid': `plan-row-${row.stageId}` } as React.HTMLAttributes<HTMLElement>)}
+        onRow={(row) => ({ 'data-testid': `plan-row-${keyOf(row)}` } as React.HTMLAttributes<HTMLElement>)}
         locale={{
           emptyText: (
             <EmptyState title={copy.emptyTitle} description={copy.emptyDescription} />

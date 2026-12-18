@@ -148,6 +148,35 @@ describe('cellStagesAsOf', () => {
   })
 })
 
+describe('cellStagesAsOf on a deck of two drawings (R8-SAN-7)', () => {
+  // Codes are unique per layout only: R1C1 exists on both faces.
+  const TWO: Cell[] = [
+    { id: 'top', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 500, stageId: 's3', layoutId: 'L1' },
+    { id: 'bot', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 400, stageId: 's1', layoutId: 'L2' },
+  ]
+
+  it('folds each bay over the events of its own layout, not of the bay sharing its code', () => {
+    const events = [
+      ev({ id: 1, cellCode: 'R1C1', layoutId: 'L1', toStageName: 'Tháo giáo', at: '2026-09-02T03:00:00Z' }),
+      ev({ id: 2, cellCode: 'R1C1', layoutId: 'L2', toStageName: 'Blast + Coat 1', at: '2026-09-03T03:00:00Z' }),
+    ]
+    const asOf = cellStagesAsOf(TWO, events, '2026-09-10', WORK, STAGES)
+    expect(asOf.map((c) => [c.id, c.stageId])).toEqual([['top', 's3'], ['bot', 's1']])
+  })
+
+  it('leaves the other layout\'s bay not started when only one face was worked', () => {
+    const events = [ev({ id: 1, cellCode: 'R1C1', layoutId: 'L2', toStageName: 'Coat 2', at: '2026-09-03T03:00:00Z' })]
+    const asOf = cellStagesAsOf(TWO, events, '2026-09-10', WORK, STAGES)
+    expect(asOf.map((c) => [c.id, c.stageId])).toEqual([['top', null], ['bot', 's2']])
+  })
+
+  it('still matches by code when the event or the bay names no layout (4.1.0 rows)', () => {
+    const events = [ev({ id: 1, cellCode: 'R1C1', toStageName: 'Coat 2', at: '2026-09-03T03:00:00Z' })]
+    const asOf = cellStagesAsOf(TWO, events, '2026-09-10', WORK, STAGES)
+    expect(asOf.map((c) => c.stageId)).toEqual(['s2', 's2'])
+  })
+})
+
 describe('HISTORY_FROM_LABEL', () => {
   it('names the day the work model landed, in the format the panel writes dates', () => {
     expect(HISTORY_FROM_LABEL).toBe('Lịch sử từ 24/08/2026')

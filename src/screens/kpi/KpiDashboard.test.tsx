@@ -317,3 +317,15 @@ describe('KpiDashboard: coats of different units under Tất cả công đoạn 
     expect(shown()).toEqual(['Sàn B'])
   })
 })
+
+describe('KpiDashboard: a deck of several drawings (R8-SAN-8)', () => {
+  it('sums the coat\'s layouts into one coat: the deck KPI is the sum of its layouts', () => {
+    // One coat planned on two layouts of Sàn A: two entries, one coat.
+    const top = { ...ENTRIES[0], actual: [] }
+    const bottom = { ...ENTRIES[0], plan: { ...ENTRIES[0].plan, plannedAreaM2: 100 } }
+    renderDash([top, bottom])
+    expect(keyFactTexts()).toEqual(['1 công đoạn', 'kế hoạch 300,00 m²', 'thực hiện 100,00 m²'])
+    // 300 m² over two days.
+    expect(chart()).toHaveTextContent('2026-09-01:150/100 2026-09-02:150/0')
+  })
+})

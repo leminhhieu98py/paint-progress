@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysUntil, deckForecast } from './forecast'
+import { daysUntil, deckForecast, deckQuantityOf } from './forecast'
 import type { StageEfficiency } from './effort'
 import type { Stage, StageProgress } from './types'
 
@@ -161,5 +161,20 @@ describe('deckForecast', () => {
     expect(f.stages).toEqual([])
     expect(f.totalMhrNeeded).toBeNull()
     expect(f.daysNeeded).toBeNull()
+  })
+})
+
+describe('deckQuantityOf', () => {
+  const stages: StageProgress[] = []
+  it('is Σ D_L over the deck\'s layouts (R8-SAN-6), whatever the deck row says', () => {
+    const layouts = [
+      { layoutId: 'L1', denominator: 600, weight: 0.2, progress: 0, doneQty: 0, stages },
+      { layoutId: 'L2', denominator: 300, weight: 0.8, progress: 0, doneQty: 0, stages },
+    ]
+    expect(deckQuantityOf({ totalAreaM2: 1000 }, { deckId: 'd', stages, progress: 0, layouts })).toBe(900)
+  })
+
+  it('is the deck\'s own total for a deck read without layouts (4.1.0)', () => {
+    expect(deckQuantityOf({ totalAreaM2: 1000 }, { deckId: 'd', stages, progress: 0 })).toBe(1000)
   })
 })

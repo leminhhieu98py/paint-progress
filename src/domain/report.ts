@@ -1,9 +1,10 @@
 import dayjs from 'dayjs'
 import { NOT_STARTED_STAGE, dailyEffort, stageEfficiency, stageOrder } from './effort'
-import { deckForecast, type DeckForecast } from './forecast'
+import { deckForecast, deckQuantityOf, type DeckForecast } from './forecast'
 import { zoneColorMap } from './lens'
-import { computeDeckProgress, computeProjectProgress, computeWorkProgress } from './progress'
-import type { Cell, Deck, DeckEvent, Stage, Work, WorkModel, Zone } from './types'
+import { cellsOfLayout, layoutCodeLabel, layoutDenominator } from './layouts'
+import { computeProjectProgress, computeWorkProgress, deckProgressOf } from './progress'
+import type { Cell, Deck, DeckEvent, DeckLayout, Stage, StageProgress, Work, WorkModel, Zone } from './types'
 
 /**
  * The report's data model, and nothing about spreadsheets.
@@ -134,7 +135,7 @@ export function reportStageColumns(entries: { stages: Stage[] }[]): string[] {
 /**
  * The Overview: a block per bays work, the manual works, then P (RPT-26).
  *
- * Every figure comes from `computeDeckProgress`, `computeWorkProgress` and
+ * Every figure comes from `deckProgressOf`, `computeWorkProgress` and
  * `computeProjectProgress` -- the functions the screens use, the first of them
  * asserted against the customer's own spreadsheet to 1e-9 (spec §3.3). Nothing
  * is recomputed: a second implementation of P is a second thing that can
@@ -162,7 +163,9 @@ export function buildOverview(models: WorkModel[]): Overview {
       }
 
       const rows: OverviewRow[] = model.decks.map((entry) => {
-        const progress = computeDeckProgress(entry.deck, entry.stages)
+        // The work's layout weights (R8-SAN-6): the deck row's % is weighted,
+        // its m² summed across the layouts.
+        const progress = deckProgressOf(entry)
         const stageAreaM2: Record<string, number> = {}
         const stageRatio: Record<string, number> = {}
         for (const sp of progress.stages) {
@@ -258,13 +261,16 @@ export function buildPlanRows(decks: DeckReportInput[], models: WorkModel[]): Pl
   const rows: PlanRow[] = []
   for (const input of decks) {
     const areaById = new Map(input.deck.cells.map((c) => [c.id, c.areaM2]))
+    const layoutName = multiLayoutNames(input.deck)
     for (const zone of input.zones) {
       const days = zone.startDate && zone.finishDate
         ? dayjs(zone.finishDate).diff(dayjs(zone.startDate), 'day') + 1
         : null
       const coat = coats.get(zone.stageId)
+      // A zone is on one layout (R8-SAN-8): named «sàn · bản vẽ» on a deck of several.
+      const onLayout = zone.layoutId === undefined ? undefined : layoutName.get(zone.layoutId)
       rows.push({
-        deckName: input.deck.name,
+        deckName: onLayout === undefined ? input.deck.name : `${input.deck.name} · ${onLayout}`,
         zoneName: zone.name,
         workName: coat?.workName ?? '—',
         stageName: coat?.stageName ?? '—',
@@ -293,10 +299,19 @@ export function buildPlanRows(decks: DeckReportInput[], models: WorkModel[]): Pl
  * still traceable in `cell_events`, and a blank would read as "nobody".
  */
 export function buildEventRows(input: DeckReportInput): EventRow[] {
+  // On a deck of several drawings a code is unique per layout only (R8-SAN-7):
+  // rows go layout by layout (seq order) and read «<bản vẽ> · <mã ô>».
+  const names = multiLayoutNames(input.deck)
+  const seqOf = new Map((input.deck.layouts ?? []).map((l) => [l.id, l.seq]))
+  const layoutSeq = (ev: DeckEvent) => (names.size === 0 || ev.layoutId === undefined ? 0 : seqOf.get(ev.layoutId) ?? 0)
+  const codeOf = (ev: DeckEvent) => {
+    const name = ev.layoutId === undefined ? undefined : names.get(ev.layoutId)
+    return name === undefined ? ev.cellCode : layoutCodeLabel(name, ev.cellCode, true)
+  }
   return [...input.events]
-    .sort((a, b) => a.cellCode.localeCompare(b.cellCode) || a.at.localeCompare(b.at))
+    .sort((a, b) => layoutSeq(a) - layoutSeq(b) || a.cellCode.localeCompare(b.cellCode) || a.at.localeCompare(b.at))
     .map((ev) => ({
-      code: ev.cellCode,
+      code: codeOf(ev),
       areaM2: ev.cellAreaM2,
       workName: ev.workName ?? '',
       stageName: ev.toStageName ?? 'Chưa bắt đầu',
@@ -356,10 +371,12 @@ export function buildEffortSheetRows(decks: DeckReportInput[], models: WorkModel
     for (const model of models) {
       const wd = model.decks.find((d) => d.deck.id === entry.deck.id)
       if (!wd) continue
+      // m² against Σ D_L, as the screens forecast it (R8-SAN-6).
+      const progress = deckProgressOf(wd)
       forecasts.set(model.work.name, deckForecast({
-        totalAreaM2: wd.deck.totalAreaM2,
+        totalAreaM2: deckQuantityOf(wd.deck, progress),
         stages: wd.stages,
-        stageProgress: computeDeckProgress(wd.deck, wd.stages).stages,
+        stageProgress: progress.stages,
         efficiency: efficiency.filter((e) => e.workName === model.work.name),
         // The sheet reports what is LEFT; whether a date is missed is a
         // question for a screen, where the reader knows what day it is.
@@ -398,6 +415,12 @@ export interface PlanImagePair {
   workId: string
   deckName: string
   workName: string
+  /**
+   * The drawing pictured, on a deck of several (R8-SAN-13): its bays and its
+   * zones only, on its image. Absent: the deck's one drawing, as in 4.1.0.
+   */
+  layoutId?: string
+  layoutName?: string
   /** The last row of A3.2 for this (work, deck): the coat the picture reports. */
   lastStage: Stage
   stages: Stage[]
@@ -427,18 +450,101 @@ export function planImagePairs(decks: DeckReportInput[], models: WorkModel[]): P
       const zones = input.zones.filter((z) => stageIds.has(z.stageId))
       if (zones.length === 0) continue
       const lastStage = entry.stages.reduce((a, b) => (b.seq > a.seq ? b : a))
-      pairs.push({
+      const base = {
         deckId: input.deck.id,
         workId: model.work.id,
         deckName: input.deck.name,
         workName: model.work.name,
         lastStage,
         stages: entry.stages,
-        cells: entry.deck.cells,
-        zones,
-        zoneColors: zoneColorMap(zones, entry.stages.map((st) => st.color)),
-      })
+      }
+      const layouts = [...(input.deck.layouts ?? [])].sort((a, b) => a.seq - b.seq)
+      if (layouts.length < 2) {
+        pairs.push({
+          ...base,
+          cells: entry.deck.cells,
+          zones,
+          zoneColors: zoneColorMap(zones, entry.stages.map((st) => st.color)),
+        })
+        continue
+      }
+      // One picture per layout with a plan (R8-SAN-13). The zone colours are
+      // the deck's, so a zone keeps its colour whichever picture it is on.
+      const zoneColors = zoneColorMap(zones, entry.stages.map((st) => st.color))
+      for (const layout of layouts) {
+        const own = zones.filter((z) => z.layoutId === layout.id)
+        if (own.length === 0) continue
+        pairs.push({
+          ...base,
+          layoutId: layout.id,
+          layoutName: layout.name,
+          cells: cellsOfLayout(entry.deck, layout.id),
+          zones: own,
+          zoneColors,
+        })
+      }
     }
   }
   return pairs
+}
+
+/** Layout id -> name on a deck of two or more drawings; empty for one drawing (the 4.1.0 output). */
+function multiLayoutNames(deck: Deck): Map<string, string> {
+  const layouts = deck.layouts ?? []
+  return layouts.length < 2 ? new Map() : new Map(layouts.map((l) => [l.id, l.name]))
+}
+
+/** One work's figures on one layout, for the deck sheet's layout block. */
+export interface LayoutWorkFigures {
+  work: Work
+  /** w_L of this work. */
+  weight: number
+  stages: StageProgress[]
+  /** P_L. */
+  progress: number
+}
+
+/** One drawing of a deck of several, as the deck sheet prints it (R8-SAN-13). */
+export interface LayoutReportBlock {
+  layoutId: string
+  name: string
+  /** D_L, the layout's quantity. */
+  totalQty: number
+  /**
+   * The «prorated» caption (contract §4.6): the layout's bays were divided
+   * out of its total -- mode area or even -- and not drawn by the GS.
+   */
+  prorated: boolean
+  /** One per bays work containing the deck, in model order. */
+  works: LayoutWorkFigures[]
+}
+
+/**
+ * The deck sheet's per-layout blocks: on a deck of two or more drawings, one
+ * per layout in seq order, titled with its name, with its quantity, its
+ * caption rule and, per work, its weight, its coats' m² and ratios and P_L --
+ * the very `LayoutProgress` the deck % is weighted from. A deck of one
+ * drawing gets none: its sheet is the 4.1.0 sheet.
+ */
+export function buildLayoutBlocks(input: DeckReportInput, models: WorkModel[]): LayoutReportBlock[] {
+  const layouts: DeckLayout[] = [...(input.deck.layouts ?? [])].sort((a, b) => a.seq - b.seq)
+  if (layouts.length < 2) return []
+  const perWork = models.flatMap((m) => {
+    if (m.work.kind !== 'bays') return []
+    const entry = m.decks.find((d) => d.deck.id === input.deck.id)
+    return entry ? [{ work: m.work, progress: deckProgressOf(entry) }] : []
+  })
+  return layouts.map((layout) => {
+    const works = perWork.flatMap(({ work, progress }) => {
+      const own = progress.layouts?.find((l) => l.layoutId === layout.id)
+      return own ? [{ work, weight: own.weight, stages: own.stages, progress: own.progress }] : []
+    })
+    return {
+      layoutId: layout.id,
+      name: layout.name,
+      totalQty: layoutDenominator(layout, cellsOfLayout(input.deck, layout.id)),
+      prorated: !layout.gsEdit && (layout.qtyMode === 'area' || layout.qtyMode === 'even'),
+      works,
+    }
+  })
 }

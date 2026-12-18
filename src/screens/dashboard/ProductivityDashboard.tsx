@@ -14,8 +14,8 @@ import {
   wasteReasons, type LeadEfficiency, type StageEfficiency, type WasteReason,
 } from '../../domain/effort'
 import { padDays } from '../../domain/daySeries'
-import { DAYS_NEEDED_TIP, deckForecast, type DeckForecast } from '../../domain/forecast'
-import { computeDeckProgress } from '../../domain/progress'
+import { DAYS_NEEDED_TIP, deckForecast, deckQuantityOf, type DeckForecast } from '../../domain/forecast'
+import { deckProgressOf } from '../../domain/progress'
 import type { DeckEvent, WorkModel } from '../../domain/types'
 import { DEFAULT_UNIT, perUnit } from '../../domain/unit'
 import { MISSING, formatAreaM2, formatHours, formatMhrPerM2, formatPercent } from '../../lib/format'
@@ -205,17 +205,22 @@ export function ProductivityDashboard({
     const efficiency = stageEfficiency(dailyEffort(ofWork), order)
     return model.decks
       .filter((entry) => deckName === '' || entry.deck.name === deckName)
-      .map((entry) => ({
-        deckName: entry.deck.name,
-        forecast: deckForecast({
-          totalAreaM2: entry.deck.totalAreaM2,
-          stages: entry.stages,
-          stageProgress: computeDeckProgress(entry.deck, entry.stages).stages,
-          efficiency,
-          deadline: entry.deadline ?? null,
-          today,
-        }),
-      }))
+      .map((entry) => {
+        // m² summed across the deck's layouts against Σ D_L (R8-SAN-6). The
+        // work's layout weights do not enter a forecast: it is in m², not %.
+        const progress = deckProgressOf(entry)
+        return {
+          deckName: entry.deck.name,
+          forecast: deckForecast({
+            totalAreaM2: deckQuantityOf(entry.deck, progress),
+            stages: entry.stages,
+            stageProgress: progress.stages,
+            efficiency,
+            deadline: entry.deadline ?? null,
+            today,
+          }),
+        }
+      })
   }, [models, workName, deckName, events, order, today])
 
   const stageColors = useMemo(() => {
