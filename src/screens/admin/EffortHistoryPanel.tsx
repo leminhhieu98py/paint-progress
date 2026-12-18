@@ -76,14 +76,15 @@ export function EffortHistoryPanel({
       .catch(() => {})
     return () => { cancelled = true }
   }, [deckId])
+  const layoutRows = useMemo(() => (layouts?.deckId === deckId ? layouts.rows : []), [layouts, deckId])
+  const multiLayout = layoutRows.length > 1
   const codeOf = useMemo(() => {
-    const rows = layouts?.deckId === deckId ? layouts.rows : []
-    const nameOf = new Map(rows.map((l) => [l.id, l.name]))
+    const nameOf = new Map(layoutRows.map((l) => [l.id, l.name]))
     return (ev: DeckEvent): string => {
       const name = ev.layoutId === undefined ? undefined : nameOf.get(ev.layoutId)
-      return name === undefined ? ev.cellCode : layoutCodeLabel(name, ev.cellCode, rows.length > 1)
+      return name === undefined ? ev.cellCode : layoutCodeLabel(name, ev.cellCode, multiLayout)
     }
-  }, [layouts, deckId])
+  }, [layoutRows, multiLayout])
   const [onlyMissing, setOnlyMissing] = useState(false)
   const [editing, setEditing] = useState<DeckEvent | null>(null)
   const [draft, setDraft] = useState<Effort | null>(null)
@@ -222,7 +223,8 @@ export function EffortHistoryPanel({
           ),
         }}
         columns={[
-          { title: 'Mã ô', dataIndex: 'cellCode', width: 80, render: (_: string, ev: DeckEvent) => codeOf(ev) },
+          // Wider for «<bản vẽ> · <mã ô>» on a deck of several drawings.
+          { title: 'Mã ô', dataIndex: 'cellCode', width: multiLayout ? 140 : 80, render: (_: string, ev: DeckEvent) => codeOf(ev) },
           { title: 'Công việc', dataIndex: 'workName', width: 120, render: (v: string | null) => text(v) },
           { title: 'Công đoạn', dataIndex: 'toStageName', width: 140, render: (v: string | null) => v ?? 'Chưa bắt đầu' },
           { title: 'Cập nhật lúc', dataIndex: 'at', width: 160, render: (v: string) => formatDateTimeVN(v), align: 'center' },

@@ -81,11 +81,12 @@ function ruleSheet(sheet: Worksheet, isHeader: (rowNumber: number) => boolean): 
 const PRORATED_NOTE = 'Diện tích từng ô được chia theo tỉ lệ từ tổng diện tích khai báo, không đo từ bản vẽ.'
 
 /**
- * Zero-based columns of a deck of several drawings' pictures: O, right of the
- * history's last column (Ghi chú, N), then the pie clear of the 900 px drawing.
+ * Zero-based columns of a deck sheet's pictures: O, right of the history's
+ * last column (Ghi chú, N) -- a picture over a data column hides whatever is
+ * written there -- then the pie clear of the 900 px drawing.
  */
-const LAYOUT_PICTURE_COL = 14
-const LAYOUT_PIE_COL = 30
+const PICTURE_COL = 14
+const PIE_COL = 30
 
 /** A work that is on the sheet but not in P (RPT-26): shown, greyed. */
 const GREY_FONT = { color: { argb: 'FF8C8C8C' } }
@@ -487,7 +488,8 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       'Lệnh sản xuất hao phí', 'Ghi chú',
     ])
     listHeader.font = { bold: true }
-    const listWidths = [12, 15, 9, 18, 18, 22, 20, 14, 14, 14, 14, 24, 20, 40]
+    // «Mã ô» widens for «<bản vẽ> · <mã ô>» on a deck of several drawings (R8-SAN-7).
+    const listWidths = [layoutBlocks.length > 0 ? 22 : 12, 15, 9, 18, 18, 22, 20, 14, 14, 14, 14, 24, 20, 40]
     listWidths.forEach((w, i) => { sheet.getColumn(i + 1).width = w })
     for (const ev of buildEventRows(entry)) {
       const row = sheet.addRow([
@@ -517,7 +519,7 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       drawing in half and left the ring floating over the data. Excel does not
       grow a frozen pane to fit a picture.
 
-      Below the split and to the right of the seven data columns they scroll
+      Below the split and to the right of the history's columns they scroll
       with the list, are never clipped, and have the whole width of the sheet
       to be legible in: at 520px the drawing was something you had to zoom into
       to read a bay code off.
@@ -535,7 +537,7 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       */
       let titleRow = listHeader.number + 1
       for (const layout of pictures.layouts) {
-        const titleCell = sheet.getRow(titleRow).getCell(LAYOUT_PICTURE_COL + 1)
+        const titleCell = sheet.getRow(titleRow).getCell(PICTURE_COL + 1)
         titleCell.value = layout.name
         titleCell.font = { bold: true }
         let height = 0
@@ -543,12 +545,12 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
           const id = wb.addImage({ base64: layout.drawingPng, extension: 'png' })
           const aspect = layout.drawingAspect
           const h = aspect && aspect > 0 ? Math.round(900 * aspect) : 660
-          sheet.addImage(id, { tl: { col: LAYOUT_PICTURE_COL, row: titleRow }, ext: { width: 900, height: h } })
+          sheet.addImage(id, { tl: { col: PICTURE_COL, row: titleRow }, ext: { width: 900, height: h } })
           height = h
         }
         if (layout.piePng) {
           const id = wb.addImage({ base64: layout.piePng, extension: 'png' })
-          sheet.addImage(id, { tl: { col: LAYOUT_PIE_COL, row: titleRow }, ext: { width: 748, height: 442 } })
+          sheet.addImage(id, { tl: { col: PIE_COL, row: titleRow }, ext: { width: 748, height: 442 } })
           height = Math.max(height, 442)
         }
         titleRow += Math.ceil(height / 20) + 2
@@ -558,9 +560,8 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       const w = 900
       const aspect = pictures.drawingAspect
       sheet.addImage(id, {
-        // Column H (zero-based 7): G is the note now, and a picture over a
-        // data column hides whatever is written there.
-        tl: { col: 7, row: listHeader.number },
+        // Past the history (see PICTURE_COL).
+        tl: { col: PICTURE_COL, row: listHeader.number },
         ext: { width: w, height: aspect && aspect > 0 ? Math.round(w * aspect) : 660 },
       })
     }
@@ -569,7 +570,7 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       sheet.addImage(id, {
         // Clear of the drawing's 900px, so the two cannot overlap however wide
         // the reader's columns are.
-        tl: { col: 20, row: listHeader.number },
+        tl: { col: PIE_COL, row: listHeader.number },
         // 880x520 on the canvas -- the ring plus its key. Sized to that ratio
         // so the key does not come out squashed against the wedges it names.
         ext: { width: 748, height: 442 },

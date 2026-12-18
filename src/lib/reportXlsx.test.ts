@@ -375,9 +375,21 @@ describe('per-deck sheets', () => {
     const filter = sheet.autoFilter as unknown
     if (typeof filter === 'string') expect(filter).toMatch(/^A\d+:H\d+$/)
     else expect((filter as { to: { column: number } }).to.column).toBe(8)
-    // Column G is data now; the picture starts at H (zero-based anchor 7).
+    // The history runs to Ghi chú (N): the picture starts at O (zero-based 14),
+    // never over a row's data.
     const [drawing] = sheet.getImages()
-    expect(drawing.range.tl.nativeCol).toBe(7)
+    expect(drawing.range.tl.nativeCol).toBe(14)
+  })
+
+  it('puts the pie clear of the drawing, past the history too', async () => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const sheet = await sheetOf({ images: { d1: { drawingPng: png, piePng: png } } })
+    expect(sheet.getImages().map((i) => i.range.tl.nativeCol)).toEqual([14, 30])
+  })
+
+  it('keeps «Mã ô» at its 4.1.0 width on a deck of one drawing', async () => {
+    const sheet = await sheetOf()
+    expect(sheet.getColumn(1).width).toBe(12)
   })
 
   it('discloses a prorated area, and says nothing when it was measured', async () => {
@@ -813,10 +825,11 @@ describe('a deck of several drawings (R8-SAN-13)', () => {
     expect(bottom).toBeGreaterThan(top + 2)
   })
 
-  it('codes the history rows «<bản vẽ> · <mã ô>»', async () => {
+  it('codes the history rows «<bản vẽ> · <mã ô>», in a column wide enough for them', async () => {
     const sheet = await sheetOf()
     const header = rowWhere(sheet, 1, 'Mã ô')
     expect(sheet.getRow(header + 1).getCell(1).value).toBe('Mặt dưới · R1C1')
+    expect(sheet.getColumn(1).width).toBeGreaterThanOrEqual(22)
   })
 
   it('pictures each layout, drawing and pie, under a title naming it, clear of the history columns', async () => {
@@ -839,5 +852,30 @@ describe('a deck of several drawings (R8-SAN-13)', () => {
     const filter = sheet.autoFilter as unknown
     const end = typeof filter === 'string' ? Number(/\d+$/.exec(filter)![0]) : (filter as { to: { row: number } }).to.row
     expect(end).toBe(header + 1)
+  })
+})
+
+describe('a 5.0.0 deck of one drawing', () => {
+  // The shape the loaders give every deck since 0063: one layout, the cells naming it.
+  const ONE: DeckLayout = {
+    id: 'L0', deckId: 'd1', seq: 1, name: 'Bản vẽ 1', imagePath: 'p1/d1/L0.png', imageW: 1000, imageH: 500,
+    drawingName: null, drawingPage: null, totalQty: 1000, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+  }
+  const withLayout = <T extends { deck: { cells: Cell[] } }>(x: T) =>
+    ({ ...x, deck: { ...x.deck, layouts: [ONE], cells: x.deck.cells.map((c) => ({ ...c, layoutId: 'L0' })) } })
+  const SON_1: WorkModel = { ...SON, decks: SON.decks.map(withLayout) }
+  const INPUT: ReportInput = {
+    ...BASE, works: [SON_1],
+    decks: [{ ...withLayout(DECK), areaSource: 'prorated', events: [{ ...EVENT, layoutId: 'L0' }] }],
+  }
+
+  it('writes the 4.1.0 deck sheet: the deck caption, bare codes, no layout block, the same %', async () => {
+    const sheet = (await readBack(await buildReportWorkbook(INPUT))).getWorksheet('CD')!
+    expect(String(sheet.getRow(3).getCell(2).value)).toMatch(/chia theo tỉ lệ/)
+    expect(rowWhere(sheet, 1, 'Bản vẽ')).toBe(0)
+    const header = rowWhere(sheet, 1, 'Mã ô')
+    expect(sheet.getRow(header + 1).getCell(1).value).toBe('R1C1')
+    expect(sheet.getRow(rowWhere(sheet, 1, '% Progress')).getCell(2).value as number).toBeCloseTo(0.5, 12)
+    expect(sheet.getColumn(1).width).toBe(12)
   })
 })

@@ -346,6 +346,11 @@ describe('EffortHistoryPanel — pager scope (UI-06)', () => {
 })
 
 describe('EffortHistoryPanel on a deck of several drawings (R8-SAN-7)', () => {
+  /** The «Mã ô» column's width as antd lays it out: the first col of the table's colgroup. */
+  const codeColumnWidth = () => {
+    const col = document.querySelector('.ant-table colgroup col') as HTMLElement
+    return Number.parseInt(col.style.width, 10)
+  }
   const layout = (id: string, seq: number, name: string) => ({
     id, deckId: 'd1', seq, name, imagePath: null, imageW: null, imageH: null, drawingName: null, drawingPage: null,
     totalQty: 100, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
@@ -358,6 +363,8 @@ describe('EffortHistoryPanel on a deck of several drawings (R8-SAN-7)', () => {
     })
     expect(await screen.findByText('Mặt dưới · R1C1')).toBeInTheDocument()
     expect(screen.getByText('Mặt trên · R1C1')).toBeInTheDocument()
+    // Wide enough for «<bản vẽ> · <mã ô>».
+    expect(codeColumnWidth()).toBeGreaterThanOrEqual(140)
     expect(listDeckLayouts).toHaveBeenCalledWith('d1')
     const [first] = screen.getAllByRole('button', { name: 'Sửa' })
     await userEvent.click(first)
@@ -368,5 +375,6 @@ describe('EffortHistoryPanel on a deck of several drawings (R8-SAN-7)', () => {
     listDeckLayouts.mockResolvedValue([layout('L1', 1, 'Bản vẽ 1')])
     renderPanel(true, { events: [ev({ id: 1, cellCode: 'R1C1', layoutId: 'L1' })] })
     expect(await screen.findByText('R1C1')).toBeInTheDocument()
+    expect(codeColumnWidth()).toBe(80)
   })
 })
