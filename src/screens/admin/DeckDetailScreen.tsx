@@ -645,7 +645,7 @@ export function DeckDetailScreen() {
             drawing. Looking is not editing; only the writes are behind the
             button. */}
         {deck && (
-          <DeckProgressPanel key={panelsVersion} deckId={deck.id} editable={editing} onProgress={setProgress} />
+          <DeckProgressPanel key={`progress-${panelsVersion}`} deckId={deck.id} editable={editing} onProgress={setProgress} />
         )}
 
         {/* Man-hours per update (Feedback Rv2, item 11), with the admin's
@@ -667,7 +667,7 @@ export function DeckDetailScreen() {
         )}
 
         {/* What is left, and whether the deadline holds (Feedback Rv2, item 13). */}
-        {deck && <DeckForecastPanel key={panelsVersion} deckId={deck.id} editable={editing} events={events} />}
+        {deck && <DeckForecastPanel key={`forecast-${panelsVersion}`} deckId={deck.id} editable={editing} events={events} />}
       </PageBody>
 
       <ConsequenceModal

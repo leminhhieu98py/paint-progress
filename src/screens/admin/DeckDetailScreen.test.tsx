@@ -290,6 +290,22 @@ describe('DeckDetailScreen', () => {
     expect(screen.getByText(/^editor MD L1/)).toBeInTheDocument()
   })
 
+  it('keeps exactly one progress and one forecast panel across repeated quiet reloads', async () => {
+    // Both panels are re-keyed by the same reload counter; sharing one key
+    // between siblings left stale copies of the panels on screen after a write.
+    getDeck.mockImplementation(async () => ({ ...DECK, layouts: [TOP, BOTTOM] }))
+    renderAt('/decks/d1')
+    await screen.findByText(/^editor MD L1/)
+    await waitFor(() => expect(screen.getAllByText('progress d1')).toHaveLength(1))
+    for (let i = 0; i < 3; i += 1) {
+      const decks = getDeck.mock.calls.length
+      await userEvent.click(screen.getByRole('button', { name: 'đổi bản vẽ' }))
+      await waitFor(() => expect(getDeck.mock.calls.length).toBeGreaterThan(decks))
+    }
+    await waitFor(() => expect(screen.getAllByText('progress d1')).toHaveLength(1))
+    expect(screen.getAllByText('dự báo d1')).toHaveLength(1)
+  })
+
   it('asks before dropping unsaved bays: another drawing, «Vẽ ô» or Xem', async () => {
     getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
     renderAt('/decks/d1')
