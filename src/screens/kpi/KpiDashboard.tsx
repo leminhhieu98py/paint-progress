@@ -76,6 +76,11 @@ export function KpiDashboard({
   )
 
   const series = useMemo(() => kpiSeries(scoped, todayKey), [scoped, todayKey])
+  /**
+   * Coats, not entries: a deck of several drawings plans a coat per layout
+   * (R8-SAN-8), and its rows sum into the one coat.
+   */
+  const coatCount = new Set(scoped.map((e) => `${e.deckId}|${e.plan.stageId}`)).size
 
   const totalPlanned = scoped.reduce((sum, e) => sum + plannedAreaM2(e.plan, e.computedAreaM2), 0)
   // `?? 0`: a day after todayKey has no actual to report yet (RV6-09), and it
@@ -114,12 +119,12 @@ export function KpiDashboard({
             // RV6-36: `Tất cả công đoạn` over works of different units has no
             // sum to print; the figures per coat are one filter away.
             ? [
-              { value: scoped.length, label: 'công đoạn' },
+              { value: coatCount, label: 'công đoạn' },
               { prefix: 'kế hoạch', value: MISSING },
               { prefix: 'thực hiện', value: MISSING, info: MIXED_UNIT_SUM_TOOLTIP },
             ]
             : [
-              { value: scoped.length, label: 'công đoạn' },
+              { value: coatCount, label: 'công đoạn' },
               { prefix: 'kế hoạch', value: formatAreaM2(totalPlanned), label: unit },
               { prefix: 'thực hiện', value: formatAreaM2(totalActual), label: unit },
             ]

@@ -1,4 +1,5 @@
 import { effortDayKey } from './effort'
+import { cellsOfLayout, layoutDenominator } from './layouts'
 import { stageSeqOf } from './progress'
 import type { Deck, DeckEvent, Stage } from './types'
 
@@ -83,6 +84,28 @@ export interface DeckPlanScope {
   stages: Stage[]
   /** The deck's events across every work; filtered to `workName` here. */
   events: DeckEvent[]
+}
+
+/**
+ * One layout of a deck of several drawings as a scope of its own (R8-SAN-8):
+ * the plan is per (coat, layout), so its remaining area and its actual are
+ * the layout's -- its bays, over its denominator D_L (`layoutDenominator`),
+ * from the events of its bays. Codes are unique per layout only (R8-SAN-7),
+ * so an event is the layout's by its `layoutId`; one read without it falls
+ * back to the code. A deck of one drawing (or an unknown layout) is the scope
+ * unchanged: the 4.1.0 figures, byte for byte.
+ */
+export function layoutPlanScope(scope: DeckPlanScope, layoutId: string): DeckPlanScope {
+  const layouts = scope.deck.layouts ?? []
+  const layout = layouts.find((l) => l.id === layoutId)
+  if (layouts.length <= 1 || layout === undefined) return scope
+  const cells = cellsOfLayout(scope.deck, layoutId)
+  const codes = new Set(cells.map((c) => c.code))
+  return {
+    ...scope,
+    deck: { ...scope.deck, cells, totalAreaM2: layoutDenominator(layout, cells), layouts: [layout] },
+    events: scope.events.filter((ev) => (ev.layoutId === undefined ? codes.has(ev.cellCode) : ev.layoutId === layoutId)),
+  }
 }
 
 /** The m² one coat has actually got done, booked to one day. */

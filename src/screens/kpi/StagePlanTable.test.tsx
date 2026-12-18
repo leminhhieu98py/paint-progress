@@ -385,7 +385,7 @@ describe('StagePlanTable', () => {
 
     await userEvent.click(row('s1').getByRole('button', { name: 'Tự động tính' }))
 
-    expect(onClearArea).toHaveBeenCalledWith('s1')
+    expect(onClearArea).toHaveBeenCalledWith('s1', expect.objectContaining({ stageId: 's1' }))
     await waitFor(() => expect((row('s1').getByLabelText('Diện tích kế hoạch') as HTMLInputElement).value).toBe(''))
     expect(row('s1').getByRole('button', { name: 'Tự động tính' })).toBeDisabled()
   })
@@ -654,5 +654,24 @@ describe('StagePlanTable — copy and hideGroup seams (R3-SEAMS)', () => {
     expect(headers()).toEqual(['Sàn', 'Công đoạn', 'Dự kiến triển khai', 'Số ngày', 'Diện tích (m²)', 'Thao tác'])
     expect(row('s1').queryByText('Sơn')).toBeNull()
     expect(row('s1').getByText('Công đoạn 1')).toBeInTheDocument()
+  })
+})
+
+describe('StagePlanTable — a deck of several drawings: one row per (coat, layout) (R8-SAN-8)', () => {
+  const LAYOUT_ROWS: StagePlanRow[] = [
+    { ...ROWS[0], rowKey: 's1|L1', layoutId: 'L1', layoutName: 'Mặt trên' },
+    { ...ROWS[0], rowKey: 's1|L2', layoutId: 'L2', layoutName: 'Mặt dưới', plan: null },
+  ]
+
+  it('names each row «sàn · bản vẽ» and keeps their drafts apart', async () => {
+    const { onSave, onClearArea } = renderTable({ rows: LAYOUT_ROWS })
+    expect(row('s1|L1').getByText('Cellar Deck · Mặt trên')).toBeInTheDocument()
+    expect(row('s1|L2').getByText('Cellar Deck · Mặt dưới')).toBeInTheDocument()
+    // Typing on one layout's row leaves the other's untouched.
+    await userEvent.type(row('s1|L2').getByLabelText('Diện tích kế hoạch'), '120')
+    expect((row('s1|L1').getByLabelText('Diện tích kế hoạch') as HTMLInputElement).value).toBe('3300')
+    await userEvent.click(row('s1|L1').getByRole('button', { name: 'Tự động tính' }))
+    expect(onClearArea).toHaveBeenCalledWith('s1', expect.objectContaining({ layoutId: 'L1' }))
+    expect(onSave).not.toHaveBeenCalled()
   })
 })

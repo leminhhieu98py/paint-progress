@@ -3,6 +3,7 @@ import {
   actualByDay,
   dailyPlanRate,
   kpiSeries,
+  layoutPlanScope,
   planDays,
   planWindowDays,
   plannedAreaM2,
@@ -12,7 +13,7 @@ import {
   type StagePlan,
 } from './kpi'
 import { computeDeckProgress } from './progress'
-import { EMPTY_EFFORT, type Cell, type Deck, type DeckEvent, type Effort, type Stage } from './types'
+import { EMPTY_EFFORT, type Cell, type Deck, type DeckEvent, type DeckLayout, type Effort, type Stage } from './types'
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -878,5 +879,71 @@ describe('kpiSeries', () => {
     expect(dayOf(series, '2026-09-02').actualM2).toBe(60)
     expect(dayOf(series, '2026-09-02').actualCumShare).toBe(0.2)
     expect(dayOf(series, '2026-09-03').actualM2).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 5.0.0 — a deck of several drawings: the plan is per (coat, layout) (R8-SAN-8)
+// ---------------------------------------------------------------------------
+
+describe('layoutPlanScope', () => {
+  const layout = (id: string, seq: number, totalQty: number): DeckLayout => ({
+    id, deckId: 'd1', seq, name: id === 'L1' ? 'Mặt trên' : 'Mặt dưới',
+    imagePath: null, imageW: null, imageH: null, drawingName: null, drawingPage: null,
+    totalQty, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+  })
+  // R1C1 exists on both faces (codes are unique per layout only, R8-SAN-7).
+  const TWO: Deck = {
+    id: 'd1', code: 'AD', name: 'Sàn A', totalAreaM2: 1600,
+    layouts: [layout('L1', 1, 1000), layout('L2', 2, 600)],
+    cells: [
+      { ...cell('R1C1', 'coat2', 500), id: 'a1', layoutId: 'L1' },
+      { ...cell('R1C2', null, 500), id: 'a2', layoutId: 'L1' },
+      { ...cell('R1C1', 'coat1', 300), id: 'b1', layoutId: 'L2' },
+      { ...cell('R1C2', null, 300), id: 'b2', layoutId: 'L2' },
+    ],
+  }
+  const EVENTS = [
+    moved('R1C1', 'Lớp 1', '2026-09-02', { layoutId: 'L1' }),
+    moved('R1C1', 'Lớp 2', '2026-09-05', { layoutId: 'L1' }),
+    moved('R1C1', 'Lớp 1', '2026-09-03', { layoutId: 'L2' }),
+  ]
+  const whole = scope(TWO, EVENTS)
+
+  it('is the layout as a deck: its bays, its denominator D_L, the events of its bays', () => {
+    const l2 = layoutPlanScope(whole, 'L2')
+    expect(l2.deck.cells.map((c) => c.id)).toEqual(['b1', 'b2'])
+    expect(l2.deck.totalAreaM2).toBe(600)
+    expect(l2.events.map((e) => e.layoutId)).toEqual(['L2'])
+    expect(l2.workName).toBe('Sơn')
+    expect(l2.stages).toBe(COATS)
+  })
+
+  it('computes the remaining area per layout from that layout\'s history only', () => {
+    // The L1 bay R1C1 moved on 02/09; the L2 bay of the same code only on 03/09.
+    expect(remainingAreaOn(layoutPlanScope(whole, 'L2'), 1, '2026-09-02', '2026-09-10')).toBe(600)
+    expect(remainingAreaOn(layoutPlanScope(whole, 'L1'), 1, '2026-09-02', '2026-09-10')).toBe(500)
+    // Today: the present states, over D_L.
+    expect(remainingAreaOn(layoutPlanScope(whole, 'L2'), 1, '2026-09-10', '2026-09-10')).toBe(300)
+  })
+
+  it('books the actual m² of each layout to its own bays', () => {
+    expect(actualByDay(layoutPlanScope(whole, 'L2'))).toEqual([
+      { stageId: 'coat1', stageName: 'Lớp 1', day: '2026-09-03', areaM2: 300 },
+    ])
+    expect(actualByDay(layoutPlanScope(whole, 'L1')).map((r) => [r.stageId, r.day, r.areaM2])).toEqual([
+      ['coat1', '2026-09-02', 500], ['coat2', '2026-09-05', 500],
+    ])
+  })
+
+  it('keeps an event read without its layout when its code is on the layout', () => {
+    const legacy = scope(TWO, [moved('R1C2', 'Lớp 1', '2026-09-04')])
+    expect(layoutPlanScope(legacy, 'L1').events).toHaveLength(1)
+  })
+
+  it('is the deck unchanged for a deck of one drawing', () => {
+    const one: Deck = { ...deckAt(['coat1', null, null, null]), layouts: [layout('L1', 1, 1000)] }
+    const s1 = scope(one, [moved('R1C1', 'Lớp 1', '2026-09-02')])
+    expect(layoutPlanScope(s1, 'L1')).toEqual(s1)
   })
 })

@@ -8,7 +8,7 @@ import { PageBody, PageHeader } from '../../components/PageHeader'
 import { ProjectSelect } from '../../components/ProjectSelect'
 import { effortDayKey } from '../../domain/effort'
 import {
-  actualByDay, remainingAreaOn, type ActualStageDay, type DeckPlanScope,
+  actualByDay, layoutPlanScope, remainingAreaOn, type ActualStageDay, type DeckPlanScope,
 } from '../../domain/kpi'
 import type { DeckEvent, WorkModel } from '../../domain/types'
 import {
@@ -50,9 +50,19 @@ import { StagePlanTable, type StagePlanRow, type StagePlanWindow } from './Stage
 
 /** One coat of the project, with the (work, deck) scope its figures come from. */
 interface Coat {
+  /** `stageId`, or `stageId|layoutId` on a deck of several drawings: one row per (coat, layout). */
+  key: string
   stageId: string
   workId: string
   deckId: string
+  /**
+   * The drawing the plan row is of (R8-SAN-8): the layout on a deck of
+   * several, the deck's only one otherwise (null when the deck was read
+   * without its layouts; the database fills it in).
+   */
+  layoutId: string | null
+  /** Set on a deck of several drawings only: the row is «sàn · bản vẽ · công đoạn». */
+  layoutName: string | null
   workName: string
   deckName: string
   stageName: string
@@ -87,27 +97,39 @@ function coatsOf(models: WorkModel[], events: DeckEvent[]): Coat[] {
   for (const model of [...models].sort((a, b) => a.work.seq - b.work.seq)) {
     if (model.work.kind !== 'bays') continue
     for (const entry of model.decks) {
-      const scope: DeckPlanScope = {
+      const deckScope: DeckPlanScope = {
         workName: model.work.name,
         deck: entry.deck,
         stages: entry.stages,
         events: events.filter((ev) => ev.deckName === entry.deck.name),
       }
-      const actual = actualByDay(scope)
-      for (const stage of [...entry.stages].sort((a, b) => a.seq - b.seq)) {
-        coats.push({
-          stageId: stage.id,
-          workId: model.work.id,
-          deckId: entry.deck.id,
-          workName: model.work.name,
-          deckName: entry.deck.name,
-          stageName: stage.name,
-          quantityLabel: model.work.quantityLabel,
-          unit: model.work.unit,
-          seq: stage.seq,
-          scope,
-          actual: actual.filter((r) => r.stageId === stage.id),
-        })
+      // A deck of several drawings is planned per (coat, layout) (R8-SAN-8):
+      // each layout its own scope, the deck figure the sum of its rows. One
+      // drawing: the deck itself, as in 4.1.0.
+      const layouts = [...(entry.deck.layouts ?? [])].sort((a, b) => a.seq - b.seq)
+      const parts = layouts.length > 1
+        ? layouts.map((l) => ({ layoutId: l.id, layoutName: l.name, scope: layoutPlanScope(deckScope, l.id) }))
+        : [{ layoutId: layouts[0]?.id ?? null, layoutName: null, scope: deckScope }]
+      for (const part of parts) {
+        const actual = actualByDay(part.scope)
+        for (const stage of [...entry.stages].sort((a, b) => a.seq - b.seq)) {
+          coats.push({
+            key: part.layoutName === null ? stage.id : `${stage.id}|${part.layoutId}`,
+            stageId: stage.id,
+            workId: model.work.id,
+            deckId: entry.deck.id,
+            layoutId: part.layoutId,
+            layoutName: part.layoutName,
+            workName: model.work.name,
+            deckName: entry.deck.name,
+            stageName: stage.name,
+            quantityLabel: model.work.quantityLabel,
+            unit: model.work.unit,
+            seq: stage.seq,
+            scope: part.scope,
+            actual: actual.filter((r) => r.stageId === stage.id),
+          })
+        }
       }
     }
   }
@@ -177,11 +199,20 @@ function useKpiEntries(current: Loaded | null) {
     () => (loadedData === null ? [] : coatsOf(loadedData.models, loadedData.events)),
     [loadedData],
   )
-  const planByStage = useMemo(
-    () => new Map((loadedData?.plans ?? []).map((p) => [p.stageId, p])),
-    [loadedData],
-  )
-  const coatByStage = useMemo(() => new Map(coats.map((c) => [c.stageId, c])), [coats])
+  /**
+   * The stored window of each coat row, by the row's key: per (coat, layout)
+   * on a deck of several drawings, per coat otherwise -- a deck of one drawing
+   * has one window per coat, whatever layout id it carries.
+   */
+  const planByStage = useMemo(() => {
+    const byKey = new Map<string, StoredStagePlan>()
+    for (const p of loadedData?.plans ?? []) {
+      byKey.set(`${p.stageId}|${p.layoutId}`, p)
+      if (!byKey.has(p.stageId)) byKey.set(p.stageId, p)
+    }
+    return byKey
+  }, [loadedData])
+  const coatByStage = useMemo(() => new Map(coats.map((c) => [c.key, c])), [coats])
 
   /**
    * The chart's scope is the coats that HAVE a window. A coat the admin has not
@@ -193,7 +224,7 @@ function useKpiEntries(current: Loaded | null) {
   const entries: KpiEntry[] = useMemo(
     () =>
       coats.flatMap((c) => {
-        const plan = planByStage.get(c.stageId)
+        const plan = planByStage.get(c.key)
         if (plan === undefined) return []
         return [{
           deckId: c.deckId,
@@ -262,15 +293,18 @@ function Body({
   const tableRows: StagePlanRow[] = useMemo(
     () =>
       coats.map((c) => ({
+        rowKey: c.key,
         stageId: c.stageId,
         workId: c.workId,
         deckId: c.deckId,
+        layoutId: c.layoutId,
+        ...(c.layoutName === null ? {} : { layoutName: c.layoutName }),
         workName: c.workName,
         deckName: c.deckName,
         stageName: c.stageName,
         quantityLabel: c.quantityLabel,
         unit: c.unit,
-        plan: planByStage.get(c.stageId) ?? null,
+        plan: planByStage.get(c.key) ?? null,
       })),
     [coats, planByStage],
   )
@@ -282,7 +316,7 @@ function Body({
    */
   const computedAreaFor = useCallback(
     (row: StagePlanRow, startDate: string | null) => {
-      const coat = coatByStage.get(row.stageId)
+      const coat = coatByStage.get(row.rowKey ?? row.stageId)
       if (coat === undefined || startDate === null) return 0
       return remainingAreaOn(coat.scope, coat.seq, startDate, todayKey)
     },
@@ -297,11 +331,14 @@ function Body({
           stageId: row.stageId,
           workId: row.workId,
           deckId: row.deckId,
+          layoutId: row.layoutId ?? null,
           startDate: window.startDate,
           endDate: window.endDate,
           plannedAreaM2: window.plannedAreaM2,
         })
-        message.success(`Đã lưu kế hoạch ${row.stageName} · ${row.deckName}`)
+        message.success(row.layoutName
+          ? `Đã lưu kế hoạch ${row.deckName} · ${row.layoutName} · ${row.stageName}`
+          : `Đã lưu kế hoạch ${row.stageName} · ${row.deckName}`)
         reload()
       } catch (e) {
         message.error((e as Error).message)
@@ -313,10 +350,10 @@ function Body({
   )
 
   const onClearArea = useCallback(
-    async (stageId: string) => {
+    async (stageId: string, row: StagePlanRow) => {
       setSaving(true)
       try {
-        await clearStagePlanArea(stageId)
+        await clearStagePlanArea(stageId, row.layoutId ?? null)
         message.success('Đã trả diện tích kế hoạch về số hệ thống tự tính')
         reload()
       } catch (e) {
