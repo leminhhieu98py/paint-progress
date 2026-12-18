@@ -131,6 +131,32 @@ describe('DeckForecastPanel', () => {
     expect(within(lop2).getByText('2')).toBeInTheDocument()
   })
 
+  it('sums what is left across the deck\'s drawings, whatever the work\'s layout weights (R8-SAN-6)', async () => {
+    // Two layouts of 600 and 400; the work weighs them 0,9 / 0,1. Lớp 2: 500 of
+    // L1 is through it, nothing of L2: 1.000 − 500 = 500 m² left, in m², not weighted.
+    const layout = (id: string, seq: number, totalQty: number) => ({
+      id, deckId: 'd1', seq, name: id, imagePath: null, imageW: null, imageH: null, drawingName: null,
+      drawingPage: null, totalQty, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
+    })
+    const cells = [
+      { ...CELLS[0], layoutId: 'L1' },
+      { ...CELLS[1], areaM2: 100, layoutId: 'L1' },
+      { ...CELLS[1], id: 'c3', code: 'R1C1', areaM2: 400, layoutId: 'L2' },
+    ]
+    loadDeckWorks.mockResolvedValue(deckWorks({
+      deck: { id: 'd1', code: 'CD', name: 'Cellar Deck', totalAreaM2: 1000, cells, layouts: [layout('L1', 1, 600), layout('L2', 2, 400)] },
+      works: [{
+        work: WORK, weight: 1, deadline: null, stages: STAGES, cells, audit: {},
+        layoutWeights: new Map([['L1', 0.9], ['L2', 0.1]]),
+      }],
+    }))
+    renderPanel()
+    await screen.findByRole('table')
+    const [, lop1, lop2] = rows()
+    expect(within(lop1).getAllByText('0,00')).toHaveLength(2)
+    expect(within(lop2).getAllByText('500,00')).toHaveLength(2)
+  })
+
   it('totals the Mhr and takes the largest number of days, and says why', async () => {
     renderPanel()
     const total = within(await screen.findByTestId('forecast-total'))

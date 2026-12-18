@@ -11,7 +11,7 @@ import {
   dailyEffort, deckEffortTotals, effortDayKey, stageEfficiency, stageOrder,
 } from '../../domain/effort'
 import { DAYS_NEEDED_TIP, deckForecast, type StageForecast } from '../../domain/forecast'
-import { computeDeckProgress } from '../../domain/progress'
+import { deckProgressOf } from '../../domain/progress'
 import type { DeckEvent, WorkModel } from '../../domain/types'
 import { DEFAULT_UNIT, perUnit } from '../../domain/unit'
 import { MISSING, formatAreaM2, formatHours, formatMhrPerM2 } from '../../lib/format'
@@ -83,7 +83,10 @@ export function DeckForecastPanel({
   const models = useMemo<WorkModel[]>(() => (deckWorks
     ? deckWorks.works.map((w) => ({
       work: w.work,
-      decks: [{ deck: { ...deckWorks.deck, cells: w.cells }, stages: w.stages, weight: w.weight }],
+      decks: [{
+        deck: { ...deckWorks.deck, cells: w.cells }, stages: w.stages, weight: w.weight,
+        ...(w.layoutWeights ? { layoutWeights: w.layoutWeights } : {}),
+      }],
     }))
     : []), [deckWorks])
 
@@ -102,10 +105,13 @@ export function DeckForecastPanel({
     const order = stageOrder(models)
     const mine = stageEfficiency(dailyEffort(events ?? []), order)
       .filter((e) => e.workName === activeWork.work.name)
-    const progress = computeDeckProgress(
-      { ...deckWorks.deck, cells: activeWork.cells },
-      activeWork.stages,
-    )
+    // The work's own layout weights (R8-SAN-6); the m² it reads sum across layouts.
+    const progress = deckProgressOf({
+      deck: { ...deckWorks.deck, cells: activeWork.cells },
+      stages: activeWork.stages,
+      weight: activeWork.weight,
+      ...(activeWork.layoutWeights ? { layoutWeights: activeWork.layoutWeights } : {}),
+    })
     return deckForecast({
       totalAreaM2: deckWorks.deck.totalAreaM2,
       stages: activeWork.stages,

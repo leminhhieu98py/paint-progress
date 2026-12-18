@@ -15,7 +15,7 @@ import {
 } from '../../domain/effort'
 import { padDays } from '../../domain/daySeries'
 import { DAYS_NEEDED_TIP, deckForecast, type DeckForecast } from '../../domain/forecast'
-import { computeDeckProgress } from '../../domain/progress'
+import { deckProgressOf } from '../../domain/progress'
 import type { DeckEvent, WorkModel } from '../../domain/types'
 import { DEFAULT_UNIT, perUnit } from '../../domain/unit'
 import { MISSING, formatAreaM2, formatHours, formatMhrPerM2, formatPercent } from '../../lib/format'
@@ -210,7 +210,8 @@ export function ProductivityDashboard({
         forecast: deckForecast({
           totalAreaM2: entry.deck.totalAreaM2,
           stages: entry.stages,
-          stageProgress: computeDeckProgress(entry.deck, entry.stages).stages,
+          // m² summed across the deck's layouts (R8-SAN-6), in the work's weights.
+          stageProgress: deckProgressOf(entry).stages,
           efficiency,
           deadline: entry.deadline ?? null,
           today,
