@@ -129,7 +129,7 @@ export function OverviewTab() {
       totalAreaM2={figures.areaM2}
     />
   )
-  // As on Tiến độ (T44), today only: no picker here (R8-OV-2).
+  // As on Tiến độ, with its waste rows, but today only: no picker here (R8-OV-2).
   const todayCard = (
     <DeckTodayCard
       showHours={false}
