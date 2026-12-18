@@ -61,15 +61,51 @@ export function planCurveArea(plan: GtPlan, leafAreaM2: number, rows: ActualStag
 const minDay = (a: DayKey, b: DayKey): DayKey => (b < a ? b : a)
 const maxDay = (a: DayKey, b: DayKey): DayKey => (b > a ? b : a)
 
-/** GT-KPI-2: from the earlier of the package start and the first plan start to the later of today and the last plan end. */
-export function kpiRange(pkg: GtPackage, plans: GtPlan[], today: DayKey): { from: DayKey; to: DayKey } {
-  let from = pkg.startDate
-  let to = today
-  for (const p of plans) {
+/**
+ * R8-KPI-3: the x-axis of a scope spans only the plans of its leaves (and
+ * of `stepId` when one is chosen): from the first plan start to the later
+ * of the last plan end and the last actual day up to today. Without a plan
+ * in scope: the package start up to today.
+ */
+export function kpiRangeForScope(input: {
+  pkg: GtPackage
+  plans: GtPlan[]
+  leafIds: ReadonlySet<string>
+  stepId: string | null
+  lastActualDay: DayKey | null
+  today: DayKey
+}): { from: DayKey; to: DayKey } {
+  const scoped = input.plans.filter((p) => input.leafIds.has(p.itemId) && (input.stepId === null || p.stepId === input.stepId))
+  if (scoped.length === 0) return { from: input.pkg.startDate, to: maxDay(input.today, input.pkg.startDate) }
+  let from = scoped[0].startDate
+  let to = scoped[0].endDate
+  for (const p of scoped) {
     from = minDay(from, p.startDate)
     to = maxDay(to, p.endDate)
   }
-  return { from, to: maxDay(to, from) }
+  if (input.lastActualDay !== null && input.lastActualDay <= input.today) to = maxDay(to, input.lastActualDay)
+  return { from, to }
+}
+
+/**
+ * R8-KPI-2, a leaf's header facts: the plan and the actual m² summed over
+ * the days up to today (null actual days skipped), each as a 0..1 share of
+ * the leaf's total planned m² (null when that total is 0).
+ */
+export function gtLeafKpiFacts(
+  series: KpiDay[],
+  totalPlannedM2: number,
+  today: DayKey,
+): { planM2: number; planPct: number | null; actualM2: number; actualPct: number | null } {
+  let planM2 = 0
+  let actualM2 = 0
+  for (const d of series) {
+    if (d.day > today) continue
+    planM2 += d.planM2
+    if (d.actualM2 !== null) actualM2 += d.actualM2
+  }
+  const share = (m2: number) => (totalPlannedM2 > 0 ? m2 / totalPlannedM2 : null)
+  return { planM2, planPct: share(planM2), actualM2, actualPct: share(actualM2) }
 }
 
 /** Aᵢ on every day of `days` (ascending), one walk over the step's rows. */

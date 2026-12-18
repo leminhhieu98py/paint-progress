@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { APP_BASE_PATH } from '../../config'
 import {
   GT_HREF, GT_PHONE_KEYS, GT_SECTIONS, GT_TABS, gtBackLink, gtDefaultTab, gtMoreTabs, gtPackageIdOf, gtPhoneTabs, gtSectionOf,
-  gtSectionsFor, gtSinglePackage, gtTabOf, type GtTab,
+  gtSectionsFor, gtSinglePackage, gtTabOf, gtTabsFor, type GtTab,
 } from './gtSections'
 
 const GT = `${APP_BASE_PATH}/goi-thau`
@@ -24,19 +24,26 @@ describe('gtSectionsFor (GT-NAV-2)', () => {
   })
 })
 
-describe('the package tabs (GT-NAV-2, GT-NAV-4, GT-NAV-5)', () => {
-  it('are the nine tabs of 4.1.0 in order, each its own path', () => {
-    expect(GT_TABS.map((t) => [t.key, t.label, t.path])).toEqual([
-      ['overview', 'Tổng quan', 'tong-quan'],
-      ['progress', 'Tiến độ', 'tien-do'],
-      ['plan', 'Kế hoạch', 'ke-hoach'],
-      ['kpi', 'KPI', 'kpi'],
-      ['manpower', 'Nhân lực', 'nhan-luc'],
-      ['productivity', 'Năng suất', 'nang-suat'],
-      ['stock', 'Vật tư', 'vat-tu'],
-      ['history', 'Lịch sử', 'lich-su'],
-      ['config', 'Cấu hình', 'cau-hinh'],
+describe('the package tabs (GT-NAV-2, R8-ROLE-3, R8-KPI-1)', () => {
+  it('are the eight tabs of 5.0.0 in order, each its own path, Lịch sử and Cấu hình the admin\'s', () => {
+    expect(GT_TABS.map((t) => [t.key, t.label, t.path, t.adminOnly === true])).toEqual([
+      ['overview', 'Tổng quan', 'tong-quan', false],
+      ['progress', 'Tiến độ', 'tien-do', false],
+      ['kpi', 'KPI', 'kpi', false],
+      ['manpower', 'Nhân lực', 'nhan-luc', false],
+      ['productivity', 'Năng suất', 'nang-suat', false],
+      ['stock', 'Vật tư', 'vat-tu', false],
+      ['history', 'Lịch sử', 'lich-su', true],
+      ['config', 'Cấu hình', 'cau-hinh', true],
     ])
+  })
+
+  it('gives the admin all eight tabs', () => {
+    expect(gtTabsFor('admin')).toEqual([...GT_TABS])
+  })
+
+  it.each(['contractor', 'gs', 'storekeeper', 'viewer'] as const)('gives a %s the six tabs without Lịch sử and Cấu hình', (role) => {
+    expect(gtTabsFor(role).map((t) => t.key)).toEqual(['overview', 'progress', 'kpi', 'manpower', 'productivity', 'stock'])
   })
 
   it('opens Tiến độ for a contractor and Tổng quan for everyone else', () => {
@@ -45,28 +52,31 @@ describe('the package tabs (GT-NAV-2, GT-NAV-4, GT-NAV-5)', () => {
   })
 })
 
-describe('the phone bar (GT-NAV-5, R3-PHONE)', () => {
+describe('the phone bar (GT-NAV-5, R3-PHONE, R8-ROLE)', () => {
   const keys = (tabs: Array<GtTab | 'more'>) => tabs.map((t) => (t === 'more' ? 'more' : t.key))
 
-  it('names four tabs for the contractor and four for everyone else', () => {
+  it('names four tabs for the writers (contractor, GS) and four for everyone else', () => {
     expect(GT_PHONE_KEYS).toEqual({
-      contractor: ['progress', 'manpower', 'stock', 'overview'],
+      writer: ['progress', 'manpower', 'stock', 'overview'],
       other: ['overview', 'progress', 'kpi', 'stock'],
     })
   })
 
-  it('gives a contractor Tiến độ, Nhân lực, Vật tư, Tổng quan and Thêm', () => {
-    expect(keys(gtPhoneTabs('contractor'))).toEqual(['progress', 'manpower', 'stock', 'overview', 'more'])
+  it.each(['contractor', 'gs'] as const)('gives a %s Tiến độ, Nhân lực, Vật tư, Tổng quan and Thêm', (role) => {
+    expect(keys(gtPhoneTabs(role))).toEqual(['progress', 'manpower', 'stock', 'overview', 'more'])
   })
 
-  it.each(['admin', 'gs', 'viewer', 'storekeeper'] as const)('gives a %s Tổng quan, Tiến độ, KPI, Vật tư and Thêm', (role) => {
+  it.each(['admin', 'viewer', 'storekeeper'] as const)('gives a %s Tổng quan, Tiến độ, KPI, Vật tư and Thêm', (role) => {
     expect(keys(gtPhoneTabs(role))).toEqual(['overview', 'progress', 'kpi', 'stock', 'more'])
   })
 
-  it('puts the other five tabs behind Thêm, in tab order', () => {
-    expect(gtMoreTabs('contractor').map((t) => t.key)).toEqual(['plan', 'kpi', 'productivity', 'history', 'config'])
-    for (const role of ['admin', 'gs', 'viewer', 'storekeeper'] as const) {
-      expect(gtMoreTabs(role).map((t) => t.key)).toEqual(['plan', 'manpower', 'productivity', 'history', 'config'])
+  it('puts the remaining tabs the role sees behind Thêm, in tab order', () => {
+    expect(gtMoreTabs('admin').map((t) => t.key)).toEqual(['manpower', 'productivity', 'history', 'config'])
+    for (const role of ['contractor', 'gs'] as const) {
+      expect(gtMoreTabs(role).map((t) => t.key)).toEqual(['kpi', 'productivity'])
+    }
+    for (const role of ['viewer', 'storekeeper'] as const) {
+      expect(gtMoreTabs(role).map((t) => t.key)).toEqual(['manpower', 'productivity'])
     }
   })
 
@@ -98,7 +108,6 @@ describe('reading the address', () => {
     [`${GT}/p1/lich-su/`, 'history'],
     [`${GT}/p1/cau-hinh`, 'config'],
     [`${GT}/p1/cau-hinh/ban-ve/d1`, 'config'],
-    [`${GT}/p1/ke-hoach`, 'plan'],
     [`${GT}/p1/kpi`, 'kpi'],
     [`${GT}/p1/nhan-luc`, 'manpower'],
     [`${GT}/p1/nang-suat`, 'productivity'],
@@ -107,7 +116,7 @@ describe('reading the address', () => {
     expect(gtTabOf(path)?.key).toBe(key)
   })
 
-  it.each([GT, `${GT}/p1`, `${GT}/p1/khac`, `${GT}/nha-thau`, `${GT}/nha-thau/tien-do`])('reads no tab on %s', (path) => {
+  it.each([GT, `${GT}/p1`, `${GT}/p1/khac`, `${GT}/p1/ke-hoach`, `${GT}/nha-thau`, `${GT}/nha-thau/tien-do`])('reads no tab on %s', (path) => {
     expect(gtTabOf(path)).toBeUndefined()
   })
 

@@ -1,6 +1,6 @@
 import { GT_MSG } from './messages'
 import type { GtMaterialPlan } from './paint'
-import type { DayKey, GtIssue, GtMaterial, GtPaintSystem, GtStep, GtStockRow } from './types'
+import type { GtMaterial, GtPaintSystem, GtStep, GtStockRow } from './types'
 
 /**
  * Stock, receipts and issues (GT-CALC-P7, GT-STK-3/5). Stock = Σ received −
@@ -25,8 +25,8 @@ export interface GtStockSummaryRow {
   receivedPct: number | null
   issued: number
   stock: number
-  /** «Còn phải cấp»: max(0, plan − received). */
-  toSupply: number | null
+  /** «SL còn phải cấp»: max(0, plan − received); null without a plan. */
+  remaining: number | null
   status: GtReceiptStatus | null
 }
 
@@ -56,39 +56,63 @@ export function stockSummary(
       receivedPct: plan !== null && plan > 0 ? received / plan : null,
       issued,
       stock: received - issued,
-      toSupply: plan === null ? null : Math.max(0, plan - received),
+      remaining: plan === null ? null : Math.max(0, plan - received),
       status: plan === null ? null : receiptStatus(plan, received),
     }
   })
 }
 
+/** A row of «Bảng vật tư» (R8-VT-2): the summary row plus what the table names and groups by. */
+export interface GtMaterialTableRow extends GtStockSummaryRow {
+  name: string
+  unit: string
+  grp: GtMaterial['grp']
+  /** Admin only, as `materialPlans` gives them (AC-9): «Tính theo định mức» and «PMC chốt»; absent for anyone else. */
+  computed?: number | null
+  override?: number | null
+}
+
 /**
- * «Vật tư khác» (GT-CALC-P7): solvents, other materials and the paints no
- * paint system computes, plan against what the package issued up to `upTo`.
+ * «Bảng vật tư» (R8-VT-2): one list for paint, thinner, solvent and other
+ * materials in material seq, from the same inputs as `stockSummary`.
  */
-export function otherMaterials(
+export function materialTableRows(
   materials: GtMaterial[],
-  issues: GtIssue[],
+  stock: GtStockRow[],
   plans: Map<string, GtMaterialPlan>,
-  computedIds: Set<string>,
-  upTo: DayKey,
-): { materialId: string; plan: number | null; issued: number; remaining: number | null; pct: number | null }[] {
-  const issued = new Map<string, number>()
-  for (const i of issues) if (i.workDate <= upTo) issued.set(i.materialId, (issued.get(i.materialId) ?? 0) + i.qty)
+): GtMaterialTableRow[] {
+  const byId = new Map(materials.map((m) => [m.id, m]))
+  return stockSummary(materials, stock, plans).map((row) => {
+    const m = byId.get(row.materialId) as GtMaterial
+    const plan = plans.get(row.materialId)
+    const split = plan !== undefined && 'computed' in plan ? { computed: plan.computed ?? null, override: plan.override ?? null } : {}
+    return {
+      ...row,
+      name: m.name,
+      unit: m.unit,
+      grp: m.grp,
+      ...split,
+    }
+  })
+}
+
+/**
+ * The totals under a ledger (Sổ nhận / Sổ xuất): Σ qty per material of the
+ * listed rows, in material seq; `selected` empty = every material present,
+ * else the selected ones (0 without a line). Rounded to numeric(14,3).
+ */
+export function ledgerTotals(
+  rows: { materialId: string; qty: number }[],
+  materials: GtMaterial[],
+  selected: string[],
+): { materialId: string; name: string; unit: string; total: number }[] {
+  const sum = new Map<string, number>()
+  for (const r of rows) sum.set(r.materialId, (sum.get(r.materialId) ?? 0) + r.qty)
+  const wanted = new Set(selected.length > 0 ? selected : sum.keys())
   return [...materials]
-    .filter((m) => m.grp === 'solvent' || m.grp === 'other' || (m.grp === 'paint' && !computedIds.has(m.id)))
+    .filter((m) => wanted.has(m.id))
     .sort((a, b) => a.seq - b.seq)
-    .map((m) => {
-      const plan = plans.get(m.id)?.effective ?? null
-      const out = issued.get(m.id) ?? 0
-      return {
-        materialId: m.id,
-        plan,
-        issued: out,
-        remaining: plan === null ? null : plan - out,
-        pct: plan !== null && plan > 0 ? out / plan : null,
-      }
-    })
+    .map((m) => ({ materialId: m.id, name: m.name, unit: m.unit, total: Math.round((sum.get(m.id) ?? 0) * 1000) / 1000 }))
 }
 
 /** What may be issued of `materialId`: its stock, plus the edited issue's own qty when it is of the same material. */

@@ -7,7 +7,7 @@ import { PACKAGE_STATUS_LABEL } from '../../../domain/goithau/format'
 import { useFieldPhone } from '../../gs/fieldSections'
 import { GtPage } from '../components/GtPage'
 import { GtExportButton } from '../export/GtExportButton'
-import { GT_HREF, GT_TABS, gtSinglePackage, gtTabOf } from '../gtSections'
+import { GT_HREF, gtSinglePackage, gtTabOf, gtTabsFor } from '../gtSections'
 import { GtShellContext } from '../gtShell'
 import { useGtCan } from '../useGtCan'
 import { useGtPackage } from './usePackageData'
@@ -27,6 +27,8 @@ export function PackageScreen() {
   const { pathname } = useLocation()
   const { pkg } = data
   const tab = gtTabOf(pathname)
+  // Lịch sử and Cấu hình are the admin's (R8-ROLE-3): nobody else is shown them.
+  const tabs = gtTabsFor(role)
 
   return (
     <GtPage
@@ -43,10 +45,10 @@ export function PackageScreen() {
         <Tabs
           activeKey={tab?.key}
           onChange={(key) => {
-            const next = GT_TABS.find((t) => t.key === key)
+            const next = tabs.find((t) => t.key === key)
             if (next) navigate(`${GT_HREF}/${pkg.id}/${next.path}`)
           }}
-          items={GT_TABS.map((t) => ({ key: t.key, label: t.label }))}
+          items={tabs.map((t) => ({ key: t.key, label: t.label }))}
           tabBarStyle={{ marginBottom: 0 }}
         />
       )}

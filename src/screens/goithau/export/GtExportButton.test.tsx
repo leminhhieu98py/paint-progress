@@ -21,17 +21,21 @@ vi.mock('../../../lib/goithau/export', async (importOriginal) => ({
 }))
 const loadExtra = vi.hoisted(() => vi.fn())
 vi.mock('../../../lib/goithauApi/report', () => ({ loadReportExtra: (...a: unknown[]) => loadExtra(...a) }))
+const sign = vi.hoisted(() => vi.fn())
+vi.mock('../../../lib/goithauApi/storage', () => ({ gtSignedUrls: (...a: unknown[]) => sign(...a) }))
 
-const EXTRA = { from: '2026-12-01', to: '2026-12-14', marker: 'extra' }
+/** The loader's lists the range reads: the earliest work date is a receipt of 28/11, before the start (01/12). */
+const EXTRA = {
+  from: '1900-01-01', to: '2026-12-14', marker: 'extra',
+  days: [{ workDate: '2026-12-08' }], receipts: [{ workDate: '2026-11-28' }], issues: [{ workDate: '2026-12-09' }],
+}
+/** What the page signed when it loaded (possibly an hour ago). */
+const URLS = { 'dr-1': 'https://storage.test/dr-1.png?token=old' }
+const FRESH = 'https://storage.test/dr-1.png?token=fresh'
 
 function renderButton(data: GtPackageData = DAILY_RP) {
-  const value = { data, urls: {}, ...derivePackage(data), reload: vi.fn() }
+  const value = { data, urls: URLS, ...derivePackage(data), reload: vi.fn() }
   return renderApp(<GtPackageContext.Provider value={value}><GtExportButton /></GtPackageContext.Provider>)
-}
-
-const dialog = () => screen.findByRole('dialog')
-const exportFromDialog = async () => {
-  await userEvent.click(within(await dialog()).getByRole('button', { name: 'Xuất Excel' }))
 }
 
 let restore: () => void = () => {}
@@ -43,13 +47,14 @@ beforeEach(() => {
   download.mockReset()
   build.mockReset().mockResolvedValue(new Blob(['x']))
   loadExtra.mockReset().mockResolvedValue(EXTRA)
+  sign.mockReset().mockImplementation(async (paths: string[]) => new Map(paths.map((p) => [p, FRESH])))
 })
 afterEach(() => {
   restore()
   vi.useRealTimers()
 })
 
-describe('GtExportButton (GT-XLS-1/2, contract-p23 §5.10)', () => {
+describe('GtExportButton (GT-XLS-1/2, R8-XLS-1)', () => {
   it.each(['admin', 'viewer', 'storekeeper', 'gs', 'contractor'])('is offered to %s', (r) => {
     restore = setViewport(1280)
     role.current = r
@@ -64,7 +69,7 @@ describe('GtExportButton (GT-XLS-1/2, contract-p23 §5.10)', () => {
     expect(screen.getByRole('button', { name: 'Xuất Excel' })).toBeInTheDocument()
   })
 
-  it('on a desktop, a text button that asks for the range, then saves GoiThau_<code>_<from>_<to>.xlsx', async () => {
+  it('on a desktop, downloads at once from the earliest data to today, no dialog (R8-XLS-1)', async () => {
     restore = setViewport(1280)
     const blob = new Blob(['wb'])
     build.mockResolvedValue(blob)
@@ -72,13 +77,32 @@ describe('GtExportButton (GT-XLS-1/2, contract-p23 §5.10)', () => {
     const button = screen.getByRole('button', { name: 'Xuất Excel' })
     expect(button.querySelector('.anticon-file-excel')).not.toBeNull()
     await userEvent.click(button)
-    expect(within(await dialog()).getByPlaceholderText('Từ ngày')).toHaveValue('01/12/2026')
-    expect(build).not.toHaveBeenCalled()
-    await exportFromDialog()
-    await waitFor(() => expect(download).toHaveBeenCalledWith(blob, 'GoiThau_BB1_CPPTS_20261201_20261214.xlsx'))
-    expect(loadExtra).toHaveBeenCalledWith('pk-rp', '2026-12-01', '2026-12-14', false)
-    expect(build).toHaveBeenCalledWith(DAILY_RP, '2026-12-14', EXTRA)
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(download).toHaveBeenCalledWith(blob, 'GoiThau_BB1_CPPTS_20261128_20261214.xlsx'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Every row up to today is read; the range is then taken from what came back (gtExportRange).
+    expect(loadExtra).toHaveBeenCalledWith('pk-rp', '1900-01-01', '2026-12-14', false)
+    // The drawings are signed again for five minutes: the page's URLs may have expired.
+    expect(sign).toHaveBeenCalledWith([DAILY_RP.drawings[0].imagePath], 300)
+    expect(build).toHaveBeenCalledWith(
+      DAILY_RP, '2026-12-14', { ...EXTRA, from: '2026-11-28', to: '2026-12-14' }, { 'dr-1': FRESH },
+    )
+  })
+
+  it('falls back to the page\'s URLs when the drawings cannot be signed again', async () => {
+    restore = setViewport(1280)
+    sign.mockRejectedValue(new Error('offline'))
+    renderButton()
+    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1))
+    expect(build.mock.calls[0][3]).toEqual(URLS)
+  })
+
+  it('starts at the package start when no data is older (R8-XLS-1)', async () => {
+    restore = setViewport(1280)
+    loadExtra.mockResolvedValue({ ...EXTRA, receipts: [] })
+    renderButton()
+    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
+    await waitFor(() => expect(download).toHaveBeenCalledWith(expect.any(Blob), 'GoiThau_BB1_CPPTS_20261201_20261214.xlsx'))
   })
 
   it('reads the computed / override split for the admin only (AC-9)', async () => {
@@ -86,44 +110,43 @@ describe('GtExportButton (GT-XLS-1/2, contract-p23 §5.10)', () => {
     role.current = 'admin'
     renderButton()
     await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
-    await exportFromDialog()
     await waitFor(() => expect(download).toHaveBeenCalledTimes(1))
-    expect(loadExtra).toHaveBeenCalledWith('pk-rp', '2026-12-01', '2026-12-14', true)
+    expect(loadExtra).toHaveBeenCalledWith('pk-rp', '1900-01-01', '2026-12-14', true)
   })
 
-  it('on a phone, an item of the ⋯ menu that asks for the range', async () => {
+  it('on a phone, an item of the ⋯ menu that downloads at once', async () => {
     restore = setViewport(390)
     renderButton()
     expect(screen.queryByRole('button', { name: 'Xuất Excel' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Thêm thao tác' }))
     await userEvent.click(within(await screen.findByRole('menu')).getByText('Xuất Excel'))
-    await exportFromDialog()
-    await waitFor(() => expect(download).toHaveBeenCalledWith(expect.any(Blob), 'GoiThau_BB1_CPPTS_20261201_20261214.xlsx'))
+    await waitFor(() => expect(download).toHaveBeenCalledWith(expect.any(Blob), 'GoiThau_BB1_CPPTS_20261128_20261214.xlsx'))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('builds once for a double click', async () => {
+  it('shows it is working and builds once for a double click', async () => {
     restore = setViewport(1280)
     let finish: (b: Blob) => void = () => {}
     build.mockReturnValue(new Promise<Blob>((resolve) => { finish = resolve }))
     renderButton()
-    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
-    const ok = within(await dialog()).getByRole('button', { name: 'Xuất Excel' })
-    await userEvent.dblClick(ok)
+    const button = screen.getByRole('button', { name: 'Xuất Excel' })
+    await userEvent.dblClick(button)
+    await waitFor(() => expect(build).toHaveBeenCalledTimes(1))
+    expect(button).toHaveClass('ant-btn-loading')
     finish(new Blob(['x']))
     await waitFor(() => expect(download).toHaveBeenCalledTimes(1))
     expect(build).toHaveBeenCalledTimes(1)
     expect(loadExtra).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(button).not.toHaveClass('ant-btn-loading'))
   })
 
-  it('says why when the workbook cannot be built, saves nothing and keeps the dialog', async () => {
+  it('says why when the workbook cannot be built and saves nothing', async () => {
     restore = setViewport(1280)
     build.mockRejectedValue(new Error('Hết bộ nhớ'))
     renderButton()
     await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
-    await exportFromDialog()
     expect(await screen.findByText('Không xuất được Excel: Hết bộ nhớ')).toBeInTheDocument()
     expect(download).not.toHaveBeenCalled()
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
   it('says why when the report data cannot be read', async () => {
@@ -131,18 +154,8 @@ describe('GtExportButton (GT-XLS-1/2, contract-p23 §5.10)', () => {
     loadExtra.mockRejectedValue(new Error('Bạn không có quyền thực hiện thao tác này'))
     renderButton()
     await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
-    await exportFromDialog()
     expect(await screen.findByText('Không xuất được Excel: Bạn không có quyền thực hiện thao tác này')).toBeInTheDocument()
     expect(build).not.toHaveBeenCalled()
     expect(download).not.toHaveBeenCalled()
-  })
-
-  it('Huỷ closes the dialog without exporting', async () => {
-    restore = setViewport(1280)
-    renderButton()
-    await userEvent.click(screen.getByRole('button', { name: 'Xuất Excel' }))
-    await userEvent.click(within(await dialog()).getByRole('button', { name: 'Huỷ' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(loadExtra).not.toHaveBeenCalled()
   })
 })

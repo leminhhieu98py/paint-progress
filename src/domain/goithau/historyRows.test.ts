@@ -54,3 +54,17 @@ describe('historyRows (GT-UPD-8)', () => {
     expect(p1).toMatchObject({ target: '-', areaM2: 2250 })
   })
 })
+
+describe('historyRows names (R8-NAME)', () => {
+  it('shows «-» for a hidden (admin) name and groups every such row under one people key', () => {
+    const data = {
+      ...DAILY_RP,
+      zoneEvents: DAILY_RP.zoneEvents.map((e) => (e.id === 2 ? { ...e, createdById: 'u-admin', createdByName: null } : e)),
+      pctEvents: DAILY_RP.pctEvents.map((e) => (e.id === 1 ? { ...e, createdById: 'u-admin2', createdByName: null } : e)),
+    }
+    const rows = historyRows(data, nodes)
+    expect(rows.find((r) => r.key === 'z2')).toMatchObject({ who: '-', whoKey: 'name:-' })
+    expect(rows.find((r) => r.key === 'p1')).toMatchObject({ who: '-', whoKey: 'name:-' })
+    expect(rows.find((r) => r.key === 'z3')).toMatchObject({ who: 'Thợ TPP', whoKey: 'u-tpp' })
+  })
+})

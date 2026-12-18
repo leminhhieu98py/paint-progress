@@ -1,6 +1,6 @@
 import { Select, Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { CategoryBadge } from '../../../components/CategoryBadge'
 import type { CategoryValue } from '../../../components/categoryTone'
 import { EmptyState } from '../../../components/EmptyState'
@@ -24,6 +24,8 @@ interface Row {
   label: string
   stepName: string
   paintName: string
+  /** «KL thi công (m²)», blank on a total row. */
+  builtM2: number | null
   doneM2: number | null
   requiredL: number
   theoreticalL: number
@@ -49,19 +51,24 @@ function deltaText(deltaL: number, theoreticalL: number): string {
 }
 
 /**
- * «Kiểm soát sơn» (GT-STK-6, GT-CALC-P1..P4): per leaf with a paint system,
- * one row per system step -- its paint, the area done, the paint the leaf
- * needs, the theoretical quantity for the area done, what was issued, the
- * loss factors and the verdict --, then the leaf's total «Cộng <leaf>» in
- * bold. Filtered by leaf as the filter changes.
+ * «Kiểm soát sơn» (GT-STK-6, GT-CALC-P1..P4, R8-VT-3): per leaf with a paint
+ * system, one row per system step -- its paint, the area built (done ×
+ * coefficient) and done, the paint the leaf needs, the theoretical quantity
+ * for the area done, what was issued, the loss factors (a negative actual
+ * one when less was issued than the area needs) and the verdict --, then
+ * the leaf's total «Cộng <leaf>» in bold: its LF lý thuyết weighted over
+ * the rows, its KL cells blank. Filtered by leaf as the filter changes (the
+ * filter also narrows «Thinner» below).
  */
-export function PaintControlTable({ leaves, labelOf }: {
+export function PaintControlTable({ leaves, labelOf, itemId, onItemChange }: {
   leaves: PaintControlLeaf[]
   labelOf: (itemId: string) => string
+  /** The «Hạng mục» filter (`ALL` or a leaf id), held by the section: «Thinner» below reads it too. */
+  itemId: string
+  onItemChange: (itemId: string) => void
 }) {
   const phone = useFieldPhone()
   const fullOptions = useFullOptionsProps()
-  const [itemId, setItemId] = useState<string>(ALL)
 
   const rows = useMemo<Row[]>(() => leaves
     .filter((l) => itemId === ALL || l.itemId === itemId)
@@ -70,13 +77,13 @@ export function PaintControlTable({ leaves, labelOf }: {
       return [
         ...l.rows.map((r) => ({
           key: r.stepId, itemId: l.itemId, total: false, label, stepName: r.stepName, paintName: r.paintName,
-          doneM2: r.doneM2, requiredL: r.requiredL, theoreticalL: r.theoreticalL, issuedL: r.issuedL,
+          builtM2: r.builtM2, doneM2: r.doneM2, requiredL: r.requiredL, theoreticalL: r.theoreticalL, issuedL: r.issuedL,
           lfTheory: r.lfTheory, lfActual: r.lfActual, deltaL: r.deltaL, status: r.status,
         })),
         {
           key: `total:${l.itemId}`, itemId: l.itemId, total: true, label: `Cộng ${label}`, stepName: '', paintName: '',
-          doneM2: null, requiredL: l.total.requiredL, theoreticalL: l.total.theoreticalL, issuedL: l.total.issuedL,
-          lfTheory: null, lfActual: l.total.lfActual, deltaL: l.total.deltaL, status: l.total.status,
+          builtM2: null, doneM2: null, requiredL: l.total.requiredL, theoreticalL: l.total.theoreticalL,
+          issuedL: l.total.issuedL, lfTheory: l.total.lfTheory, lfActual: l.total.lfActual, deltaL: l.total.deltaL, status: l.total.status,
         },
       ]
     }), [leaves, itemId, labelOf])
@@ -93,11 +100,12 @@ export function PaintControlTable({ leaves, labelOf }: {
     },
     { title: 'Bước', key: 'step', onCell: cell, render: (_v, r) => r.stepName },
     { title: 'Sơn', key: 'paint', onCell: cell, render: (_v, r) => r.paintName },
+    number('KL thi công (m²)', 'built', (r) => (r.builtM2 === null ? '' : formatAreaM2(r.builtM2))),
     number('KL hoàn thành (m²)', 'done', (r) => (r.doneM2 === null ? '' : formatAreaM2(r.doneM2))),
     number('Lượng cần (L)', 'required', (r) => formatGtQty(r.requiredL)),
     number('Lý thuyết theo KL (L)', 'theoretical', (r) => formatGtQty(r.theoreticalL)),
     number('Đã xuất (L)', 'issued', (r) => formatGtQty(r.issuedL)),
-    number('LF lý thuyết', 'lfTheory', (r) => (r.total ? '' : pctText(r.lfTheory))),
+    number('LF lý thuyết', 'lfTheory', (r) => pctText(r.lfTheory)),
     number('LF thực tế', 'lfActual', (r) => pctText(r.lfActual)),
     number('Chênh lượng (L)', 'delta', (r) => (r.issuedL <= 0 && r.theoreticalL <= 0 ? MISSING : deltaText(r.deltaL, r.theoreticalL))),
     {
@@ -115,7 +123,7 @@ export function PaintControlTable({ leaves, labelOf }: {
       {...searchSelectProps}
       {...fullOptions}
       value={itemId}
-      onChange={setItemId}
+      onChange={onItemChange}
       options={[
         { value: ALL, label: 'Tất cả hạng mục' },
         ...leaves.map((l) => ({ value: l.itemId, label: labelOf(l.itemId) })),
@@ -135,6 +143,7 @@ export function PaintControlTable({ leaves, labelOf }: {
           : (
             <Table<Row>
               rowKey="key"
+              bordered
               dataSource={rows}
               columns={columns}
               // No pager (UI-05 exception): a page break would split a leaf's steps from its «Cộng» total.

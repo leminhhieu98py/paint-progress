@@ -289,4 +289,23 @@ export const GT_MSG = {
   uniqueRole: 'Vai trò này đã có',
   uniqueMaterial: 'Vật tư này đã có',
   uniquePlanZone: 'Zone kế hoạch này đã có',
+
+  // ---- 5.0.0 (contract-rel5 §3.2, §4.2; 0062) ----
+  // Waste on progress entry (R8-WASTE). `wasteHours` is client-only: an empty field.
+  wasteHours: 'Nhập giờ hao phí (0 nếu không hao phí)',
+  wasteHoursRange: 'Giờ hao phí phải từ 0 đến 9999,99',
+  wasteReason: 'Chọn lý do hao phí',
+  wasteReasonTooLong: 'Lý do hao phí tối đa 200 ký tự',
+
+  // Colours (R8-MP-4, R8-KPI-4).
+  roleColorInvalid: 'Màu vai trò không hợp lệ',
+  kpiPlanColorInvalid: 'Màu kế hoạch không hợp lệ',
+  kpiActualColorInvalid: 'Màu thực hiện không hợp lệ',
+
+  // Multi-line slips (R8-VT-4); a line's message is prefixed «Dòng n: ».
+  slipLinesInvalid: 'Dữ liệu không hợp lệ (lines)',
+  slipLinesRequired: 'Thêm ít nhất một dòng vật tư',
+  slipLinesTooMany: 'Tối đa 100 dòng một phiếu',
+  slipLine: (line: number, msg: string) => `Dòng ${line}: ${msg}`,
+  slipMaterialDuplicate: (name: string, line: number) => `Vật tư «${name}» bị trùng với dòng ${line}`,
 } as const

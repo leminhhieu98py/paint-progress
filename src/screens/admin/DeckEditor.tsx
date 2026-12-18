@@ -1,16 +1,18 @@
-import { Alert, App, Descriptions, Space } from 'antd'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Alert, App, Descriptions, InputNumber, Space, Switch, Tooltip } from 'antd'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AREA_DIVERGENCE_THRESHOLD, areaDivergence, cellReshaped,
-  cellsInBox, divergesBeyondThreshold, hasUndeclaredArea, prorateCellAreas,
+  cellsInBox, divergesBeyondThreshold, hasUndeclaredArea,
 } from '../../domain/geometry'
 import { nameBays, type BayOptions } from '../../domain/bayDetect'
-import type { MeshCell } from '../../domain/types'
+import { formatGtQty } from '../../domain/goithau/stock'
+import { LAYOUT_MSG, fillMsg, splitLayoutQuantities } from '../../domain/layouts'
+import type { DeckLayout, MeshCell } from '../../domain/types'
 import { DEFAULT_QUANTITY_LABEL, DEFAULT_UNIT } from '../../domain/unit'
 import {
-  getDrawingUrl, listCells, syncCells,
-  updateDeckArea, zoneImpactOf, type DeckRow,
+  getDrawingUrl, listLayoutCells, saveLayoutCells, zoneImpactOf, type DeckRow,
 } from '../../lib/decksApi'
+import { viAreaInputProps } from '../../components/viNumberInput'
 import {
   listDeckStates, listDeckWorks, type CellStateView, type DeckWork,
 } from '../../lib/gsApi'
@@ -90,17 +92,94 @@ function recordedProgressByCode(
 const describeProgress = (entries: RecordedProgress[] | undefined) =>
   (entries ?? []).map((e) => `${e.workName} · ${e.stageName}`).join(', ')
 
-/** A deck's cell carries nothing beyond geometry, so the shared mesh edits add nothing to it. */
-const asIs = (c: MeshCell) => c
+/**
+ * A bay as the editor holds it (5.0.0): geometry, its quantity, and whether
+ * that quantity was typed by hand (`qty_manual`, R8-SAN-4) -- a typed bay
+ * keeps its value when the rest of the layout's total is shared out again.
+ */
+type EditorCell = MeshCell & { qtyManual: boolean }
+
+/** What the editor keeps of a stored bay: exactly what `saveLayoutCells` sends back. */
+const toEditorCell = (c: MeshCell & { qtyManual?: boolean }): EditorCell => ({
+  code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, areaM2: c.areaM2, qtyManual: Boolean(c.qtyManual),
+})
+
+/** Why the GS may not delete or reshape a bay (R8-SAN-5; the server refuses it too). */
+const CELL_HAS_PROGRESS = 'Ô đã có tiến độ'
+
+const toMilli = (x: number): number => Math.round(x * 1000)
+
+/**
+ * One bay's quantity, typed (R8-SAN-4): the box opens for a bay whose
+ * quantity is typed -- every bay of a Nhập tay or GS layout, or one the admin
+ * switched to «Nhập tay» -- and commits on Enter or when it loses focus, so
+ * undo steps by value, not by keystroke.
+ */
+function CellQtyField({
+  cell, typed, showToggle, onQty, onToggle,
+}: {
+  cell: EditorCell
+  typed: boolean
+  showToggle: boolean
+  onQty: (value: number) => void
+  onToggle: (manual: boolean) => void
+}) {
+  const [draft, setDraft] = useState<number | null>(cell.areaM2)
+  const commit = () => {
+    if (draft !== null && draft >= 0 && toMilli(draft) !== toMilli(cell.areaM2)) onQty(draft)
+  }
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+      <span style={{ ...type.label, color: palette.textTertiary }}>{`Khối lượng ô ${cell.code}`}</span>
+      <InputNumber
+        aria-label="Khối lượng ô"
+        style={{ width: 140 }}
+        min={0}
+        value={draft}
+        disabled={!typed}
+        {...viAreaInputProps}
+        onChange={(v) => setDraft(typeof v === 'number' ? v : null)}
+        onPressEnter={commit}
+        onBlur={commit}
+      />
+      {showToggle && (
+        <>
+          <Switch aria-label="Nhập tay" checked={cell.qtyManual} onChange={onToggle} />
+          <span style={type.body}>Nhập tay</span>
+        </>
+      )}
+    </span>
+  )
+}
 
 export function DeckEditor({
   deck,
+  layout,
+  mode = 'admin',
   editable = true,
   quantityLabel = DEFAULT_QUANTITY_LABEL,
   unit = DEFAULT_UNIT,
+  layoutSelect,
   onSaved,
+  onDirtyChange,
+  imageVersion = 0,
 }: {
+  /** The deck the layout belongs to: its id scopes the zone and progress reads. */
   deck: DeckRow
+  /**
+   * The ONE drawing this editor reads and writes (5.0.0, R8-SAN-10). Every
+   * read and the one write are scoped to it: no other layout of the deck can
+   * lose or re-split a bay from here (Review Focus 1).
+   */
+  layout: DeckLayout
+  /**
+   * 'gs': a GS drawing on a `gs_edit` layout (R8-SAN-5) -- every bay typed by
+   * hand, no detection, no wipe, and a bay with progress is never deleted or
+   * merged. The admin's ConsequenceModal flow is the 'admin' path.
+   */
+  mode?: 'admin' | 'gs'
+  /** The layout chooser of a deck with several, in the card's header. */
+  layoutSelect?: ReactNode
   /**
    * The deck's quantity and unit as A3.1 works them out from the deck's works
    * (RV6-36). `unit` null means the works disagree: the Σ line names the
@@ -117,8 +196,19 @@ export function DeckEditor({
    */
   editable?: boolean
   onSaved?: () => void
+  /** Whether there are bays on screen that are not saved (the screen asks before dropping them). */
+  onDirtyChange?: (dirty: boolean) => void
+  /** The screen's write counter: a change re-signs the picture (a re-upload keeps its path). */
+  imageVersion?: number
 }) {
-  const { cells, commit: commitCells, reset: resetCells, undo, redo, clearHistory } = useMeshHistory()
+  const { cells, commit: commitCells, reset: resetCells, undo, redo, clearHistory } = useMeshHistory<EditorCell>()
+  const gs = mode === 'gs'
+  /**
+   * Whether every bay's quantity is typed rather than shared out: the GS's
+   * bays (R8-RUL-2) and a Nhập tay layout. Then nothing is re-split and the
+   * layout's denominator is the sum of its bays.
+   */
+  const typedOnly = gs || layout.gsEdit || layout.qtyMode === 'manual'
   /** ` m²` after a figure, or nothing when the deck's works disagree on a unit (RV6-36). */
   const unitSuffix = unit === null ? '' : ` ${unit}`
   /**
@@ -139,17 +229,38 @@ export function DeckEditor({
   const [selected, setSelected] = useState<string[]>([])
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   /**
-   * The deck's declared area, owned by the screen above.
-   *
-   * It used to be edited here, and that put it in two places once the deck got
-   * a form of its own. Read-only here because every cell area is a share of it:
-   * a change has to re-share them, which is the form's job at the moment it
-   * writes the new number.
+   * The layout's declared total, owned by the layout's own dialog (5.0.0;
+   * the deck's total is the sum of its layouts). Read-only here because every
+   * shared bay quantity is a part of it. Null where the bays ARE the total
+   * (`typedOnly`): there is nothing declared to diverge from.
    */
-  const totalArea = deck.totalAreaM2
-  /** How every local edit re-shares areas: the deck total, by pixel share. */
-  const reshare = (c: MeshCell[]) => prorateCellAreas(totalArea, c)
-  const [pending, setPending] = useState<PendingEdit | null>(null)
+  const totalArea = typedOnly ? null : layout.totalQty
+  /**
+   * How every local edit re-shares quantities (R8-SAN-4): the layout total
+   * minus the typed bays, by drawn area or equally; typed bays keep theirs.
+   * A total smaller than the typed bays leaves everything as it is, and the
+   * save refuses it in the server's words.
+   */
+  const reshare = (c: EditorCell[]): EditorCell[] =>
+    typedOnly ? c : splitLayoutQuantities(layout.qtyMode, layout.totalQty, c).cells
+  /** A bay that arrives from a drag or a detection: typed when the GS's. */
+  const asNew = (c: MeshCell): EditorCell => ({ ...c, qtyManual: gs || layout.gsEdit })
+  /** A merged bay is typed only when every source was. */
+  const asMerged = (c: MeshCell, sources: EditorCell[]): EditorCell => ({
+    ...c, qtyManual: sources.length > 0 && sources.every((s) => s.qtyManual),
+  })
+  /** The refusal a set of bays would meet for its quantities, in the server's words, or null. */
+  const quantityError = (next: EditorCell[]): string | null => {
+    if (!typedOnly) return splitLayoutQuantities(layout.qtyMode, layout.totalQty, next).error
+    if (layout.gsEdit && layout.gsCeilingQty !== null) {
+      const sum = next.reduce((s, c) => s + toMilli(c.areaM2), 0)
+      if (sum > toMilli(layout.gsCeilingQty)) {
+        return fillMsg(LAYOUT_MSG.overCeiling, formatGtQty(sum / 1000), formatGtQty(layout.gsCeilingQty))
+      }
+    }
+    return null
+  }
+  const [pending, setPending] = useState<PendingEdit<EditorCell> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { message } = App.useApp()
 
@@ -199,35 +310,83 @@ export function DeckEditor({
    */
   const [shortcuts, setShortcuts] = useState(false)
 
+  /**
+   * The bays as last read or written: what `cells` is compared with to tell
+   * the screen there are unsaved bays (`onDirtyChange`).
+   */
+  const [savedCells, setSavedCells] = useState<EditorCell[]>([])
+  /** The set on screen and the saved set at once: after a read or a write. */
+  const settleCells = (next: EditorCell[]) => {
+    resetCells(next)
+    setSavedCells(next)
+  }
+
+  /*
+    Re-read when the layout's bays may have changed under the editor: another
+    layout, or a new total / split / GS setting (the server re-split them). A
+    new image alone keeps the bays on screen, unsaved edits included.
+  */
   const load = useCallback(async () => {
     try {
+      // The layout's bays only (`listLayoutCells`); works and states are the
+      // deck's, keyed by cell id, so another layout's never match a bay here.
       const [c, works, states] = await Promise.all([
-        listCells(deck.id),
+        listLayoutCells(layout.id),
         listDeckWorks(deck.id),
         listDeckStates(deck.id),
       ])
-      resetCells(c.map(({ code, x, y, w, h, areaM2 }) => ({ code, x, y, w, h, areaM2 })))
+      const read = c.map(toEditorCell)
+      resetCells(read)
+      setSavedCells(read)
       setCellStages(recordedProgressByCode(c, works, states))
-      if (deck.imagePath) setImageUrl(await getDrawingUrl(deck.imagePath))
       setLoadFailed(false)
       setError(null)
     } catch (e) {
       setLoadFailed(true)
       setError((e as Error).message)
     }
-  }, [deck.id, deck.imagePath])
+  }, [deck.id, layout.id])
 
+  // The layout's total, split or GS setting changed: the server re-split its bays.
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, layout.totalQty, layout.qtyMode, layout.gsEdit])
+
+  /*
+    The picture, re-signed whenever anything about it may have changed --
+    including a re-upload to the same path with the same size, which only the
+    screen's write counter (`imageVersion`) can tell. The counter also goes
+    on the URL, so neither the browser nor the canvas keeps the old image.
+  */
+  useEffect(() => {
+    if (!layout.imagePath) return
+    let cancelled = false
+    getDrawingUrl(layout.imagePath)
+      .then((url) => { if (!cancelled) setImageUrl(`${url}${url.includes('?') ? '&' : '?'}v=${imageVersion}`) })
+      .catch((e: Error) => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [layout.imagePath, layout.imageW, layout.imageH, layout.drawingName, layout.drawingPage, imageVersion])
+
+  /** Bays on screen that are not saved yet. */
+  const dirty = useMemo(() => JSON.stringify(cells) !== JSON.stringify(savedCells), [cells, savedCells])
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
 
   const sumCellArea = useMemo(() => cells.reduce((s, c) => s + c.areaM2, 0), [cells])
   // No cells means nothing to diverge FROM: the divergence of an empty set
   // against a declared area is 100% by arithmetic, which would put a
   // "lệch 100,0%" banner on every deck the admin has not drawn a mesh on yet.
-  const diverges = cells.length > 0 && divergesBeyondThreshold(totalArea, cells)
-  const divergence = areaDivergence(totalArea, cells)
-  const undeclaredArea = hasUndeclaredArea(totalArea, cells)
+  const diverges = totalArea !== null && cells.length > 0 && divergesBeyondThreshold(totalArea, cells)
+  const divergence = totalArea === null ? 0 : areaDivergence(totalArea, cells)
+  const undeclaredArea = totalArea !== null && hasUndeclaredArea(totalArea, cells)
+  const cellsQuantityError = quantityError(cells)
+  /** Whether a bay carries recorded progress in any work. */
+  const hasProgress = (code: string) => (cellStages[code]?.length ?? 0) > 0
+  /** The GS may not delete or reshape a bay with progress (R8-SAN-5): refused here before the server does. */
+  const lockedForGs = (codes: string[]) => gs && codes.some(hasProgress)
+  /** The one bay selected, whose quantity the toolbar shows. */
+  const selectedCell = editable && selected.length === 1 ? cells.find((c) => c.code === selected[0]) : undefined
 
   /**
    * Stage colour per cell code, fed to DrawingCanvas so the admin can see
@@ -268,22 +427,39 @@ export function DeckEditor({
    */
   const deleteSelected = () => {
     if (selected.length === 0) return
+    if (lockedForGs(selected)) {
+      fail(CELL_HAS_PROGRESS)
+      return
+    }
     commitCells(withoutCodes(cells, selected, reshare))
     setSelected([])
   }
 
+  /** A bay's quantity typed into the box (R8-SAN-4), the rest re-shared. */
+  const setCellQty = (code: string, value: number) => {
+    commitCells(reshare(cells.map((c) => (c.code === code
+      // Typed is typed in every mode (`qty_manual`, as the server records it).
+      ? { ...c, areaM2: toMilli(value) / 1000, qtyManual: true }
+      : c))))
+  }
+
+  /** «Nhập tay» on or off: on keeps the bay's quantity fixed, off gives it a share again. */
+  const setCellManual = (code: string, manual: boolean) => {
+    commitCells(reshare(cells.map((c) => (c.code === code ? { ...c, qtyManual: manual } : c))))
+  }
+
 
   /**
-   * Adds the bay the admin drew, and re-shares the deck's area across the new
-   * set.
+   * Adds the bay the admin drew, and re-shares the layout's total across the
+   * new set (`reshare`; a typed-only layout shares nothing).
    *
-   * Re-prorating is not optional: every area here is a share of the deck total,
-   * so a bay added without re-sharing leaves the cells summing to more than the
-   * deck is, and every percentage the project reports reads low.
+   * Re-sharing is not optional: every shared quantity is a part of the layout
+   * total, so a bay added without it leaves the cells summing to more than the
+   * layout is, and every percentage the project reports reads low.
    */
   const onCellDraw = (rect: { x: number; y: number; w: number; h: number }) => {
     try {
-      commitCells(withDrawn(cells, rect, reshare, asIs))
+      commitCells(withDrawn(cells, rect, reshare, asNew))
       setError(null)
     } catch (e) {
       fail(drawErrorInVietnamese((e as Error).message))
@@ -299,9 +475,9 @@ export function DeckEditor({
    * three narrow where beams do. There is nothing to generate afterwards, so
    * this sets `cells` and the admin can go straight to curating them.
    *
-   * Areas are prorated from the deck total, and `areaSource` says so: a detected
-   * bay carries no printed dimension, so its area is its share of the deck's
-   * pixels. The banner above says this in as many words.
+   * Quantities are shared from the layout total (`reshare`): a detected bay
+   * carries no printed dimension, so its quantity is its share of the
+   * layout's pixels (Theo diện tích vẽ) or an equal share (Chia đều).
    *
    * Wrapped in its own busy flag (`detecting`), not `apply`'s `busy`: this
    * touches no persisted data and gates nothing else on screen, so tying it to
@@ -314,7 +490,7 @@ export function DeckEditor({
     setError(null)
     try {
       const bays = await detectBaysFromImage(imageUrl, options)
-      commitCells(fromBays(nameBays(bays), reshare, asIs))
+      commitCells(fromBays(nameBays(bays), reshare, asNew))
       setSelected([])
     } catch {
       // The pixel pass and the browser Image load are the only things that can
@@ -334,7 +510,7 @@ export function DeckEditor({
 
   /**
    * `busy` is set here for the whole of beginEdit, not just apply(): it
-   * awaits two round trips (listCells + zoneImpactOf, inside reviewEdit)
+   * awaits two round trips (listLayoutCells + zoneImpactOf, inside reviewEdit)
    * before either opening the confirmation dialog or applying directly, and
    * nothing disabled the delete/merge buttons across that gap. A double-tap
    * on a tablet fired two overlapping passes, and whichever one's `pending`
@@ -349,19 +525,24 @@ export function DeckEditor({
   const beginMerge = async () => {
     setError(null)
     if (!cells.some((c) => selected.includes(c.code))) return
+    if (lockedForGs(selected)) {
+      fail(CELL_HAS_PROGRESS)
+      return
+    }
 
     setBusy(true)
     try {
       let merge
       try {
-        merge = mergeSelection(cells, selected, asIs)
+        merge = mergeSelection(cells, selected, asMerged)
       } catch (e) {
         fail(mergeErrorInVietnamese((e as Error).message))
         return
       }
       // The survivor is named from the merged cell itself, not from next's last
       // element: its identity is what the progress-loss warning turns on.
-      await reviewEdit('merge', merge.next, {
+      // Re-shared like any other edit: the bays left share the layout total.
+      await reviewEdit('merge', reshare(merge.next), {
         // Spec 8.3: the survivor inherits every zone its sources belonged to.
         inheritFrom: merge.inheritFrom,
         survivor: merge.survivor,
@@ -390,7 +571,7 @@ export function DeckEditor({
    */
   const reviewEdit = async (
     kind: EditKind,
-    next: MeshCell[],
+    next: EditorCell[],
     opts: { inheritFrom?: Record<string, string[]>; survivor?: string } = {},
   ) => {
     setError(null)
@@ -405,23 +586,30 @@ export function DeckEditor({
       )
       return
     }
-    // Cells against a zero total: every ratio divides by total_area_m2, so this
-    // write cannot produce a correct number no matter what else is right.
+    // Cells against a zero total: every ratio divides by the layout's total, so
+    // this write cannot produce a correct number no matter what else is right.
     // Judged on `next`, not on what is currently on screen -- clearing the cell
     // set is a legitimate way out of this state.
-    if (hasUndeclaredArea(totalArea, next)) {
-      fail('Không lưu được: chưa khai báo diện tích sàn. Nhập diện tích sàn (m²) trước khi lưu.')
+    if (totalArea !== null && hasUndeclaredArea(totalArea, next)) {
+      fail('Không lưu được: bản vẽ chưa có tổng khối lượng. Nhập tổng khối lượng ở «Sửa» bản vẽ trước khi lưu.')
+      return
+    }
+    // Typed bays above the layout total, or GS bays above the ceiling: the
+    // server refuses both (contract §3.6 steps 5 and 7), said here first.
+    const refused = quantityError(next)
+    if (refused) {
+      fail(refused)
       return
     }
 
     try {
-      const persisted = await listCells(deck.id)
+      const persisted = await listLayoutCells(layout.id)
       // What this edit takes away. A delete or a merge takes the selection; a
       // regenerated mesh has no selection, so it takes every persisted cell
       // whose code the new mesh no longer contains.
       //
       // A merge's survivor is NOT taken away: its code is in nextCodes, so
-      // syncCells updates its row in place and it keeps its id, its zone_cells
+      // saveLayoutCells updates its row in place and it keeps its id, its zone_cells
       // links and its recorded stage. Excluding it here is what stops the gate
       // announcing "Zone 1: R1C1" -- and so crying wolf on the most common
       // authoring operation there is -- over a cell that never leaves its zone.
@@ -439,7 +627,7 @@ export function DeckEditor({
         .map((p) => ({ code: p.code, stageName: describeProgress(cellStages[p.code]) }))
 
       // Cells whose code survives this edit -- so their recorded stage
-      // survives with it, untouched by syncCells -- but whose area moves by
+      // survives with it, untouched by saveLayoutCells -- but whose area moves by
       // more than CELL_RESHAPE_THRESHOLD. That stage's "completed" area
       // then quietly covers a different extent than whoever ticked it
       // inspected, with no other signal that it happened.
@@ -473,25 +661,18 @@ export function DeckEditor({
   }
 
   /**
-   * The one write. Guides, the deck area with its provenance, and the cell set
-   * all go down together.
-   *
-   * They were two buttons, and that window was the defect: `cells.area_m2`,
-   * `decks.total_area_m2` and `decks.area_source` have to agree with each other,
-   * and two independent saves cannot guarantee that -- whichever one the admin
-   * clicks second describes cells the other one wrote.
-   *
-   * Order is chosen for the half-failed case. `updateDeckArea` goes before
-   * `syncCells`, so if the run stops in between, the deck is labelled for cells
-   * it does not yet hold (under-claiming accuracy, harmless) rather than holding
-   * pro-rated estimates labelled as measured (the defect itself).
+   * The one write: this layout's complete bay set, with each bay's typed flag
+   * and the merge relinks, in ONE `save_layout_cells` transaction scoped to
+   * the layout server-side (contract §3.6). It replaced `syncCells`, which
+   * diffed the whole deck in three round trips. The layout's total and mode
+   * are never sent from here: they belong to the layout's dialog (and the GS
+   * may not send them at all).
    */
-  const apply = async (next: MeshCell[], inheritFrom: Record<string, string[]> = {}) => {
+  const apply = async (next: EditorCell[], inheritFrom: Record<string, string[]> = {}) => {
     setBusy(true)
     try {
-      await updateDeckArea(deck.id, totalArea, 'prorated')
-      await syncCells(deck.id, next, inheritFrom)
-      resetCells(next)
+      await saveLayoutCells(layout.id, next, { inheritFrom })
+      settleCells(next)
       // The written set is the new floor: see useMeshHistory for why undoing
       // past a write is not offered.
       clearHistory()
@@ -506,22 +687,15 @@ export function DeckEditor({
     } catch (e) {
       fail(saveErrorInVietnamese((e as Error).message))
       setPending(null)
-      // syncCells is three round trips with no transaction, so a failure can
-      // leave the database holding part of the edit: a merge whose upsert
-      // widened the survivor and whose delete then failed holds the widened
-      // cell AND its source, overlapping, double-counting about 5% of the deck.
-      // Re-reading is the cheap half of the fix -- it removes the "screen shows
-      // something the database does not hold" half, and makes the remaining
-      // overlap visible through the divergence banner instead of hidden behind
-      // stale state. THE ATOMICITY GAP IS STILL OPEN: closing it needs a
-      // transactional RPC, which is Phase 3 work. Only the cells are re-read,
-      // not the guides -- reloading those would throw away the mm chain the
-      // admin has typed and not yet managed to save.
+      // The save is one transaction now, so a refusal leaves the layout as it
+      // was; the re-read still matters -- another admin or the GS may have
+      // saved this layout meanwhile (contract §7 risk 5: the loser re-saves
+      // from fresh data), and the screen must show what the database holds.
       try {
         const [fresh, works, states] = await Promise.all([
-          listCells(deck.id), listDeckWorks(deck.id), listDeckStates(deck.id),
+          listLayoutCells(layout.id), listDeckWorks(deck.id), listDeckStates(deck.id),
         ])
-        resetCells(fresh.map(({ code, x, y, w, h, areaM2 }) => ({ code, x, y, w, h, areaM2 })))
+        settleCells(fresh.map(toEditorCell))
         setCellStages(recordedProgressByCode(fresh, works, states))
       } catch {
         // Now the screen matches neither the database nor a successful read.
@@ -565,49 +739,60 @@ export function DeckEditor({
       collapsible
       bodyPadding="16px 20px 20px"
       extra={
-        editable ? (
+        editable || layoutSelect ? (
           <Space size={8}>
-            {selected.length > 0 && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  ...type.micro,
-                  color: palette.accent,
-                  background: palette.accentTint,
-                  padding: '7px 12px',
-                  borderRadius: 999,
-                }}
-              >
+            {layoutSelect}
+            {editable && selected.length > 0 && (
+              // The GS's selection names why it cannot be deleted or merged
+              // (R8-SAN-5) on hover, as a disabled action would.
+              <Tooltip title={lockedForGs(selected) ? CELL_HAS_PROGRESS : undefined}>
                 <span
-                  aria-hidden
-                  style={{ width: 6, height: 6, borderRadius: '50%', background: palette.accent }}
-                />
-                {`${selected.length} ô đang chọn`}
-              </span>
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    ...type.micro,
+                    color: palette.accent,
+                    background: palette.accentTint,
+                    padding: '7px 12px',
+                    borderRadius: 999,
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    style={{ width: 6, height: 6, borderRadius: '50%', background: palette.accent }}
+                  />
+                  {`${selected.length} ô đang chọn`}
+                </span>
+              </Tooltip>
             )}
-            {/* Icon actions (ACT-01). */}
-            <IconAction
-              verb="clear"
-              label="Xoá toàn bộ lưới ô"
-              danger
-              disabled={busy || cells.length === 0}
-              onClick={() => void reviewEdit('mesh', [])}
-            />
-            <IconAction
-              verb="save"
-              label="Lưu hình học ô"
-              type="primary"
-              loading={busy}
-              onClick={() => void reviewEdit('mesh', cells)}
-            />
+            {/* Icon actions (ACT-01). Wiping is the admin's alone. */}
+            {editable && !gs && (
+              <IconAction
+                verb="clear"
+                label="Xoá toàn bộ lưới ô"
+                danger
+                disabled={busy || cells.length === 0}
+                onClick={() => void reviewEdit('mesh', [])}
+              />
+            )}
+            {editable && (
+              <IconAction
+                verb="save"
+                label="Lưu hình học ô"
+                type="primary"
+                loading={busy}
+                onClick={() => void reviewEdit('mesh', cells)}
+              />
+            )}
           </Space>
         ) : undefined
       }
     >
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
       {error && <Alert type="error" message={error} closable onClose={() => setError(null)} />}
+
+      {cellsQuantityError && <Alert type="error" message={cellsQuantityError} />}
 
       {/*
         Error level, not warning, and not closable: this is not a discrepancy to
@@ -621,11 +806,11 @@ export function DeckEditor({
       {undeclaredArea && (
         <Alert
           type="error"
-          message="Tiến độ của sàn là 0% cho tới khi nhập diện tích sàn."
+          message="Tiến độ của bản vẽ là 0% cho tới khi nhập tổng khối lượng."
         />
       )}
 
-      {diverges && (
+      {diverges && totalArea !== null && (
         <Alert
           type="warning"
           // areaDivergence is signed: positive means the cells under-cover the
@@ -634,17 +819,15 @@ export function DeckEditor({
           // not have to open the description to know which way to correct.
           message={
             <>
-              {`Tổng diện tích các ô ${divergence > 0 ? 'thiếu' : 'vượt'} ${formatPercent(Math.abs(divergence))} so với diện tích sàn`}
+              {`Tổng khối lượng các ô ${divergence > 0 ? 'thiếu' : 'vượt'} ${formatPercent(Math.abs(divergence))} so với tổng khối lượng bản vẽ`}
               <InfoTip
                 text={`Kiểm tra khoảng cách đường chia khi lệch quá ${formatPercent(AREA_DIVERGENCE_THRESHOLD)}, trừ khi sàn có opening hoặc E-house không phải ô.`}
               />
             </>
           }
-          description={`Các ô cộng lại ${formatAreaM2(sumCellArea)}${unitSuffix}, sàn khai báo ${formatAreaM2(totalArea)}${unitSuffix}.`}
+          description={`Các ô cộng lại ${formatAreaM2(sumCellArea)}${unitSuffix}, bản vẽ khai báo ${formatAreaM2(totalArea)}${unitSuffix}.`}
         />
       )}
-
-
 
       <Descriptions size="small" column={2} bordered items={[
         { key: 'cells', label: 'Số ô', children: cells.length },
@@ -675,14 +858,17 @@ export function DeckEditor({
             borderBottom: `1px solid ${palette.borderSplit}`,
           }}
         >
-          <IconAction
-            verb="detect"
-            label="Tự động dò ô từ bản vẽ"
-            tooltip="Tự động dò ô từ bản vẽ và thay toàn bộ ô đang có."
-            loading={detecting}
-            disabled={!imageUrl || shortcuts}
-            onClick={() => void detectGrid()}
-          />
+          {/* Detection replaces every bay: the admin's, never the GS's. */}
+          {!gs && (
+            <IconAction
+              verb="detect"
+              label="Tự động dò ô từ bản vẽ"
+              tooltip="Tự động dò ô từ bản vẽ và thay toàn bộ ô đang có."
+              loading={detecting}
+              disabled={!imageUrl || shortcuts}
+              onClick={() => void detectGrid()}
+            />
+          )}
           {/*
             One button for the whole working session. Off, it is the way in; on,
             it is the way out -- and the way out is the save in the header, so
@@ -703,16 +889,32 @@ export function DeckEditor({
               Kéo một khung vào chỗ còn thiếu ô.
             </span>
           )}
+          {/*
+            One bay selected: its quantity (R8-SAN-4). The box opens for a
+            typed bay; «Nhập tay» is offered where a layout shares its total
+            out (Theo diện tích vẽ / Chia đều). Keyed by the bay and its value
+            so a committed or undone change is what the box shows next.
+          */}
+          {selectedCell && (
+            <CellQtyField
+              key={`${selectedCell.code}:${selectedCell.areaM2}:${selectedCell.qtyManual}`}
+              cell={selectedCell}
+              typed={typedOnly || selectedCell.qtyManual}
+              showToggle={!typedOnly}
+              onQty={(v) => setCellQty(selectedCell.code, v)}
+              onToggle={(on) => setCellManual(selectedCell.code, on)}
+            />
+          )}
         </div>
       )}
 
       {editable && shortcuts && <MeshShortcutsLegend />}
 
-      {imageUrl && deck.imageW && deck.imageH ? (
+      {imageUrl && layout.imageW && layout.imageH ? (
         <DrawingCanvas
           imageUrl={imageUrl}
-          imageW={deck.imageW}
-          imageH={deck.imageH}
+          imageW={layout.imageW}
+          imageH={layout.imageH}
           cells={cells}
           selectedCodes={editable ? selected : []}
           cellColors={cellColors}
@@ -734,9 +936,8 @@ export function DeckEditor({
           }
         />
       ) : (
-        <Alert type="info" message="Sàn này chưa có bản vẽ. Tải PDF lên trước khi dò ô." />
+        <Alert type="info" message="Bản vẽ này chưa có ảnh. Tải bản vẽ (PDF) lên trước khi dò ô." />
       )}
-
 
       <MeshEditDialog
         pending={pending}

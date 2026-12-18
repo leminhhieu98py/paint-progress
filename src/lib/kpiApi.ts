@@ -5,7 +5,7 @@ import { supabase } from './supabase'
  * Reading and writing the KPI plan windows — Feedback Rv5 item 9, `stage_plans`
  * (0033), rules RV5-22, RV5-23 and RV5-28.
  *
- * One row per coat: the two dates the admin typed and, optionally, the area she
+ * One row per (coat, layout): the two dates the admin typed and, optionally, the area she
  * overrode. Everything the chart draws from them is computed in
  * `domain/kpi.ts`, so this module is a mapper and three writes.
  */
@@ -14,6 +14,8 @@ import { supabase } from './supabase'
 export interface StoredStagePlan extends StagePlan {
   workId: string
   deckId: string
+  /** The drawing the window plans (0063): one window per (coat, layout), the deck figure sums them. */
+  layoutId: string
 }
 
 /** One window to write. The ids the denormalised columns and the trigger need. */
@@ -21,6 +23,11 @@ export interface StagePlanWrite {
   stageId: string
   workId: string
   deckId: string
+  /**
+   * The drawing the window plans (R8-SAN-8). Null: the deck's only layout,
+   * which `stage_plans_fill_layout` (0063) fills in before the conflict check.
+   */
+  layoutId: string | null
   startDate: string
   endDate: string
   /** Null means "use the figure the system computes" (RV5-23), and is not 0. */
@@ -39,21 +46,13 @@ export interface StagePlanWrite {
 const numberOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v))
 
 /**
- * The number of rows above which this read cannot be trusted.
+ * The page size of the plan read: PostgREST's row cap (`db-max-rows`).
  *
- * **Why this read is NOT paged.** RV5-02 pages every `cell_states` read because
- * that table holds one row per (bay, work) and a single deck of 241 bays in
- * five works is already 1205 rows. `stage_plans` holds one row per COAT: the
- * eleven-deck project in Feedback Rv5 has of the order of a hundred and fifty,
- * and a project would need a thousand distinct coats across all its works to
- * come close. Paging it would be a fourth copy of a loop for a case that cannot
- * arise from the way the admin configures a project.
- *
- * **So RV5-03 applies instead**: a truncated read is never a silent zero. A
- * response that comes back exactly at the cap is indistinguishable from a
- * truncated one, so this read refuses it rather than drawing a chart that is
- * quietly missing coats -- which is the precise failure mode A2 was about, and
- * a wrong KPI chart is harder to notice than a missing one.
+ * One row per coat was far from it; since 5.0.0 a window is per (coat,
+ * layout) and a project of many drawings can reach it, so the read pages
+ * (CR5-25) by a total order -- start date, then the (stage, layout) key --
+ * until a short page comes back. A truncated read is never a silent short
+ * list (RV5-03).
  */
 export const PLAN_ROW_CAP = 1000
 
@@ -73,34 +72,40 @@ export const PLAN_ROW_CAP = 1000
  * plan it can see and no others.
  */
 export async function listStagePlans(projectId: string): Promise<StoredStagePlan[]> {
-  const { data, error } = await supabase
-    .from('stage_plans')
-    .select(
-      'stage_id, work_id, deck_id, start_date, end_date, planned_area_m2, works!inner(name), deck_stages!inner(name)',
-    )
-    .eq('works.project_id', projectId)
-    .order('start_date', { ascending: true })
-    .limit(PLAN_ROW_CAP)
-  if (error) throw new Error(error.message)
-  const rows = (data ?? []) as unknown as Array<{
+  type Row = {
     stage_id: string
     work_id: string
     deck_id: string
+    layout_id: string
     start_date: string
     end_date: string
     planned_area_m2: string | number | null
     works: { name: string } | null
     deck_stages: { name: string } | null
-  }>
-  if (rows.length >= PLAN_ROW_CAP) {
-    // The detail is the developer's; the reader gets what it means for them.
-    console.error(`listStagePlans hit PLAN_ROW_CAP (${PLAN_ROW_CAP}): this read needs paging.`)
-    throw new Error(`Đọc kế hoạch KPI bị cắt ở ${PLAN_ROW_CAP} dòng: biểu đồ sẽ thiếu công đoạn.`)
+  }
+  const rows: Row[] = []
+  for (let from = 0; ; from += PLAN_ROW_CAP) {
+    const { data, error } = await supabase
+      .from('stage_plans')
+      .select(
+        'stage_id, work_id, deck_id, layout_id, start_date, end_date, planned_area_m2,'
+        + ' works!inner(name), deck_stages!inner(name)',
+      )
+      .eq('works.project_id', projectId)
+      .order('start_date', { ascending: true })
+      .order('stage_id', { ascending: true })
+      .order('layout_id', { ascending: true })
+      .range(from, from + PLAN_ROW_CAP - 1)
+    if (error) throw new Error(error.message)
+    const page = (data ?? []) as unknown as Row[]
+    rows.push(...page)
+    if (page.length < PLAN_ROW_CAP) break
   }
   return rows.map((r) => ({
     stageId: r.stage_id,
     workId: r.work_id,
     deckId: r.deck_id,
+    layoutId: r.layout_id,
     workName: r.works?.name ?? '',
     stageName: r.deck_stages?.name ?? '',
     startDate: r.start_date,
@@ -112,8 +117,9 @@ export async function listStagePlans(projectId: string): Promise<StoredStagePlan
 /**
  * Writes one coat's window.
  *
- * An upsert on `stage_id`, which is the whole primary key: the admin edits a
- * row that may or may not exist yet, and there is exactly one window per coat.
+ * An upsert on `(stage_id, layout_id)`, the whole primary key since 0063: the
+ * admin edits a row that may or may not exist yet, and there is exactly one
+ * window per (coat, layout).
  *
  * The two rules are checked BEFORE the write, as `saveWorks` checks its weights
  * and for the same reason: `stage_plans_window` and `stage_plans_area_positive`
@@ -139,6 +145,7 @@ export async function saveStagePlan(row: StagePlanWrite): Promise<void> {
         stage_id: row.stageId,
         work_id: row.workId,
         deck_id: row.deckId,
+        layout_id: row.layoutId,
         start_date: row.startDate,
         end_date: row.endDate,
         // Always on the payload, never omitted: on an update, an absent column
@@ -146,7 +153,8 @@ export async function saveStagePlan(row: StagePlanWrite): Promise<void> {
         // an explicit null (RV5-23).
         planned_area_m2: row.plannedAreaM2,
       },
-      { onConflict: 'stage_id' },
+      // One window per (coat, layout) since 0063 (CR5-3).
+      { onConflict: 'stage_id,layout_id' },
     )
     .select('stage_id')
   if (error) throw new Error(error.message)
@@ -169,12 +177,11 @@ export async function saveStagePlan(row: StagePlanWrite): Promise<void> {
  * `null`, not 0. They are different answers, and this is the function whose
  * whole job is the difference.
  */
-export async function clearStagePlanArea(stageId: string): Promise<void> {
-  const { data, error } = await supabase
-    .from('stage_plans')
-    .update({ planned_area_m2: null })
-    .eq('stage_id', stageId)
-    .select('stage_id')
+export async function clearStagePlanArea(stageId: string, layoutId: string | null): Promise<void> {
+  // One layout's window: the coat's other layouts keep their overrides. Null:
+  // the deck's only layout, whose window is the coat's only one.
+  const query = supabase.from('stage_plans').update({ planned_area_m2: null }).eq('stage_id', stageId)
+  const { data, error } = await (layoutId === null ? query : query.eq('layout_id', layoutId)).select('stage_id')
   if (error) throw new Error(error.message)
   if (!data || data.length === 0) {
     throw new Error('Không lưu được kế hoạch: công đoạn này chưa có kế hoạch, hoặc bạn không có quyền sửa.')

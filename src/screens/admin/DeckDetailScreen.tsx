@@ -1,36 +1,36 @@
-import { FilePdfOutlined, UploadOutlined, WarningOutlined } from '@ant-design/icons'
-import {
-  Alert, App, Button, Form, Input, InputNumber, Segmented, Select, Space, Spin, Typography, Upload,
-} from 'antd'
+import { Alert, App, Button, Form, Input, Segmented, Select, Space, Spin } from 'antd'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { APP_BASE_PATH, NEW_DECK } from '../../config'
-import { listDeckWorks, type DeckWork } from '../../lib/gsApi'
+import { listDeckCells, listDeckWorks, type DeckWork } from '../../lib/gsApi'
 import { EmptyState } from '../../components/EmptyState'
 import {
-  createDeck, getDeck, listDecks, reprorateDeckCells, updateDeckArea, updateDeckIdentity,
-  uploadDrawing, type DeckRow,
+  createDeck, getDeck, listDecks, listWorkLayoutWeights, updateDeckIdentity, type DeckRow,
 } from '../../lib/decksApi'
 import { formatAreaM2 } from '../../lib/format'
 import { listDeckEvents } from '../../lib/progressApi'
-import type { DeckEvent } from '../../domain/types'
+import type { DeckEvent, WorkLayout } from '../../domain/types'
 import {
   DEFAULT_QUANTITY_LABEL, deckUnitOf, labelOfWorks, MIXED_QUANTITY_LABEL, unitOfWorks,
 } from '../../domain/unit'
-import { pdfPageCount, renderPdfPage } from '../../lib/pdfToPng'
 import { DeckEditor } from './DeckEditor'
 import { StageConfigPanel } from './StageConfigPanel'
 import { DeckProgressPanel } from './DeckProgressPanel'
 import { EffortHistoryPanel } from './EffortHistoryPanel'
 import { DeckForecastPanel } from './DeckForecastPanel'
+import { LayoutListCard } from './layouts/LayoutListCard'
+import { WeightsCard } from './layouts/WeightsCard'
+import { deckRowQuantity, type LayoutCellSums } from './layouts/weightPreview'
 import { ConsequenceModal } from '../../components/ConsequenceModal'
 import { PageBody, PageHeader } from '../../components/PageHeader'
 import { InfoTip } from '../../components/InfoTip'
 import { SectionCard } from '../../components/SectionCard'
 import { WORK_SELECT_WIDTH, searchSelectProps, useFullOptionsProps } from '../../components/searchSelect'
-import { viAreaInputProps, viIntegerInputProps } from '../../components/viNumberInput'
 import { formatPercent } from '../../lib/format'
 import { palette, type } from '../../theme'
+
+/** No bays read: what a deck with no GS-drawn layout passes (nothing to total). */
+const NO_CELL_SUMS: LayoutCellSums = new Map()
 
 /** One read-only fact about the deck, in the card grid of panel A3.1. */
 function IdentityCard({
@@ -95,46 +95,16 @@ export function DeckDetailScreen() {
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState(creating)
   const [saving, setSaving] = useState(false)
-  /**
-   * True while the save is waiting to be read back.
-   *
-   * Only raised when the write would do something the form does not show: swap
-   * the sheet the bays are traced against, or move the denominator every
-   * percentage on the deck is divided by. A rename goes straight through --
-   * asking about a rename is what teaches an admin to click through the two
-   * above.
-   */
-  const [confirmingSave, setConfirmingSave] = useState(false)
   const { message } = App.useApp()
 
+  /*
+    The deck's own form is its name and code only (5.0.0). The drawing, the
+    total and how it is split belong to each layout (the «Bản vẽ» card), and
+    the deck's quantity is the sum of its layouts (R8-SAN-3), so neither the
+    PDF picker nor the area field lives here any more.
+  */
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
-  const [area, setArea] = useState(0)
-  /**
-   * The PDF waiting to be rendered, and which page of it.
-   *
-   * PDF only. A drawing that arrives as a photo or a screenshot has already
-   * lost the dashed beam centrelines detection reads, and no message afterwards
-   * explains why the deck came back with a tenth of its bays.
-   */
-  const [pdf, setPdf] = useState<File | null>(null)
-  const [pages, setPages] = useState(1)
-  const [page, setPage] = useState(1)
-  const uploadWrapRef = useRef<HTMLDivElement>(null)
-
-  /*
-    antd deletes `id` from the props it hands rc-upload (upload/Upload.js:331)
-    and puts it on the wrapper instead, so the real <input type=file> ends up
-    with no id and no label pointing at it -- no accessible name at all. On the
-    one control that attaches a deck's drawing, that is not a name worth losing.
-
-    Set here rather than worked around in the tests, because a test that
-    reaches the input by tag name would be agreeing that it has no name.
-  */
-  useEffect(() => {
-    const input = uploadWrapRef.current?.querySelector('input[type="file"]')
-    input?.setAttribute('aria-label', 'Bản vẽ (PDF)')
-  })
   /**
    * The deck's own percentage, for the header.
    *
@@ -204,18 +174,34 @@ export function DeckDetailScreen() {
       ? MIXED_QUANTITY_LABEL
       : labelOfWorks(works.map((w) => w.work)) ?? MIXED_QUANTITY_LABEL)
   const quantityTitle = `${quantityLabel} sàn (${unit})`
-  const withUnit = (n: number) => `${formatAreaM2(n)} ${unit}`
 
-  const load = useCallback(async () => {
+  /**
+   * Bumped by every write on this screen: the panels that read the deck's
+   * progress on mount (progress, forecast) are keyed by it, so a layout,
+   * weight or bay change shows in them at once.
+   */
+  const [panelsVersion, setPanelsVersion] = useState(0)
+  /**
+   * Bumped only when a layout's picture may have changed (an upload, a copy
+   * from a package): re-signs the editor's image. Any other write leaves the
+   * drawing on screen as it is.
+   */
+  const [imageVersion, setImageVersion] = useState(0)
+
+  /**
+   * Reads the deck (with its layouts). `quiet` -- every reload after a write
+   * -- keeps the page on screen: the cell editor stays mounted with any bays
+   * the admin has not saved yet, and only the panels above are re-read.
+   */
+  const load = useCallback(async (quiet = false) => {
     if (creating || !deckId) return
-    setLoading(true)
+    if (!quiet) setLoading(true)
     try {
       const row = await getDeck(deckId)
       setDeck(row)
       if (row) {
         setName(row.name)
         setCode(row.code)
-        setArea(row.totalAreaM2)
       }
       setError(null)
     } catch (e) {
@@ -224,10 +210,76 @@ export function DeckDetailScreen() {
       setLoading(false)
     }
   }, [creating, deckId])
+  const reload = useCallback(() => {
+    setPanelsVersion((v) => v + 1)
+    reloadEvents()
+    void load(true)
+  }, [load, reloadEvents])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  /**
+   * Every (work, deck, layout) weight of the project (R8-SAN-2), re-read with
+   * the deck: a layout added or deleted rescales them server-side (R8-RUL-4).
+   */
+  const [weights, setWeights] = useState<WorkLayout[]>([])
+  /**
+   * Σ and count of each layout's bays, read only when a layout's total IS its
+   * bays (a GS layout), and kept with the deck they were read for.
+   */
+  const [readSums, setReadSums] = useState<{ deckId: string; sums: LayoutCellSums } | null>(null)
+  const hasGsLayout = (deck?.layouts ?? []).some((l) => l.gsEdit)
+  const cellSums = hasGsLayout && readSums !== null && readSums.deckId === deck?.id ? readSums.sums : NO_CELL_SUMS
+  /** The layout the cell editor shows; the first one until another is chosen. */
+  const [editorLayoutId, setEditorLayoutId] = useState<string | null>(null)
+  const editorRef = useRef<HTMLDivElement>(null)
+  /** Unsaved bays in the cell editor (its `onDirtyChange`). */
+  const [editorDirty, setEditorDirty] = useState(false)
+  /** Bumped to throw the editor's unsaved bays away (a fresh editor re-reads its layout). */
+  const [editorEpoch, setEditorEpoch] = useState(0)
+  /** What the admin asked for while the editor held unsaved bays, held behind the confirmation. */
+  const [leaving, setLeaving] = useState<{ then: () => void } | null>(null)
+  /** At once when nothing is unsaved, else after «Bỏ thay đổi chưa lưu?» (the ManpowerEntryCard pattern). */
+  const confirmDrop = (then: () => void) => {
+    if (editorDirty) setLeaving({ then })
+    else then()
+  }
+  const dropAndGo = () => {
+    const next = leaving
+    setLeaving(null)
+    setEditorDirty(false)
+    setEditorEpoch((e) => e + 1)
+    next?.then()
+  }
+  useEffect(() => {
+    if (!deck) return
+    let cancelled = false
+    listWorkLayoutWeights(deck.projectId)
+      .then((rows) => { if (!cancelled) setWeights(rows.filter((w) => w.deckId === deck.id)) })
+      .catch((e: Error) => { if (!cancelled) setError(e.message) })
+    if ((deck.layouts ?? []).some((l) => l.gsEdit)) {
+      listDeckCells(deck.id)
+        .then((cells) => {
+          if (cancelled) return
+          const sums = new Map<string, { qty: number; count: number }>()
+          for (const c of cells) {
+            if (!c.layoutId) continue
+            const s = sums.get(c.layoutId) ?? { qty: 0, count: 0 }
+            sums.set(c.layoutId, { qty: s.qty + c.areaM2, count: s.count + 1 })
+          }
+          setReadSums({ deckId: deck.id, sums })
+        })
+        .catch((e: Error) => { if (!cancelled) setError(e.message) })
+    }
+    return () => { cancelled = true }
+  }, [deck])
+  const layouts = deck?.layouts ?? []
+  const editorLayout = layouts.find((l) => l.id === editorLayoutId) ?? layouts[0] ?? null
+  /** R8-SAN-3: the deck's quantity is the sum of its layouts'. */
+  // Until a GS layout's bays are read, the stored total (kept = Σ by 0064) stands.
+  const deckQuantity = deck ? deckRowQuantity(deck, cellSums === NO_CELL_SUMS ? undefined : cellSums) : 0
 
   // Loaded alongside the deck, and again after every save: the works a deck is
   // in are edited on the Công việc screen, so a stale list here would offer a
@@ -242,26 +294,10 @@ export function DeckDetailScreen() {
     return () => { cancelled = true }
   }, [deckRowId, deck])
 
-  const takePdf = async (file: File | null) => {
-    setPdf(file)
-    setPage(1)
-    setPages(1)
-    if (!file) return
-    try {
-      setPages(await pdfPageCount(file))
-    } catch {
-      setPdf(null)
-      setError('Không đọc được tệp PDF này. Chọn tệp khác.')
-    }
-  }
-
   /**
-   * Writes the whole form in one go.
-   *
-   * Order is chosen for the half-failed case, the same way `DeckEditor.apply`
-   * chooses its: the deck exists before anything is attached to it, so a run
-   * that stops part way leaves a deck with a name and no drawing -- something
-   * the admin can see and finish -- rather than a drawing belonging to nothing.
+   * Writes the name and the code. A new deck arrives with its first layout
+   * («Bản vẽ 1», seeded by the server), whose drawing and total are set on
+   * the «Bản vẽ» card once the deck exists.
    */
   const save = async () => {
     setSaving(true)
@@ -279,62 +315,21 @@ export function DeckDetailScreen() {
       }
       if (!id) throw new Error('Không lưu được sàn.')
 
-      if (pdf) {
-        const rendered = await renderPdfPage(pdf, page)
-        await uploadDrawing(id, ownerProject, rendered.blob, rendered.width, rendered.height, {
-          name: pdf.name,
-          page: pages > 1 ? page : null,
-        })
-      }
-      // Always 'prorated': pixel share is the only way a cell area is produced.
-      await updateDeckArea(id, area, 'prorated')
-      // RV6-18/19: the total just written is the denominator every persisted
-      // bay's area_m2 is supposed to share. Re-prorate on every such save, not
-      // only when the number changed, so a deck whose bays already disagree
-      // with its total (stale from before this fix) is repaired by the next
-      // save. After updateDeckArea, not before: a failure here leaves the
-      // total right and the bays stale, the state the app was already in.
-      if (!creating && deck && deck.cellCount > 0) {
-        await reprorateDeckCells(id, area)
-      }
-
-      setPdf(null)
       // `relative: 'path'` because `..` otherwise walks the ROUTE tree, which
       // is nested differently here than in any test that renders this screen on
       // its own -- and the deck's address is a path, not a route depth.
       // `replace` so Back does not offer to create the deck a second time.
-      setConfirmingSave(false)
       if (creating) navigate(`../${id}`, { replace: true, relative: 'path' })
       else {
         setEditing(false)
-        await load()
+        reload()
         message.success('Đã lưu thông tin sàn')
       }
     } catch (e) {
-      setConfirmingSave(false)
       setError((e as Error).message)
     } finally {
       setSaving(false)
     }
-  }
-
-  /**
-   * What this save would do beyond writing the two text fields.
-   *
-   * Empty is the ordinary case, and an empty list means no dialog at all.
-   */
-  const saveConsequences: { label: string; meta?: string }[] = []
-  if (!creating && pdf) {
-    saveConsequences.push({
-      label: `Thay bản vẽ bằng ${pdf.name}`,
-      meta: deck?.drawingName ?? 'bản vẽ hiện tại',
-    })
-  }
-  if (!creating && deck && area !== deck.totalAreaM2) {
-    saveConsequences.push({
-      label: `${quantityLabel} sàn ${formatAreaM2(deck.totalAreaM2)} → ${withUnit(area)}`,
-      meta: deck.cellCount ? `${deck.cellCount} ô` : 'chưa dựng ô',
-    })
   }
 
   if (loading) return <Spin style={{ display: 'block', margin: '25vh auto' }} />
@@ -349,27 +344,23 @@ export function DeckDetailScreen() {
     )
   }
 
-  /**
-   * What the deck's drawing came from, in the admin's terms.
-   *
-   * "Đã có" was the whole of it, and it left an admin who had uploaded a
-   * drawing and come back with no way to tell WHICH file they had used -- on a
-   * project whose sheets are all called things like 00171-14. Decks whose
-   * drawing predates recording this say so rather than inventing a name.
-   */
-  const drawingLabel = !deck?.imagePath
-    ? 'Chưa có'
-    : deck.drawingName
-      ? `${deck.drawingName}${deck.drawingPage ? ` (trang ${deck.drawingPage})` : ''}`
-      : 'Đã có (không rõ tên tệp)'
+  const cancelEdit = () => {
+    if (creating) {
+      navigate('..', { relative: 'path' })
+      return
+    }
+    confirmDrop(() => {
+      setName(deck?.name ?? '')
+      setCode(deck?.code ?? '')
+      setEditing(false)
+    })
+  }
+  const leavePage = () => confirmDrop(() => navigate('..', { relative: 'path' }))
 
   const identity = (
     /*
-      Three fields across, wrapping, rather than three full-width rows. Name,
-      code and area are all short values, and stacking them puts the PDF picker
-      -- the one destructive control on this panel -- below the fold on a
-      laptop. The drawing block takes the full width because its filename and
-      its warning need the room.
+      Two fields across, wrapping: the deck's name and code. The drawings, their
+      totals and how each is split are on the «Bản vẽ» card below (5.0.0).
     */
     <Form
       layout="vertical"
@@ -386,162 +377,44 @@ export function DeckDetailScreen() {
       <Form.Item label="Mã sàn" htmlFor="deck-code" required style={{ flex: '1 1 210px', minWidth: 0 }}>
         <Input id="deck-code" value={code} onChange={(e) => setCode(e.target.value)} />
       </Form.Item>
-      <Form.Item
-        label={quantityTitle}
-        htmlFor="deck-area"
-        required
-        style={{ flex: '1 1 210px', minWidth: 0 }}
-      >
-        <InputNumber
-          style={{ width: '100%' }}
-          id="deck-area"
-          value={area}
-          min={0}
-          step={10}
-          // A Vietnamese admin types "5258,5". Without this antd parses that as
-          // 5258 and the deck silently loses half a square metre from the
-          // denominator of every percentage on the project. The shared props
-          // also read "5.258,5", which decimalSeparator="," alone left at 5.258,
-          // and "5.258" as thousands, as an area is written.
-          {...viAreaInputProps}
-          onChange={(n) => setArea(n ?? 0)}
-        />
-      </Form.Item>
-      <Form.Item label="Bản vẽ (PDF)" style={{ flex: '1 1 100%', minWidth: 0 }}>
-        {/*
-          What is on the deck right now, above the picker that would replace it:
-          choosing a file is a destructive act on a deck that already has one,
-          and the admin should be able to see what they are about to lose.
-        */}
-        {/*
-          antd's Upload rather than a bare file input. `beforeUpload` returns
-          false so nothing is sent anywhere: this deck's PDF is rendered to a
-          PNG in the browser and uploaded by `save`, not by the picker.
-
-          `id` is forwarded to the real <input>, which is what the Form.Item's
-          label points at -- so the control keeps an accessible name, and
-          keeps being addressable by it.
-        */}
-        <div ref={uploadWrapRef}>
-        <Upload
-          accept="application/pdf"
-          maxCount={1}
-          beforeUpload={(file) => {
-            void takePdf(file)
-            return false
-          }}
-          onRemove={() => {
-            void takePdf(null)
-            return true
-          }}
-          fileList={
-            pdf ? [{ uid: 'pending', name: pdf.name, status: 'done' as const }] : []
-          }
-        >
-          <Button icon={<UploadOutlined aria-hidden />}>Chọn tệp PDF</Button>
-        </Upload>
-        </div>
-        {!creating && (
-          <div
-            style={{
-              marginTop: 8,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              maxWidth: 520,
-            }}
-          >
-            <FilePdfOutlined style={{ color: palette.textTertiary, flex: 'none' }} />
-            <span
-              style={{
-                ...type.caption,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {`Đang dùng: ${drawingLabel}`}
-            </span>
-          </div>
-        )}
-        {/*
-          Said before the picker is used, not after. A new file replaces the
-          image only (uploadDrawing upserts the PNG and the decks row; nothing
-          touches cells), so the bays stay where they were on the sheet and
-          may need checking in Phân ô -- as the Lưu dialog says too.
-        */}
-        {!creating && deck?.imagePath && (
-          <div
-            style={{
-              display: 'flex',
-              gap: 7,
-              alignItems: 'flex-start',
-              marginTop: 8,
-              maxWidth: 520,
-              ...type.caption,
-              lineHeight: 1.45,
-              color: palette.warning,
-            }}
-          >
-            <WarningOutlined style={{ marginTop: 2, flex: 'none' }} />
-            <span>Tệp mới thay bản vẽ hiện tại và giữ nguyên các ô đã dựng.</span>
-          </div>
-        )}
-        {pages > 1 && (
-          <Space>
-            <label htmlFor="deck-page">Trang</label>
-            <InputNumber
-              id="deck-page"
-              min={1}
-              max={pages}
-              // A whole page: "1.230" is page 1230, never 1.23.
-              {...viIntegerInputProps}
-              value={page}
-              onChange={(n) => setPage(n ?? 1)}
-            />
-            <Typography.Text type="secondary">{`Tệp có ${pages} trang`}</Typography.Text>
-          </Space>
-        )}
-      </Form.Item>
       <Space style={{ flex: '1 1 100%' }}>
         <Button
           type="primary"
           loading={saving}
           disabled={!name || !code}
-          onClick={() => (saveConsequences.length > 0 ? setConfirmingSave(true) : void save())}
+          onClick={() => void save()}
         >
           {creating ? 'Tạo sàn' : 'Lưu thông tin sàn'}
         </Button>
-        <Button
-          disabled={saving}
-          onClick={() => {
-            if (creating) navigate('..', { relative: 'path' })
-            else {
-              setName(deck?.name ?? '')
-              setCode(deck?.code ?? '')
-              setArea(deck?.totalAreaM2 ?? 0)
-              setPdf(null)
-              setEditing(false)
-            }
-          }}
-        >
+        <Button disabled={saving} onClick={() => cancelEdit()}>
           Huỷ
         </Button>
       </Space>
     </Form>
   )
 
-  const cancelEdit = () => {
-    if (creating) {
-      navigate('..', { relative: 'path' })
-      return
+  /** «Vẽ ô» on a layout: that layout in the cell editor, scrolled into view. */
+  const drawLayout = (layoutId: string) => {
+    const show = () => {
+      setEditorLayoutId(layoutId)
+      editorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     }
-    setName(deck?.name ?? '')
-    setCode(deck?.code ?? '')
-    setArea(deck?.totalAreaM2 ?? 0)
-    setPdf(null)
-    setEditing(false)
+    if (layoutId === editorLayout?.id) show()
+    else confirmDrop(show)
   }
+
+  /** The layout chooser of the cell editor, on a deck with several (FLT-07: a searchable select). */
+  const layoutSelect = layouts.length > 1 && editorLayout ? (
+    <Select
+      aria-label="Bản vẽ · Phân ô"
+      {...searchSelectProps}
+      {...fullOptions}
+      style={{ width: WORK_SELECT_WIDTH }}
+      value={editorLayout.id}
+      onChange={(id: string) => confirmDrop(() => setEditorLayoutId(id))}
+      options={layouts.map((l) => ({ label: l.name, value: l.id }))}
+    />
+  ) : undefined
 
   return (
     <>
@@ -554,11 +427,11 @@ export function DeckDetailScreen() {
             ? undefined
             : [
               deck?.cellCount ? { value: deck.cellCount, label: 'ô' } : { label: 'chưa dựng ô' },
-              { value: formatAreaM2(deck?.totalAreaM2 ?? 0), label: unit ?? undefined },
+              { value: formatAreaM2(deckQuantity), label: unit ?? undefined },
             ]
         }
-        breadcrumbs={[{ label: 'Sàn', onClick: () => navigate('..', { relative: 'path' }) }]}
-        onBack={() => navigate('..', { relative: 'path' })}
+        breadcrumbs={[{ label: 'Sàn', onClick: leavePage }]}
+        onBack={leavePage}
         extra={
           creating ? undefined : (
             <>
@@ -596,8 +469,8 @@ export function DeckDetailScreen() {
 
         <SectionCard
           code="A3.1"
-          title="Thông tin sàn & bản vẽ"
-          facts={creating ? undefined : [{ value: drawingLabel }]}
+          title="Thông tin sàn"
+          facts={creating ? undefined : [{ value: layouts.length, label: 'bản vẽ' }]}
           collapsible
         >
           {/*
@@ -619,15 +492,11 @@ export function DeckDetailScreen() {
               <IdentityCard label="Mã sàn" value={deck?.code ?? ''} />
               <IdentityCard
                 label={quantityTitle}
-                value={formatAreaM2(deck?.totalAreaM2 ?? 0)}
-                tip="Mẫu số của mọi phần trăm trên sàn"
+                value={formatAreaM2(deckQuantity)}
+                tip="Tổng khối lượng các bản vẽ của sàn"
               />
               <IdentityCard label="Số ô" value={String(deck?.cellCount ?? 0)} />
-              <IdentityCard
-                label="Bản vẽ (PDF)"
-                value={drawingLabel}
-                sub={deck?.imagePath ? undefined : 'Cần tải PDF trước khi dựng ô'}
-              />
+              <IdentityCard label="Số bản vẽ" value={String(layouts.length)} />
             </div>
           )}
           {editing && (
@@ -643,6 +512,21 @@ export function DeckDetailScreen() {
           )}
         </SectionCard>
 
+        {/* The deck's drawings (R8-SAN-1): each with its image, total, split and GS rights. */}
+        {deck && (
+          <LayoutListCard
+            deck={deck}
+            editable={editing}
+            works={works}
+            weights={weights}
+            cellSums={cellSums}
+            onChanged={reload}
+            onDraw={drawLayout}
+            confirmDrop={(layoutId, then) => (layoutId === editorLayout?.id ? confirmDrop(then) : then())}
+            onImageChanged={() => setImageVersion((v) => v + 1)}
+          />
+        )}
+
         {/*
           Above the drawing tools on purpose: the stages are what the bays are
           eventually painted to, so they are the deck's spec and the bays are
@@ -652,6 +536,9 @@ export function DeckDetailScreen() {
           The drawing tools belong to editing, and only once there is a deck to
           attach them to: in create mode there is no deck id, no drawing and no
           cells for them to work on.
+
+          Beside each work's coats, its weight of each drawing (R8-SAN-2) --
+          only on a deck with several; one drawing holds 100 %.
         */}
         {deck && works !== null && works.length === 0 && (
           <SectionCard code="A3.2" title="Cấu hình lớp sơn">
@@ -666,7 +553,20 @@ export function DeckDetailScreen() {
         )}
         {worksError && <Alert type="error" showIcon message={worksError} />}
         {deck && works !== null && works.length === 1 && (
-          <StageConfigPanel workId={works[0].work.id} deckId={deck.id} editable={editing} onSaved={() => void load()} />
+          <>
+            <StageConfigPanel workId={works[0].work.id} deckId={deck.id} editable={editing} onSaved={reload} />
+            {layouts.length > 1 && (
+              <WeightsCard
+                workId={works[0].work.id}
+                workName={works[0].work.name}
+                deckId={deck.id}
+                layouts={layouts}
+                weights={weights}
+                editable={editing}
+                onSaved={reload}
+              />
+            )}
+          </>
         )}
         {deck && works !== null && works.length > 1 && (
           <div>
@@ -678,7 +578,7 @@ export function DeckDetailScreen() {
                     workId={w.work.id}
                     deckId={deck.id}
                     editable={editing}
-                    onSaved={() => void load()}
+                    onSaved={reload}
                     // In the visible card's header, named by the card (M7).
                     workSelect={w.work.id === activeStageWork && (
                       <Select
@@ -697,13 +597,41 @@ export function DeckDetailScreen() {
                       />
                     )}
                   />
+                  {layouts.length > 1 && (
+                    <WeightsCard
+                      workId={w.work.id}
+                      workName={w.work.name}
+                      deckId={deck.id}
+                      layouts={layouts}
+                      weights={weights}
+                      editable={editing}
+                      onSaved={reload}
+                    />
+                  )}
                 </div>
               ))}
           </div>
         )}
 
-        {deck && (
-          <DeckEditor deck={deck} editable={editing} quantityLabel={quantityLabel} unit={unit} onSaved={() => void load()} />
+        {/*
+          One drawing at a time (R8-SAN-10): keyed by the layout, so choosing
+          another starts a fresh editor on that layout's bays alone.
+        */}
+        {deck && editorLayout && (
+          <div ref={editorRef}>
+            <DeckEditor
+              key={`${editorLayout.id}:${editorEpoch}`}
+              deck={deck}
+              layout={editorLayout}
+              editable={editing}
+              quantityLabel={quantityLabel}
+              unit={unit}
+              layoutSelect={layoutSelect}
+              onSaved={reload}
+              onDirtyChange={setEditorDirty}
+              imageVersion={imageVersion}
+            />
+          </div>
         )}
 
         {/* Progress lives here rather than on a screen of its own: everything on
@@ -717,7 +645,7 @@ export function DeckDetailScreen() {
             drawing. Looking is not editing; only the writes are behind the
             button. */}
         {deck && (
-          <DeckProgressPanel deckId={deck.id} editable={editing} onProgress={setProgress} />
+          <DeckProgressPanel key={`progress-${panelsVersion}`} deckId={deck.id} editable={editing} onProgress={setProgress} />
         )}
 
         {/* Man-hours per update (Feedback Rv2, item 11), with the admin's
@@ -739,28 +667,17 @@ export function DeckDetailScreen() {
         )}
 
         {/* What is left, and whether the deadline holds (Feedback Rv2, item 13). */}
-        {deck && <DeckForecastPanel deckId={deck.id} editable={editing} events={events} />}
+        {deck && <DeckForecastPanel key={`forecast-${panelsVersion}`} deckId={deck.id} editable={editing} events={events} />}
       </PageBody>
 
       <ConsequenceModal
-        open={confirmingSave}
+        open={leaving !== null}
         tone="warn"
-        tag="Cần đọc trước khi lưu"
-        title="Lưu thay đổi cho sàn này?"
-        description="Ngoài tên và mã, lần lưu này còn:"
-        items={saveConsequences}
-        consequences={[
-          ...(pdf ? ['Ô đã dựng giữ vị trí cũ trên bản vẽ mới, cần kiểm tra lại ở Phân ô'] : []),
-          // reprorateDeckCells rewrites every bay's area_m2, which the done m²,
-          // the KPI actuals (progressApi reads cell.area_m2) and the report sum.
-          ...(deck && area !== deck.totalAreaM2
-            ? ['Diện tích từng ô được chia lại theo con số mới', 'Diện tích đã làm, KPI thực hiện và báo cáo tính theo diện tích sàn mới']
-            : []),
-        ]}
-        okText="Lưu"
-        confirmLoading={saving}
-        onCancel={() => setConfirmingSave(false)}
-        onOk={() => void save()}
+        title="Bỏ thay đổi chưa lưu?"
+        consequences={[`Các ô vừa sửa của bản vẽ «${editorLayout?.name ?? ''}» chưa được lưu`]}
+        okText="Bỏ thay đổi"
+        onOk={dropAndGo}
+        onCancel={() => setLeaving(null)}
       />
     </>
   )

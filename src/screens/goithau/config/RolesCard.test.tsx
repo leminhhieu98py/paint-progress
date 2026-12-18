@@ -4,6 +4,7 @@ import { App as AntApp } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { DAILY_RP, RP_ROLES } from '../../../domain/goithau/__fixtures__/dailyRp'
+import { roleDefaultColor } from '../../../domain/goithau/colors'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import { expectNoSpecIds } from '../../../test/copy'
 import { renderApp } from '../../../test/renderApp'
@@ -25,13 +26,11 @@ vi.mock('../../../lib/goithauApi/roles', () => ({
 
 const PKG_ID = DAILY_RP.pkg.id
 
-const onChanged = vi.fn()
-
 function renderCard(pkg = DAILY_RP.pkg) {
   const data = { ...DAILY_RP, pkg }
   return renderApp(
     <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: vi.fn() }}>
-      <RolesCard onChanged={onChanged} />
+      <RolesCard />
     </GtPackageContext.Provider>,
   )
 }
@@ -55,7 +54,6 @@ beforeEach(() => {
   restore = setViewport(1280)
   role.value = 'admin'
   for (const fn of Object.values(api)) fn.mockReset()
-  onChanged.mockReset()
   api.listRoles.mockResolvedValue(RP_ROLES)
   api.saveRole.mockResolvedValue('ro-new')
   api.reorderRoles.mockResolvedValue(undefined)
@@ -69,7 +67,7 @@ describe('RolesCard (GT-MP-1)', () => {
     await waitFor(() => expect(names()).toEqual(['Foreman', 'Line QC', 'Supervisor', 'Blaster', 'Painter', 'Helper']))
     expect(api.listRoles).toHaveBeenCalledWith(PKG_ID)
     const headers = [...document.querySelectorAll('.ant-table-thead th')].map((th) => th.textContent)
-    expect(headers).toEqual(['Kéo để sắp xếp', 'Vai trò', 'Loại', 'Trạng thái', 'Thao tác'])
+    expect(headers).toEqual(['Kéo để sắp xếp', 'Vai trò', 'Màu', 'Loại', 'Trạng thái', 'Thao tác'])
     const first = bodyRows()[0]
     expect(within(first).getByText('Gián tiếp')).toBeInTheDocument()
     expect(within(first).getByText('Đang dùng')).toBeInTheDocument()
@@ -84,7 +82,7 @@ describe('RolesCard (GT-MP-1)', () => {
     const card = (data: typeof DAILY_RP) => (
       <AntApp>
         <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: vi.fn() }}>
-          <RolesCard onChanged={onChanged} />
+          <RolesCard />
         </GtPackageContext.Provider>
       </AntApp>
     )
@@ -95,7 +93,16 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(api.listRoles).toHaveBeenCalledTimes(1)
     view.rerender(card({ ...DAILY_RP, steps: [...DAILY_RP.steps] }))
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
-    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('shows each role\'s colour as a dot in the centred «Màu» column, the stored one or its palette default (R8-MP-4)', async () => {
+    api.listRoles.mockResolvedValue([{ ...RP_ROLES[0], color: '#ff8800' }, ...RP_ROLES.slice(1)])
+    renderCard()
+    await waitFor(() => expect(bodyRows()).toHaveLength(6))
+    const dot = (row: HTMLElement, name: string) => within(row).getByRole('img', { name: `Màu của ${name}` })
+    expect(dot(bodyRows()[0], 'Foreman')).toHaveStyle({ background: '#ff8800' })
+    expect(dot(bodyRows()[4], 'Painter')).toHaveStyle({ background: roleDefaultColor(5) })
+    expect(dot(bodyRows()[4], 'Painter').closest('td')).toHaveStyle({ textAlign: 'center' })
   })
 
   it('shows «Chưa có vai trò nào» for a package without roles', async () => {
@@ -118,9 +125,30 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(lastDialog()).toHaveTextContent('Thêm vai trò')
     await userEvent.type(within(lastDialog()).getByRole('textbox', { name: 'Tên vai trò' }), 'Scaffolder')
     await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Lưu' }))
-    await waitFor(() => expect(api.saveRole).toHaveBeenCalledWith(expect.objectContaining({ id: null, packageId: PKG_ID, name: 'Scaffolder' })))
+    // An untouched colour goes as null: the server colours the role by the seq it really gets.
+    await waitFor(() => expect(api.saveRole).toHaveBeenCalledWith({
+      id: null, packageId: PKG_ID, name: 'Scaffolder', kind: 'direct', active: true, color: null,
+    }))
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
-    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers a new role the palette colour after the highest seq, gaps and inactive roles included', async () => {
+    api.listRoles.mockResolvedValue([
+      RP_ROLES[0], { ...RP_ROLES[1], active: false }, { ...RP_ROLES[4], active: false },
+    ])
+    renderCard()
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm vai trò' }))
+    expect(within(lastDialog()).getByRole('textbox', { name: 'Mã màu · Màu' })).toHaveValue(roleDefaultColor(6))
+  })
+
+  it('offers «Thêm vai trò» only once the roles are read', async () => {
+    let finish!: (rows: typeof RP_ROLES) => void
+    api.listRoles.mockReturnValue(new Promise((res) => { finish = res }))
+    renderCard()
+    expect(screen.queryByRole('button', { name: 'Thêm vai trò' })).toBeNull()
+    finish(RP_ROLES)
+    expect(await screen.findByRole('button', { name: 'Thêm vai trò' })).toBeInTheDocument()
   })
 
   it('edits a role from its row', async () => {
@@ -130,7 +158,7 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(within(lastDialog()).getByRole('textbox', { name: 'Tên vai trò' })).toHaveValue('Painter')
     await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Lưu' }))
     await waitFor(() => expect(api.saveRole).toHaveBeenCalledWith({
-      id: 'ro-pt', packageId: PKG_ID, name: 'Painter', kind: 'direct', active: true,
+      id: 'ro-pt', packageId: PKG_ID, name: 'Painter', kind: 'direct', active: true, color: roleDefaultColor(5),
     }))
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
   })
@@ -147,7 +175,6 @@ describe('RolesCard (GT-MP-1)', () => {
     await waitFor(() => expect(api.deleteRole).toHaveBeenCalledWith('ro-hp'))
     expect(await screen.findByText('Đã xoá vai trò Helper')).toBeInTheDocument()
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
-    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('shows the server\'s refusal to delete a role with headcounts as is', async () => {
@@ -157,7 +184,7 @@ describe('RolesCard (GT-MP-1)', () => {
     await userEvent.click(within(bodyRows()[3]).getByRole('button', { name: 'Xoá vai trò' }))
     await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Xoá vai trò' }))
     expect(await screen.findByText(GT_MSG.roleHasHeadcounts)).toBeInTheDocument()
-    expect(onChanged).not.toHaveBeenCalled()
+    expect(api.listRoles).toHaveBeenCalledTimes(1)
   })
 
   it('offers no delete of the package\'s last role, and says why', async () => {
@@ -180,7 +207,6 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(api.reorderRoles).toHaveBeenCalledWith(PKG_ID, ['ro-hp', 'ro-fm', 'ro-qc', 'ro-sv', 'ro-bl', 'ro-pt'])
     finish()
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
-    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('says a refused reorder and reads the stored order again', async () => {
@@ -191,7 +217,6 @@ describe('RolesCard (GT-MP-1)', () => {
     expect(await screen.findByText(GT_MSG.rolesChanged)).toBeInTheDocument()
     await waitFor(() => expect(api.listRoles).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(names()).toEqual(['Foreman', 'Line QC', 'Supervisor', 'Blaster', 'Painter', 'Helper']))
-    expect(onChanged).not.toHaveBeenCalled()
   })
 
   it.each(['gs', 'viewer', 'storekeeper', 'contractor'] as Role[])('%s reads the roles with no control at all (AC-2)', async (r) => {
@@ -200,7 +225,7 @@ describe('RolesCard (GT-MP-1)', () => {
     await waitFor(() => expect(names()).toEqual(['Foreman', 'Line QC', 'Supervisor', 'Blaster', 'Painter', 'Helper']))
     expect(writeButtons()).toEqual([])
     const headers = [...document.querySelectorAll('.ant-table-thead th')].map((th) => th.textContent)
-    expect(headers).toEqual(['Vai trò', 'Loại', 'Trạng thái'])
+    expect(headers).toEqual(['Vai trò', 'Màu', 'Loại', 'Trạng thái'])
     for (const row of bodyRows()) expect(row).not.toHaveAttribute('draggable', 'true')
     drag(5, 0)
     expect(api.reorderRoles).not.toHaveBeenCalled()

@@ -1,10 +1,111 @@
 import { renderDeckDrawing, renderDeckPie, renderPlanDrawing } from '../canvas/deckSnapshot'
-import { planImagePairs } from '../domain/report'
+import { cellsOfLayout, layoutDenominator } from '../domain/layouts'
+import { planImagePairs, type PlanImagePair } from '../domain/report'
+import type { Cell, DeckLayout, Stage } from '../domain/types'
 import { getDrawingUrl } from './decksApi'
 import { listDeckEvents } from './progressApi'
 import { buildReportWorkbook, type DeckImages, type PlanImage } from './reportXlsx'
 import type { ProjectModel } from './workModel'
 import { listDeckZones } from './zonesApi'
+
+/**
+ * Where a deck's drawings are: its layouts in seq order (5.0.0) and the
+ * legacy single drawing, read only when the deck came without its layouts.
+ */
+export interface DeckDrawingSource {
+  layouts?: DeckLayout[]
+  imagePath: string | null
+  imageW: number | null
+  imageH: number | null
+}
+
+/** A drawing to render: its path and size, null when there is no image. */
+interface DrawingRef { path: string; w: number; h: number }
+
+const drawingOf = (d: { imagePath: string | null; imageW: number | null; imageH: number | null }): DrawingRef | null =>
+  d.imagePath && d.imageW && d.imageH ? { path: d.imagePath, w: d.imageW, h: d.imageH } : null
+
+/** The deck's one drawing: its only layout's image, or the legacy one when read without layouts. */
+const singleDrawingOf = (source: DeckDrawingSource): DrawingRef | null =>
+  drawingOf(source.layouts && source.layouts.length > 0 ? source.layouts[0] : source)
+
+/** A signed URL, or null: a drawing that cannot be fetched costs only its picture. */
+const urlOf = async (ref: DrawingRef | null): Promise<string | null> =>
+  ref ? getDrawingUrl(ref.path).catch(() => null) : null
+
+/**
+ * The deck sheet's pictures. A deck of several drawings (R8-SAN-13): one
+ * drawing and one pie per layout, in seq order, each of its own bays over its
+ * own D_L and named for its title -- a code repeats across layouts, so one
+ * picture of every bay would colour the wrong ones. A deck of one drawing:
+ * the deck pictures as in 4.1.0, off its layout's image (a deck created in
+ * 5.0.0 has no legacy one). Never throws for a picture; null is "none".
+ */
+export async function deckReportImages(
+  source: DeckDrawingSource, totalAreaM2: number, cells: Cell[], stages: Stage[],
+): Promise<DeckImages> {
+  const layouts = [...(source.layouts ?? [])].sort((a, b) => a.seq - b.seq)
+  if (layouts.length < 2) {
+    const ref = singleDrawingOf(source)
+    const url = await urlOf(ref)
+    return {
+      drawingPng: url && ref ? await renderDeckDrawing(url, ref.w, ref.h, cells, stages) : null,
+      piePng: renderDeckPie(totalAreaM2, cells, stages),
+      // The sheet sizes the picture from this. Excel stretches whatever box it
+      // is given, and a fixed one squashed every deck that was not the shape
+      // the box assumed.
+      drawingAspect: ref ? ref.h / ref.w : null,
+    }
+  }
+  const pictures: NonNullable<DeckImages['layouts']> = []
+  for (const layout of layouts) {
+    const own = cellsOfLayout({ cells, layouts }, layout.id)
+    const ref = drawingOf(layout)
+    const url = await urlOf(ref)
+    pictures.push({
+      layoutId: layout.id,
+      name: layout.name,
+      drawingPng: url && ref ? await renderDeckDrawing(url, ref.w, ref.h, own, stages) : null,
+      piePng: renderDeckPie(layoutDenominator(layout, own), own, stages),
+      drawingAspect: ref ? ref.h / ref.w : null,
+    })
+  }
+  return { drawingPng: null, piePng: null, drawingAspect: null, layouts: pictures }
+}
+
+/**
+ * The Plan sheet's pictures (Feedback Rv2, item 10), sequential: each render
+ * decodes a full-size drawing. A pair of a deck of several drawings is drawn
+ * on its layout's image and titled «sàn · bản vẽ» (R8-SAN-13); otherwise on
+ * the deck's one drawing. A pair with no image, or whose render fails, is
+ * left out; the table above it is complete regardless.
+ */
+export async function planReportImages(
+  pairs: PlanImagePair[], sourceOf: (deckId: string) => DeckDrawingSource | undefined,
+): Promise<PlanImage[]> {
+  const images: PlanImage[] = []
+  for (const pair of pairs) {
+    const source = sourceOf(pair.deckId)
+    if (!source) continue
+    const layout = pair.layoutId === undefined ? undefined : source.layouts?.find((l) => l.id === pair.layoutId)
+    const ref = layout ? drawingOf(layout) : singleDrawingOf(source)
+    const url = await urlOf(ref)
+    if (!url || !ref) continue
+    const png = await renderPlanDrawing(
+      url, ref.w, ref.h, pair.cells, pair.stages, pair.lastStage, pair.zones, pair.zoneColors,
+    )
+    if (png) {
+      images.push({
+        deckName: pair.layoutName === undefined ? pair.deckName : `${pair.deckName} · ${pair.layoutName}`,
+        workName: pair.workName,
+        lastStageName: pair.lastStage.name,
+        png,
+        aspect: ref.h / ref.w,
+      })
+    }
+  }
+  return images
+}
 
 /**
  * The whole project's XLSX, every deck on its own sheet.
@@ -53,6 +154,8 @@ export async function buildProjectReport(input: {
       deck: {
         id: meta.id, code: meta.code, name: meta.name, totalAreaM2: meta.totalAreaM2,
         cells: viewOf(meta.id)?.deck.cells ?? [],
+        // The layouts name the codes, blocks and pictures of a deck of several drawings.
+        ...(meta.layouts ? { layouts: meta.layouts } : {}),
       },
       areaSource: meta.areaSource,
       userNames,
@@ -66,40 +169,14 @@ export async function buildProjectReport(input: {
   const images: Record<string, DeckImages> = {}
   for (const meta of model.decks) {
     const view = viewOf(meta.id)
-    const cells = view?.deck.cells ?? []
-    const stages = view?.stages ?? []
-    const url = meta.imagePath ? await getDrawingUrl(meta.imagePath).catch(() => null) : null
-    images[meta.id] = {
-      drawingPng: url
-        ? await renderDeckDrawing(url, meta.imageW ?? 0, meta.imageH ?? 0, cells, stages)
-        : null,
-      piePng: renderDeckPie(meta.totalAreaM2, cells, stages),
-      // The sheet sizes the picture from this. Excel stretches whatever box it
-      // is given, and a fixed one squashed every deck that was not the shape
-      // the box assumed.
-      drawingAspect: meta.imageW && meta.imageH ? meta.imageH / meta.imageW : null,
-    }
+    images[meta.id] = await deckReportImages(meta, meta.totalAreaM2, view?.deck.cells ?? [], view?.stages ?? [])
   }
 
   // The Plan sheet's layouts (Feedback Rv2, item 10): one per (deck, work) with
-  // a plan, sequential for the same reason as above. A render that fails is
-  // left out; the table above it is complete regardless.
-  const planImages: PlanImage[] = []
-  for (const pair of planImagePairs(decks, model.models)) {
-    const meta = model.decks.find((d) => d.id === pair.deckId)
-    if (!meta?.imagePath || !meta.imageW || !meta.imageH) continue
-    const url = await getDrawingUrl(meta.imagePath).catch(() => null)
-    if (!url) continue
-    const png = await renderPlanDrawing(
-      url, meta.imageW, meta.imageH, pair.cells, pair.stages, pair.lastStage, pair.zones, pair.zoneColors,
-    )
-    if (png) {
-      planImages.push({
-        deckName: pair.deckName, workName: pair.workName, lastStageName: pair.lastStage.name,
-        png, aspect: meta.imageH / meta.imageW,
-      })
-    }
-  }
+  // a plan -- per (deck, layout, work) on a deck of several drawings.
+  const planImages = await planReportImages(
+    planImagePairs(decks, model.models), (deckId) => model.decks.find((d) => d.id === deckId),
+  )
 
   return buildReportWorkbook({
     projectName: input.projectName,

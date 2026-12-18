@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { assembleProjectModel } from './workModel'
+import { computeWorkProgress } from '../domain/progress'
+import { assembleProjectModel, layoutRowsOf, weightRowsOf, withCells } from './workModel'
 
 /** PostgREST-shaped rows: numerics as strings, snake_case. */
 const WORKS = [
@@ -112,5 +113,104 @@ describe('assembleProjectModel', () => {
     expect(assembleProjectModel({ works: [], workDecks: [], decks: [], states: [] })).toEqual({
       models: [], decks: [], audit: {},
     })
+  })
+})
+
+describe('assembleProjectModel with layouts (5.0.0, contract §4.6)', () => {
+  const LDECK = {
+    id: 'd1', seq: 1, code: 'MD', name: 'Main Deck', total_area_m2: '2000.00',
+    cells: [
+      { id: 'c1', deck_id: 'd1', layout_id: 'L1', code: 'A1', area_m2: '500', qty_manual: false },
+      { id: 'c2', deck_id: 'd1', layout_id: 'L1', code: 'A2', area_m2: '500', qty_manual: true },
+      { id: 'c3', deck_id: 'd1', layout_id: 'L2', code: 'A1', area_m2: '800', qty_manual: true },
+      { id: 'c4', deck_id: 'd1', layout_id: 'L2', code: 'A2', area_m2: '150.5', qty_manual: true },
+    ],
+    deck_stages: [{ id: 's1', work_id: 'wA', deck_id: 'd1', seq: 1, name: 'Sơn', color: '#111111', weight: '1' }],
+  }
+  const LAYOUTS = [
+    { id: 'L2', deck_id: 'd1', seq: 2, name: 'Mặt dưới', image_path: 'p1/d1/L2.png', image_w: 800, image_h: 600,
+      drawing_name: 'B.pdf', drawing_page: 2, total_qty: '0', qty_mode: 'manual', gs_edit: true, gs_ceiling_qty: '2000' },
+    { id: 'L1', deck_id: 'd1', seq: 1, name: 'Mặt trên', image_path: null, image_w: null, image_h: null,
+      drawing_name: null, drawing_page: null, total_qty: '1000.000', qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null },
+  ]
+  const WEIGHTS = [
+    { work_id: 'wA', deck_id: 'd1', layout_id: 'L1', weight: '0.6000000000' },
+    { work_id: 'wA', deck_id: 'd1', layout_id: 'L2', weight: '0.4000000000' },
+  ]
+  const input = {
+    works: [WORKS[1]],
+    workDecks: [{ work_id: 'wA', deck_id: 'd1', weight: '1' }],
+    decks: [LDECK],
+    states: [
+      { cell_id: 'c1', work_id: 'wA', deck_id: 'd1', stage_id: 's1' },
+      { cell_id: 'c3', work_id: 'wA', deck_id: 'd1', stage_id: 's1' },
+    ],
+    layouts: LAYOUTS,
+    layoutWeights: WEIGHTS,
+  }
+
+  it('hangs the layouts on the deck in seq order, numbers coerced', () => {
+    const { models, decks } = assembleProjectModel(input)
+    const deck = models[0].decks[0].deck
+    expect(deck.layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
+    expect(deck.layouts?.[1]).toEqual({
+      id: 'L2', deckId: 'd1', seq: 2, name: 'Mặt dưới', imagePath: 'p1/d1/L2.png', imageW: 800, imageH: 600,
+      drawingName: 'B.pdf', drawingPage: 2, totalQty: 0, qtyMode: 'manual', gsEdit: true, gsCeilingQty: 2000,
+    })
+    expect(decks[0].layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
+  })
+
+  it('sets the deck total to Σ D_L: the admin total plus the GS layout\'s Σ cells', () => {
+    const { models, decks } = assembleProjectModel(input)
+    expect(models[0].decks[0].deck.totalAreaM2).toBe(1950.5)
+    expect(decks[0].totalAreaM2).toBe(1950.5)
+  })
+
+  it('carries each bay\'s layout and manual flag', () => {
+    const cells = assembleProjectModel(input).models[0].decks[0].deck.cells
+    expect(cells.map((c) => [c.id, c.layoutId, c.qtyManual])).toEqual([
+      ['c1', 'L1', false], ['c2', 'L1', true], ['c3', 'L2', true], ['c4', 'L2', true],
+    ])
+  })
+
+  it('gives each (work, deck) entry its own layout weights, and P_wd = Σ w × P_wdL', () => {
+    const entry = assembleProjectModel(input).models[0].decks[0]
+    expect([...(entry.layoutWeights ?? [])]).toEqual([['L1', 0.6], ['L2', 0.4]])
+    // L1 500/1000; L2 800/950,5.
+    expect(computeWorkProgress(assembleProjectModel(input).models[0]).progress)
+      .toBeCloseTo(0.6 * 0.5 + 0.4 * (800 / 950.5), 12)
+  })
+
+  it('leaves the weights out where the (work, deck) has none, so the default shares apply', () => {
+    const entry = assembleProjectModel({ ...input, layoutWeights: [] }).models[0].decks[0]
+    expect(entry.layoutWeights).toBeUndefined()
+  })
+
+  it('stays the 4.1.0 shape when no layouts are passed', () => {
+    const deck = assembleProjectModel({ ...input, layouts: undefined, layoutWeights: undefined }).models[0].decks[0].deck
+    expect(deck.layouts).toBeUndefined()
+    expect(deck.totalAreaM2).toBe(2000)
+  })
+})
+
+describe('flattening the embedded layout rows', () => {
+  it('reads deck_layouts off the deck rows and work_layouts off the work_decks rows', () => {
+    expect(layoutRowsOf([
+      { id: 'd1', code: 'A', name: 'A', total_area_m2: '1', deck_layouts: [{ id: 'L1', deck_id: 'd1', seq: 1, name: 'x', total_qty: '1', qty_mode: 'area', gs_edit: false }] },
+      { id: 'd2', code: 'B', name: 'B', total_area_m2: '1' },
+    ]).map((l) => l.id)).toEqual(['L1'])
+    expect(weightRowsOf([
+      { work_id: 'w1', deck_id: 'd1', weight: '1', work_layouts: [{ layout_id: 'L1', weight: '1' }] },
+      { work_id: 'w1', deck_id: 'd2', weight: '0' },
+    ])).toEqual([{ work_id: 'w1', deck_id: 'd1', layout_id: 'L1', weight: '1' }])
+  })
+
+  it('attaches paged cell rows to their decks, replacing any embed', () => {
+    const decks = withCells(
+      [{ id: 'd1', code: 'A', name: 'A', total_area_m2: '1', cells: [{ id: 'old', code: 'X', area_m2: '1' }] },
+        { id: 'd2', code: 'B', name: 'B', total_area_m2: '1' }],
+      [{ id: 'c1', deck_id: 'd1', code: 'A1', area_m2: '1' }, { id: 'c2', deck_id: 'd1', code: 'A2', area_m2: '1' }],
+    )
+    expect(decks.map((d) => (d.cells ?? []).map((c) => c.id))).toEqual([['c1', 'c2'], []])
   })
 })

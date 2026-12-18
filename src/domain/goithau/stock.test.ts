@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
-  RP_ISSUES, RP_MATERIALS, RP_PAINT_SYSTEMS, RP_STEPS, RP_STOCK, RP_WORKBOOK_AREAS,
+  RP_MATERIALS, RP_PAINT_SYSTEMS, RP_STEPS, RP_STOCK, RP_WORKBOOK_AREAS,
 } from './__fixtures__/dailyRp'
 import { computedPlans, materialPlans } from './paint'
 import {
-  availableFor, formatGtQty, issueDraftError, issueStepOptions, otherMaterials, receiptDraftError, stockSummary,
+  availableFor, formatGtQty, issueDraftError, issueStepOptions, ledgerTotals, materialTableRows, receiptDraftError,
+  stockSummary,
 } from './stock'
 import type { GtMaterial, GtStockRow } from './types'
 
 const mat = (id: string) => RP_MATERIALS.find((m) => m.id === id) as GtMaterial
 const stockOf = (id: string) => RP_STOCK.find((s) => s.materialId === id) as GtStockRow
-const FIXTURE_AREAS = new Map([['it-struct', 500], ['it-truss', 100], ['it-floor', 4500]])
 const planMap = (areas: Map<string, number>) =>
   materialPlans(RP_MATERIALS, computedPlans({ systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS, leafArea: areas, packageNormPct: 10 }), false)
 
@@ -28,37 +28,24 @@ describe('stockSummary (GT-CALC-P7)', () => {
     const rows = stockSummary(RP_MATERIALS, RP_STOCK, planMap(RP_WORKBOOK_AREAS))
     expect(rows.map((r) => r.materialId)).toEqual(RP_MATERIALS.map((m) => m.id))
     const interzinc = rows[0]
-    expect(interzinc).toMatchObject({ materialId: 'm-01', plan: 408, received: 60, issued: 28, stock: 32, toSupply: 348, status: 'partial' })
+    expect(interzinc).toMatchObject({ materialId: 'm-01', plan: 408, received: 60, issued: 28, stock: 32, remaining: 348, status: 'partial' })
     expect(interzinc.receivedPct).toBeCloseTo(0.1471, 4)
   })
 
   it('with the fixture areas: plan 59, received 60 → «Nhận vượt dự kiến», còn 0', () => {
     const rows = stockSummary(RP_MATERIALS, RP_STOCK, planMap(new Map([['it-struct', 500], ['it-truss', 100], ['it-floor', 4500]])))
-    expect(rows[0]).toMatchObject({ plan: 59, received: 60, toSupply: 0, status: 'over' })
+    expect(rows[0]).toMatchObject({ plan: 59, received: 60, remaining: 0, status: 'over' })
   })
 
   it('reads none, full and no plan', () => {
     const rows = stockSummary(RP_MATERIALS, RP_STOCK, planMap(RP_WORKBOOK_AREAS))
-    expect(rows.find((r) => r.materialId === 'm-09')).toMatchObject({ plan: 60, received: 0, receivedPct: 0, toSupply: 60, status: 'none' })
+    expect(rows.find((r) => r.materialId === 'm-09')).toMatchObject({ plan: 60, received: 0, receivedPct: 0, remaining: 60, status: 'none' })
     const plans = new Map([['m-01', { effective: 60 }]])
-    expect(stockSummary([mat('m-01')], RP_STOCK, plans)[0]).toMatchObject({ status: 'full', toSupply: 0, receivedPct: 1 })
+    expect(stockSummary([mat('m-01')], RP_STOCK, plans)[0]).toMatchObject({ status: 'full', remaining: 0, receivedPct: 1 })
     expect(stockSummary([mat('m-01')], RP_STOCK, new Map([['m-01', { effective: null }]]))[0])
-      .toMatchObject({ plan: null, receivedPct: null, toSupply: null, status: null, stock: 32 })
+      .toMatchObject({ plan: null, receivedPct: null, remaining: null, status: null, stock: 32 })
     expect(stockSummary([mat('m-01')], [], new Map([['m-01', { effective: 0 }]]))[0])
       .toMatchObject({ received: 0, issued: 0, stock: 0, receivedPct: null, status: 'none' })
-  })
-})
-
-describe('otherMaterials (GT-STK-6 Vật tư khác)', () => {
-  it('lists solvents, others and non-system paints, plan against issued for the package', () => {
-    const computed = computedPlans({ systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS, leafArea: FIXTURE_AREAS, packageNormPct: 10 })
-    const rows = otherMaterials(RP_MATERIALS, RP_ISSUES, planMap(FIXTURE_AREAS), new Set(computed.keys()), '2026-12-15')
-    expect(rows.map((r) => r.materialId)).toEqual(['m-09', 'm-10', 'm-11', 'm-12', 'm-13', 'm-17', 'm-18'])
-    expect(rows.find((r) => r.materialId === 'm-13')).toEqual({ materialId: 'm-13', plan: 3000, issued: 50, remaining: 2950, pct: 50 / 3000 })
-    expect(otherMaterials(RP_MATERIALS, RP_ISSUES, planMap(FIXTURE_AREAS), new Set(computed.keys()), '2026-12-09')
-      .find((r) => r.materialId === 'm-13')?.issued).toBe(0)
-    expect(otherMaterials([mat('m-13')], [], new Map([['m-13', { effective: null }]]), new Set(), '2026-12-15'))
-      .toEqual([{ materialId: 'm-13', plan: null, issued: 0, remaining: null, pct: null }])
   })
 })
 
@@ -124,5 +111,56 @@ describe('receiptDraftError', () => {
     expect(receiptDraftError({ ...ok, qty: 100000000000 })).toBe('Số lượng quá lớn')
     expect(receiptDraftError({ ...ok, slipNo: 'x'.repeat(51) })).toBe('Số phiếu tối đa 50 ký tự')
     expect(receiptDraftError({ ...ok, note: 'x'.repeat(1001) })).toBe('Ghi chú tối đa 1000 ký tự')
+  })
+})
+
+describe('materialTableRows (R8-VT-2 Bảng vật tư)', () => {
+  const computed = computedPlans({ systems: RP_PAINT_SYSTEMS, materials: RP_MATERIALS, leafArea: RP_WORKBOOK_AREAS, packageNormPct: 10 })
+
+  it('lists every material of every group in seq order with its name, unit and group', () => {
+    const rows = materialTableRows(RP_MATERIALS, RP_STOCK, materialPlans(RP_MATERIALS, computed, false))
+    expect(rows.map((r) => r.materialId)).toEqual(RP_MATERIALS.map((m) => m.id))
+    expect(rows[0]).toMatchObject({
+      materialId: 'm-01', name: 'Interzinc 52E, Grey', unit: 'Lít', grp: 'paint', plan: 408, received: 60, receivedPct: 60 / 408,
+      issued: 28, stock: 32, remaining: 348, status: 'partial',
+    })
+    expect(rows.find((r) => r.materialId === 'm-13')).toMatchObject({ grp: 'solvent', plan: 3000, received: 200, remaining: 2800 })
+    expect(rows.find((r) => r.materialId === 'm-14')).toMatchObject({ grp: 'thinner', plan: 160, received: 20, remaining: 140 })
+  })
+
+  it('gives SL còn phải cấp = max(0, PMC dự kiến cấp − Đã nhận), null without a plan', () => {
+    const plans = new Map([['m-01', { effective: 50 }], ['m-05', { effective: null }]])
+    const rows = materialTableRows([mat('m-01'), mat('m-05')], RP_STOCK, plans)
+    expect(rows[0]).toMatchObject({ plan: 50, received: 60, remaining: 0, status: 'over' })
+    expect(rows[1]).toMatchObject({ plan: null, remaining: null, status: null })
+  })
+
+  it('carries the computed / override split to the admin only (AC-9)', () => {
+    const typed = RP_MATERIALS.map((m) => (m.id === 'm-01' ? { ...m, planQty: 400 } : m))
+    const admin = materialTableRows(typed, RP_STOCK, materialPlans(typed, computed, true))
+    expect(admin[0]).toMatchObject({ plan: 400, computed: 408, override: 400 })
+    const viewer = materialTableRows(typed, RP_STOCK, materialPlans(typed, computed, false))
+    expect('computed' in viewer[0]).toBe(false)
+    expect('override' in viewer[0]).toBe(false)
+  })
+})
+
+describe('ledgerTotals (Sổ nhận / Sổ xuất totals)', () => {
+  const rows = [
+    { materialId: 'm-05', qty: 100 }, { materialId: 'm-01', qty: 28 }, { materialId: 'm-01', qty: 0.1 }, { materialId: 'm-01', qty: 0.2 },
+  ]
+
+  it('totals every material present, in material seq, without float noise', () => {
+    expect(ledgerTotals(rows, RP_MATERIALS, [])).toEqual([
+      { materialId: 'm-01', name: 'Interzinc 52E, Grey', unit: 'Lít', total: 28.3 },
+      { materialId: 'm-05', name: 'Intergard 251, Grey', unit: 'Lít', total: 100 },
+    ])
+  })
+
+  it('totals the selected materials only, 0 for one without a line', () => {
+    expect(ledgerTotals(rows, RP_MATERIALS, ['m-13', 'm-05'])).toEqual([
+      { materialId: 'm-05', name: 'Intergard 251, Grey', unit: 'Lít', total: 100 },
+      { materialId: 'm-13', name: 'Acetone', unit: 'Lít', total: 0 },
+    ])
   })
 })

@@ -52,6 +52,7 @@ export function DeckTodayCard({
   showHours = true,
   title = 'Thông tin nhanh — Hôm nay',
   extra,
+  wasteHours,
 }: {
   /**
    * See DeckFigureStatus. Loading until both the deck's works (the rows) and
@@ -94,6 +95,12 @@ export function DeckTodayCard({
   title?: string
   /** The header's right-hand side; the day's date by default (a caller with a date picker puts it here). */
   extra?: ReactNode
+  /**
+   * Waste hours of the card's day and up to it (R8-WASTE-3, Gói thầu), as two
+   * rows under the coats; absent, no rows (the deck's own waste sits in the
+   * hours block).
+   */
+  wasteHours?: { day: number; total: number }
 }) {
   /** Preserves `rows`' order; the caller owns seq order. */
   const groups: { workName: string; rows: (TodayStageArea & { unit?: string })[] }[] = []
@@ -170,6 +177,22 @@ export function DeckTodayCard({
                     </span>
                   </div>
                 ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {wasteHours !== undefined && status !== 'loading' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: space.md, marginTop: space.md }}>
+            {([
+              ['Giờ hao phí trong ngày', wasteHours.day],
+              ['Tổng giờ hao phí đến ngày này', wasteHours.total],
+            ] as const).map(([label, value]) => (
+              <div key={label} style={{ display: 'flex', alignItems: 'baseline', gap: space.sm, minWidth: 0 }}>
+                <span style={{ ...fieldType.body, color: palette.textSecondary, minWidth: 0 }}>{label}</span>
+                <span style={{ ...fieldType.bodyStrong, marginLeft: 'auto', flex: 'none' }}>
+                  {figure(formatHours(value))}
+                </span>
               </div>
             ))}
           </div>

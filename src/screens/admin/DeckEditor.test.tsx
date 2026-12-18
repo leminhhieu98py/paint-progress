@@ -6,11 +6,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DeckEditor } from './DeckEditor'
 import { mergeErrorInVietnamese } from './meshErrors'
 import { consequenceItems, keyFactTexts } from '../../test/copy'
+import type { DeckLayout } from '../../domain/types'
 
-const listCells = vi.hoisted(() => vi.fn())
-const syncCells = vi.hoisted(() => vi.fn())
+const listLayoutCells = vi.hoisted(() => vi.fn())
+const saveLayoutCells = vi.hoisted(() => vi.fn())
 const zoneImpactOf = vi.hoisted(() => vi.fn())
-const updateDeckArea = vi.hoisted(() => vi.fn())
 const getDrawingUrl = vi.hoisted(() => vi.fn())
 /**
  * The coats of the one work every fixture deck is in. Since 0024 DeckEditor
@@ -34,16 +34,14 @@ vi.mock('../../canvas/rgbFromImage', () => ({
     detectBaysFromImage(url, region, options),
 }))
 vi.mock('../../lib/decksApi', () => ({
-  listCells: (d: string) => listCells(d),
+  listLayoutCells: (l: string) => listLayoutCells(l),
   // All three arguments, on both sides. A forwarder that drops the third one
   // makes every assertion about inheritFrom vacuous -- it would read
   // `undefined` no matter what the screen passed -- and that already
   // invalidated an assertion in this file once.
-  syncCells: (d: string, c: unknown, z?: unknown) => syncCells(d, c, z),
+  saveLayoutCells: (l: string, c: unknown, o?: unknown) => saveLayoutCells(l, c, o),
   zoneImpactOf: (d: string, ids: string[]) => zoneImpactOf(d, ids),
-  updateDeckArea: (d: string, a: number, s: string) => updateDeckArea(d, a, s),
   getDrawingUrl: (p: string) => getDrawingUrl(p),
-  uploadDrawing: vi.fn(),
 }))
 vi.mock('../../lib/gsApi', () => ({
   listDeckWorks: (id: string) => listDeckWorks(id),
@@ -54,8 +52,9 @@ vi.mock('../../lib/gsApi', () => ({
 // survivor's identity can be got wrong.
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
-    cells, selectedCodes, onCellClick, cellColors, onCellDraw, onSelectDraw,
+    cells, selectedCodes, onCellClick, cellColors, onCellDraw, onSelectDraw, imageUrl, imageW, imageH,
   }: {
+    imageUrl: string; imageW: number; imageH: number
     cells: { code: string; x: number; w: number }[]
     selectedCodes: string[]
     onCellClick?: (code: string, additive: boolean) => void
@@ -64,6 +63,8 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
     onSelectDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
   }) => (
     <div data-testid="canvas">
+      {/* The picture it was handed: the URL and the size. */}
+      <div data-testid="image">{`${imageUrl} ${imageW}x${imageH}`}</div>
       {/* What is selected, which no button on this screen reports any more. */}
       <div data-testid="selection">{[...selectedCodes].sort().join(',')}</div>
       {/* Whether the canvas was put in draw-a-bay mode is observable only as
@@ -130,7 +131,26 @@ const listItem = (text: string) => (_content: string, el: Element | null) =>
  * methods at all -- so any test reaching a failure path without this dies on
  * "message.error is not a function" rather than on what it meant to assert.
  */
-const renderInApp = (deckProp: ComponentProps<typeof DeckEditor>['deck']) =>
+/**
+ * The deck's one drawing (5.0.0): the editor works on ONE layout, so the
+ * fixtures that predate layouts get the seeded layout of their deck -- its
+ * image, and the deck's old total as the layout's admin total, split by area.
+ */
+const layoutOf = (
+  d: { id: string; imagePath: string | null; imageW: number | null; imageH: number | null; totalAreaM2: number },
+  over: Partial<DeckLayout> = {},
+): DeckLayout => ({
+  id: 'L1', deckId: d.id, seq: 1, name: 'Bản vẽ 1',
+  imagePath: d.imagePath, imageW: d.imageW, imageH: d.imageH, drawingName: null, drawingPage: null,
+  totalQty: d.totalAreaM2, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+  ...over,
+})
+
+const renderInApp = (
+  deckProp: ComponentProps<typeof DeckEditor>['deck'],
+  layoutOver: Partial<DeckLayout> = {},
+  props: Partial<ComponentProps<typeof DeckEditor>> = {},
+) =>
   render(
     <AntApp>
       {/*
@@ -139,7 +159,7 @@ const renderInApp = (deckProp: ComponentProps<typeof DeckEditor>['deck']) =>
         is a thing about this screen, not about that form.
       */}
       <input aria-label="ô nhập bên cạnh" />
-      <DeckEditor deck={deckProp} />
+      <DeckEditor deck={deckProp} layout={layoutOf(deckProp, layoutOver)} {...props} />
     </AntApp>,
   )
 
@@ -183,11 +203,11 @@ const saveDeck = async () => {
 
 beforeEach(() => {
   for (const m of [
-    listCells, syncCells, zoneImpactOf, updateDeckArea, getDrawingUrl, stagesOfTheWork,
+    listLayoutCells, saveLayoutCells, zoneImpactOf, getDrawingUrl, stagesOfTheWork,
     listDeckWorks, listDeckStates, detectBaysFromImage,
   ]) m.mockReset()
   getDrawingUrl.mockResolvedValue('blob:drawing')
-  listCells.mockResolvedValue([])
+  listLayoutCells.mockResolvedValue([])
   zoneImpactOf.mockResolvedValue([])
   stagesOfTheWork.mockResolvedValue([])
   listDeckWorks.mockImplementation(async (id: string) => [
@@ -195,10 +215,10 @@ beforeEach(() => {
   ])
   // The states the screen reads, derived from the `stageId` each fixture cell
   // carries -- one work, so every recorded stage is in it. Read off the very
-  // listCells call the screen just made (the screen issues it first), so this
+  // listLayoutCells call the screen just made (the screen issues it first), so this
   // neither counts as another read nor consumes a once-value meant for it.
   listDeckStates.mockImplementation(async () => {
-    const pending = listCells.mock.results.at(-1)?.value as
+    const pending = listLayoutCells.mock.results.at(-1)?.value as
       Promise<{ id: string; stageId: string | null }[]> | undefined
     const cells = (await pending?.catch(() => [])) ?? []
     return {
@@ -217,7 +237,7 @@ describe('DeckEditor', () => {
     // can prove is that DeckEditor actually computes and forwards the map --
     // `cellColors` was previously never passed at all, so every cell rendered
     // plain regardless of recorded progress.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: 'coat1' },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
@@ -238,7 +258,7 @@ describe('DeckEditor', () => {
 
 
   it('warns when the cell areas diverge from the deck total beyond 5%', async () => {
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 100, stageId: null },
     ])
     renderInApp(deck)
@@ -259,7 +279,7 @@ describe('DeckEditor', () => {
     // "within tolerance" -- geometry.test.ts already proves the helper itself
     // is bidirectional; this pins that DeckEditor actually calls it instead
     // of re-deriving the comparison from the signed value.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 6000, stageId: null },
     ])
     renderInApp(deck)
@@ -267,7 +287,7 @@ describe('DeckEditor', () => {
   })
 
   it('does not warn when the areas agree', async () => {
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 5258.5, stageId: null },
     ])
     renderInApp(deck)
@@ -289,24 +309,25 @@ describe('DeckEditor', () => {
 
 
   it('saves a generated mesh that needed no delete and no merge', async () => {
-    // The defect this covers: syncCells' predecessor was reachable only from a
+    // The defect this covers: saveLayoutCells' predecessor was reachable only from a
     // delete or a merge, so a deck whose outline came out right first time
     // could never persist its cells at all -- while the separate
     // guides-and-area button happily wrote new offsets and a new area_source
     // next to the old areas. Both are one action now, so this also pins that
     // collapsing them did not lose the cell write.
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     renderInApp({ ...deck, totalAreaM2: 232 })
     await screen.findByTestId('canvas')
 
     await detectOneBay()
     await saveDeck()
 
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
-    expect(syncCells).toHaveBeenCalledWith(
-      'd1',
-      [{ code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 232 }],
-      {},
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    // The layout's own save, never a deck-wide one (Review Focus 1).
+    expect(saveLayoutCells).toHaveBeenCalledWith(
+      'L1',
+      [{ code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 232, qtyManual: false }],
+      { inheritFrom: {} },
     )
   })
 
@@ -317,7 +338,7 @@ describe('DeckEditor', () => {
     // persisted cells -- and any persisted code the new mesh does NOT contain
     // is a cell about to be deleted, taking its recorded progress with it.
     // Saving the mesh without this gate would discard it silently.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c9', code: 'R9C9', x: 0, y: 0, w: 1, h: 1, areaM2: 300, stageId: 'coat1' },
     ])
     stagesOfTheWork.mockResolvedValue([
@@ -333,25 +354,25 @@ describe('DeckEditor', () => {
     // The merge-only caveat is about a merge's missing honest carry rule; a
     // mesh save has no survivor at all, so it must not appear here.
     expect(screen.queryByText(/Ô sống sót giữ tiến độ/)).toBeNull()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
 
     // Confirming goes through, and the mesh -- not the old cell -- is what
     // gets written.
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     await userEvent.click(screen.getByRole('button', { name: 'Vẫn lưu' }))
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
-    expect(syncCells.mock.calls[0][1]).toEqual([
-      { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 232 },
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+      { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 232, qtyManual: false },
     ])
   })
 
   it('will not run two merges over one selection', async () => {
-    // Merging awaits two round trips (listCells, zoneImpactOf) before it can
+    // Merging awaits two round trips (listLayoutCells, zoneImpactOf) before it can
     // even open the confirmation dialog, and nothing stopped a second M landing
     // in that gap from starting a second pass over the same selection --
     // whichever one's proposal was written second is the one the admin
     // confirmed, and it need not be the one they read.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
@@ -363,17 +384,17 @@ describe('DeckEditor', () => {
     await selectAll()
 
     press('m')
-    // The initial load's listCells, plus the review's own re-read.
-    await waitFor(() => expect(listCells).toHaveBeenCalledTimes(2))
+    // The initial load's listLayoutCells, plus the review's own re-read.
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
     press('m')
-    expect(listCells).toHaveBeenCalledTimes(2)
+    expect(listLayoutCells).toHaveBeenCalledTimes(2)
 
     resolveZoneImpact([])
     await waitFor(() => expect(screen.getByTestId('canvas')).toBeInTheDocument())
   })
 
   it('names the affected zones before deleting a cell', async () => {
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
@@ -394,11 +415,11 @@ describe('DeckEditor', () => {
     // distinguishes zone impact from everything else.
     expect(screen.getByText('Thao tác này ảnh hưởng đến zone')).toBeInTheDocument()
     expect(screen.getByText('Ô rời zone ra khỏi zone của nó')).toBeInTheDocument()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('confirms a destructive mesh edit in the consequence dialog: subjects, then one consequence each (I5)', async () => {
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: 'coat1' },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
@@ -419,17 +440,16 @@ describe('DeckEditor', () => {
     expect(within(dialog).getByText('Zone 3: R1C1')).toBeInTheDocument()
     expect(within(dialog).getByText('R1C1 — Sơn · Coat 1')).toBeInTheDocument()
     expect(consequenceItems(dialog)).toEqual([
-      'Xoá cả 2 ô hiện có của sàn',
+      'Xoá cả 2 ô hiện có của bản vẽ',
       'Ô rời zone ra khỏi zone của nó',
       'Ô mất tiến độ bị xoá tiến độ đã ghi',
-      'Lưu cả các đường chia trên bản vẽ và diện tích sàn đang nhập',
     ])
     // No prose paragraphs, no bullet list of its own (ConsequenceModal's contract).
     expect(dialog.querySelector('.ant-typography')).toBeNull()
   })
 
   it('says every bay goes when all are deleted, without naming the database (CPY-01)', async () => {
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 100, stageId: null },
     ])
     renderInApp(deck)
@@ -438,19 +458,18 @@ describe('DeckEditor', () => {
     press('Delete')
     await saveDeck()
     // One present-tense sentence, no advice after it (RUL-01).
-    expect(await screen.findByText('Xoá cả 1 ô hiện có của sàn')).toBeInTheDocument()
-    expect(screen.getByText('Lưu cả các đường chia trên bản vẽ và diện tích sàn đang nhập')).toBeInTheDocument()
+    expect(await screen.findByText('Xoá cả 1 ô hiện có của bản vẽ')).toBeInTheDocument()
     expect(screen.queryByText(/sẽ|bạn/)).toBeNull()
     expect(screen.queryByText(/cơ sở dữ liệu/)).toBeNull()
   })
 
   it('applies the delete once the zone warning is confirmed', async () => {
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
     zoneImpactOf.mockResolvedValue([{ zoneId: 'z1', zoneName: 'Zone 3', cellCodes: ['R1C1'] }])
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     renderInApp(deck)
     await screen.findByTestId('canvas')
 
@@ -459,29 +478,29 @@ describe('DeckEditor', () => {
     await saveDeck()
     await userEvent.click(await screen.findByRole('button', { name: 'Vẫn lưu' }))
 
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
-    expect(syncCells.mock.calls[0][1]).toEqual([])
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([])
   })
 
-  it('tells syncCells which sources a merged cell inherits zones from', async () => {
-    listCells.mockResolvedValue([
+  it('tells saveLayoutCells which sources a merged cell inherits zones from', async () => {
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     renderInApp(deck)
     await screen.findByTestId('canvas')
 
     await selectAll()
     press('m')
 
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
     // Spec 8.3: without this the survivor silently drops out of both zones.
-    expect(syncCells.mock.calls[0][2]).toEqual({ R1C1: ['R1C1', 'R1C2'] })
+    expect(saveLayoutCells.mock.calls[0][2]).toEqual({ inheritFrom: { R1C1: ['R1C1', 'R1C2'] } })
   })
 
   it('names the cells whose recorded progress a merge would discard, and shows the survivor as reshaped rather than lost', async () => {
-    // syncCells updates the SURVIVOR's row in place, so its stage survives; any
+    // saveLayoutCells updates the SURVIVOR's row in place, so its stage survives; any
     // other merge source is deleted and its progress goes with it. There is no
     // honest carry rule -- taking the furthest-along stage over-reports the
     // merged bay, taking the least under-reports it -- so the admin has to be
@@ -497,7 +516,7 @@ describe('DeckEditor', () => {
     // RESHAPED section, not the progress-loss one: the deck would otherwise
     // silently claim Coat 1 complete across 200 m² when only 100 m² was ever
     // ticked, which is exactly the silent-inflation defect R5 exists to catch.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: 'coat1' },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: 'coat3' },
     ])
@@ -505,13 +524,14 @@ describe('DeckEditor', () => {
       { id: 'coat1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 0.15 },
       { id: 'coat3', seq: 3, name: 'Coat 3', color: '#52c41a', weight: 0.35 },
     ])
-    renderInApp(deck)
+    // The layout total is the two bays' 200 m², so the merged bay's share is 200.
+    renderInApp({ ...deck, totalAreaM2: 200 })
     await screen.findByTestId('canvas')
 
     await selectAll()
     press('m')
 
-    // R1C1 is the top-left source, so mergeCells keeps its code and syncCells
+    // R1C1 is the top-left source, so mergeCells keeps its code and saveLayoutCells
     // keeps its row: it is the survivor and its Coat 1 is NOT lost -- but its
     // area moved from 100 to 200 m², so it must appear here, not below.
     expect(await screen.findByText(listItem('R1C2 — Sơn · Coat 3'))).toBeInTheDocument()
@@ -535,29 +555,23 @@ describe('DeckEditor', () => {
     expect(screen.queryByText(/Không có cách gộp nào/)).toBeNull()
     // Nor the filler lead-in above the sections.
     expect(screen.queryByText(/Kiểm tra các mục dưới đây/)).toBeNull()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
 
     // 'Vẫn gộp' -- EDIT_CONFIRM.merge -- is not exercised by any other test.
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     await userEvent.click(screen.getByRole('button', { name: 'Vẫn gộp' }))
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
-    expect(syncCells.mock.calls[0][1]).toEqual([
-      { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 200 },
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+      { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 200, qtyManual: false },
     ])
   })
 
-  it('discloses that the guides and the declared area go down with the write, on all three paths', async () => {
-    // C4. Since A1 collapsed the two save buttons into one, `apply` writes
-    // updateDeckArea on EVERY path through this dialog -- but the
-    // dialog spoke only of cells and zones. Linh nudges a guide by accident, or
-    // types a candidate area she means to reconsider, then deletes one cell, and
-    // both edits are committed with nothing having said so.
-    //
-    // Unconditional, so all three EditKinds are checked: 'delete' and 'merge'
-    // are the two where the disclosure is least expected and most needed, and
-    // 'mesh' is the one where a conditional version would most plausibly have
-    // been thought sufficient.
-    const DISCLOSURE = /Lưu cả các đường chia trên bản vẽ và diện tích sàn/
+  it('no longer claims the deck area goes down with the write, on any of the three paths', async () => {
+    // C4 said `apply` wrote the deck area on every path through this dialog.
+    // Since 5.0.0 it writes the bays of ONE layout and nothing else -- the
+    // layout's total is set in its own dialog -- so the old disclosure would
+    // now be false on all three EditKinds.
+    const DISCLOSURE = /đường chia|diện tích sàn/
     const twoTickedCells = [
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: 'coat1' },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: 'coat3' },
@@ -569,7 +583,7 @@ describe('DeckEditor', () => {
 
     // delete: one ticked cell selected, so there is progress to lose and the
     // dialog opens.
-    listCells.mockResolvedValue(twoTickedCells)
+    listLayoutCells.mockResolvedValue(twoTickedCells)
     stagesOfTheWork.mockResolvedValue(stages)
     let view = renderInApp(deck)
     await arm()
@@ -577,7 +591,7 @@ describe('DeckEditor', () => {
     press('Delete')
     await saveDeck()
     await screen.findByRole('button', { name: 'Vẫn lưu' })
-    expect(screen.getByText(DISCLOSURE)).toBeInTheDocument()
+    expect(screen.queryByText(DISCLOSURE)).toBeNull()
     view.unmount()
 
     // merge: both cells, so the survivor keeps its row and the other's tick goes.
@@ -586,7 +600,7 @@ describe('DeckEditor', () => {
     await selectAll()
     press('m')
     await screen.findByRole('button', { name: 'Vẫn gộp' })
-    expect(screen.getByText(DISCLOSURE)).toBeInTheDocument()
+    expect(screen.queryByText(DISCLOSURE)).toBeNull()
     view.unmount()
 
     // mesh: detection returns a single R1C1, so persisted R1C2 is dropped.
@@ -595,14 +609,14 @@ describe('DeckEditor', () => {
     await detectOneBay()
     await saveDeck()
     await screen.findByRole('button', { name: 'Vẫn lưu' })
-    expect(screen.getByText(DISCLOSURE)).toBeInTheDocument()
+    expect(screen.queryByText(DISCLOSURE)).toBeNull()
   })
 
   it('does not show the merge-survivor caveat for a delete, even with progress at stake', async () => {
     // The caveat is specifically about a MERGE's missing honest carry rule --
     // a delete has no survivor at all, so showing it here would promise a
     // cell that was never part of the operation.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 100, stageId: 'coat1' },
     ])
     stagesOfTheWork.mockResolvedValue([
@@ -617,7 +631,7 @@ describe('DeckEditor', () => {
 
     expect(await screen.findByText(listItem('R1C1 — Sơn · Coat 1'))).toBeInTheDocument()
     expect(screen.queryByText(/Ô sống sót giữ tiến độ/)).toBeNull()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('raises the dialog on its own for a reshape that carries a stage onto a very different extent', async () => {
@@ -625,7 +639,7 @@ describe('DeckEditor', () => {
     // no zone impact -- so before this round, reviewEdit's gate had nothing
     // to trip on and this applied with no confirmation at all, silently
     // moving 168 m² of "Coat 3 complete" onto ground nobody inspected.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 232, stageId: 'coat3' },
     ])
     stagesOfTheWork.mockResolvedValue([
@@ -649,13 +663,13 @@ describe('DeckEditor', () => {
     expect(screen.queryByText(/Các ô này đang thuộc zone/)).toBeNull()
     expect(screen.queryByText('Ô mất tiến độ bị xoá tiến độ đã ghi')).toBeNull()
     expect(screen.queryByText(/sẽ xoá tiến độ đã ghi/)).toBeNull()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
 
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     await userEvent.click(screen.getByRole('button', { name: 'Vẫn lưu' }))
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
-    expect(syncCells.mock.calls[0][1]).toEqual([
-      { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 400 },
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+      { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 400, qtyManual: false },
     ])
   })
 
@@ -663,22 +677,22 @@ describe('DeckEditor', () => {
     // 240 m² is within 5% of 232 m² (AREA_DIVERGENCE_THRESHOLD), so this
     // applies with no confirmation -- proving the threshold is guarded on the
     // low side too, not just raised unconditionally on any area change at all.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 232, stageId: 'coat3' },
     ])
     stagesOfTheWork.mockResolvedValue([
       { id: 'coat3', seq: 3, name: 'Coat 3', color: '#52c41a', weight: 0.35 },
     ])
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     renderInApp({ ...deck, totalAreaM2: 240 })
     await screen.findByTestId('canvas')
 
     await detectOneBay()
     await saveDeck()
 
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
-    expect(syncCells.mock.calls[0][1]).toEqual([
-      { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 240 },
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+      { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 240, qtyManual: false },
     ])
   })
 
@@ -694,7 +708,7 @@ describe('DeckEditor', () => {
     // window is narrow by construction: for the two denominators to straddle
     // 5% the new area must fall between 1.0500 and 1.0526 times the old one;
     // 210,4 / 200 = 1.052 sits inside it.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 200, stageId: 'coat3' },
     ])
     stagesOfTheWork.mockResolvedValue([
@@ -707,7 +721,7 @@ describe('DeckEditor', () => {
     await saveDeck()
 
     expect(await screen.findByText(listItem('R1C1 — Sơn · Coat 3: 200,00 → 210,40 m²'))).toBeInTheDocument()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('raises the dialog for a shrink past the threshold too, not only for growth', async () => {
@@ -716,7 +730,7 @@ describe('DeckEditor', () => {
     // Math.abs -- but that is reasoning, not a test, and a denominator-argument
     // bug of exactly the R7 kind tends to surface as growth-fires-but-shrink-
     // does-not rather than as something direction-symmetric.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 400, stageId: 'coat3' },
     ])
     stagesOfTheWork.mockResolvedValue([
@@ -729,7 +743,7 @@ describe('DeckEditor', () => {
     await saveDeck()
 
     expect(await screen.findByText(listItem('R1C1 — Sơn · Coat 3: 400,00 → 232,00 m²'))).toBeInTheDocument()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('keeps the survivor out of the loss list when only some cells are merged', async () => {
@@ -738,7 +752,7 @@ describe('DeckEditor', () => {
     // rather than by the merge result names the wrong cell -- and a
     // mis-identified survivor either warns about progress that is not lost or,
     // worse, stays quiet about progress that is.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.25, h: 1, areaM2: 50, stageId: 'coat1' },
       { id: 'c2', code: 'R1C2', x: 0.25, y: 0, w: 0.25, h: 1, areaM2: 50, stageId: 'coat3' },
       { id: 'c3', code: 'R1C3', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: 'coat2' },
@@ -766,7 +780,7 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     // zoneImpactOf returns nothing here, so the dialog opens on progress loss
     // alone. Saying "these cells belong to a zone" then would be false, and a
     // disclosure dialog that overstates is one the admin learns to skim.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: 'coat3' },
     ])
@@ -787,11 +801,11 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
   })
 
   it('does not warn about progress when no source carries any', async () => {
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     renderInApp(deck)
     await screen.findByTestId('canvas')
 
@@ -799,14 +813,14 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     press('m')
 
     // Nothing to lose, so the merge applies without an extra confirmation.
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
   })
 
   it('refuses to merge a non-rectangular selection, in Vietnamese', async () => {
     // geometry.ts throws in English and stays that way. Selecting an L-shape is
     // routine, not an infrastructure failure, so the admin must not be shown
     // the domain's own wording.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 0.5, areaM2: 10, stageId: null },
       { id: 'c2', code: 'R2C2', x: 0.5, y: 0.5, w: 0.5, h: 0.5, areaM2: 10, stageId: null },
     ])
@@ -818,13 +832,13 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
 
     expect(await screen.findAllByText(/hình chữ nhật kín/)).not.toHaveLength(0)
     expect(screen.queryByText(/solid rectangle/i)).toBeNull()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('refuses to merge overlapping cells, in Vietnamese', async () => {
     // A second marker, so the translation cannot be a single hard-coded string
     // that happens to sit on the one path a test exercises.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.6, h: 1, areaM2: 120, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
@@ -841,13 +855,13 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
 
 
   it('keeps the divergence figures inline and the troubleshooting on the title\'s (?) (CPY-01)', async () => {
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 100, stageId: null },
     ])
     renderInApp({ ...deck, totalAreaM2: 200 })
-    const title = await screen.findByText(/Tổng diện tích các ô thiếu/)
+    const title = await screen.findByText(/Tổng khối lượng các ô thiếu/)
     expect(within(title).getByRole('img', { name: 'Kiểm tra khoảng cách đường chia khi lệch quá 5,00%, trừ khi sàn có opening hoặc E-house không phải ô.' })).toBeInTheDocument()
-    expect(screen.getByText(/^Các ô cộng lại 100,00.*, sàn khai báo 200,00.*\.$/)).toBeInTheDocument()
+    expect(screen.getByText(/^Các ô cộng lại 100,00.*, bản vẽ khai báo 200,00.*\.$/)).toBeInTheDocument()
   })
 
   it('names the next step in the toolbar only while drawing a bay; each button explains itself (CPY-01)', async () => {
@@ -867,26 +881,26 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     expect(await screen.findByText('Kéo một khung vào chỗ còn thiếu ô.')).toBeInTheDocument()
   })
 
-  it('asks for the PDF in Vietnamese when the deck has no drawing (CPY-01)', async () => {
+  it('asks for the PDF in Vietnamese when the layout has no drawing (CPY-01)', async () => {
     renderInApp({ ...deck, imagePath: null, imageW: null, imageH: null })
-    expect(await screen.findByText('Sàn này chưa có bản vẽ. Tải PDF lên trước khi dò ô.')).toBeInTheDocument()
+    expect(await screen.findByText('Bản vẽ này chưa có ảnh. Tải bản vẽ (PDF) lên trước khi dò ô.')).toBeInTheDocument()
   })
 
   it('warns that a deck with no declared area reports 0% forever, and refuses to save', async () => {
     // Every ratio divides by the deck area, so a deck that declares none reports
     // 0% for ever -- and computeProjectProgress gives it weight 0, so it drags
     // nothing into the project rollup either. Silently, and permanently.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 0, stageId: null },
     ])
     renderInApp({ ...deck, totalAreaM2: 0 })
 
-    expect(await screen.findByText('Tiến độ của sàn là 0% cho tới khi nhập diện tích sàn.')).toBeInTheDocument()
+    expect(await screen.findByText('Tiến độ của bản vẽ là 0% cho tới khi nhập tổng khối lượng.')).toBeInTheDocument()
 
     await saveDeck()
 
-    expect(await screen.findAllByText(/Không lưu được: chưa khai báo diện tích sàn/)).not.toHaveLength(0)
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(await screen.findAllByText(/Không lưu được: bản vẽ chưa có tổng khối lượng/)).not.toHaveLength(0)
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('discloses a cell that grows out of a zero area, where a relative test sees no change', async () => {
@@ -896,7 +910,7 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     // every cell jumps from 0 to hundreds of m² with its stage intact -- an
     // infinite relative change, which any ratio test reads as no change at all,
     // so the section rendered empty in exactly the case it exists for.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 0, stageId: 'coat2' },
     ])
     stagesOfTheWork.mockResolvedValue([
@@ -910,17 +924,17 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
 
     expect(await screen.findByText(listItem('R1C1 — Sơn · Coat 2: 0,00 → 232,00 m²'))).toBeInTheDocument()
     expect(screen.getByText('Ô giữ tiến độ đổi diện tích cùng phần trăm hoàn thành')).toBeInTheDocument()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('does not claim the merge survivor leaves its zone', async () => {
-    // A4. syncCells matches by code, so the survivor's code is in the new set:
+    // A4. saveLayoutCells matches by code, so the survivor's code is in the new set:
     // its row is updated in place and it keeps its id and its zone_cells rows.
     // Passing it to zoneImpactOf made the gate announce "Zone 1: R1C1" and stop
     // the most common authoring operation there is behind a dialog about
     // something that does not happen -- and a disclosure dialog that cries wolf
     // is one the admin learns to skim.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 100, stageId: null },
     ])
@@ -932,7 +946,7 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
         ids.includes('c1') ? [{ zoneId: 'z1', zoneName: 'Zone 1', cellCodes: ['R1C1'] }] : [],
       ),
     )
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     renderInApp(deck)
     await screen.findByTestId('canvas')
 
@@ -940,7 +954,7 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     press('m')
 
     // Applied straight through: nothing is at stake, so there is nothing to say.
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
     expect(zoneImpactOf).toHaveBeenCalledWith('d1', ['c2'])
     expect(screen.queryByText('Thao tác này ảnh hưởng đến zone')).toBeNull()
     expect(screen.queryByText(/Zone 1/)).toBeNull()
@@ -951,7 +965,7 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     // deck with no progress and no zones "Chọn tất cả" then "Xoá ô đã chọn"
     // deleted every row immediately. Wiping a deck's geometry is categorically
     // different from editing it.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 2629.25, stageId: null },
       { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 2629.25, stageId: null },
     ])
@@ -962,15 +976,15 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     press('Delete')
     await saveDeck()
 
-    expect(await screen.findByText('Xoá toàn bộ lưới ô của sàn')).toBeInTheDocument()
+    expect(await screen.findByText('Xoá toàn bộ lưới ô của bản vẽ')).toBeInTheDocument()
     // The count, so the admin can tell a two-cell mistake from the whole deck.
-    expect(screen.getByText('Xoá cả 2 ô hiện có của sàn')).toBeInTheDocument()
-    expect(syncCells).not.toHaveBeenCalled()
+    expect(screen.getByText('Xoá cả 2 ô hiện có của bản vẽ')).toBeInTheDocument()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
 
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     await userEvent.click(screen.getByRole('button', { name: 'Vẫn lưu' }))
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
-    expect(syncCells.mock.calls[0][1]).toEqual([])
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([])
   })
 
   it('does not accuse a deck with no cells yet of losing any', async () => {
@@ -978,15 +992,15 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     // the mesh exists is ordinary work, and there is nothing to destroy, so a
     // dialog announcing that zero cells will be removed would be pure noise --
     // and noise is what makes the real one skimmable.
-    syncCells.mockResolvedValue(undefined)
+    saveLayoutCells.mockResolvedValue(undefined)
     renderInApp(deck)
     await screen.findByTestId('canvas')
 
     await saveDeck()
 
-    await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(syncCells.mock.calls[0][1]).toEqual([])
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([])
   })
 
   it('refuses to save when the last load failed', async () => {
@@ -996,22 +1010,21 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     // deck's whole geometry, with no dialog at all: `persisted` is read fresh
     // inside reviewEdit, so the disclosures were computed correctly and then
     // applied to a cell set that came from a failed read.
-    listCells.mockRejectedValue(new Error('Failed to fetch'))
+    listLayoutCells.mockRejectedValue(new Error('Failed to fetch'))
     renderInApp(deck)
     await screen.findByText('Failed to fetch')
 
     await saveDeck()
 
     expect(await screen.findAllByText(/lần tải dữ liệu gần nhất thất bại/)).not.toHaveLength(0)
-    expect(syncCells).not.toHaveBeenCalled()
-    expect(updateDeckArea).not.toHaveBeenCalled()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
     // Refused before reading anything: only the failed load's call happened.
-    expect(listCells).toHaveBeenCalledTimes(1)
+    expect(listLayoutCells).toHaveBeenCalledTimes(1)
   })
 
 
   it('re-reads the cells from the database when the sync fails', async () => {
-    // A10. syncCells is three round trips with no transaction: the upsert widens
+    // A10. saveLayoutCells is three round trips with no transaction: the upsert widens
     // the survivor, then the delete fails. setCells(next) never runs, so the
     // screen kept showing the pre-merge mesh while the database held the widened
     // R1C1 AND R1C2, overlapping and double-counting. Re-reading does not close
@@ -1025,14 +1038,14 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     // Call 1 is the initial load, call 2 is reviewEdit's own snapshot, call 3 is
     // the re-read after the failure -- and it returns what half-applying the
     // merge actually leaves behind: a widened R1C1 with R1C2 still there.
-    listCells
+    listLayoutCells
       .mockResolvedValueOnce(before)
       .mockResolvedValueOnce(before)
       .mockResolvedValue([
         { ...before[0], w: 1, areaM2: 200 },
         before[1],
       ])
-    syncCells.mockRejectedValue(new Error('delete blocked'))
+    saveLayoutCells.mockRejectedValue(new Error('delete blocked'))
     renderInApp(deck)
     await screen.findByTestId('canvas')
     expect(screen.getByText('200,00')).toBeInTheDocument()
@@ -1045,13 +1058,13 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     // delete failed to remove. The stale screen said 200.
     await waitFor(() => expect(screen.getByText('300,00')).toBeInTheDocument())
     expect(screen.queryByText('200,00')).toBeNull()
-    expect(listCells).toHaveBeenCalledTimes(3)
+    expect(listLayoutCells).toHaveBeenCalledTimes(3)
   })
 
   it('surfaces an infrastructure error unchanged rather than swallowing it', async () => {
     // The fallback in the translator is the original message, so a failure it
     // has never heard of still reaches the admin instead of vanishing.
-    listCells.mockRejectedValue(new Error('JWT expired'))
+    listLayoutCells.mockRejectedValue(new Error('JWT expired'))
     renderInApp(deck)
     expect(await screen.findByText('JWT expired')).toBeInTheDocument()
   })
@@ -1138,7 +1151,7 @@ describe('mergeErrorInVietnamese', () => {
     // above the top of the viewport, so nothing at all appears to happen --
     // the cells stay on screen (setCells only runs after a successful write),
     // and the deck looks like it simply ignored the click.
-    listCells.mockResolvedValue([
+    listLayoutCells.mockResolvedValue([
       { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 100, stageId: null },
     ])
     renderInApp({ ...deck, totalAreaM2: 0 })
@@ -1146,12 +1159,12 @@ describe('mergeErrorInVietnamese', () => {
 
     await saveDeck()
 
-    await waitFor(() => expect(toastText()).toContain('chưa khai báo diện tích sàn'))
-    expect(syncCells).not.toHaveBeenCalled()
+    await waitFor(() => expect(toastText()).toContain('bản vẽ chưa có tổng khối lượng'))
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('says a dropped connection in Vietnamese instead of pasting the browser at the admin', async () => {
-    listCells
+    listLayoutCells
       .mockResolvedValueOnce([
         { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 100, stageId: null },
       ])
@@ -1179,7 +1192,7 @@ describe('mergeErrorInVietnamese', () => {
       // them, and the alternative is re-detecting the whole deck and curating it
       // again. The code is X1, not R1C2: codes are the identity that zone
       // membership and recorded progress are matched on.
-      listCells.mockResolvedValue(ONE_CELL)
+      listLayoutCells.mockResolvedValue(ONE_CELL)
       renderInApp(deck)
       await arm()
 
@@ -1194,7 +1207,7 @@ describe('mergeErrorInVietnamese', () => {
       // Areas are shares of the deck total. A bay added without re-sharing them
       // leaves the deck summing to more than it is, and every percentage on the
       // project reads low.
-      listCells.mockResolvedValue(ONE_CELL)
+      listLayoutCells.mockResolvedValue(ONE_CELL)
       renderInApp({ ...deck, totalAreaM2: 400 })
       await arm()
 
@@ -1208,7 +1221,7 @@ describe('mergeErrorInVietnamese', () => {
     it('refuses a bay drawn on top of one that is already there', async () => {
       // Two bays over the same ground are two the GS can tick and two the report
       // counts, and the deck reads over 100% with paint left to do.
-      listCells.mockResolvedValue(ONE_CELL)
+      listLayoutCells.mockResolvedValue(ONE_CELL)
       renderInApp(deck)
       await arm()
 
@@ -1231,7 +1244,7 @@ describe('mergeErrorInVietnamese', () => {
     ]
 
     it('lists what every key does, so the admin does not have to be told', async () => {
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await arm()
 
@@ -1248,7 +1261,7 @@ describe('mergeErrorInVietnamese', () => {
       // The editor shares its window with a deck-area field and the browser's
       // own Cmd+S. Listening before being asked would take those over from the
       // moment the screen opens.
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await screen.findByTestId('canvas')
 
@@ -1259,7 +1272,7 @@ describe('mergeErrorInVietnamese', () => {
     })
 
     it('clears the selection on Esc', async () => {
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await arm()
       await selectAll()
@@ -1270,7 +1283,7 @@ describe('mergeErrorInVietnamese', () => {
     })
 
     it('selects every bay on Ctrl/Cmd + A', async () => {
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await arm()
 
@@ -1280,7 +1293,7 @@ describe('mergeErrorInVietnamese', () => {
     })
 
     it('takes the bays a Shift-band swept', async () => {
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await arm()
 
@@ -1295,7 +1308,7 @@ describe('mergeErrorInVietnamese', () => {
       // Delete is an edit, not a save: the admin curates a deck of 180 bays and
       // then saves once. Writing on every keystroke would also put the
       // zone-and-progress gate in front of them 20 times in a row.
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await arm()
       await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
@@ -1303,14 +1316,14 @@ describe('mergeErrorInVietnamese', () => {
       press('Backspace')
 
       await waitFor(() => expect(keyFactTexts()).toEqual(['3 ô đã dựng']))
-      expect(syncCells).not.toHaveBeenCalled()
+      expect(saveLayoutCells).not.toHaveBeenCalled()
       // The deck total is the truth, so what is left absorbs the area.
       expect(document.querySelectorAll('.ant-descriptions-item-content')[1]?.textContent)
         .toBe('5.258,50')
     })
 
     it('puts back what Ctrl/Cmd + Z undoes, and takes it away again on redo', async () => {
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await arm()
       await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
@@ -1328,8 +1341,8 @@ describe('mergeErrorInVietnamese', () => {
       // Cmd+S opens the browser's own save dialog over the deck, and Backspace
       // outside a field is Back -- which leaves the editor entirely, taking
       // every unsaved edit with it.
-      listCells.mockResolvedValue(FOUR_CELLS)
-      syncCells.mockResolvedValue(undefined)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
+      saveLayoutCells.mockResolvedValue(undefined)
       renderInApp(deck)
       await arm()
 
@@ -1344,19 +1357,19 @@ describe('mergeErrorInVietnamese', () => {
     })
 
     it('saves and hands the keys back on Ctrl/Cmd + S', async () => {
-      listCells.mockResolvedValue(FOUR_CELLS)
-      syncCells.mockResolvedValue(undefined)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
+      saveLayoutCells.mockResolvedValue(undefined)
       renderInApp(deck)
       await arm()
 
       press('s', { metaKey: true })
 
-      await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
       expect(await screen.findByRole('button', { name: 'Hiệu chỉnh ô' })).toBeInTheDocument()
     })
 
     it('turns drawing bays on and off with I', async () => {
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await arm()
 
@@ -1375,8 +1388,8 @@ describe('mergeErrorInVietnamese', () => {
       // touched the deck-area box -- which is most of the time, since that is
       // the field on this screen. Cmd+S is this screen's everywhere: nobody
       // editing a deck wants to save the HTML of it.
-      listCells.mockResolvedValue(FOUR_CELLS)
-      syncCells.mockResolvedValue(undefined)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
+      saveLayoutCells.mockResolvedValue(undefined)
       renderInApp(deck)
       await arm()
       const area = screen.getByLabelText('ô nhập bên cạnh')
@@ -1384,14 +1397,14 @@ describe('mergeErrorInVietnamese', () => {
 
       expect(fireEvent.keyDown(area, { key: 's', metaKey: true })).toBe(false)
 
-      await waitFor(() => expect(syncCells).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
     })
 
     it('keeps its hands off the keyboard while a field has it', async () => {
       // Cmd+A in the deck-area field is "select this number", not "select every
       // bay on the deck", and the number is the denominator of every percentage
       // the project reports.
-      listCells.mockResolvedValue(FOUR_CELLS)
+      listLayoutCells.mockResolvedValue(FOUR_CELLS)
       renderInApp(deck)
       await arm()
       const area = screen.getByLabelText('ô nhập bên cạnh')
@@ -1404,22 +1417,310 @@ describe('mergeErrorInVietnamese', () => {
   })
 })
 
-describe('DeckEditor: the quantity and unit of the deck\'s works (RV6-36)', () => {
-  it('sums the bays under the quantity and unit it is given', async () => {
-    render(
+describe('DeckEditor: one layout of a deck with many (5.0.0)', () => {
+  const A_CELLS = [
+    { id: 'a1', layoutId: 'LA', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 500, qtyManual: false, stageId: null },
+    { id: 'a2', layoutId: 'LA', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 500, qtyManual: false, stageId: null },
+  ]
+  const B_CELLS = [
+    // The same code on the other face (R8-SAN-7): matched by code within a layout only.
+    { id: 'b1', layoutId: 'LB', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 1000, qtyManual: false, stageId: 'coat1' },
+  ]
+  const byLayout = (id: string) => Promise.resolve(id === 'LA' ? A_CELLS : id === 'LB' ? B_CELLS : [])
+  const layoutA = { id: 'LA', name: 'Mặt trên', totalQty: 1000 }
+
+  it('reads and saves only its own layout, never another layout of the deck (Review Focus 1)', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 1, deleted: 1 })
+    // The deck's states carry layout B's progress -- on B's R1C1, the same
+    // code as A's. A bay of A must never borrow it.
+    listDeckStates.mockResolvedValue({ w1: { b1: { stageId: 'coat1', note: '' } } })
+    stagesOfTheWork.mockResolvedValue([{ id: 'coat1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 1 }])
+    renderInApp(deck, layoutA)
+    await screen.findByTestId('canvas')
+    expect(screen.getByTestId('canvas')).toHaveTextContent('R1C1,R1C2')
+
+    await arm()
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+    press('Delete')
+    // Nothing at stake on A (no progress, no zone): applied straight through.
+    await saveDeck()
+
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    const [layoutId, cells] = saveLayoutCells.mock.calls[0] as [string, { code: string; areaM2: number }[]]
+    expect(layoutId).toBe('LA')
+    // A's R1C1 grows 500 → 1000 with no progress of its own: no loss or
+    // reshape dialog was raised for B's ticked R1C1.
+    expect(screen.queryByRole('button', { name: 'Vẫn lưu' })).toBeNull()
+    expect(screen.queryByText(/Coat 1/)).toBeNull()
+    // Layout A's survivor alone, re-split over A's own total; nothing of B.
+    expect(cells).toEqual([{ code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 1000, qtyManual: false }])
+    expect(listLayoutCells.mock.calls.every(([id]) => id === 'LA')).toBe(true)
+    expect(zoneImpactOf.mock.calls.flatMap(([, ids]) => ids as string[]).every((id) => id.startsWith('a'))).toBe(true)
+  })
+
+  it('names its layout in the wipe confirmation, not the deck', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    renderInApp(deck, layoutA)
+    await selectAll()
+    press('Delete')
+    await saveDeck()
+    expect(await screen.findByText('Xoá toàn bộ lưới ô của bản vẽ')).toBeInTheDocument()
+    expect(screen.getByText('Xoá cả 2 ô hiện có của bản vẽ')).toBeInTheDocument()
+  })
+
+  it('splits the layout total equally in Chia đều, residue on the first share', async () => {
+    detectBaysFromImage.mockResolvedValue([
+      { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }, { x: 0.4, y: 0.1, w: 0.5, h: 0.5 }, { x: 0.1, y: 0.7, w: 0.2, h: 0.2 },
+    ])
+    saveLayoutCells.mockResolvedValue({ inserted: 3, updated: 0, deleted: 0 })
+    renderInApp(deck, { totalQty: 100, qtyMode: 'even' })
+    await screen.findByTestId('canvas')
+    await userEvent.click(screen.getByRole('button', { name: 'Tự động dò ô từ bản vẽ' }))
+    await saveDeck()
+
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    const sent = saveLayoutCells.mock.calls[0][1] as { areaM2: number }[]
+    expect(sent.map((c) => c.areaM2)).toEqual([33.334, 33.333, 33.333])
+  })
+
+  it('keeps a quantity typed by hand in Theo diện tích vẽ and shares the rest by area', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 0 })
+    renderInApp(deck, layoutA)
+    await screen.findByTestId('canvas')
+
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
+    // Not manual yet: the box is there, but only «Nhập tay» opens it.
+    expect(screen.getByRole('spinbutton', { name: 'Khối lượng ô' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('switch', { name: 'Nhập tay' }))
+    const box = screen.getByRole('spinbutton', { name: 'Khối lượng ô' })
+    await userEvent.clear(box)
+    await userEvent.type(box, '100{Enter}')
+
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+      { code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 100, qtyManual: true },
+      { code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 900, qtyManual: false },
+    ])
+  })
+
+  it('types every quantity in Nhập tay, with no «Nhập tay» toggle to set', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 0 })
+    renderInApp(deck, { ...layoutA, qtyMode: 'manual' })
+    await screen.findByTestId('canvas')
+
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+    expect(screen.queryByRole('switch', { name: 'Nhập tay' })).toBeNull()
+    const box = screen.getByRole('spinbutton', { name: 'Khối lượng ô' })
+    await userEvent.clear(box)
+    await userEvent.type(box, '12,5{Enter}')
+
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    // A typed value is a typed bay in every mode, as the server records it.
+    expect((saveLayoutCells.mock.calls[0][1] as { areaM2: number; qtyManual: boolean }[])
+      .map((c) => [c.areaM2, c.qtyManual])).toEqual([[500, false], [12.5, true]])
+  })
+
+  describe('merging re-shares the layout total', () => {
+    const ROW = [
+      { id: 'a1', layoutId: 'LA', code: 'R1C1', x: 0, y: 0, w: 0.25, h: 1, areaM2: 30, qtyManual: false, stageId: null },
+      { id: 'a2', layoutId: 'LA', code: 'R1C2', x: 0.25, y: 0, w: 0.25, h: 1, areaM2: 30, qtyManual: false, stageId: null },
+      { id: 'a3', layoutId: 'LA', code: 'R1C3', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 30, qtyManual: false, stageId: null },
+    ]
+    const mergeFirstTwo = async () => {
+      await arm()
+      await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
+      await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+      press('m')
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      return (saveLayoutCells.mock.calls[0][1] as { code: string; areaM2: number; qtyManual: boolean }[])
+        .map((c) => [c.code, c.areaM2, c.qtyManual])
+    }
+
+    it('in Chia đều: two bays left share the total equally', async () => {
+      listLayoutCells.mockResolvedValue(ROW)
+      saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 1 })
+      renderInApp(deck, { id: 'LA', totalQty: 90, qtyMode: 'even' })
+      await screen.findByTestId('canvas')
+      expect(await mergeFirstTwo()).toEqual([['R1C3', 45, false], ['R1C1', 45, false]])
+    })
+
+    it('a typed bay merged with a shared one takes a share: typed only when every source was', async () => {
+      listLayoutCells.mockResolvedValue([{ ...ROW[0], areaM2: 10, qtyManual: true }, ROW[1], ROW[2]])
+      saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 1 })
+      renderInApp(deck, { id: 'LA', totalQty: 100, qtyMode: 'area' })
+      await screen.findByTestId('canvas')
+      expect(await mergeFirstTwo()).toEqual([['R1C3', 50, false], ['R1C1', 50, false]])
+    })
+
+    it('two typed bays merge into one typed bay holding their sum', async () => {
+      listLayoutCells.mockResolvedValue([{ ...ROW[0], areaM2: 10, qtyManual: true }, { ...ROW[1], areaM2: 15, qtyManual: true }, ROW[2]])
+      saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 1 })
+      renderInApp(deck, { id: 'LA', totalQty: 100, qtyMode: 'area' })
+      await screen.findByTestId('canvas')
+      expect(await mergeFirstTwo()).toEqual([['R1C3', 75, false], ['R1C1', 25, true]])
+    })
+  })
+
+  it('reports unsaved bays to the screen, and clears them once saved', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 1, deleted: 1 })
+    const onDirtyChange = vi.fn()
+    renderInApp(deck, layoutA, { onDirtyChange })
+    await screen.findByTestId('canvas')
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+    await arm()
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+    press('Delete')
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+  })
+
+  it('shows a drawing re-uploaded to the same path: new size, new URL (no stale signed image)', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    getDrawingUrl.mockResolvedValue('https://signed/p1/d1.png?token=t')
+    const view = renderInApp(deck, layoutA)
+    await waitFor(() => expect(screen.getByTestId('image')).toHaveTextContent('https://signed/p1/d1.png?token=t&v=0 2000x1600'))
+    const again = (layout: Partial<DeckLayout>, imageVersion: number) => view.rerender(
       <AntApp>
-        <DeckEditor deck={deck} quantityLabel="Khối lượng" unit="tấn" />
+        <input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { ...layoutA, ...layout })} imageVersion={imageVersion} />
       </AntApp>,
     )
+    // Same path, a new page of another size.
+    again({ imageW: 3000, imageH: 2000, drawingPage: 2 }, 1)
+    await waitFor(() => expect(screen.getByTestId('image')).toHaveTextContent('https://signed/p1/d1.png?token=t&v=1 3000x2000'))
+    // Same path and size, a new file: the screen's write counter alone busts the cache.
+    again({ imageW: 3000, imageH: 2000, drawingPage: 2 }, 2)
+    await waitFor(() => expect(screen.getByTestId('image')).toHaveTextContent('&v=2 3000x2000'))
+    expect(getDrawingUrl).toHaveBeenCalledTimes(3)
+    expect(listLayoutCells).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-reads its bays when the layout\'s total or split changes (the server re-split them)', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    const view = renderInApp(deck, layoutA)
+    await screen.findByTestId('canvas')
+    view.rerender(
+      <AntApp>
+        <input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { ...layoutA, totalQty: 1200 })} />
+      </AntApp>,
+    )
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+    view.rerender(
+      <AntApp>
+        <input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { ...layoutA, totalQty: 1200, qtyMode: 'even' })} />
+      </AntApp>,
+    )
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(3))
+  })
+
+  it('keeps unsaved bays when only the layout\'s image changes', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    const view = renderInApp(deck, layoutA)
+    await screen.findByTestId('canvas')
+    await arm()
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+    press('Delete')
+    await waitFor(() => expect(keyFactTexts()).toEqual(['1 ô đã dựng']))
+    view.rerender(
+      <AntApp>
+        <input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { ...layoutA, imagePath: 'p1/d1/LA.png' })} />
+      </AntApp>,
+    )
+    await waitFor(() => expect(getDrawingUrl).toHaveBeenLastCalledWith('p1/d1/LA.png'))
+    expect(keyFactTexts()).toEqual(['1 ô đã dựng'])
+    expect(listLayoutCells).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses to save typed quantities above the layout total, in the server\'s words', async () => {
+    listLayoutCells.mockImplementation(() => Promise.resolve([
+      { ...A_CELLS[0], areaM2: 800, qtyManual: true },
+      { ...A_CELLS[1], areaM2: 700, qtyManual: true },
+    ]))
+    renderInApp(deck, layoutA)
+    await screen.findByTestId('canvas')
+    await saveDeck()
+    expect(await screen.findAllByText('Tổng khối lượng nhập tay (1.500) vượt tổng khối lượng bản vẽ (1.000)'))
+      .not.toHaveLength(0)
+    expect(saveLayoutCells).not.toHaveBeenCalled()
+  })
+
+  it('puts the layout chooser it is given in its header', async () => {
+    renderInApp(deck, layoutA, { layoutSelect: <span>chọn bản vẽ</span> })
+    expect(await screen.findByText('chọn bản vẽ')).toBeInTheDocument()
+  })
+
+  describe('mode="gs" on a layout the GS draws (R8-SAN-5)', () => {
+    const gsLayout = { id: 'LA', name: 'Mặt trên', gsEdit: true, gsCeilingQty: 1200, totalQty: 0 }
+
+    it('will not delete or merge a bay that has progress', async () => {
+      listLayoutCells.mockImplementation(() => Promise.resolve([
+        { ...A_CELLS[0], qtyManual: true, stageId: 'coat1' }, { ...A_CELLS[1], qtyManual: true },
+      ]))
+      stagesOfTheWork.mockResolvedValue([{ id: 'coat1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 1 }])
+      renderInApp(deck, gsLayout, { mode: 'gs' })
+      await arm()
+      await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
+      press('Delete')
+      await waitFor(() => expect(toastText()).toContain('Ô đã có tiến độ'))
+      expect(keyFactTexts()).toEqual(['2 ô đã dựng'])
+
+      press('a', { metaKey: true })
+      press('m')
+      await waitFor(() => expect(screen.getAllByText(/Ô đã có tiến độ/).length).toBeGreaterThan(0))
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+    })
+
+    it('offers no detection and no wipe, and marks every bay it draws as typed by hand', async () => {
+      listLayoutCells.mockImplementation(() => Promise.resolve([{ ...A_CELLS[0], qtyManual: true }]))
+      saveLayoutCells.mockResolvedValue({ inserted: 1, updated: 1, deleted: 0 })
+      renderInApp(deck, gsLayout, { mode: 'gs' })
+      await arm()
+      expect(screen.queryByRole('button', { name: 'Tự động dò ô từ bản vẽ' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Xoá toàn bộ lưới ô' })).toBeNull()
+
+      press('i')
+      await userEvent.click(screen.getByRole('button', { name: 'vẽ ô vào chỗ trống' }))
+      await saveDeck()
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      const sent = saveLayoutCells.mock.calls[0][1] as { code: string; areaM2: number; qtyManual: boolean }[]
+      // Nothing re-split: the GS types each bay's quantity.
+      expect(sent.map((c) => [c.code, c.areaM2, c.qtyManual])).toEqual([['R1C1', 500, true], ['X1', 0, true]])
+      // Never a layout total or mode from the GS.
+      expect(saveLayoutCells.mock.calls[0][2]).toEqual({ inheritFrom: {} })
+    })
+
+    it('refuses bays that add up to more than the ceiling', async () => {
+      listLayoutCells.mockImplementation(() => Promise.resolve([
+        { ...A_CELLS[0], areaM2: 700, qtyManual: true }, { ...A_CELLS[1], areaM2: 600, qtyManual: true },
+      ]))
+      renderInApp(deck, gsLayout, { mode: 'gs' })
+      await screen.findByTestId('canvas')
+      await saveDeck()
+      expect(await screen.findAllByText('Tổng khối lượng các ô (1.300) vượt khối lượng trần (1.200)')).not.toHaveLength(0)
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('DeckEditor: the quantity and unit of the deck\'s works (RV6-36)', () => {
+  it('sums the bays under the quantity and unit it is given', async () => {
+    renderInApp(deck, {}, { quantityLabel: 'Khối lượng', unit: 'tấn' })
     expect(await screen.findByText('Σ Khối lượng ô (tấn)')).toBeInTheDocument()
   })
 
   it('sums under Số lượng with no unit when the works disagree', async () => {
-    render(
-      <AntApp>
-        <DeckEditor deck={deck} quantityLabel="Số lượng" unit={null} />
-      </AntApp>,
-    )
+    renderInApp(deck, {}, { quantityLabel: 'Số lượng', unit: null })
     expect(await screen.findByText('Σ Số lượng ô')).toBeInTheDocument()
   })
 

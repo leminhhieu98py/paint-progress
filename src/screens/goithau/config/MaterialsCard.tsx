@@ -50,9 +50,9 @@ const typedPlan = (p: GtMaterialPlan | undefined): number | null =>
  * and nothing else. The admin adds, edits, deletes after a confirmation --
  * the server refuses a material with entries or in a paint system --, drags
  * a row to reorder (ORD-01) and imports an Excel list. A write that went
- * through reads the slice again and tells `onChanged` (the configuration log).
+ * through reads the slice again.
  */
-export function MaterialsCard({ slice, onChanged }: { slice: GtMaterialsRead; onChanged?: () => void }) {
+export function MaterialsCard({ slice }: { slice: GtMaterialsRead }) {
   const { message } = App.useApp()
   const phone = useFieldPhone()
   const { data, leaves } = useGtPackage()
@@ -87,7 +87,6 @@ export function MaterialsCard({ slice, onChanged }: { slice: GtMaterialsRead; on
   )
 
   const changed = () => {
-    onChanged?.()
     void reload()
   }
 
@@ -98,7 +97,6 @@ export function MaterialsCard({ slice, onChanged }: { slice: GtMaterialsRead; on
     setDropped({ base: materials, rows: next })
     setReordering(true)
     reorderMaterials(data.pkg.id, next.map((m) => m.id))
-      .then(() => onChanged?.())
       .catch((e: unknown) => {
         message.error((e as Error).message)
       })

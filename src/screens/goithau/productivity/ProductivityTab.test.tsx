@@ -46,6 +46,14 @@ vi.mock('../../dashboard/charts', () => ({
 }))
 
 const SLICE: GtProductivitySlice = { hours: RP_DIRECT_HOURS, plans: RP_PLANS }
+/** Struct 1,5 h on 10/12, Truss 2 h on 11/12 (and 5 h on an undone event), Floor 0,5 h on 11/12 (R8-WASTE-3). */
+const WASTED: GtPackageData = {
+  ...DAILY_RP,
+  zoneEvents: DAILY_RP.zoneEvents.map((e) => (
+    e.id === 2 ? { ...e, wasteHours: 1.5 } : e.id === 6 ? { ...e, wasteHours: 2 } : e.id === 7 ? { ...e, wasteHours: 5 } : e
+  )),
+  pctEvents: DAILY_RP.pctEvents.map((e) => (e.id === 4 ? { ...e, wasteHours: 0.5 } : e)),
+}
 
 function renderTab(data: GtPackageData = DAILY_RP) {
   return renderApp(
@@ -106,20 +114,20 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
   })
 
   describe('Năng suất theo hạng mục', () => {
-    it('gives each item Σ hours / Σ m² quy đổi over its leaves with hours, and the package last (AM3-1)', async () => {
+    it('gives each item Σ hours / Σ m² tương ứng over its leaves with hours, and the package last (AM3-1)', async () => {
       renderTab()
       await waitFor(() => expect(bodyRows(treeCard())).toHaveLength(5))
-      expect(headers(treeCard())).toEqual(['STT', 'Hạng mục', 'Giờ công trực tiếp', 'm² quy đổi', 'Giờ/m²'])
+      expect(headers(treeCard())).toEqual(['STT', 'Hạng mục', 'Giờ công trực tiếp', 'm² tương ứng', 'Giờ/m²', 'Giờ hao phí'])
       expect(bodyRows(treeCard()).map(cellTexts)).toEqual([
         // AM3-16: a group's m² over all its leaves (as Tổng quan); its giờ/m² over the leaves with hours (AM3-1).
-        ['1', 'DailyRP', '570,00', '2.732,50', '1,884'],
-        ['1.1', 'Structure & Truss Row', '570,00', '302,50', '1,884'],
-        ['1.1.1', 'Structure', '550,00', '275,00', '2,000'],
-        ['1.1.2', 'Truss Row', '20,00', '27,50', '0,727'],
-        ['1.2', 'Floor CD', '0,00', '2.430,00', '-'],
+        ['1', 'DailyRP', '570,00', '2.732,50', '1,884', '0,00'],
+        ['1.1', 'Structure & Truss Row', '570,00', '302,50', '1,884', '0,00'],
+        ['1.1.1', 'Structure', '550,00', '275,00', '2,000', '0,00'],
+        ['1.1.2', 'Truss Row', '20,00', '27,50', '0,727', '0,00'],
+        ['1.2', 'Floor CD', '0,00', '2.430,00', '-', '0,00'],
       ])
       const total = within(treeCard()).getByTestId('productivity-total')
-      expect(cellTexts(total)).toEqual(['', 'Cả gói', '570,00', '2.732,50', '1,884'])
+      expect(cellTexts(total)).toEqual(['', 'Cả gói', '570,00', '2.732,50', '1,884', '0,00'])
       expect(within(treeCard()).getByRole('img', { name: 'Chỉ tính các hạng mục đã nhập giờ công trực tiếp' }))
         .toBeInTheDocument()
       for (const span of total.querySelectorAll('td span')) expect(span).toHaveStyle({ fontWeight: '600' })
@@ -127,25 +135,46 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
       expectLeft(bodyRows(treeCard())[2].querySelectorAll('td')[1])
       expect(treeCard().querySelector('.ant-pagination')).toBeNull()
     })
+
+    it('adds each item\'s live waste hours to today, a group the sum of its leaves, giờ/m² unchanged (R8-WASTE-3)', async () => {
+      renderTab(WASTED)
+      await waitFor(() => expect(bodyRows(treeCard())).toHaveLength(5))
+      expect(bodyRows(treeCard()).map(cellTexts)).toEqual([
+        ['1', 'DailyRP', '570,00', '2.732,50', '1,884', '4,00'],
+        ['1.1', 'Structure & Truss Row', '570,00', '302,50', '1,884', '3,50'],
+        ['1.1.1', 'Structure', '550,00', '275,00', '2,000', '1,50'],
+        ['1.1.2', 'Truss Row', '20,00', '27,50', '0,727', '2,00'],
+        ['1.2', 'Floor CD', '0,00', '2.430,00', '-', '0,50'],
+      ])
+      expect(cellTexts(within(treeCard()).getByTestId('productivity-total')))
+        .toEqual(['', 'Cả gói', '570,00', '2.732,50', '1,884', '4,00'])
+    })
+
+    it('leaves out waste dated after today', async () => {
+      const later = { ...WASTED.zoneEvents[0], id: 99, workDate: '2026-12-16', wasteHours: 7 }
+      renderTab({ ...WASTED, zoneEvents: [...WASTED.zoneEvents, later] })
+      await waitFor(() => expect(bodyRows(treeCard())).toHaveLength(5))
+      expect(cellTexts(within(treeCard()).getByTestId('productivity-total')).at(-1)).toBe('4,00')
+    })
   })
 
   describe('Giờ công và năng suất theo ngày', () => {
-    it('charts the package by default: hours bars without waste and the cumulative giờ/m² line', async () => {
+    it('charts the package by default: hours bars with waste and the cumulative giờ/m² line', async () => {
       renderTab()
       await waitFor(() => expect(charts.hours.length).toBeGreaterThan(0))
       expect(within(chartCard()).getByRole('heading')).toHaveTextContent('Giờ công và năng suất theo ngày · Cả gói')
-      expect(lastHours().showWaste).toBe(false)
+      expect(lastHours().showWaste).toBe(true)
       expect(lastHours().data).toEqual([
-        { day: '2026-12-08', hours: 80, wasteHours: null },
-        { day: '2026-12-09', hours: 160, wasteHours: null },
-        { day: '2026-12-10', hours: 150, wasteHours: null },
-        { day: '2026-12-11', hours: 180, wasteHours: null },
+        { day: '2026-12-08', hours: 80, wasteHours: 0 },
+        { day: '2026-12-09', hours: 160, wasteHours: 0 },
+        { day: '2026-12-10', hours: 150, wasteHours: 0 },
+        { day: '2026-12-11', hours: 180, wasteHours: 0 },
         { day: '2026-12-12', hours: null, wasteHours: null },
         { day: '2026-12-13', hours: null, wasteHours: null },
         { day: '2026-12-14', hours: null, wasteHours: null },
         { day: '2026-12-15', hours: null, wasteHours: null },
       ])
-      expect(lastLine().unit).toBe('m² quy đổi')
+      expect(lastLine().unit).toBe('m² tương ứng')
       expect(lastLine().stages).toEqual([{ name: 'Cả gói', color: palette.categorical[0] }])
       expect(lastLine().data.map((d) => d.day)).toEqual(lastHours().data.map((d) => d.day))
       expect(lastLine().data[0]).toEqual({ day: '2026-12-08', 'Cả gói': null })
@@ -170,6 +199,19 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
       expect(bodyRows(forecastCard())).toHaveLength(3)
     })
 
+    it('stacks the scope\'s waste of each day on its hours (R8-WASTE-3)', async () => {
+      renderTab(WASTED)
+      await waitFor(() => expect(charts.hours.length).toBeGreaterThan(0))
+      expect(lastHours().showWaste).toBe(true)
+      expect(lastHours().data.map((d) => d.wasteHours)).toEqual([0, 0, 1.5, 2.5, null, null, null, null])
+      expect(lastHours().data.map((d) => d.hours)).toEqual([80, 160, 150, 180, null, null, null, null])
+      await chooseOption('Hạng mục', '1.1.2 Truss Row')
+      await waitFor(() => expect(within(chartCard()).getByRole('heading'))
+        .toHaveTextContent('Giờ công và năng suất theo ngày · 1.1.2 Truss Row'))
+      // Truss alone from 11/12: its 2 h; the undone 5 h and the other items' waste left out.
+      expect(lastHours().data.map((d) => d.wasteHours)).toEqual([2, null, null, null, null])
+    })
+
     it('says a scope without direct hours instead of drawing empty charts', async () => {
       renderTab()
       await waitFor(() => expect(charts.hours.length).toBeGreaterThan(0))
@@ -186,7 +228,7 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
       await waitFor(() => expect(bodyRows(forecastCard())).toHaveLength(3))
       expect(keyFactTexts(forecastCard())).toEqual(['dự kiến xong 20/12/2026', 'Sớm 42 ngày'])
       expect(headers(forecastCard())).toEqual([
-        'Hạng mục', 'm² quy đổi còn lại', 'Cách tính', 'Số ngày cần', 'Dự kiến xong', 'Kết thúc kế hoạch', 'So với kế hoạch',
+        'Hạng mục', 'm² tương ứng còn lại', 'Cách tính', 'Số ngày cần', 'Dự kiến xong', 'Kết thúc kế hoạch', 'So với kế hoạch',
       ])
       expect(bodyRows(forecastCard()).map(cellTexts)).toEqual([
         ['1.1.1 Structure', '225,00', 'Giờ công', '4', '18/12/2026', '13/12/2026', 'Trễ 5 ngày'],
@@ -194,7 +236,7 @@ describe('ProductivityTab (GT-PROD-1, GT-FC-1)', () => {
         ['1.2 Floor CD', '2.070,00', 'Tốc độ', '6', '20/12/2026', '18/12/2026', 'Trễ 2 ngày'],
       ])
       expect(within(forecastCard()).getByRole('img', {
-        name: 'Giờ công: m² còn lại × giờ/m² ÷ giờ trung bình mỗi ngày. Tốc độ: m² còn lại ÷ m² quy đổi trung bình mỗi ngày từ ngày cập nhật đầu tiên.',
+        name: 'Giờ công: m² còn lại × giờ/m² ÷ giờ trung bình mỗi ngày. Tốc độ: m² còn lại ÷ m² tương ứng trung bình mỗi ngày từ ngày cập nhật đầu tiên.',
       })).toBeInTheDocument()
       expectLeft(forecastCard().querySelectorAll('thead th')[0])
       expect(CATEGORY_TONE.gtForecastBasis).toEqual({

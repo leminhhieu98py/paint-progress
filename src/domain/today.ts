@@ -36,12 +36,14 @@ export function todayAreaByStage(
   todayKey: string,
 ): TodayStageArea[] {
   /**
-   * (work, coat) -> bay code -> that bay's area.
+   * (work, coat) -> bay (layout, code) -> that bay's area.
    *
    * A bay, not a sum, because a bay recorded twice into the same coat today
    * must count ONCE: the second update is a foreman correcting a mistyped
    * first, which is exactly what Linh asked for in Q7, and adding both would
-   * report the day's output as double. `cellCode` is unique inside a deck, and
+   * report the day's output as double. A bay is (layout, code) -- codes are
+   * unique per layout only (R8-SAN-7), and an event read without its layout
+   * keys on the code alone -- and
    * `listDeckEvents` returns oldest first, so the later update's figure is the
    * one left in the map.
    *
@@ -67,7 +69,7 @@ export function todayAreaByStage(
     */
     const key = keyOf(ev.workName ?? '', ev.toStageName)
     const forStage = bays.get(key) ?? new Map<string, number>()
-    forStage.set(ev.cellCode, ev.cellAreaM2)
+    forStage.set(`${ev.layoutId ?? ''}\u0000${ev.cellCode}`, ev.cellAreaM2)
     bays.set(key, forStage)
   }
   // The caller's order, untouched: it holds the deck's works with their stages

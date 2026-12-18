@@ -1,12 +1,13 @@
 import type {
-  DayKey, GtDirectHours, GtManpowerDay, GtManpowerRow, GtManpowerSheetData, GtManpowerSlice, GtOvertimeRow,
-  GtProductivitySlice, GtShift,
+  DayKey, GtDirectHours, GtManpowerDay, GtManpowerRoleDay, GtManpowerRow, GtManpowerSheetData, GtManpowerSlice,
+  GtOvertimeRow, GtProductivitySlice, GtShift,
 } from '../../domain/goithau/types'
+import { supabase } from '../supabase'
 import { listPlans } from './plans'
 import { listRoles } from './roles'
 import {
-  DIRECT_HOURS_COLUMNS, MANPOWER_DAY_COLUMNS, callRpc, directHoursFromRow, manpowerDayFromRow, readTable, textOrNull,
-  toNumber,
+  DIRECT_HOURS_COLUMNS, MANPOWER_DAY_COLUMNS, callRpc, directHoursFromRow, manpowerDayFromRow, readAll, readTable,
+  textOrNull, toNumber,
 } from './shared'
 
 /**
@@ -80,4 +81,33 @@ export async function loadManpowerSlice(packageId: string): Promise<GtManpowerSl
 export async function loadProductivitySlice(packageId: string): Promise<GtProductivitySlice> {
   const [hours, plans] = await Promise.all([listDirectHours(packageId), listPlans(packageId)])
   return { hours, plans }
+}
+
+export const MANPOWER_ROLE_DAY_COLUMNS = 'package_id, work_date, shift, role_id, item_id, people'
+
+/**
+ * R8-MP-5: people per (date, shift, role, item) of a package, for the
+ * manpower chart; every page, in (work_date, shift, role_id, item_id) order
+ * with the indirect (null item) row first -- a total order of the view.
+ */
+export async function listManpowerRoleDays(packageId: string): Promise<GtManpowerRoleDay[]> {
+  const rows = await readAll<Record<string, unknown>>((a, b) =>
+    supabase
+      .from('gt_manpower_role_days')
+      .select(MANPOWER_ROLE_DAY_COLUMNS)
+      .eq('package_id', packageId)
+      .order('work_date', { ascending: true })
+      .order('shift', { ascending: true })
+      .order('role_id', { ascending: true })
+      .order('item_id', { ascending: true, nullsFirst: true })
+      .range(a, b),
+  )
+  return rows.map((r) => ({
+    packageId: r.package_id as string,
+    workDate: r.work_date as string,
+    shift: r.shift as GtShift,
+    roleId: r.role_id as string,
+    itemId: textOrNull(r.item_id),
+    people: toNumber(r.people),
+  }))
 }

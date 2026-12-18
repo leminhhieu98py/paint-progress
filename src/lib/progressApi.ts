@@ -1,8 +1,9 @@
-import type { Cell, Deck, DeckEvent, Effort, Stage, Work } from '../domain/types'
+import type { Cell, Deck, DeckEvent, DeckLayout, Effort, Stage, Work } from '../domain/types'
+import { readAll } from './pipingApi/shared'
 import { supabase } from './supabase'
 import {
-  assembleProjectModel, type DeckRowIn, type ProjectModel, type StateRowIn, type WorkDeckRow,
-  type WorkRow,
+  LAYOUT_COLUMNS, assembleProjectModel, layoutRowsOf, mapCellGeometry, mapLayout, weightRowsOf, withCells,
+  type CellRowIn, type DeckRowIn, type ProjectModel, type StateRowIn, type WorkDeckRow, type WorkRow,
 } from './workModel'
 
 export type { DeckEvent } from '../domain/types'
@@ -38,15 +39,51 @@ export interface DeckProgressEntry {
   areaSource: 'guides' | 'prorated'
   /** Keyed by cell id. */
   audit: Record<string, CellAudit>
+  /** The deck's drawings in seq order (5.0.0); absent: the legacy single drawing above. */
+  layouts?: DeckLayout[]
 }
 
+/**
+ * The deck with its coats and its layouts (0063) -- not its bays, which
+ * `listDeckCellRows` reads paged: an embed is one request, and PostgREST's
+ * row cap would cut it silently (T7).
+ */
 const DECK_SELECT =
   'id, seq, code, name, total_area_m2, area_source, image_path, image_w, image_h,'
   + ' kpi_plan_color, kpi_actual_color,'
-  + ' cells(id, code, x, y, w, h, area_m2),'
-  + ' deck_stages(id, work_id, deck_id, seq, name, color, weight)'
+  + ' deck_stages(id, work_id, deck_id, seq, name, color, weight),'
+  + ` deck_layouts(${LAYOUT_COLUMNS})`
 const WORK_SELECT = 'id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit'
 const STATE_SELECT = 'cell_id, work_id, deck_id, stage_id, note, updated_at, updated_by'
+/** A (work, deck)'s layout weights, embedded in its work_decks row (0063). */
+const WEIGHTS_EMBED = 'work_layouts(layout_id, weight)'
+
+/** The bay columns every loader reads: geometry, quantity, layout (0063). */
+export const CELL_SELECT = 'id, deck_id, layout_id, code, x, y, w, h, area_m2, qty_manual'
+/** Rows per page of a bay read (PostgREST's db-max-rows). */
+export const CELL_PAGE = 1000
+/** Deck ids per `.in()` filter, so a project-wide read keeps its URL short. */
+const DECK_ID_BATCH = 100
+
+/**
+ * Every bay of these decks, paged in CELL_PAGE rows ordered by (code, id) --
+ * a total order, so two pages can neither overlap nor skip (contract §4.6,
+ * T7). The deck ids go in batches of DECK_ID_BATCH. No ids, no request.
+ */
+export async function listDeckCellRows(deckIds: string[], columns: string = CELL_SELECT): Promise<CellRowIn[]> {
+  const rows: CellRowIn[] = []
+  for (let i = 0; i < deckIds.length; i += DECK_ID_BATCH) {
+    const batch = deckIds.slice(i, i + DECK_ID_BATCH)
+    rows.push(...await readAll<CellRowIn>((a, b) => supabase
+      .from('cells')
+      .select(columns)
+      .in('deck_id', batch)
+      .order('code', { ascending: true })
+      .order('id', { ascending: true })
+      .range(a, b)))
+  }
+  return rows
+}
 
 /**
  * PostgREST answers at most 1000 rows per request (the project's `db-max-rows`)
@@ -106,7 +143,7 @@ export async function listCellStates(columns: string, deckIds: string[]): Promis
 export async function loadProjectModel(projectId: string): Promise<ProjectModel> {
   const worksQuery = await supabase
     .from('works')
-    .select(`${WORK_SELECT}, work_decks(deck_id, weight, deadline)`)
+    .select(`${WORK_SELECT}, work_decks(deck_id, weight, deadline, ${WEIGHTS_EMBED})`)
     .eq('project_id', projectId)
     .order('seq')
   if (worksQuery.error) throw new Error(worksQuery.error.message)
@@ -118,17 +155,24 @@ export async function loadProjectModel(projectId: string): Promise<ProjectModel>
   if (decksQuery.error) throw new Error(decksQuery.error.message)
 
   const works = (worksQuery.data ?? []) as unknown as (WorkRow & { work_decks?: WorkDeckRow[] })[]
-  const decks = (decksQuery.data ?? []) as unknown as DeckRowIn[]
-  const deckIds = decks.map((d) => d.id)
+  const deckRows = (decksQuery.data ?? []) as unknown as DeckRowIn[]
+  const deckIds = deckRows.map((d) => d.id)
 
   let states: StateRowIn[] = []
-  if (deckIds.length > 0) states = await listCellStates(STATE_SELECT, deckIds)
+  let cells: CellRowIn[] = []
+  if (deckIds.length > 0) {
+    cells = await listDeckCellRows(deckIds)
+    states = await listCellStates(STATE_SELECT, deckIds)
+  }
 
+  const workDecks = works.flatMap((w) => (w.work_decks ?? []).map((wd) => ({ ...wd, work_id: w.id })))
   return assembleProjectModel({
     works,
-    workDecks: works.flatMap((w) => (w.work_decks ?? []).map((wd) => ({ ...wd, work_id: w.id }))),
-    decks,
+    workDecks,
+    decks: withCells(deckRows, cells),
     states,
+    layouts: layoutRowsOf(deckRows),
+    layoutWeights: weightRowsOf(workDecks),
   })
 }
 
@@ -144,6 +188,8 @@ export interface DeckWorkView {
   cells: Cell[]
   /** Keyed by cell id. */
   audit: Record<string, CellAudit>
+  /** w_L of this work per layout (0063); absent: the default shares. */
+  layoutWeights?: ReadonlyMap<string, number>
 }
 
 /** A deck with one view per bays work it is part of. */
@@ -156,6 +202,8 @@ export interface DeckWorks {
   imageH: number | null
   areaSource: 'guides' | 'prorated'
   works: DeckWorkView[]
+  /** The deck's drawings in seq order (0063); also on `deck.layouts`. */
+  layouts?: DeckLayout[]
 }
 
 /**
@@ -172,20 +220,25 @@ export async function loadDeckWorks(deckId: string): Promise<DeckWorks | null> {
 
   const membershipQuery = await supabase
     .from('work_decks')
-    .select(`work_id, deck_id, weight, deadline, works!inner(${WORK_SELECT})`)
+    .select(`work_id, deck_id, weight, deadline, works!inner(${WORK_SELECT}), ${WEIGHTS_EMBED}`)
     .eq('deck_id', deckId)
   if (membershipQuery.error) throw new Error(membershipQuery.error.message)
+  const cells = await listDeckCellRows([deckId])
   const states = await listCellStates(STATE_SELECT, [deckId])
 
   const memberships = (membershipQuery.data ?? []) as unknown as (WorkDeckRow & { works: WorkRow })[]
+  const [row] = withCells([deckRow], cells)
   const model = assembleProjectModel({
     works: memberships.map((m) => m.works),
     workDecks: memberships,
-    decks: [deckRow],
+    decks: [row],
     states,
+    layouts: layoutRowsOf([deckRow]),
+    layoutWeights: weightRowsOf(memberships),
   })
 
   const meta = model.decks[0]
+  const layouts = (deckRow.deck_layouts ?? []).map(mapLayout).sort((a, b) => a.seq - b.seq)
   return {
     seq: meta.seq,
     deck: {
@@ -193,22 +246,14 @@ export async function loadDeckWorks(deckId: string): Promise<DeckWorks | null> {
       code: meta.code,
       name: meta.name,
       totalAreaM2: meta.totalAreaM2,
-      cells: (deckRow.cells ?? []).map((c): Cell => ({
-        id: c.id,
-        code: c.code,
-        x: Number(c.x ?? 0),
-        y: Number(c.y ?? 0),
-        w: Number(c.w ?? 0),
-        h: Number(c.h ?? 0),
-        areaM2: Number(c.area_m2),
-        stageId: null,
-        note: '',
-      })),
+      cells: (row.cells ?? []).map((c): Cell => ({ ...mapCellGeometry(c), stageId: null, note: '' })),
+      ...(layouts.length > 0 ? { layouts } : {}),
     },
     imagePath: meta.imagePath,
     imageW: meta.imageW,
     imageH: meta.imageH,
     areaSource: meta.areaSource,
+    ...(layouts.length > 0 ? { layouts } : {}),
     works: model.models
       .filter((m) => m.work.kind === 'bays' && m.decks.length > 0)
       .map((m) => ({
@@ -218,6 +263,7 @@ export async function loadDeckWorks(deckId: string): Promise<DeckWorks | null> {
         stages: m.decks[0].stages,
         cells: m.decks[0].deck.cells,
         audit: model.audit[m.work.id] ?? {},
+        ...(m.decks[0].layoutWeights ? { layoutWeights: m.decks[0].layoutWeights } : {}),
       })),
   }
 }
@@ -227,6 +273,10 @@ export interface ProgressEvent {
   /** ISO timestamp, as `timestamptz` comes back from PostgREST. */
   at: string
   cellCode: string
+  /** The bay's layout (R8-SAN); null when the embed came back empty. */
+  layoutName: string | null
+  /** The bay's deck has more than one layout: the code reads «layout · code». */
+  multiLayout: boolean
   /** null is a bay sent back to "not started", which is a real thing a GS does. */
   toStageName: string | null
   byName: string | null
@@ -369,7 +419,7 @@ const EVENT_SELECT =
   'id, at, to_stage_name, work_name, by, note, report_note, report_hidden,'
   + ' lead_name, painter_name, work_hours, waste_hours, waste_reason, waste_order, effort_edited_at,'
   + ' effort_editor:profiles!cell_events_effort_edited_by_fkey(full_name),'
-  + ' cells!inner(deck_id, code, area_m2, decks!inner(name, project_id))'
+  + ' cells!inner(deck_id, layout_id, code, area_m2, decks!inner(name, project_id))'
 
 const numberOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v))
 
@@ -378,12 +428,16 @@ function mapEventRow(r: unknown): DeckEvent {
   const row = r as Record<string, unknown>
   // A many-to-one embed: PostgREST returns one object, whatever supabase-js
   // infers without a generated Database type (see adminApi.listGsUsers).
-  const cell = row.cells as unknown as { code: string; area_m2: string | number; decks: { name: string } }
+  const cell = row.cells as unknown as {
+    code: string; layout_id?: string | null; area_m2: string | number; decks: { name: string }
+  }
   const editor = row.effort_editor as { full_name?: string } | null
   return {
     id: Number(row.id),
     deckName: cell.decks?.name ?? '',
     cellCode: cell.code,
+    // Codes repeat across a deck's layouts (R8-SAN-7): the bay is (layout, code).
+    ...(cell.layout_id ? { layoutId: cell.layout_id } : {}),
     cellAreaM2: Number(cell.area_m2),
     workName: (row.work_name as string | null) ?? null,
     toStageName: (row.to_stage_name as string | null) ?? null,
@@ -492,7 +546,9 @@ export async function latestProgressEvent(): Promise<ProgressEvent | null> {
     // keys onto profiles since 0023 (by, report_edited_by), and an unhinted
     // embed is refused as ambiguous -- which this screen swallowed as "no
     // event yet".
-    .select('at, to_stage_name, cells(code), by:profiles!cell_events_by_fkey(username, full_name)')
+    // The deck's layout ids, counted here: `deck_layouts(count)` needs the
+    // aggregate switch PostgREST ships off.
+    .select('at, to_stage_name, cells(code, layout:deck_layouts!cells_layout_fkey(name), decks(deck_layouts(id))), by:profiles!cell_events_by_fkey(username, full_name)')
     .order('at', { ascending: false })
     .limit(1)
   if (error) throw new Error(error.message)
@@ -500,11 +556,18 @@ export async function latestProgressEvent(): Promise<ProgressEvent | null> {
   const row = (data ?? [])[0] as Record<string, unknown> | undefined
   if (!row) return null
 
-  const cell = row.cells as { code?: string } | null
+  const cell = row.cells as {
+    code?: string
+    layout?: { name?: string } | null
+    decks?: { deck_layouts?: { id: string }[] } | null
+  } | null
   const by = row.by as { username?: string; full_name?: string } | null
+  const layoutName = cell?.layout?.name ?? null
   return {
     at: row.at as string,
     cellCode: cell?.code ?? '',
+    layoutName,
+    multiLayout: layoutName !== null && (cell?.decks?.deck_layouts?.length ?? 0) > 1,
     toStageName: (row.to_stage_name as string | null) ?? null,
     byName: by?.full_name ?? null,
     byUsername: by?.username ?? null,

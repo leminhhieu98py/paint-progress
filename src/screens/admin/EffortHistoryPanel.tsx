@@ -10,8 +10,10 @@ import { loadingEmpty } from '../../components/tableEmpty'
 import { useTablePagination } from '../../components/tablePagination'
 import { viNumberInputProps } from '../../components/viNumberInput'
 import { effortCoverage, WASTE_REASONS, wasteReasonLabel } from '../../domain/effort'
-import { type DeckEvent, type Effort } from '../../domain/types'
+import { layoutCodeLabel } from '../../domain/layouts'
+import { type DeckEvent, type DeckLayout, type Effort } from '../../domain/types'
 import { listGsUsers } from '../../lib/adminApi'
+import { listDeckLayouts } from '../../lib/decksApi'
 import { listEmployees } from '../../lib/employeesApi'
 import { listCoworkerNames } from '../../lib/gsApi'
 import { MISSING, formatDateTimeVN, formatHours } from '../../lib/format'
@@ -61,6 +63,28 @@ export function EffortHistoryPanel({
 }) {
   const { message } = App.useApp()
   const [names, setNames] = useState<Record<string, string>>({})
+  /**
+   * The deck's drawings: a code is unique per layout only (R8-SAN-7), so on a
+   * deck of several a bay reads «<bản vẽ> · <mã ô>». Not fatal: without them
+   * the bare code shows.
+   */
+  const [layouts, setLayouts] = useState<{ deckId: string; rows: DeckLayout[] } | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    listDeckLayouts(deckId)
+      .then((rows) => { if (!cancelled) setLayouts({ deckId, rows }) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [deckId])
+  const layoutRows = useMemo(() => (layouts?.deckId === deckId ? layouts.rows : []), [layouts, deckId])
+  const multiLayout = layoutRows.length > 1
+  const codeOf = useMemo(() => {
+    const nameOf = new Map(layoutRows.map((l) => [l.id, l.name]))
+    return (ev: DeckEvent): string => {
+      const name = ev.layoutId === undefined ? undefined : nameOf.get(ev.layoutId)
+      return name === undefined ? ev.cellCode : layoutCodeLabel(name, ev.cellCode, multiLayout)
+    }
+  }, [layoutRows, multiLayout])
   const [onlyMissing, setOnlyMissing] = useState(false)
   const [editing, setEditing] = useState<DeckEvent | null>(null)
   const [draft, setDraft] = useState<Effort | null>(null)
@@ -199,7 +223,8 @@ export function EffortHistoryPanel({
           ),
         }}
         columns={[
-          { title: 'Mã ô', dataIndex: 'cellCode', width: 80 },
+          // Wider for «<bản vẽ> · <mã ô>» on a deck of several drawings.
+          { title: 'Mã ô', dataIndex: 'cellCode', width: multiLayout ? 140 : 80, render: (_: string, ev: DeckEvent) => codeOf(ev) },
           { title: 'Công việc', dataIndex: 'workName', width: 120, render: (v: string | null) => text(v) },
           { title: 'Công đoạn', dataIndex: 'toStageName', width: 140, render: (v: string | null) => v ?? 'Chưa bắt đầu' },
           { title: 'Cập nhật lúc', dataIndex: 'at', width: 160, render: (v: string) => formatDateTimeVN(v), align: 'center' },
@@ -240,7 +265,7 @@ export function EffortHistoryPanel({
 
       <Modal
         open={editing !== null}
-        title={editing ? `Giờ công · Ô ${editing.cellCode} · ${editing.toStageName ?? 'Chưa bắt đầu'}` : ''}
+        title={editing ? `Giờ công · Ô ${codeOf(editing)} · ${editing.toStageName ?? 'Chưa bắt đầu'}` : ''}
         onCancel={closeEdit}
         onOk={() => void save()}
         okText="Lưu"

@@ -202,3 +202,48 @@ describe('DeckTodayCard seams for another module (R-MODAL)', () => {
     expect(within(card()).queryByText('09/09/2026')).toBeNull()
   })
 })
+
+describe('DeckTodayCard waste seam (R8-WASTE-3, Gói thầu)', () => {
+  const WASTE = ['Giờ hao phí trong ngày', 'Tổng giờ hao phí đến ngày này']
+
+  it('prints the day\'s and the running waste hours under the coats, hours off', () => {
+    render(
+      <DeckTodayCard
+        todayKey="2026-09-09" rows={ONE_WORK} showHours={false} wasteHours={{ day: 1.5, total: 22.25 }}
+      />,
+    )
+    const row = (label: string) => within(card()).getByText(label).parentElement as HTMLElement
+    expect(within(row('Giờ hao phí trong ngày')).getByText('1,50')).toBeInTheDocument()
+    expect(within(row('Tổng giờ hao phí đến ngày này')).getByText('22,25')).toBeInTheDocument()
+    expect(card().querySelector('.pp-card [style*="border-top"]')).toBeNull()
+    expect(within(card()).queryByText('Mhr thực hiện hôm nay')).toBeNull()
+  })
+
+  it('reads 0,00 for a day without waste, and the missing mark when the day is unknown', () => {
+    const { unmount } = render(
+      <DeckTodayCard todayKey="2026-09-09" rows={ONE_WORK} showHours={false} wasteHours={{ day: 0, total: 0 }} />,
+    )
+    expect(within(card()).getAllByText('0,00')).toHaveLength(2)
+    unmount()
+    render(
+      <DeckTodayCard
+        status="unknown" todayKey="2026-09-09" rows={ONE_WORK} showHours={false} wasteHours={{ day: 0, total: 0 }}
+      />,
+    )
+    for (const label of WASTE) {
+      expect(within(within(card()).getByText(label).parentElement as HTMLElement).getByText('-')).toBeInTheDocument()
+    }
+  })
+
+  it('prints no waste rows by default, nor while loading', () => {
+    const { unmount } = render(<DeckTodayCard todayKey="2026-09-09" rows={ONE_WORK} showHours={false} />)
+    for (const label of WASTE) expect(within(card()).queryByText(label)).toBeNull()
+    unmount()
+    render(
+      <DeckTodayCard
+        status="loading" todayKey="2026-09-09" rows={[]} showHours={false} wasteHours={{ day: 1, total: 2 }}
+      />,
+    )
+    for (const label of WASTE) expect(within(card()).queryByText(label)).toBeNull()
+  })
+})

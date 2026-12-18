@@ -1,8 +1,8 @@
 import {
-  Alert, App, Button, Dropdown, Grid, Layout, Select, Spin,
+  Alert, App, Button, Dropdown, Grid, Layout, Modal, Select, Spin,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
 
@@ -10,14 +10,20 @@ import { DrawingCanvas } from '../../canvas/DrawingCanvas'
 import { deckEffortTotals, effortDayKey, recordsWorkOnACoat } from '../../domain/effort'
 import { todayAreaByStage } from '../../domain/today'
 import { describeZone, formatPlanRange, zoneLabelBoxes } from '../../domain/plan'
-import { paintLensColors, zoneColorMap, zoneLensColors, zoneLensLayers } from '../../domain/lens'
-import { computeDeckProgress, summariseDeck } from '../../domain/progress'
+import {
+  paintLensColors, zoneColorMap, zoneLensColors, zoneLensLayers, zoneLensLayersByLayout, zonesOnLayout,
+} from '../../domain/lens'
+import { cellsOfLayout, layoutCodeLabel, layoutDenominator, layoutWeightMap } from '../../domain/layouts'
+import { deckProgressOf, layoutStats, summariseDeck } from '../../domain/progress'
 import { planImagePairs } from '../../domain/report'
-import { EMPTY_EFFORT, type Cell, type Deck, type DeckEvent, type Effort, type Stage, type WorkModel, type Zone } from '../../domain/types'
+import {
+  EMPTY_EFFORT, type Cell, type DeckEvent, type DeckLayout, type Effort, type Stage, type WorkDeckEntry,
+  type WorkLayout, type WorkModel, type Zone,
+} from '../../domain/types'
 // One signed-URL helper for both roles: the bucket name and the 3600-second
 // expiry belong in one place, and decksApi is a lib module rather than an admin
 // one. Screens still never touch `supabase` directly.
-import { getDrawingUrl } from '../../lib/decksApi'
+import { getDrawingUrl, type DeckRow } from '../../lib/decksApi'
 import { DEFAULT_QUANTITY_LABEL, DEFAULT_UNIT } from '../../domain/unit'
 import { MISSING, formatAreaM2, formatPercent } from '../../lib/format'
 import {
@@ -28,22 +34,27 @@ import {
 import { listDeckZones } from '../../lib/zonesApi'
 import { listEmployees } from '../../lib/employeesApi'
 import { listDeckEvents, loadDeckWorks, loadProjectModel } from '../../lib/progressApi'
-import { buildReportWorkbook, reportFileName, type DeckImages, type PlanImage } from '../../lib/reportXlsx'
-import { buildProjectReport, downloadWorkbook } from '../../lib/projectReport'
-import { renderDeckDrawing, renderDeckPie, renderPlanDrawing } from '../../canvas/deckSnapshot'
+import { layoutsTotal } from '../../lib/workModel'
+import { buildReportWorkbook, reportFileName, type DeckImages } from '../../lib/reportXlsx'
+import { buildProjectReport, deckReportImages, downloadWorkbook, planReportImages } from '../../lib/projectReport'
 import { CellStageModal } from './CellStageModal'
 import { fieldError, fieldType, palette, shadowCard, space } from '../../theme'
 import { CalendarOutlined, EllipsisOutlined, FileExcelOutlined, FolderOpenOutlined, LoadingOutlined } from '@ant-design/icons'
 import { EmptyState } from '../../components/EmptyState'
+import { ConsequenceModal } from '../../components/ConsequenceModal'
+import { IconAction } from '../../components/IconAction'
 import { DeckProgressCard, StageRollupCard, type DeckFigureStatus } from './DeckStatsCards'
 import { DeckTodayCard } from './DeckTodayCard'
 import { FieldLayout } from './FieldLayout'
 import { FieldProjectSelect } from './FieldProjectSelect'
-import { FIELD_TAB_BAR_SPACE, useFieldPhone } from './fieldSections'
+import { FIELD_TAB_BAR_SPACE, useFieldDrawWidth, useFieldPhone } from './fieldSections'
 import { FilterBar } from '../../components/FilterBar'
 import { FilterSheet } from '../../components/FilterSheet'
 import { rememberProjectName } from './fieldProjects'
 import { openingDeckId, rememberDeck } from './lastDeck'
+import { ALL_LAYOUTS, openingLayout, rememberLayout } from './lastLayout'
+import { LayoutPicker } from './LayoutPicker'
+import { LayoutStats } from './LayoutStats'
 import { SectionCard } from '../../components/SectionCard'
 import { WORK_SELECT_WIDTH, searchSelectProps, useFullOptionsProps } from '../../components/searchSelect'
 
@@ -92,6 +103,25 @@ interface PendingWrite {
   baselineStageId: string | null
 }
 
+/**
+ * T52's cell editor, for a GS drawing bays on a `gs_edit` layout (R8-SAN-5).
+ * Lazy: only a GS at a desk ever opens it, and a phone never downloads it.
+ */
+const DeckEditor = lazy(() => import('../admin/DeckEditor').then((m) => ({ default: m.DeckEditor })))
+
+/**
+ * One drawing card of the deck: a layout and its bays, or on a deck read
+ * without layouts the deck's own legacy drawing (`layout` null).
+ */
+interface LayoutView {
+  key: string
+  layout: DeckLayout | null
+  cells: Cell[]
+  imagePath: string | null
+  imageW: number | null
+  imageH: number | null
+}
+
 const EMPTY_STAGES: Stage[] = []
 const EMPTY_WORKS: DeckWork[] = []
 const EMPTY_EVENTS: DeckEvent[] = []
@@ -105,6 +135,27 @@ function projectCells(geometry: Cell[], byCell: Record<string, CellStateView> | 
   }))
 }
 
+/**
+ * One work's view of a deck as the domain reads it: the bays with that work's
+ * states, the layouts and that work's layout weights, so every % is
+ * `deckProgressOf` (R8-SAN-6). Without layouts it is the 4.1.0 deck.
+ */
+function workDeckEntry(
+  deck: GsDeck, layouts: DeckLayout[], total: number, weightRows: WorkLayout[],
+  stages: Stage[], weight: number, workId: string | null, cells: Cell[],
+): WorkDeckEntry {
+  const weights = workId ? layoutWeightMap(weightRows, workId, deck.id) : undefined
+  return {
+    deck: {
+      id: deck.id, code: deck.code, name: deck.name, totalAreaM2: total, cells,
+      ...(layouts.length > 0 ? { layouts } : {}),
+    },
+    stages,
+    weight,
+    ...(weights ? { layoutWeights: weights } : {}),
+  }
+}
+
 /** pendingWrites key: one write is about one bay in one work. Ids are uuids, never slashed. */
 const stateKey = (workId: string, cellId: string) => `${workId}/${cellId}`
 
@@ -114,6 +165,8 @@ export function GsScreen() {
   /** A viewer (0028) reads this screen and writes nothing; the database
    *  enforces it, the screen says so and offers no write control. */
   const readOnly = profile?.role === 'viewer'
+  /** The signed-in role, for the GS-only cell drawing (R8-SAN-5). */
+  const authRole = profile?.role
 
   /**
    * The bays works the open deck is in, each with its coats here (0024). Null
@@ -131,18 +184,20 @@ export function GsScreen() {
   /** The bar's and the plan's selects read their options in full (FLT-04, M3). */
   const fullOptions = useFullOptionsProps()
   const [decks, setDecks] = useState<GsDeck[]>([])
+  /** Every (work, deck)'s layout weights this session may read (0063); `layoutWeightMap` picks one. */
+  const [layoutWeightRows, setLayoutWeightRows] = useState<WorkLayout[]>([])
   const [activeDeckId, setActiveDeckId] = useState<string | null>(null)
   /** The deck's mesh, geometry only. Where each bay stands is in `states`. */
   const [geometry, setGeometry] = useState<Cell[]>([])
   /** states[workId][cellId]; a bay with no entry for a work is not started there. */
   const [states, setStates] = useState<Record<string, Record<string, CellStateView>>>({})
   /**
-   * The signed drawing, with the path it was signed for. Read through
-   * `imageUrl` below, which names it only while that path is the open deck's:
-   * a deck change must never leave the previous deck's drawing under the new
-   * title while the next URL is on the way (I1).
+   * The signed drawings, by path, with the set of paths they were signed for.
+   * Read through `imageUrlOf` below, which names them only while that set is
+   * the open deck's: a deck change must never leave the previous deck's
+   * drawing under the new title while the next URL is on the way (I1).
    */
-  const [drawing, setDrawing] = useState<{ path: string; url: string } | null>(null)
+  const [drawings, setDrawings] = useState<{ key: string; urls: Record<string, string> } | null>(null)
   /** Who may be named beside a note, by user id. See listCoworkerNames. */
   const [authorNames, setAuthorNames] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
@@ -186,6 +241,7 @@ export function GsScreen() {
         // The name the Dự án switch shows while its list is on the way (M-1).
         if (project.name) rememberProjectName(projectId, project.name)
         setDecks(project.decks)
+        setLayoutWeightRows(project.layoutWeights ?? [])
         // The deck last opened in this project, else the first (GS-02), on its first work.
         setActiveDeckId(openingDeckId(projectId, project.decks))
         setActiveWorkId(null)
@@ -230,7 +286,6 @@ export function GsScreen() {
   }, [activeDeckId])
 
   const deck = decks.find((d) => d.id === activeDeckId) ?? null
-  const imageUrl = drawing !== null && drawing.path === deck?.imagePath ? drawing.url : null
   const workList = works ?? EMPTY_WORKS
   /** The chosen work, or the first until the foreman chooses (GSW-R1). */
   const activeWork = workList.find((w) => w.work.id === activeWorkId) ?? workList[0] ?? null
@@ -248,6 +303,54 @@ export function GsScreen() {
     [geometry, states, activeWork],
   )
 
+  /**
+   * The deck's drawings in seq order (R8-SAN-1). Empty on a deck read
+   * without them, which is the 4.1.0 single drawing on `deck.imagePath`.
+   */
+  const layouts = useMemo(() => [...(deck?.layouts ?? [])].sort((a, b) => a.seq - b.seq), [deck])
+  /** Several drawings: the picker, the per-layout figures and the layout-labelled codes (R8-SAN-7, -9). */
+  const multi = layouts.length > 1
+  /**
+   * The picker's choice, kept with the deck it was made on. Until the foreman
+   * picks, the layout remembered for the deck (`lastLayout`), else the first.
+   */
+  const [layoutPick, setLayoutPick] = useState<{ deckId: string; pick: string } | null>(null)
+  const chosen = deck && layoutPick?.deckId === deck.id ? layoutPick.pick : null
+  /** A choice still on the deck, else the opening one: a layout deleted under the screen leaves no empty picker. */
+  const pick = deck && multi
+    ? (chosen !== null && (chosen === ALL_LAYOUTS || layouts.some((l) => l.id === chosen))
+      ? chosen
+      : openingLayout(deck.id, layouts) ?? ALL_LAYOUTS)
+    : null
+  const chooseLayout = (next: string) => {
+    if (!deck) return
+    setLayoutPick({ deckId: deck.id, pick: next })
+    rememberLayout(deck.id, next)
+  }
+  /** The one layout picked, or null under «Tất cả» and on a deck with one drawing. */
+  const pickedLayout = multi && pick !== ALL_LAYOUTS ? layouts.find((l) => l.id === pick) ?? null : null
+  /**
+   * The drawing cards on screen: the picked layout, every layout under
+   * «Tất cả», the one layout of a single-drawing deck (all of its bays,
+   * `cellsOfLayout`), or the legacy deck drawing. Each card carries only its
+   * own bays, because codes repeat across layouts and every canvas map is
+   * keyed by code.
+   */
+  const views = useMemo<LayoutView[]>(() => {
+    if (!deck) return []
+    if (layouts.length === 0) {
+      return [{ key: deck.id, layout: null, cells, imagePath: deck.imagePath, imageW: deck.imageW, imageH: deck.imageH }]
+    }
+    const shown = pickedLayout ? [pickedLayout] : layouts
+    return shown.map((l) => ({
+      key: multi ? `${deck.id}:${l.id}` : deck.id,
+      layout: l,
+      cells: cellsOfLayout({ cells, layouts }, l.id),
+      imagePath: l.imagePath,
+      imageW: l.imageW,
+      imageH: l.imageH,
+    }))
+  }, [deck, layouts, multi, pickedLayout, cells])
   /** The deck whose answer is still wanted. See refetchDeck. */
   const wantedDeckId = useRef<string | null>(null)
 
@@ -342,6 +445,52 @@ export function GsScreen() {
     }
   }, [activeDeckId, refetchDeck])
 
+  /**
+   * The layouts the open deck is known to have. A bay arriving over realtime
+   * on any other layout means the admin added one while this screen was open:
+   * folded into the known ones it would count toward layout 1 (single-layout
+   * rule), so the deck model -- layouts, weights, bays -- is read again.
+   */
+  const knownLayoutIds = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    knownLayoutIds.current = new Set((decks.find((d) => d.id === activeDeckId)?.layouts ?? []).map((l) => l.id))
+  }, [decks, activeDeckId])
+  /** One model re-read at a time: a burst of new bays asks once. */
+  const modelReread = useRef(false)
+  /*
+    Also on a realtime reconnect and when the tab is shown again: the layouts
+    and their weights are not published on realtime (0063), so a screen left
+    open would otherwise keep a layout list the admin has since changed.
+    `withCells` re-reads the bays too, after the model, so both match.
+    Only what changed is replaced: an unchanged list keeps its identity, and
+    nothing downstream re-reads for it.
+  */
+  const rereadModel = useCallback((deckId: string, withCells = true) => {
+    if (!projectId || modelReread.current) return
+    modelReread.current = true
+    loadGsProject(projectId)
+      .then((project) => {
+        if (wantedDeckId.current !== deckId) return
+        setDecks((prev) => (JSON.stringify(prev) === JSON.stringify(project.decks) ? prev : project.decks))
+        const weights = project.layoutWeights ?? []
+        setLayoutWeightRows((prev) => (JSON.stringify(prev) === JSON.stringify(weights) ? prev : weights))
+        return withCells ? refetchDeck(deckId) : undefined
+      })
+      // A failed re-read keeps the screen as it is; the next trigger asks again.
+      .catch(() => {})
+      .finally(() => { modelReread.current = false })
+  }, [projectId, refetchDeck])
+
+  /** The tab shown again (a tablet woken, another app left): the model and the bays, once. */
+  useEffect(() => {
+    if (!activeDeckId) return
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') rereadModel(activeDeckId)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [activeDeckId, rereadModel])
+
   const [realtimeStatus, setRealtimeStatus] = useState<GsRealtimeStatus>('subscribed')
   /**
    * Whether this subscription has been down since it was opened. A ref, not
@@ -412,6 +561,9 @@ export function GsScreen() {
       },
       onCellChange: (next) => {
         if (disposed) return
+        if (next.layoutId && knownLayoutIds.current.size > 0 && !knownLayoutIds.current.has(next.layoutId)) {
+          rereadModel(activeDeckId)
+        }
         // The mesh moved under the states: a bay reshaped by a merge, or one the
         // admin has just added to a deck a foreman is already looking at. Merged
         // by id, appended when unknown; its states, if any, are keyed by the
@@ -464,6 +616,8 @@ export function GsScreen() {
         if (wasDisconnected.current) {
           wasDisconnected.current = false
           void refetchDeck(activeDeckId)
+          // The layouts and weights too (not on realtime); the bays are read just above.
+          rereadModel(activeDeckId, false)
         }
         // And once more shortly after every SUBSCRIBED, reconnect or not: the
         // server registers the subscription some time AFTER reporting
@@ -500,54 +654,83 @@ export function GsScreen() {
       // the last known state is carried across instead.
       unsubscribe()
     }
-  }, [activeDeckId, refetchDeck])
+  }, [activeDeckId, refetchDeck, rereadModel])
 
   /**
    * Re-signed on every deck change rather than cached per deck: the URL is good
    * for an hour, and a tablet left open on one deck all shift would otherwise
    * lose its drawing with no way to get it back short of a reload.
    */
+  /*
+    Every drawing of the deck is signed at once (each layout's, or the legacy
+    one), so the picker switches between them without a round trip. One that
+    fails costs only its own card, with the warning above the drawings.
+  */
+  const drawingPaths = deck
+    ? (layouts.length > 0 ? layouts.map((l) => l.imagePath) : [deck.imagePath]).filter((p): p is string => !!p)
+    : []
+  const drawingKey = drawingPaths.join('\n')
   useEffect(() => {
-    const path = deck?.imagePath
-    if (!path) {
-      setDrawing(null)
+    const paths = drawingKey === '' ? [] : drawingKey.split('\n')
+    if (paths.length === 0) {
+      setDrawings(null)
       setDrawingError(false)
       return
     }
     let cancelled = false
     setDrawingError(false)
-    getDrawingUrl(path)
-      .then((url) => {
-        if (!cancelled) setDrawing({ path, url })
+    void Promise.allSettled(paths.map((path) => getDrawingUrl(path))).then((results) => {
+      if (cancelled) return
+      const urls: Record<string, string> = {}
+      results.forEach((r, i) => {
+        if (r.status === 'fulfilled') urls[paths[i]] = r.value
       })
-      .catch(() => {
-        if (cancelled) return
-        setDrawing(null)
-        setDrawingError(true)
-      })
+      setDrawings({ key: drawingKey, urls })
+      setDrawingError(results.some((r) => r.status === 'rejected'))
+    })
     return () => {
       cancelled = true
     }
-  }, [deck?.imagePath])
+  }, [drawingKey])
+  /** A drawing's signed URL, only while it was signed for the deck on screen (I1). */
+  const imageUrlOf = (path: string | null) =>
+    (path !== null && drawings !== null && drawings.key === drawingKey ? drawings.urls[path] ?? null : null)
+
+  /** Σ D_L of the bays on screen (R8-SAN-3), so a GS-drawn layout's total follows its bays live. */
+  const deckTotal = deck
+    ? (layouts.length > 0 && deckRead?.deckId === deck.id ? layoutsTotal(layouts, geometry) : deck.totalAreaM2)
+    : 0
+  /**
+   * prog(D) and each coat's cumulative share, for this deck, in the active
+   * work's coats and layout weights (R8-SAN-6). The denominator is each
+   * layout's D_L (Σ for the deck), never the bays' own sum (spec §3.2).
+   */
+  const activeEntry = useMemo(() => (deck
+    ? workDeckEntry(deck, layouts, deckTotal, layoutWeightRows, stages, activeWork?.weight ?? 0, activeWork?.work.id ?? null, cells)
+    : null), [deck, layouts, deckTotal, layoutWeightRows, stages, activeWork, cells])
+  const deckProgress = useMemo(() => (activeEntry ? deckProgressOf(activeEntry) : null), [activeEntry])
+  /** «Bản vẽ» and «Cả sàn» for the active work (CR5-22), on a deck with several drawings. */
+  const stats = useMemo(
+    () => (activeEntry && activeWork && multi ? layoutStats(activeEntry) : null),
+    [activeEntry, activeWork, multi],
+  )
 
   /**
-   * prog(D) and each coat's cumulative share, for this deck.
-   *
-   * computeDeckProgress takes a domain Deck, which carries its cells; GsDeck
-   * carries the drawing instead, because the cells are fetched per deck. The
-   * denominator is deck.totalAreaM2 and never the cells' own sum (spec §3.2).
+   * The coat rollup's scope: the picked layout's own rows, bays and D_L, or
+   * the deck's (m² summed across layouts, ratios weighted) under «Tất cả»
+   * and on a deck with one drawing.
    */
-  const deckProgress = useMemo(() => {
-    if (!deck) return null
-    const asDomainDeck: Deck = {
-      id: deck.id,
-      code: deck.code,
-      name: deck.name,
-      totalAreaM2: deck.totalAreaM2,
-      cells,
+  const rollup = useMemo(() => {
+    const layoutRow = pickedLayout ? deckProgress?.layouts?.find((l) => l.layoutId === pickedLayout.id) : undefined
+    if (pickedLayout && layoutRow) {
+      return {
+        stageProgress: layoutRow.stages,
+        cells: cellsOfLayout({ cells, layouts }, pickedLayout.id),
+        total: layoutRow.denominator,
+      }
     }
-    return computeDeckProgress(asDomainDeck, stages)
-  }, [deck, cells, stages])
+    return { stageProgress: deckProgress?.stages ?? [], cells, total: deckTotal }
+  }, [pickedLayout, deckProgress, cells, layouts, deckTotal])
 
   /**
    * The deck across ALL its works (GSW-R3): P_wd per work and the tổng hợp the
@@ -557,16 +740,11 @@ export function GsScreen() {
   const deckModels = useMemo<WorkModel[]>(() => (deck
     ? workList.map((w) => ({
       work: w.work,
-      decks: [{
-        deck: {
-          id: deck.id, code: deck.code, name: deck.name, totalAreaM2: deck.totalAreaM2,
-          cells: projectCells(geometry, states[w.work.id]),
-        },
-        stages: w.stages,
-        weight: w.weight,
-      }],
+      decks: [workDeckEntry(
+        deck, layouts, deckTotal, layoutWeightRows, w.stages, w.weight, w.work.id, projectCells(geometry, states[w.work.id]),
+      )],
     }))
-    : []), [deck, workList, geometry, states])
+    : []), [deck, layouts, deckTotal, layoutWeightRows, workList, geometry, states])
   const deckSummary = useMemo(
     () => (deck ? summariseDeck(deck.id, deckModels) : null),
     [deck, deckModels],
@@ -688,7 +866,10 @@ export function GsScreen() {
   /** Stage colour per cell CODE, which is what DrawingCanvas keys on. Shared
    *  with the admin's progress screen so the two cannot drift into colouring
    *  one deck two different ways. */
-  const cellColors = useMemo(() => paintLensColors(cells, stages), [cells, stages])
+  const cellColors = useMemo(
+    () => Object.fromEntries(views.map((v) => [v.key, paintLensColors(v.cells, stages)])),
+    [views, stages],
+  )
 
   const [showPlan, setShowPlan] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -827,13 +1008,33 @@ export function GsScreen() {
     () => stages.find((st) => st.id === planStageId) ?? null,
     [stages, planStageId],
   )
+  /**
+   * A drawing card's zones: on a deck with several drawings only the zones
+   * drawn on its layout (R8-SAN-8), since every map below is keyed by bay
+   * code and codes repeat across layouts.
+   */
+  const zonesOfView = useCallback(
+    (view: LayoutView) => zonesOnLayout(visibleZones, multi && view.layout ? view.layout.id : null),
+    [visibleZones, multi],
+  )
+  /** The plan's layers per drawing card, by its key. */
   const planLayers = useMemo(() => {
     if (!showPlan || !planStageObj) return null
-    return zoneLensLayers(cells, stages, planStageObj, visibleZones, planColors)
-  }, [showPlan, planStageObj, cells, stages, visibleZones, planColors])
+    const byLayout = layouts.length > 0
+      ? zoneLensLayersByLayout(layouts, cells, stages, planStageObj, visibleZones, planColors)
+      : null
+    return Object.fromEntries(views.map((v) => [
+      v.key,
+      byLayout && v.layout
+        ? byLayout[v.layout.id]
+        : zoneLensLayers(v.cells, stages, planStageObj, zonesOfView(v), planColors),
+    ]))
+  }, [showPlan, planStageObj, layouts, cells, stages, visibleZones, planColors, views, zonesOfView])
   const planCellColors = useMemo(
-    () => (showPlan ? zoneLensColors(visibleZones, cells, planColors) : undefined),
-    [showPlan, visibleZones, cells, planColors],
+    () => (showPlan
+      ? Object.fromEntries(views.map((v) => [v.key, zoneLensColors(zonesOfView(v), v.cells, planColors)]))
+      : undefined),
+    [showPlan, views, zonesOfView, planColors],
   )
   /**
    * The zones named on the drawing itself (Feedback Rv3, item 4): "tên Zone và
@@ -846,21 +1047,29 @@ export function GsScreen() {
    * legend beside the drawing still names all of them.
    */
   const planZoneLabels = useMemo(
-    () => (showPlan && planStageId ? zoneLabelBoxes(visibleZones, cells) : []),
-    [showPlan, planStageId, visibleZones, cells],
+    () => Object.fromEntries(views.map((v) => [
+      v.key, showPlan && planStageId ? zoneLabelBoxes(zonesOfView(v), v.cells) : [],
+    ])),
+    [showPlan, planStageId, views, zonesOfView],
+  )
+  /** The zones the plan's key lists: those of the drawings on screen. */
+  const legendZones = useMemo(
+    () => (multi ? visibleZones.filter((z) => views.some((v) => v.layout?.id === z.layoutId)) : visibleZones),
+    [multi, visibleZones, views],
   )
   /**
    * Item 7, laptop side: the zone under the pointer, named once in a corner
    * card. Mouse only -- DrawingCanvas fires no hover for a touch -- so the
    * tablet gets the same lines in the bay dialog instead.
    */
-  const [hoverCode, setHoverCode] = useState<string | null>(null)
+  const [hover, setHover] = useState<{ view: string; code: string } | null>(null)
   const stageNameOf = (id: string) => stages.find((st) => st.id === id)?.name ?? ''
   const hoverZones = useMemo(() => {
-    if (!showPlan || !hoverCode) return []
-    const cellId = cells.find((c) => c.code === hoverCode)?.id
+    if (!showPlan || !hover) return []
+    const view = views.find((v) => v.key === hover.view)
+    const cellId = view?.cells.find((c) => c.code === hover.code)?.id
     return cellId ? visibleZones.filter((z) => z.cellIds.includes(cellId)) : []
-  }, [showPlan, hoverCode, cells, visibleZones])
+  }, [showPlan, hover, views, visibleZones])
   const zonesOfCell = (cell: Cell | null) =>
     (cell ? zones.filter((z) => z.cellIds.includes(cell.id)) : []).map((z) => ({
       name: z.name,
@@ -869,6 +1078,23 @@ export function GsScreen() {
     }))
 
   const [selectedCell, setSelectedCell] = useState<Cell | null>(null)
+  /** The tapped bay as the dialog names it: «<layout> · <code>» on a deck with several drawings (R8-SAN-7). */
+  const selectedCodeText = selectedCell && multi
+    ? layoutCodeLabel(layouts.find((l) => l.id === selectedCell.layoutId)?.name ?? '', selectedCell.code, true)
+    : undefined
+  /**
+   * GS cell drawing (R8-SAN-5): the layout open in T52's editor, whether it
+   * holds bays not saved yet, and the confirm before dropping them.
+   */
+  const [drawLayout, setDrawLayout] = useState<DeckLayout | null>(null)
+  const [drawDirty, setDrawDirty] = useState(false)
+  const [leavingDraw, setLeavingDraw] = useState(false)
+  const drawWide = useFieldDrawWidth()
+  const closeDraw = () => {
+    setDrawLayout(null)
+    setDrawDirty(false)
+    setLeavingDraw(false)
+  }
   /**
    * The crew named on the last update this session (Feedback Rv2, item 11),
    * seeded into the next bay's dialog. In memory only: a reload starts blank,
@@ -975,21 +1201,20 @@ export function GsScreen() {
       const first = dw.works[0] ?? null
       const cells = first?.cells ?? dw.deck.cells
       const stages = first?.stages ?? []
-      const url = dw.imagePath ? await getDrawingUrl(dw.imagePath).catch(() => null) : null
+      // One drawing and pie per layout on a deck of several (R8-SAN-13), the
+      // same pictures as the admin's export.
       const images: Record<string, DeckImages> = {
-        [dw.deck.id]: {
-          drawingPng: url
-            ? await renderDeckDrawing(url, dw.imageW ?? 0, dw.imageH ?? 0, cells, stages)
-            : null,
-          piePng: renderDeckPie(dw.deck.totalAreaM2, cells, stages),
-          drawingAspect: dw.imageW && dw.imageH ? dw.imageH / dw.imageW : null,
-        },
+        [dw.deck.id]: await deckReportImages(dw, dw.deck.totalAreaM2, cells, stages),
       }
       // Each work with this one deck inside it: what the Overview would see,
-      // and what the deck sheet's per-work blocks read.
+      // and what the deck sheet's per-work blocks read -- in the work's layout
+      // weights, so the deck % is the weighted one (R8-SAN-6).
       const works = dw.works.map((v) => ({
         work: v.work,
-        decks: [{ deck: { ...dw.deck, cells: v.cells }, stages: v.stages, weight: v.weight }],
+        decks: [{
+          deck: { ...dw.deck, cells: v.cells }, stages: v.stages, weight: v.weight,
+          ...(v.layoutWeights ? { layoutWeights: v.layoutWeights } : {}),
+        }],
       }))
       const reportDecks = [{
         deck: { ...dw.deck, cells },
@@ -1000,20 +1225,7 @@ export function GsScreen() {
       }]
       // The Plan sheet's layouts (Feedback Rv2, item 10), same renderer as
       // the admin's export; a failed picture costs only itself.
-      const planImages: PlanImage[] = []
-      if (url && dw.imageW && dw.imageH) {
-        for (const pair of planImagePairs(reportDecks, works)) {
-          const png = await renderPlanDrawing(
-            url, dw.imageW, dw.imageH, pair.cells, pair.stages, pair.lastStage, pair.zones, pair.zoneColors,
-          )
-          if (png) {
-            planImages.push({
-              deckName: pair.deckName, workName: pair.workName, lastStageName: pair.lastStage.name,
-              png, aspect: dw.imageH / dw.imageW,
-            })
-          }
-        }
-      }
+      const planImages = await planReportImages(planImagePairs(reportDecks, works), () => dw)
       const blob = await buildReportWorkbook({
         projectName: project.name,
         projectCode: project.code,
@@ -1248,6 +1460,164 @@ export function GsScreen() {
     </>
   )
 
+  /**
+   * One drawing card: the deck's drawing, or one layout's (R8-SAN-9). On a
+   * deck with several drawings the card is titled with the layout's name and
+   * carries the layout's own quantity, bays, plan and taps; the plan controls
+   * sit on the first card only, since they apply to every drawing on screen.
+   * `view` null is a deck not chosen yet, which keeps the empty card.
+   */
+  const renderDrawingCard = (view: LayoutView | null, index: number) => {
+    const imageUrl = view ? imageUrlOf(view.imagePath) : null
+    const viewCells = view?.cells ?? cells
+    const layers = view ? planLayers?.[view.key] : undefined
+    const drawable = view?.layout && view.layout.gsEdit && authRole === 'gs' && !readOnly && workList.length > 0 && drawWide
+      ? view.layout
+      : null
+    const planControls = index === 0 && (
+      <>
+        {/* Icon and the word on every width (RV7-8, Linh): an icon
+            alone was hard to read for a control used this often, so
+            this one is excepted from ACT-01. */}
+        <Button
+          icon={<CalendarOutlined />}
+          aria-label="Hiện kế hoạch"
+          type={showPlan ? 'primary' : 'default'}
+          aria-pressed={showPlan}
+          onClick={() => setShowPlan((on) => !on)}
+          style={{ flex: 'none' }}
+        >
+          Kế hoạch
+        </Button>
+        {showPlan && stages.length > 0 && (
+          <Select
+            id="gs-plan-stage"
+            aria-label="Công đoạn kế hoạch"
+            {...searchSelectProps}
+            {...fullOptions}
+            value={planStageId ?? undefined}
+            onChange={(v) => setPlanStage({ deckId: activeDeckId, stageId: v })}
+            // A phone's coat names ran to "Blast + C…" at 120: the
+            // select takes the row's free width there, 160 at least.
+            style={phone ? { flex: '1 1 auto', minWidth: 160 } : { width: 180 }}
+            options={stages.map((st) => ({ value: st.id, label: st.name }))}
+          />
+        )}
+      </>
+    )
+    return (
+      <SectionCard
+        key={view?.key ?? 'none'}
+        title={multi && view?.layout ? view.layout.name : deck?.name}
+        facts={deck ? [{
+          value: formatAreaM2(multi && view?.layout ? layoutDenominator(view.layout, view.cells) : deckTotal),
+          label: unit,
+        }] : undefined}
+        bodyPadding={0}
+        // On a phone the coat select grows into the header row's free width.
+        extraFill={phone}
+        extra={(planControls || drawable) && (
+          /*
+            A button, not a switch. It is pressed through a glove, so it
+            carries the field theme's full 48px height and its own label --
+            a 20px switch beside separate text is two targets for one
+            decision.
+          */
+          <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, flex: '1 1 auto', minWidth: 0, justifyContent: 'flex-end' }}>
+            {/* R8-SAN-5: a GS draws this layout's bays at a desk or a tablet
+                held landscape; a phone only records progress. */}
+            {drawable && (
+              <IconAction verb="editMode" label="Vẽ ô" onClick={() => setDrawLayout(drawable)} />
+            )}
+            {planControls}
+          </div>
+        )}
+      >
+        {deck && view && view.imagePath && view.imageW && view.imageH && imageUrl ? (
+          <div style={{ position: 'relative' }}>
+            <DrawingCanvas
+              key={view.key}
+              imageUrl={imageUrl}
+              imageW={view.imageW}
+              imageH={view.imageH}
+              cells={viewCells}
+              selectedCodes={[]}
+              cellColors={showPlan ? (layers?.colors ?? planCellColors?.[view.key] ?? {}) : (cellColors[view.key] ?? {})}
+              cellOpacities={showPlan ? layers?.opacities : undefined}
+              outlineColors={showPlan ? layers?.outlines : undefined}
+              zoneLabels={showPlan ? planZoneLabels[view.key] : undefined}
+              panZoom
+              onCellHover={showPlan ? ((code) => setHover(code === null ? null : { view: view.key, code })) : undefined}
+              onCellClick={(code) => {
+                // No work, nothing to record against: the drawing is a
+                // drawing until the admin assigns the deck.
+                if (!activeWork) return
+                // Nor before this deck's own read has landed: a bay can
+                // arrive ahead of it over realtime, with its states not
+                // read yet, and a tap would record over them (I1).
+                if (deckRead?.deckId !== activeDeckId) return
+                // This card's own bay: codes repeat across layouts (R8-SAN-7).
+                setSelectedCell(viewCells.find((c) => c.code === code) ?? null)
+              }}
+            />
+            {/*
+              The plan's key, once, over the corner of the drawing rather
+              than written onto all 184 bays. Three zones and their windows
+              is what the foreman actually needs off this: which block he is
+              on, and whether it is due.
+            */}
+            {hover?.view === view.key && hoverZones.length > 0 && (
+              <div
+                data-testid="gs-zone-hint"
+                style={{
+                  position: 'fixed',
+                  zIndex: 4,
+                  right: 24,
+                  bottom: overBottomBar(24),
+                  pointerEvents: 'none',
+                  background: '#FFFFFFF5',
+                  border: `1px solid ${palette.borderCard}`,
+                  borderRadius: 12,
+                  padding: '10px 13px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  boxShadow: shadowCard,
+                  maxWidth: 'calc(100vw - 48px)',
+                }}
+              >
+                {hoverZones.map((z) => (
+                  <div key={z.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span
+                      aria-hidden
+                      style={{ width: 12, height: 12, flex: 'none', borderRadius: '50%', background: planColors[z.id] }}
+                    />
+                    {/* One line, and the coat dropped when the zone's own
+                        name already carries it (Feedback Rv3, item 3). */}
+                    <span style={fieldType.body}>
+                      {describeZone(
+                        z.name,
+                        stageNameOf(z.stageId),
+                        formatPlanRange(z.startDate, z.finishDate),
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          !drawingError && (
+            <EmptyState
+              title="Sàn này chưa có bản vẽ"
+              description="Quản trị viên cần tải bản vẽ lên trước khi ghi tiến độ."
+            />
+          )
+        )}
+      </SectionCard>
+    )
+  }
+
   // The drawing is the screen; everything under the header has to earn its
   // height on a tablet held at arm's length.
   return inShell(
@@ -1453,132 +1823,19 @@ export function GsScreen() {
           </div>
         )}
 
-        <div style={{ minWidth: 0 }}>
-          <SectionCard
-            title={deck?.name}
-            facts={deck ? [{ value: formatAreaM2(deck.totalAreaM2), label: unit }] : undefined}
-            bodyPadding={0}
-            // On a phone the coat select grows into the header row's free width.
-            extraFill={phone}
-            extra={
-              /*
-                A button, not a switch. It is pressed through a glove, so it
-                carries the field theme's full 48px height and its own label --
-                a 20px switch beside separate text is two targets for one
-                decision.
-              */
-              <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, flex: '1 1 auto', minWidth: 0, justifyContent: 'flex-end' }}>
-                {/* Icon and the word on every width (RV7-8, Linh): an icon
-                    alone was hard to read for a control used this often, so
-                    this one is excepted from ACT-01. */}
-                <Button
-                  icon={<CalendarOutlined />}
-                  aria-label="Hiện kế hoạch"
-                  type={showPlan ? 'primary' : 'default'}
-                  aria-pressed={showPlan}
-                  onClick={() => setShowPlan((on) => !on)}
-                  style={{ flex: 'none' }}
-                >
-                  Kế hoạch
-                </Button>
-                {showPlan && stages.length > 0 && (
-                  <Select
-                    id="gs-plan-stage"
-                    aria-label="Công đoạn kế hoạch"
-                    {...searchSelectProps}
-                    {...fullOptions}
-                    value={planStageId ?? undefined}
-                    onChange={(v) => setPlanStage({ deckId: activeDeckId, stageId: v })}
-                    // A phone's coat names ran to "Blast + C…" at 120: the
-                    // select takes the row's free width there, 160 at least.
-                    style={phone ? { flex: '1 1 auto', minWidth: 160 } : { width: 180 }}
-                    options={stages.map((st) => ({ value: st.id, label: st.name }))}
-                  />
-                )}
-              </div>
-            }
-          >
-            {deck && deck.imagePath && deck.imageW && deck.imageH && imageUrl ? (
-              <div style={{ position: 'relative' }}>
-                <DrawingCanvas
-                  key={deck.id}
-                  imageUrl={imageUrl}
-                  imageW={deck.imageW}
-                  imageH={deck.imageH}
-                  cells={cells}
-                  selectedCodes={[]}
-                  cellColors={showPlan ? (planLayers?.colors ?? planCellColors ?? {}) : cellColors}
-                  cellOpacities={showPlan ? planLayers?.opacities : undefined}
-                  outlineColors={showPlan ? planLayers?.outlines : undefined}
-                  zoneLabels={showPlan ? planZoneLabels : undefined}
-                  panZoom
-                  onCellHover={showPlan ? setHoverCode : undefined}
-                  onCellClick={(code) => {
-                    // No work, nothing to record against: the drawing is a
-                    // drawing until the admin assigns the deck.
-                    if (!activeWork) return
-                    // Nor before this deck's own read has landed: a bay can
-                    // arrive ahead of it over realtime, with its states not
-                    // read yet, and a tap would record over them (I1).
-                    if (deckRead?.deckId !== activeDeckId) return
-                    setSelectedCell(cells.find((c) => c.code === code) ?? null)
-                  }}
-                />
-                {/*
-                  The plan's key, once, over the corner of the drawing rather
-                  than written onto all 184 bays. Three zones and their windows
-                  is what the foreman actually needs off this: which block he is
-                  on, and whether it is due.
-                */}
-                {hoverZones.length > 0 && (
-                  <div
-                    data-testid="gs-zone-hint"
-                    style={{
-                      position: 'fixed',
-                      zIndex: 4,
-                      right: 24,
-                      bottom: overBottomBar(24),
-                      pointerEvents: 'none',
-                      background: '#FFFFFFF5',
-                      border: `1px solid ${palette.borderCard}`,
-                      borderRadius: 12,
-                      padding: '10px 13px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 4,
-                      boxShadow: shadowCard,
-                      maxWidth: 'calc(100vw - 48px)',
-                    }}
-                  >
-                    {hoverZones.map((z) => (
-                      <div key={z.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span
-                          aria-hidden
-                          style={{ width: 12, height: 12, flex: 'none', borderRadius: '50%', background: planColors[z.id] }}
-                        />
-                        {/* One line, and the coat dropped when the zone's own
-                            name already carries it (Feedback Rv3, item 3). */}
-                        <span style={fieldType.body}>
-                          {describeZone(
-                            z.name,
-                            stageNameOf(z.stageId),
-                            formatPlanRange(z.startDate, z.finishDate),
-                          )}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              !drawingError && (
-                <EmptyState
-                  title="Sàn này chưa có bản vẽ"
-                  description="Quản trị viên cần tải bản vẽ lên trước khi ghi tiến độ."
-                />
-              )
-            )}
-          </SectionCard>
+        {/*
+          R8-SAN-9: the deck's drawings, picked by name, «Tất cả» stacking
+          them. A row of its own across both columns (GS-08), so the drawing
+          and the rail still start on one line.
+        */}
+        {multi && pick !== null && (
+          <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
+            <LayoutPicker layouts={layouts} value={pick} onChange={chooseLayout} touch={phone} />
+          </div>
+        )}
+
+        <div style={multi ? { minWidth: 0, display: 'flex', flexDirection: 'column', gap: wide ? space.lg : space.md } : { minWidth: 0 }}>
+          {(views.length > 0 ? views : [null]).map((view, index) => renderDrawingCard(view, index))}
         </div>
 
         {/*
@@ -1601,19 +1858,30 @@ export function GsScreen() {
           <DeckProgressCard
             status={progressStatus}
             progress={deckSummary?.progress ?? 0}
-            totalAreaM2={deck?.totalAreaM2 ?? 0}
+            totalAreaM2={deckTotal}
             quantityLabel={quantityLabel}
             unit={unit}
             perWork={deckSummary?.perWork.map((row) => ({
               id: row.work.id, name: row.work.name, progress: row.progress,
             }))}
+            footer={progressStatus === 'ready' && stats ? (
+              // R8-SAN-9: the drawing(s) on screen, then the deck, for the work on screen.
+              <LayoutStats
+                layouts={views.flatMap((v) => {
+                  const row = v.layout ? stats.layouts.find((l) => l.layoutId === v.layout!.id) : undefined
+                  return row && v.layout ? [{ id: row.layoutId, name: v.layout.name, total: row.total, done: row.done, pct: row.pct }] : []
+                })}
+                deck={stats.deck}
+                unit={unit}
+              />
+            ) : undefined}
           />
-          {progressStatus === 'ready' && cells.length > 0 && (
+          {progressStatus === 'ready' && rollup.cells.length > 0 && (
             <StageRollupCard
               stages={stages}
-              stageProgress={deckProgress?.stages ?? []}
-              cells={cells}
-              totalAreaM2={deck?.totalAreaM2 ?? 0}
+              stageProgress={rollup.stageProgress}
+              cells={rollup.cells}
+              totalAreaM2={rollup.total}
               unit={unit}
             />
           )}
@@ -1637,10 +1905,10 @@ export function GsScreen() {
             fixed over the drawing's corner, it hid the bays beneath it. Beside
             the drawing on a laptop, under it on a narrower screen.
           */}
-          {showPlan && visibleZones.length > 0 && (
+          {showPlan && legendZones.length > 0 && (
             <SectionCard title={`Kế hoạch · ${planStageObj?.name ?? ''}`}>
               <div data-testid="gs-zone-legend" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                {visibleZones.map((z) => (
+                {legendZones.map((z) => (
                   <div key={z.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                     <span
                       aria-hidden
@@ -1676,10 +1944,74 @@ export function GsScreen() {
         quantityLabel={quantityLabel}
         unit={unit}
         zones={zonesOfCell(selectedCell)}
+        codeText={selectedCodeText}
         readOnly={readOnly}
         defaultEffortNames={lastNames}
         employees={employees}
       />
+
+      {/*
+        R8-SAN-5: the GS draws the layout's bays in T52's editor, in its GS
+        mode (every bay typed by hand, none with progress deleted or
+        reshaped). The deck is re-read on save; realtime brings the rest.
+      */}
+      <Modal
+        open={drawLayout !== null}
+        title={drawLayout ? `Vẽ ô · ${drawLayout.name}` : ''}
+        width="96vw"
+        style={{ top: 16 }}
+        footer={null}
+        destroyOnHidden
+        onCancel={() => (drawDirty ? setLeavingDraw(true) : closeDraw())}
+      >
+        {drawLayout && deck && projectId && (
+          <Suspense fallback={<Spin style={{ display: 'block', margin: '8vh auto' }} />}>
+            <DeckEditor
+              deck={editorDeckOf(deck, projectId, drawLayout, layouts, deckTotal, geometry.length)}
+              layout={drawLayout}
+              mode="gs"
+              quantityLabel={quantityLabel}
+              unit={unit}
+              onSaved={() => { if (activeDeckId) void refetchDeck(activeDeckId) }}
+              onDirtyChange={setDrawDirty}
+            />
+          </Suspense>
+        )}
+      </Modal>
+      <ConsequenceModal
+        open={leavingDraw}
+        tone="warn"
+        title="Bỏ thay đổi chưa lưu?"
+        consequences={[`Các ô vừa sửa của bản vẽ «${drawLayout?.name ?? ''}» chưa được lưu`]}
+        okText="Bỏ thay đổi"
+        onOk={closeDraw}
+        onCancel={() => setLeavingDraw(false)}
+      />
     </>,
   )
+}
+
+/**
+ * The deck as T52's editor reads it (`DeckRow`), for one layout: the editor
+ * reads only `id` and the layout, the rest is the deck as this screen has it.
+ */
+function editorDeckOf(
+  deck: GsDeck, projectId: string, layout: DeckLayout, layouts: DeckLayout[], total: number, cellCount: number,
+): DeckRow {
+  return {
+    id: deck.id,
+    projectId,
+    seq: deck.seq,
+    name: deck.name,
+    code: deck.code,
+    imagePath: layout.imagePath,
+    imageW: layout.imageW,
+    imageH: layout.imageH,
+    drawingName: layout.drawingName,
+    drawingPage: layout.drawingPage,
+    totalAreaM2: total,
+    areaSource: deck.areaSource,
+    cellCount,
+    layouts,
+  }
 }

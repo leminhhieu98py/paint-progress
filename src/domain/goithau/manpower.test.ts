@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DAILY_RP, RP_DIRECT_HOURS, RP_MANPOWER, RP_OVERTIME, RP_ROLES } from './__fixtures__/dailyRp'
 import {
-  draftOf, isDraftEmpty, manpowerDraftError, missingDayCount, missingManpower, rowsOfDraft, sheetTotals,
+  draftOf, isDraftEmpty, manpowerDraftError, mergeSheetRows, missingDayCount, missingManpower, rowsOfDraft, sheetTotals,
   type ManpowerDraft,
 } from './manpower'
 import type { GtManpowerSheetData, GtShift } from './types'
@@ -112,5 +112,34 @@ describe('missingManpower (GT-CALC-15)', () => {
       '2026-12-10 it-struct', '2026-12-09 it-struct', '2026-12-09 it-floor',
     ])
     expect(missingDayCount(missingManpower(DAILY_RP, [], order, '2026-12-15'))).toBe(3)
+  })
+})
+
+describe('mergeSheetRows (R8-MP-2, CR5-24)', () => {
+  const stored: ManpowerDraft = {
+    indirect: { 'ro-fm': 1, 'ro-qc': 1 },
+    direct: { 'it-struct': { 'ro-pt': 5 }, 'it-floor': { 'ro-bl': 4, 'ro-pt': 2 } },
+    overtime: { 'it-struct': 2, 'it-floor': 3 },
+    note: 'cũ',
+  }
+  const draft: ManpowerDraft = {
+    indirect: { 'ro-fm': 2 },
+    direct: { 'it-struct': { 'ro-pt': 6 }, 'it-floor': { 'ro-bl': 99 } },
+    overtime: { 'it-struct': null, 'it-floor': 7 },
+    note: 'mới',
+  }
+
+  it('keeps the stored figures of hidden leaves and takes the draft for visible leaves, indirect and note', () => {
+    expect(mergeSheetRows(draft, stored, new Set(['it-struct']))).toEqual({
+      indirect: { 'ro-fm': 2 },
+      direct: { 'it-struct': { 'ro-pt': 6 }, 'it-floor': { 'ro-bl': 4, 'ro-pt': 2 } },
+      overtime: { 'it-struct': null, 'it-floor': 3 },
+      note: 'mới',
+    })
+  })
+
+  it('is the draft when every leaf is visible, the stored leaves when none is', () => {
+    expect(mergeSheetRows(draft, stored, new Set(['it-struct', 'it-floor']))).toEqual(draft)
+    expect(mergeSheetRows(draft, stored, new Set())).toEqual({ ...stored, indirect: draft.indirect, note: 'mới' })
   })
 })

@@ -47,8 +47,8 @@ const onSaved = vi.fn()
 const onBusy = vi.fn()
 
 function renderCard(
-  { roles = RP_ROLES, request = null, today = TODAY, hoursPerShift = DAILY_RP.pkg.hoursPerShift }: {
-    roles?: GtRole[]; request?: ManpowerRequest | null; today?: DayKey; hoursPerShift?: number
+  { roles = RP_ROLES, request = null, today = TODAY, hoursPerShift = DAILY_RP.pkg.hoursPerShift, onClose }: {
+    roles?: GtRole[]; request?: ManpowerRequest | null; today?: DayKey; hoursPerShift?: number; onClose?: () => void
   } = {},
 ) {
   const data = { ...DAILY_RP, pkg: { ...DAILY_RP.pkg, hoursPerShift } }
@@ -56,7 +56,7 @@ function renderCard(
   const ui = (r: ManpowerRequest | null) => (
     <MemoryRouter>
       <GtPackageContext.Provider value={value}>
-        <ManpowerEntryCard roles={roles} today={today} request={r} onSaved={onSaved} onBusy={onBusy} />
+        <ManpowerEntryCard roles={roles} today={today} request={r} onSaved={onSaved} onBusy={onBusy} onClose={onClose} />
       </GtPackageContext.Provider>
     </MemoryRouter>
   )
@@ -487,5 +487,219 @@ describe('ManpowerEntryCard (GT-MP-2, GT-MP-4)', () => {
     const bar = screen.getByTestId('mp-save-bar')
     expect(card().contains(bar)).toBe(true)
     expect(bar.style.position).not.toBe('sticky')
+  })
+
+  describe('«Hạng mục hiển thị» (R8-MP-2)', () => {
+    const STORAGE_KEY = `pp:gtMpLeaves:u1:${PKG_ID}`
+    const leafTitles = () => [...card().querySelectorAll('[data-testid="mp-leaf"] h3')].map((h) => h.textContent)
+    const chooser = () => within(card()).getByRole('combobox', { name: 'Hạng mục hiển thị' }).closest('.ant-select') as HTMLElement
+
+    beforeEach(() => localStorage.clear())
+
+    it('shows every leaf by default, the select summarising «Tất cả hạng mục»', async () => {
+      renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD'])
+      expect(chooser()).toHaveTextContent('Tất cả hạng mục')
+      expect(chooser()).not.toHaveTextContent('+')
+    })
+
+    it('hides a leaf card for display only, says «N hạng mục», and remembers it per user and package', async () => {
+      const view = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await chooseOption('Hạng mục hiển thị', '1.1.1 Structure', card())
+      await waitFor(() => expect(leafTitles()).toEqual(['1.1.2 Truss Row', '1.2 Floor CD']))
+      expect(chooser()).toHaveTextContent('2 hạng mục')
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')).toEqual(['it-struct'])
+      // Indirect roles are never hidden.
+      expect(input('Foreman')).toBeInTheDocument()
+      view.unmount()
+      renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      expect(leafTitles()).toEqual(['1.1.2 Truss Row', '1.2 Floor CD'])
+      await chooseOption('Hạng mục hiển thị', '1.1.1 Structure', card())
+      await waitFor(() => expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD']))
+      expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+    })
+
+    it('keeps a hidden leaf\'s stored figures on save (Review Focus 4)', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-struct']))
+      renderCard({ request: { day: '2026-12-11', shift: 'day', seq: 1 } })
+      await waitFor(() => expect(input('Foreman')).toHaveValue('1'))
+      expect(screen.queryByRole('spinbutton', { name: 'Painter · 1.1.1 Structure' })).toBeNull()
+      await typeInto('Painter · 1.1.2 Truss Row', '3')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(api.saveManpowerSheet).toHaveBeenCalledTimes(1))
+      const sent = api.saveManpowerSheet.mock.calls[0][0]
+      expect(sent.rows).toHaveLength(6)
+      expect(sent.rows).toEqual(expect.arrayContaining([
+        { roleId: 'ro-fm', itemId: null, headcount: 1 },
+        { roleId: 'ro-qc', itemId: null, headcount: 1 },
+        { roleId: 'ro-sv', itemId: null, headcount: 1 },
+        { roleId: 'ro-pt', itemId: 'it-struct', headcount: 10 },
+        { roleId: 'ro-hp', itemId: 'it-struct', headcount: 5 },
+        { roleId: 'ro-pt', itemId: 'it-truss', headcount: 3 },
+      ]))
+      expect(sent.overtime).toEqual([{ itemId: 'it-truss', hours: 4 }])
+    })
+
+    it('saves a leaf hidden after an edit with its stored figures, and a change on hidden leaves only is no change', async () => {
+      renderCard({ request: { day: '2026-12-11', shift: 'day', seq: 1 } })
+      await waitFor(() => expect(input('Painter · 1.1.1 Structure')).toHaveValue('10'))
+      await typeInto('Painter · 1.1.1 Structure', '7')
+      expect(screen.getByRole('button', { name: 'Lưu' })).toBeEnabled()
+      await chooseOption('Hạng mục hiển thị', '1.1.1 Structure', card())
+      await waitFor(() => expect(leafTitles()).toEqual(['1.1.2 Truss Row', '1.2 Floor CD']))
+      expect(screen.getByRole('button', { name: 'Lưu' })).toBeDisabled()
+      // The totals count what a save would keep.
+      expect(screen.getByTestId('mp-total')).toHaveTextContent('Tổng: 20 người · 164,00 giờ')
+      await typeInto('Foreman', '2')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(api.saveManpowerSheet).toHaveBeenCalledTimes(1))
+      const sent = api.saveManpowerSheet.mock.calls[0][0]
+      expect(sent.rows).toEqual(expect.arrayContaining([
+        { roleId: 'ro-fm', itemId: null, headcount: 2 },
+        { roleId: 'ro-pt', itemId: 'it-struct', headcount: 10 },
+        { roleId: 'ro-hp', itemId: 'it-struct', headcount: 5 },
+      ]))
+    })
+
+    it('keeps a hidden leaf\'s stored OT on save', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-truss']))
+      renderCard({ request: { day: '2026-12-11', shift: 'day', seq: 1 } })
+      await waitFor(() => expect(input('Painter · 1.1.1 Structure')).toHaveValue('10'))
+      expect(screen.queryByRole('spinbutton', { name: 'Tăng ca (giờ) · 1.1.2 Truss Row' })).toBeNull()
+      await typeInto('Tăng ca (giờ) · 1.1.1 Structure', '1,5')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(api.saveManpowerSheet).toHaveBeenCalledTimes(1))
+      const sent = api.saveManpowerSheet.mock.calls[0][0]
+      expect(sent.overtime).toHaveLength(2)
+      expect(sent.overtime).toEqual(expect.arrayContaining([
+        { itemId: 'it-truss', hours: 4 },
+        { itemId: 'it-struct', hours: 1.5 },
+      ]))
+      expect(sent.rows).toEqual(expect.arrayContaining([{ roleId: 'ro-pt', itemId: 'it-truss', headcount: 2 }]))
+    })
+
+    it('shows a hidden leaf a missing day asks for, once, without remembering it', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-floor']))
+      const { rerenderWith } = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row'])
+      rerenderWith({ day: '2026-12-11', shift: 'day', itemId: 'it-floor', seq: 1 })
+      await waitFor(() => expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD']))
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toHaveValue('11/12/2026'))
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')).toEqual(['it-floor'])
+      // The next ask without a leaf goes back to the remembered choice.
+      rerenderWith({ day: '2026-12-10', shift: 'day', seq: 2 })
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toHaveValue('10/12/2026'))
+      expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row'])
+    })
+
+    it('keeps an asked leaf and its figures when a second missing row of the same sheet asks for another', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-floor', 'it-truss']))
+      const { rerenderWith } = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      rerenderWith({ day: '2026-12-11', shift: 'day', itemId: 'it-floor', seq: 1 })
+      await waitFor(() => expect(input('Foreman')).toHaveValue('1'))
+      await typeInto('Blaster · 1.2 Floor CD', '3')
+      rerenderWith({ day: '2026-12-11', shift: 'day', itemId: 'it-truss', seq: 2 })
+      await waitFor(() => expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD']))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(input('Blaster · 1.2 Floor CD')).toHaveValue('3')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(api.saveManpowerSheet).toHaveBeenCalledTimes(1))
+      expect(api.saveManpowerSheet.mock.calls[0][0].rows).toEqual(expect.arrayContaining([
+        { roleId: 'ro-bl', itemId: 'it-floor', headcount: 3 },
+      ]))
+    })
+
+    it('keeps an asked leaf shown and its figures unsaved when another day\'s ask is refused with «Huỷ»', async () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(['it-floor']))
+      const { rerenderWith } = renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      rerenderWith({ day: '2026-12-11', shift: 'day', itemId: 'it-floor', seq: 1 })
+      await waitFor(() => expect(input('Foreman')).toHaveValue('1'))
+      await typeInto('Blaster · 1.2 Floor CD', '3')
+      rerenderWith({ day: '2026-12-09', shift: 'day', itemId: 'it-truss', seq: 2 })
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Huỷ' }))
+      expect(leafTitles()).toContain('1.2 Floor CD')
+      expect(input('Blaster · 1.2 Floor CD')).toHaveValue('3')
+      expect(screen.getByRole('button', { name: 'Lưu' })).toBeEnabled()
+      // Another sheet, accepted: only that ask's leaf is shown beyond the choice.
+      rerenderWith({ day: '2026-12-10', shift: 'day', itemId: 'it-struct', seq: 3 })
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Bỏ thay đổi' }))
+      await waitFor(() => expect(screen.getByLabelText('Ngày')).toHaveValue('10/12/2026'))
+      expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row'])
+    })
+
+    it('shows every leaf when the storage cannot be read', async () => {
+      const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
+      try {
+        renderCard()
+        await screen.findByRole('spinbutton', { name: 'Foreman' })
+        expect(leafTitles()).toEqual(['1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD'])
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    it('at 390 px the chooser spans the card under the day and the shift', async () => {
+      restore()
+      restore = setViewport(390)
+      renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      expect(chooser().style.width).toBe('100%')
+      expectOneHeight(card())
+    })
+  })
+
+  describe('«Đóng»', () => {
+    const close = () => within(card()).getByRole('button', { name: 'Đóng' })
+
+    it('is offered only when the host can close the card', async () => {
+      renderCard()
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      expect(within(card()).queryByRole('button', { name: 'Đóng' })).toBeNull()
+    })
+
+    it('closes at once when nothing is unsaved', async () => {
+      const onClose = vi.fn()
+      renderCard({ onClose })
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await userEvent.click(close())
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('asks before dropping unsaved figures: «Huỷ» keeps them, «Bỏ thay đổi» closes', async () => {
+      const onClose = vi.fn()
+      renderCard({ onClose })
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await typeInto('Foreman', '2')
+      await userEvent.click(close())
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Huỷ' }))
+      expect(onClose).not.toHaveBeenCalled()
+      expect(input('Foreman')).toHaveValue('2')
+      await userEvent.click(close())
+      await waitFor(() => expect(lastDialog()).toHaveTextContent('Bỏ thay đổi chưa lưu?'))
+      await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Bỏ thay đổi' }))
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('waits while a save is in flight', async () => {
+      let finish: () => void = () => {}
+      api.saveManpowerSheet.mockImplementation(() => new Promise<void>((r) => { finish = r }))
+      renderCard({ onClose: vi.fn() })
+      await screen.findByRole('spinbutton', { name: 'Foreman' })
+      await typeInto('Foreman', '2')
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+      await waitFor(() => expect(close()).toBeDisabled())
+      finish()
+      await waitFor(() => expect(close()).toBeEnabled())
+    })
   })
 })

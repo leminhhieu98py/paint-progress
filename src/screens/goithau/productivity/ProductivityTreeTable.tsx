@@ -6,7 +6,7 @@ import { InfoTip } from '../../../components/InfoTip'
 import { SectionCard } from '../../../components/SectionCard'
 import { useTypeScale } from '../../../components/typeScale'
 import { itemProductivity } from '../../../domain/goithau/productivity'
-import { flattenTree, type GtItemNode } from '../../../domain/goithau/tree'
+import { flattenTree, sumOverLeaves, type GtItemNode } from '../../../domain/goithau/tree'
 import { MISSING, formatAreaM2, formatHours, formatMhrPerM2 } from '../../../lib/format'
 import { useFieldPhone } from '../../gs/fieldSections'
 import type { GtLeafFigures } from './productivityFigures'
@@ -32,12 +32,19 @@ const ratioText = (ratio: number | null) => (ratio === null ? MISSING : formatMh
 
 /**
  * «Năng suất theo hạng mục» (GT-PROD-1, GT-CALC-13): each item's direct hours,
- * m² quy đổi and giờ/m² to today, the package last. A leaf its own figures; a
+ * m² tương ứng and giờ/m² to today, the package last. A leaf its own figures; a
  * group and the package: m² over ALL their leaves, as Tổng quan (AM3-16), but
- * hours and giờ/m² over their leaves with hours only (AM3-1). Every group
+ * hours and giờ/m² over their leaves with hours only (AM3-1). «Giờ hao phí»
+ * (R8-WASTE-3): each leaf's live waste to today (`waste`, by leaf), a group
+ * and the package the sum of their leaves; giờ/m² leaves it out. Every group
  * starts open; no pager (a tree).
  */
-export function ProductivityTreeTable({ nodes, figures }: { nodes: GtItemNode[]; figures: GtLeafFigures[] }) {
+export function ProductivityTreeTable({ nodes, figures, waste }: {
+  nodes: GtItemNode[]
+  figures: GtLeafFigures[]
+  /** Live waste hours to today by leaf id (`wasteByLeaf`); a leaf absent has none. */
+  waste: Map<string, number>
+}) {
   const phone = useFieldPhone()
   const type = useTypeScale()
   const rows = useMemo(() => rowsOf(nodes), [nodes])
@@ -45,17 +52,8 @@ export function ProductivityTreeTable({ nodes, figures }: { nodes: GtItemNode[];
     () => itemProductivity(nodes, new Map(figures.map((f) => [f.node.item.id, f]))),
     [nodes, figures],
   )
-  const allM2 = useMemo(() => {
-    const own = new Map(figures.map((f) => [f.node.item.id, f.convertedM2]))
-    const out = new Map<string, number>()
-    const visit = (node: GtItemNode): number => {
-      const value = node.isLeaf ? (own.get(node.item.id) ?? 0) : node.children.reduce((sum, c) => sum + visit(c), 0)
-      out.set(node.item.id, value)
-      return value
-    }
-    const total = nodes.reduce((sum, n) => sum + visit(n), 0)
-    return { byItem: out, total }
-  }, [nodes, figures])
+  const allM2 = useMemo(() => sumOverLeaves(nodes, new Map(figures.map((f) => [f.node.item.id, f.convertedM2]))), [nodes, figures])
+  const allWaste = useMemo(() => sumOverLeaves(nodes, waste), [nodes, waste])
   const parents = useMemo(() => flattenTree(nodes).filter((n) => n.children.length > 0), [nodes])
   // Groups the reader has closed; every other group is open.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -69,14 +67,18 @@ export function ProductivityTreeTable({ nodes, figures }: { nodes: GtItemNode[];
       render: (_v, { node }) => formatHours(of(node).totalHours),
     },
     {
-      title: 'm² quy đổi', key: 'converted', align: 'center',
+      title: 'm² tương ứng', key: 'converted', align: 'center',
       render: (_v, { node }) => formatAreaM2(allM2.byItem.get(node.item.id) ?? 0),
     },
     {
-      title: <>Giờ/m²<InfoTip text="Chỉ tính các hạng mục đã nhập giờ công trực tiếp" /></>,
+      title: <span>Giờ/m²<InfoTip text="Chỉ tính các hạng mục đã nhập giờ công trực tiếp" /></span>,
       key: 'ratio',
       align: 'center',
       render: (_v, { node }) => ratioText(of(node).ratio),
+    },
+    {
+      title: 'Giờ hao phí', key: 'waste', align: 'center',
+      render: (_v, { node }) => formatHours(allWaste.byItem.get(node.item.id) ?? 0),
     },
   ]
   const strong = (text: string) => <span style={type.bodyStrong}>{text}</span>
@@ -105,6 +107,7 @@ export function ProductivityTreeTable({ nodes, figures }: { nodes: GtItemNode[];
               <Table.Summary.Cell index={2} align="center">{strong(formatHours(sums.package.totalHours))}</Table.Summary.Cell>
               <Table.Summary.Cell index={3} align="center">{strong(formatAreaM2(allM2.total))}</Table.Summary.Cell>
               <Table.Summary.Cell index={4} align="center">{strong(ratioText(sums.package.ratio))}</Table.Summary.Cell>
+              <Table.Summary.Cell index={5} align="center">{strong(formatHours(allWaste.total))}</Table.Summary.Cell>
             </Table.Summary.Row>
           )}
         />

@@ -1,3 +1,4 @@
+import { roleDefaultColor } from '../../domain/goithau/colors'
 import type {
   GtDirectHours, GtDrawing, GtIssue, GtItem, GtItemMode, GtItemPct, GtManpowerDay, GtMaterial, GtMaterialGroup,
   GtPackage, GtPackageStatus, GtPaintSystem, GtPctEvent, GtPlan, GtReceipt, GtRole, GtRoleKind, GtShift, GtStamped,
@@ -57,7 +58,7 @@ const numOrNull = (v: unknown): number | null => (v === null || v === undefined 
 
 export const PACKAGE_COLUMNS =
   'id, code, name, project_id, project_code, project_name, contractor_id, contractor_name, start_date, end_date, '
-  + `status, edit_window_days, ${STAMP_COLUMNS}, hours_per_shift, warn_pct, thinner_norm_pct`
+  + `status, edit_window_days, ${STAMP_COLUMNS}, hours_per_shift, warn_pct, thinner_norm_pct, kpi_plan_color, kpi_actual_color`
 
 export function packageFromRow(r: Record<string, unknown>): GtPackage {
   return {
@@ -77,6 +78,8 @@ export function packageFromRow(r: Record<string, unknown>): GtPackage {
     hoursPerShift: num(r.hours_per_shift),
     warnPct: num(r.warn_pct),
     thinnerNormPct: num(r.thinner_norm_pct),
+    kpiPlanColor: textOrNull(r.kpi_plan_color),
+    kpiActualColor: textOrNull(r.kpi_actual_color),
   }
 }
 
@@ -177,7 +180,8 @@ export function pctFromRow(r: Record<string, unknown>): GtItemPct {
 
 export const ZONE_EVENT_COLUMNS =
   'id, package_id, zone_id, zone_code, item_id, batch_id, from_step_id, to_step_id, from_step_name, to_step_name, '
-  + 'from_seq, to_seq, area_m2, work_date, note, created_at, created_by, created_by_name, undone_at, undone_by_name'
+  + 'from_seq, to_seq, area_m2, work_date, note, created_at, created_by, created_by_name, undone_at, undone_by_name, '
+  + 'waste_hours, waste_reason'
 
 /** `id` is a bigint identity: PostgREST may send it as a string. */
 export function zoneEventFromRow(r: Record<string, unknown>): GtZoneEvent {
@@ -202,12 +206,14 @@ export function zoneEventFromRow(r: Record<string, unknown>): GtZoneEvent {
     createdByName: textOrNull(r.created_by_name),
     undoneAt: textOrNull(r.undone_at),
     undoneByName: textOrNull(r.undone_by_name),
+    wasteHours: num(r.waste_hours ?? 0),
+    wasteReason: textOrNull(r.waste_reason),
   }
 }
 
 export const PCT_EVENT_COLUMNS =
   'id, package_id, item_id, step_id, batch_id, step_name, step_seq, from_pct, to_pct, area_m2, work_date, note, '
-  + 'created_at, created_by, created_by_name, undone_at, undone_by_name'
+  + 'created_at, created_by, created_by_name, undone_at, undone_by_name, waste_hours, waste_reason'
 
 export function pctEventFromRow(r: Record<string, unknown>): GtPctEvent {
   return {
@@ -228,6 +234,8 @@ export function pctEventFromRow(r: Record<string, unknown>): GtPctEvent {
     createdByName: textOrNull(r.created_by_name),
     undoneAt: textOrNull(r.undone_at),
     undoneByName: textOrNull(r.undone_by_name),
+    wasteHours: num(r.waste_hours ?? 0),
+    wasteReason: textOrNull(r.waste_reason),
   }
 }
 
@@ -255,7 +263,7 @@ export function planFromRow(r: Record<string, unknown>): GtPlan {
 export const PLAN_ZONE_COLUMNS = 'id, package_id, drawing_id, item_id, step_id, name, start_date, end_date, color'
 export const PLAN_ZONE_MEMBER_COLUMNS = 'plan_zone_id, zone_id'
 
-export const ROLE_COLUMNS = 'id, package_id, name, kind, seq, active'
+export const ROLE_COLUMNS = 'id, package_id, name, kind, seq, active, color'
 
 export function roleFromRow(r: Record<string, unknown>): GtRole {
   return {
@@ -265,6 +273,7 @@ export function roleFromRow(r: Record<string, unknown>): GtRole {
     kind: r.kind as GtRoleKind,
     seq: num(r.seq),
     active: Boolean(r.active),
+    color: textOrNull(r.color) ?? roleDefaultColor(num(r.seq)),
   }
 }
 
@@ -343,7 +352,7 @@ export function stockFromRow(r: Record<string, unknown>): GtStockRow {
   return { materialId: r.material_id as string, received: num(r.received), issued: num(r.issued) }
 }
 
-export const RECEIPT_COLUMNS = `id, package_id, work_date, material_id, qty, slip_no, note, ${STAMP_COLUMNS}`
+export const RECEIPT_COLUMNS = `id, package_id, work_date, material_id, qty, slip_no, note, ${STAMP_COLUMNS}, slip_id`
 
 export function receiptFromRow(r: Record<string, unknown>): GtReceipt {
   return {
@@ -355,10 +364,12 @@ export function receiptFromRow(r: Record<string, unknown>): GtReceipt {
     slipNo: textOrNull(r.slip_no),
     note: (r.note as string | null) ?? '',
     ...stampsOf(r),
+    slipId: textOrNull(r.slip_id),
   }
 }
 
-export const ISSUE_COLUMNS = `id, package_id, work_date, item_id, step_id, material_id, qty, note, ${STAMP_COLUMNS}`
+export const ISSUE_COLUMNS =
+  `id, package_id, work_date, item_id, step_id, material_id, qty, note, ${STAMP_COLUMNS}, slip_id, slip_no`
 
 export function issueFromRow(r: Record<string, unknown>): GtIssue {
   return {
@@ -371,5 +382,7 @@ export function issueFromRow(r: Record<string, unknown>): GtIssue {
     qty: num(r.qty),
     note: (r.note as string | null) ?? '',
     ...stampsOf(r),
+    slipId: textOrNull(r.slip_id),
+    slipNo: textOrNull(r.slip_no),
   }
 }

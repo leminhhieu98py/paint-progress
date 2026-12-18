@@ -9,31 +9,30 @@ import { searchSelectProps, useFullOptionsProps } from '../../../components/sear
 import { useTablePagination } from '../../../components/tablePagination'
 import { formatDay } from '../../../domain/goithau/dates'
 import { COMMON_TARGET_LABEL } from '../../../domain/goithau/format'
-import { formatGtQty } from '../../../domain/goithau/stock'
-import type { DayKey, GtIssue, GtMaterial, GtPaintSystem, GtStep } from '../../../domain/goithau/types'
+import { formatGtQty, ledgerTotals } from '../../../domain/goithau/stock'
+import type { DayKey, GtIssue, GtMaterial } from '../../../domain/goithau/types'
 import { deleteIssue } from '../../../lib/goithauApi/stock'
 import { MISSING } from '../../../lib/format'
 import { space } from '../../../theme'
 import { useFieldPhone } from '../../gs/fieldSections'
+import { LedgerTotals } from './LedgerTotals'
 import { DayRangeFilter, ListFilters, MaterialFilter } from './ReceiptsList'
 import { ALL, inRange, newestFirst, type DayRange } from './stockCells'
 
-/** The «Chung cả gói» choice of «Nơi dùng». */
+/** The «Chung cả gói» choice of «Hạng mục». */
 const COMMON = '__common__'
 
 /**
- * «Sổ xuất» (GT-STK-2, GT-STK-6): every issue of the package, newest first,
- * with its target (a leaf or «Chung cả gói») and step; an issue of a system
- * paint whose step was removed reads «Chưa rõ lớp» (AM3-11). Filtered by
- * days, material and target as the filters change. A writer edits or
- * deletes an issue whose stored day is still inside the window (`canEdit`;
- * the admin always), a delete after a confirmation.
+ * «Sổ xuất» (GT-STK-2, GT-STK-6, R8-VT-5): every issue line of the package,
+ * newest first, with its slip number and hạng mục (a leaf or «Chung cả
+ * gói»); filtered by days, materials and hạng mục as the filters change, the
+ * totals per material under it. A writer edits or deletes a line whose
+ * stored day is still inside the window (`canEdit`; the admin always), a
+ * delete after a confirmation.
  */
-export function IssuesList({ issues, materials, systems, steps, leaves, canEdit, onEdit, onChanged }: {
+export function IssuesList({ issues, materials, leaves, canEdit, onEdit, onChanged }: {
   issues: GtIssue[]
   materials: GtMaterial[]
-  systems: GtPaintSystem[]
-  steps: GtStep[]
   /** The package's leaves in tree order, with their «stt tên». */
   leaves: { id: string; label: string }[]
   canEdit: (workDate: DayKey) => boolean
@@ -44,21 +43,20 @@ export function IssuesList({ issues, materials, systems, steps, leaves, canEdit,
   const phone = useFieldPhone()
   const fullOptions = useFullOptionsProps()
   const [range, setRange] = useState<DayRange>({ from: null, to: null })
-  const [materialId, setMaterialId] = useState(ALL)
+  const [materialIds, setMaterialIds] = useState<string[]>([])
   const [target, setTarget] = useState(ALL)
   const [deleting, setDeleting] = useState<GtIssue | null>(null)
   const [busy, setBusy] = useState(false)
 
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials])
-  const stepName = useMemo(() => new Map(steps.map((s) => [s.id, s.name])), [steps])
   const leafLabel = useMemo(() => new Map(leaves.map((l) => [l.id, l.label])), [leaves])
-  const systemPaints = useMemo(() => new Set(systems.map((s) => s.paintId)), [systems])
   const rows = useMemo(() => issues
     .filter((i) => inRange(i.workDate, range)
-      && (materialId === ALL || i.materialId === materialId)
+      && (materialIds.length === 0 || materialIds.includes(i.materialId))
       && (target === ALL || (target === COMMON ? i.itemId === null : i.itemId === target)))
-    .sort(newestFirst), [issues, range, materialId, target])
-  const pagination = useTablePagination(rows.length, `${range.from}|${range.to}|${materialId}|${target}`)
+    .sort(newestFirst), [issues, range, materialIds, target])
+  const totals = useMemo(() => ledgerTotals(rows, materials, materialIds), [rows, materials, materialIds])
+  const pagination = useTablePagination(rows.length, `${range.from}|${range.to}|${materialIds.join(',')}|${target}`)
   const anyEditable = issues.some((i) => canEdit(i.workDate))
 
   const confirmDelete = async () => {
@@ -66,7 +64,7 @@ export function IssuesList({ issues, materials, systems, steps, leaves, canEdit,
     setBusy(true)
     try {
       await deleteIssue(deleting.id)
-      message.success('Đã xoá phiếu xuất')
+      message.success('Đã xoá dòng phiếu xuất')
       onChanged()
     } catch (e) {
       message.error((e as Error).message)
@@ -76,22 +74,16 @@ export function IssuesList({ issues, materials, systems, steps, leaves, canEdit,
     }
   }
 
-  const stepText = (i: GtIssue): string => {
-    if (i.stepId !== null) return stepName.get(i.stepId) ?? MISSING
-    const m = byId.get(i.materialId)
-    return m?.grp === 'paint' && systemPaints.has(m.id) ? 'Chưa rõ lớp' : MISSING
-  }
-
   const columns: ColumnsType<GtIssue> = [
     {
       title: 'Ngày xuất', key: 'day', align: 'center', fixed: phone ? 'left' : undefined,
       render: (_v, i) => formatDay(i.workDate),
     },
+    { title: 'Số phiếu', key: 'slip', render: (_v, i) => i.slipNo ?? MISSING },
     {
-      title: 'Nơi dùng', key: 'target',
+      title: 'Hạng mục', key: 'target',
       render: (_v, i) => (i.itemId === null ? COMMON_TARGET_LABEL : leafLabel.get(i.itemId) ?? MISSING),
     },
-    { title: 'Bước', key: 'step', render: (_v, i) => stepText(i) },
     { title: 'Vật tư', key: 'material', render: (_v, i) => byId.get(i.materialId)?.name ?? MISSING },
     { title: 'Số lượng', key: 'qty', align: 'center', render: (_v, i) => formatGtQty(i.qty) },
     { title: 'ĐVT', key: 'unit', render: (_v, i) => byId.get(i.materialId)?.unit ?? MISSING },
@@ -106,32 +98,32 @@ export function IssuesList({ issues, materials, systems, steps, leaves, canEdit,
       width: 110,
       render: (_v: unknown, i: GtIssue) => canEdit(i.workDate) && (
         <span style={{ display: 'inline-flex', gap: space.sm }}>
-          <IconAction verb="edit" label="Sửa phiếu xuất" onClick={() => onEdit(i)} />
-          <IconAction verb="delete" label="Xoá phiếu xuất" danger onClick={() => setDeleting(i)} />
+          <IconAction verb="edit" label="Sửa dòng phiếu xuất" onClick={() => onEdit(i)} />
+          <IconAction verb="delete" label="Xoá dòng phiếu xuất" danger onClick={() => setDeleting(i)} />
         </span>
       ),
     }] : []),
   ]
 
   const deleted = deleting === null ? undefined : byId.get(deleting.materialId)
-  const filterCount = (materialId === ALL ? 0 : 1) + (target === ALL ? 0 : 1)
+  const filterCount = (materialIds.length === 0 ? 0 : 1) + (target === ALL ? 0 : 1)
     + (range.from !== null || range.to !== null ? 1 : 0)
-  const targetText = target === ALL ? 'Tất cả nơi dùng' : target === COMMON ? COMMON_TARGET_LABEL : leafLabel.get(target) ?? ''
+  const targetText = target === ALL ? 'Tất cả hạng mục' : target === COMMON ? COMMON_TARGET_LABEL : leafLabel.get(target) ?? ''
 
   return (
     <>
       {issues.length > 0 && (
         <ListFilters phone={phone} count={filterCount} summary={targetText}>
           <DayRangeFilter value={range} onChange={setRange} phone={phone} />
-          <MaterialFilter value={materialId} onChange={setMaterialId} materials={materials} phone={phone} />
+          <MaterialFilter value={materialIds} onChange={setMaterialIds} materials={materials} phone={phone} />
           <Select<string>
-            aria-label="Nơi dùng"
+            aria-label="Hạng mục"
             {...searchSelectProps}
             {...fullOptions}
             value={target}
             onChange={setTarget}
             options={[
-              { value: ALL, label: 'Tất cả nơi dùng' },
+              { value: ALL, label: 'Tất cả hạng mục' },
               { value: COMMON, label: COMMON_TARGET_LABEL },
               ...leaves.map((l) => ({ value: l.id, label: l.label })),
             ]}
@@ -143,25 +135,28 @@ export function IssuesList({ issues, materials, systems, steps, leaves, canEdit,
         {issues.length === 0
           ? <EmptyState title="Chưa có phiếu xuất nào" />
           : (
-            <Table<GtIssue>
-              rowKey="id"
-              dataSource={rows}
-              columns={columns}
-              pagination={pagination}
-              scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <EmptyState title="Không có phiếu xuất phù hợp bộ lọc" /> }}
-            />
+            <>
+              <Table<GtIssue>
+                rowKey="id"
+                dataSource={rows}
+                columns={columns}
+                pagination={pagination}
+                scroll={{ x: 'max-content' }}
+                locale={{ emptyText: <EmptyState title="Không có phiếu xuất phù hợp bộ lọc" /> }}
+              />
+              <LedgerTotals rows={totals} />
+            </>
           )}
       </SectionCard>
       <ConsequenceModal
         open={deleting !== null}
         tone="danger"
-        title={`Xoá phiếu xuất ngày ${formatDay(deleting?.workDate ?? null)}?`}
+        title={`Xoá dòng phiếu xuất ngày ${formatDay(deleting?.workDate ?? null)}?`}
         consequences={[
           `${deleted?.name ?? MISSING}: ${formatGtQty(deleting?.qty ?? 0)} ${deleted?.unit ?? ''}`.trim(),
           'Không hoàn tác được',
         ]}
-        okText="Xoá phiếu xuất"
+        okText="Xoá dòng phiếu xuất"
         confirmLoading={busy}
         onOk={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}

@@ -372,3 +372,35 @@ describe('setZoneCells', () => {
     expect(from).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('zones on a layout (5.0.0, contract §4.6)', () => {
+  it('createZone writes the layout the zone is drawn on when given', async () => {
+    const zoneInsert = builder({ data: { id: 'z1' } })
+    from
+      .mockImplementationOnce(() => builder({ data: [] }))
+      .mockImplementationOnce(() => zoneInsert)
+      .mockImplementationOnce(() => builder({}))
+
+    await createZone('d1', DRAFT, ['c1'], STAGES, 'L2')
+
+    expect(zoneInsert.insert).toHaveBeenCalledWith({
+      deck_id: 'd1', layout_id: 'L2', seq: 1, name: 'Khu A', stage_id: 's5',
+      start_date: '2026-09-01', finish_date: '2026-09-07', color: null,
+    })
+  })
+
+  it('listDeckZones returns each zone\'s layout', async () => {
+    const b = builder({
+      data: [{
+        id: 'z1', name: 'Zone 1', stage_id: 's5', start_date: null, finish_date: null, color: null,
+        layout_id: 'L2', zone_cells: [{ cell_id: 'c1' }],
+      }],
+    })
+    from.mockImplementationOnce(() => b)
+
+    const [zone] = await listDeckZones('d1')
+
+    expect(zone.layoutId).toBe('L2')
+    expect(String((b.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('layout_id')
+  })
+})

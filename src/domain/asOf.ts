@@ -53,29 +53,45 @@ export function cellStagesAsOf(
 ): Cell[] {
   const stageIdByName = new Map(stages.map((st) => [st.name, st.id]))
 
-  // The last qualifying event per bay code. Built by comparison rather than by
-  // trusting the input order: `listDeckEvents` pages oldest-first, but a fold
-  // whose answer depends on that is one refactor away from being wrong, and
-  // this one is asserted against every rotation of its input.
-  const latest = new Map<string, DeckEvent>()
+  // The last qualifying event per bay: per code, then per layout ('' for an
+  // event that names none). Built by comparison rather than by trusting the
+  // input order: `listDeckEvents` pages oldest-first, but a fold whose answer
+  // depends on that is one refactor away from being wrong, and this one is
+  // asserted against every rotation of its input.
+  const latest = new Map<string, Map<string, DeckEvent>>()
   for (const evt of events) {
     // Null work: a row from before 0024. See HISTORY_FROM_DAY.
     if (evt.workName === null || evt.workName !== workName) continue
     if (evt.toStageName !== null && !stageIdByName.has(evt.toStageName)) continue
     if (effortDayKey(evt.at) > dayKey) continue
-    const held = latest.get(evt.cellCode)
-    const at = Date.parse(evt.at)
-    // The id breaks a tie on the timestamp, which is not hypothetical: 0024's
-    // backfill stamped hundreds of rows with one `at`, and the event pager
-    // orders by `at` THEN `id` for the same reason.
-    if (!held || at > Date.parse(held.at) || (at === Date.parse(held.at) && evt.id > held.id)) {
-      latest.set(evt.cellCode, evt)
-    }
+    const byLayout = latest.get(evt.cellCode) ?? new Map<string, DeckEvent>()
+    const layoutKey = evt.layoutId ?? ''
+    const held = byLayout.get(layoutKey)
+    if (!held || isLater(evt, held)) byLayout.set(layoutKey, evt)
+    latest.set(evt.cellCode, byLayout)
   }
 
   return cells.map((cell) => {
-    const evt = latest.get(cell.code)
+    // Codes are unique per layout only (R8-SAN-7): a bay takes the events of
+    // its own layout, and an event or a bay naming no layout (rows read
+    // without it) matches by code alone.
+    let evt: DeckEvent | undefined
+    for (const [layoutKey, candidate] of latest.get(cell.code) ?? []) {
+      if (layoutKey !== '' && cell.layoutId !== undefined && layoutKey !== cell.layoutId) continue
+      if (!evt || isLater(candidate, evt)) evt = candidate
+    }
     const name = evt?.toStageName ?? null
     return { ...cell, stageId: name === null ? null : stageIdByName.get(name) ?? null }
   })
+}
+
+/**
+ * `a` happened after `b`. The id breaks a tie on the timestamp, which is not
+ * hypothetical: 0024's backfill stamped hundreds of rows with one `at`, and
+ * the event pager orders by `at` THEN `id` for the same reason.
+ */
+function isLater(a: DeckEvent, b: DeckEvent): boolean {
+  const at = Date.parse(a.at)
+  const bt = Date.parse(b.at)
+  return at > bt || (at === bt && a.id > b.id)
 }

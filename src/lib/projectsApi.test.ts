@@ -24,13 +24,34 @@ beforeEach(() => {
 function builder(result: { data?: unknown; error?: unknown }) {
   const b: Record<string, unknown> = {}
   for (const m of [
-    'select', 'insert', 'upsert', 'update', 'delete', 'eq', 'in', 'order', 'single', 'limit',
+    'select', 'insert', 'upsert', 'update', 'delete', 'eq', 'in', 'order', 'single', 'limit', 'range',
   ]) {
     b[m] = vi.fn(() => b)
   }
   b.then = (resolve: (v: unknown) => unknown) =>
     Promise.resolve({ data: result.data ?? null, error: result.error ?? null }).then(resolve)
   return b
+}
+
+/**
+ * 5.0.0 reads the bays and their states in paged reads of their own (T7), not
+ * as embeds: the fixtures keep them embedded for readability and this routes
+ * them to the `cells` and `cell_states` reads, keyed by deck.
+ */
+function routeProjects(projects: unknown[]) {
+  type D = { id: string; cells?: object[]; cell_states?: object[] }
+  const decks = (projects as { decks?: D[] }[]).flatMap((p) => p.decks ?? [])
+  const cells = decks.flatMap((d) => (d.cells ?? []).map((c) => ({ ...c, deck_id: d.id })))
+  const states = decks.flatMap((d) => (d.cell_states ?? []).map((st) => ({ ...st, deck_id: d.id })))
+  const tables: Record<string, ReturnType<typeof builder>> = {
+    projects: builder({ data: projects }), cells: builder({ data: cells }), cell_states: builder({ data: states }),
+  }
+  from.mockImplementation((table: string) => {
+    const b = tables[table]
+    if (!b) throw new Error(`unexpected table ${table}`)
+    return b
+  })
+  return tables
 }
 
 describe('listProjects', () => {
@@ -77,20 +98,20 @@ describe('listProjects', () => {
   ]
 
   it('counts every bay across the project', async () => {
-    from.mockImplementationOnce(() => builder({ data: twoDecks }))
+    routeProjects(twoDecks)
     const [row] = await listProjects()
     expect(row.cellCount).toBe(3)
   })
 
   it('counts only the decks that actually have a drawing attached', async () => {
-    from.mockImplementationOnce(() => builder({ data: twoDecks }))
+    routeProjects(twoDecks)
     const [row] = await listProjects()
     expect(row.decksWithDrawing).toBe(1)
     expect(row.deckCount).toBe(2)
   })
 
   it('rolls progress up by work: one work at weight 1, decks at 0.5 each, MD 40% done', async () => {
-    from.mockImplementationOnce(() => builder({ data: twoDecks }))
+    routeProjects(twoDecks)
     const [row] = await listProjects()
     // MD: 40 of 100 m² at the only coat -> 0.4; CD: nothing -> 0. Work: 0.5*0.4 + 0.5*0 = 0.2.
     expect(row.progress).toBeCloseTo(0.2, 12)
@@ -315,9 +336,8 @@ describe('listProjects', () => {
     // totalAreaM2 (6139) -- the leftover is deck area with no digitized cell --
     // so the test also pins that the denominator is total_area_m2, never a
     // sum of cell areas.
-    from.mockImplementationOnce(() =>
-      builder({
-        data: [
+    routeProjects(
+      [
           {
             id: 'proj1',
             name: 'BB1',
@@ -354,8 +374,7 @@ describe('listProjects', () => {
               },
             ],
           },
-        ],
-      }),
+      ],
     )
 
     const [row] = await listProjects()
@@ -496,5 +515,66 @@ describe('deleteProject', () => {
 
     await expect(deleteProject('p1')).resolves.toEqual({ drawingsRemoved: 0, drawingsTotal: 0 })
     expect(remove).not.toHaveBeenCalled()
+  })
+})
+
+describe('layouts and paged bays in the project list (5.0.0, contract §4.6)', () => {
+  const LAYOUT = (id: string, seq: number, imagePath: string | null, totalQty: string) => ({
+    id, deck_id: 'd1', seq, name: `Bản vẽ ${seq}`, image_path: imagePath, image_w: 10, image_h: 10,
+    drawing_name: null, drawing_page: null, total_qty: totalQty, qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null,
+  })
+  const PROJECT = {
+    id: 'p1', name: 'BB1', code: 'BB1', active: true, manager: null, start_date: null, end_date: null,
+    works: [{
+      id: 'w1', project_id: 'p1', seq: 1, name: 'Sơn', kind: 'bays', weight: '1', counts: true, manual_progress: '0',
+      work_decks: [{ deck_id: 'd1', weight: '1', work_layouts: [{ layout_id: 'L1', weight: '0.6' }, { layout_id: 'L2', weight: '0.4' }] }],
+    }],
+    decks: [{
+      id: 'd1', seq: 1, code: 'MD', name: 'Main', total_area_m2: '2000', image_path: null,
+      deck_stages: [{ id: 's1', work_id: 'w1', deck_id: 'd1', seq: 1, name: 'Sơn', color: '#111111', weight: '1' }],
+      deck_layouts: [LAYOUT('L1', 1, null, '1000'), LAYOUT('L2', 2, 'p1/d1/L2.png', '1000')],
+    }],
+  }
+
+  it('reads layouts and weights in the project read, the bays and states paged, and weighs the deck', async () => {
+    const projects = builder({ data: [PROJECT] })
+    const cells = builder({ data: [
+      { id: 'c1', deck_id: 'd1', layout_id: 'L1', code: 'A', area_m2: '500' },
+      { id: 'c2', deck_id: 'd1', layout_id: 'L2', code: 'A', area_m2: '800' },
+    ] })
+    const states = builder({ data: [
+      { cell_id: 'c1', work_id: 'w1', deck_id: 'd1', stage_id: 's1' },
+      { cell_id: 'c2', work_id: 'w1', deck_id: 'd1', stage_id: 's1' },
+    ] })
+    from.mockImplementation((table: string) => ({ projects, cells, cell_states: states } as Record<string, unknown>)[table])
+
+    const [row] = await listProjects()
+
+    const selected = String((projects.select as ReturnType<typeof vi.fn>).mock.calls[0][0])
+    expect(selected).toContain('deck_layouts(')
+    expect(selected).toContain('work_layouts(layout_id, weight)')
+    expect(selected).not.toContain('cells(')
+    expect(selected).not.toContain('cell_states(')
+    expect(cells.in).toHaveBeenCalledWith('deck_id', ['d1'])
+    expect(cells.range).toHaveBeenCalledWith(0, 999)
+    expect(states.in).toHaveBeenCalledWith('deck_id', ['d1'])
+    expect(row.progress).toBeCloseTo(0.62, 12)
+    expect(row.cellCount).toBe(2)
+    expect(row.totalAreaM2).toBe(2000)
+    // A deck drawn only on its second layout has a drawing; the legacy column is frozen.
+    expect(row.decksWithDrawing).toBe(1)
+  })
+
+  it('deleteProject removes every layout\'s drawing too, each path once', async () => {
+    const list = builder({ data: [
+      { image_path: 'p1/d1.png', deck_layouts: [{ image_path: 'p1/d1.png' }, { image_path: 'p1/d1/L2.png' }] },
+      { image_path: null, deck_layouts: [{ image_path: null }] },
+    ] })
+    from.mockImplementationOnce(() => list).mockImplementationOnce(() => builder({ data: null }))
+    remove.mockResolvedValue({ data: [], error: null })
+
+    expect(await deleteProject('p1')).toEqual({ drawingsRemoved: 2, drawingsTotal: 2 })
+    expect(String((list.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('deck_layouts(image_path)')
+    expect(remove).toHaveBeenCalledWith(['p1/d1.png', 'p1/d1/L2.png'])
   })
 })

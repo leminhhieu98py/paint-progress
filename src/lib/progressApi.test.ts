@@ -18,6 +18,11 @@ function builder(result: { data?: unknown; error?: unknown }) {
   return b
 }
 
+/** 5.0.0 reads the bays in a paged read of their own (T7): the fixtures' embedded cells, as `cells` rows. */
+function cellRows(decks: unknown[]): unknown[] {
+  return (decks as { id: string; cells?: object[] }[]).flatMap((d) => (d.cells ?? []).map((c) => ({ ...c, deck_id: d.id })))
+}
+
 /**
  * PostgREST-shaped rows, numeric columns as strings. One project, one bays
  * work at weight 1 holding one deck at weight 1 -- the shape 0024's backfill
@@ -58,10 +63,14 @@ const WORK_DECK_ROWS = [
 
 /** The three reads loadProjectModel makes, in order: works, decks, cell_states. */
 function mockProject(works = WORK_ROWS, decks: unknown[] = [DECK_ROW], states: unknown[] = STATE_ROWS) {
-  const b = { works: builder({ data: works }), decks: builder({ data: decks }), states: builder({ data: states }) }
+  const b = {
+    works: builder({ data: works }), decks: builder({ data: decks }), states: builder({ data: states }),
+    cells: builder({ data: cellRows(decks) }),
+  }
   from.mockImplementation((table: string) => {
     if (table === 'works') return b.works
     if (table === 'decks') return b.decks
+    if (table === 'cells') return b.cells
     if (table === 'cell_states') return b.states
     throw new Error(`unexpected table ${table}`)
   })
@@ -128,6 +137,7 @@ describe('loadProjectModel', () => {
     from.mockImplementation((table: string) => {
       if (table === 'works') return works
       if (table === 'decks') return decks
+      if (table === 'cells') return builder({ data: cellRows([DECK_ROW]) })
       if (table === 'cell_states') return pages.shift()
       throw new Error(`unexpected table ${table}`)
     })
@@ -160,9 +170,13 @@ describe('loadProjectModel', () => {
 
 describe('loadDeckWorks', () => {
   function mockDeck(decks: unknown[] = [DECK_ROW], workDecks: unknown[] = WORK_DECK_ROWS, states: unknown[] = STATE_ROWS) {
-    const b = { decks: builder({ data: decks }), wd: builder({ data: workDecks }), states: builder({ data: states }) }
+    const b = {
+      decks: builder({ data: decks }), wd: builder({ data: workDecks }), states: builder({ data: states }),
+      cells: builder({ data: cellRows(decks) }),
+    }
     from.mockImplementation((table: string) => {
       if (table === 'decks') return b.decks
+      if (table === 'cells') return b.cells
       if (table === 'work_decks') return b.wd
       if (table === 'cell_states') return b.states
       throw new Error(`unexpected table ${table}`)
@@ -215,6 +229,7 @@ describe('loadDeckWorks', () => {
     const wd = builder({ data: WORK_DECK_ROWS })
     from.mockImplementation((table: string) => {
       if (table === 'decks') return decks
+      if (table === 'cells') return builder({ data: cellRows([DECK_ROW]) })
       if (table === 'work_decks') return wd
       if (table === 'cell_states') return pages.shift()
       throw new Error(`unexpected table ${table}`)
@@ -229,6 +244,91 @@ describe('loadDeckWorks', () => {
   it('throws when the deck read fails', async () => {
     from.mockImplementation(() => builder({ error: { message: 'permission denied' } }))
     await expect(loadDeckWorks('d1')).rejects.toThrow('permission denied')
+  })
+})
+
+describe('layouts and paged bays (5.0.0, contract §4.6)', () => {
+  const LAYOUT_ROWS = [
+    { id: 'L2', deck_id: 'd1', seq: 2, name: 'Mặt dưới', image_path: null, image_w: null, image_h: null,
+      drawing_name: null, drawing_page: null, total_qty: '1000', qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null },
+    { id: 'L1', deck_id: 'd1', seq: 1, name: 'Mặt trên', image_path: 'p1/d1/L1.png', image_w: 2000, image_h: 1600,
+      drawing_name: 'A.pdf', drawing_page: 1, total_qty: '1000', qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null },
+  ]
+  const LDECK = {
+    ...DECK_ROW, total_area_m2: '2000.00', deck_layouts: LAYOUT_ROWS,
+    deck_stages: [{ id: 's1', work_id: 'w1', deck_id: 'd1', seq: 1, name: 'Sơn', color: '#fadb14', weight: '1' }],
+    cells: undefined,
+  }
+  const CELLS = [
+    { id: 'c1', deck_id: 'd1', layout_id: 'L1', code: 'A1', x: '0', y: '0', w: '0.5', h: '1', area_m2: '500', qty_manual: false },
+    { id: 'c2', deck_id: 'd1', layout_id: 'L2', code: 'A1', x: '0', y: '0', w: '0.5', h: '1', area_m2: '800', qty_manual: true },
+  ]
+  const LSTATES = [
+    { cell_id: 'c1', work_id: 'w1', deck_id: 'd1', stage_id: 's1', note: '', updated_at: null, updated_by: null },
+    { cell_id: 'c2', work_id: 'w1', deck_id: 'd1', stage_id: 's1', note: '', updated_at: null, updated_by: null },
+  ]
+  const LWORKS = [{
+    ...WORK_ROWS[0],
+    work_decks: [{ deck_id: 'd1', weight: '1', work_layouts: [{ layout_id: 'L1', weight: '0.6' }, { layout_id: 'L2', weight: '0.4' }] }],
+  }]
+
+  function route(tables: Record<string, ReturnType<typeof builder> | ReturnType<typeof builder>[]>) {
+    from.mockImplementation((table: string) => {
+      const t = tables[table]
+      if (!t) throw new Error(`unexpected table ${table}`)
+      return Array.isArray(t) ? t.shift() : t
+    })
+  }
+
+  it('loadProjectModel reads the layouts and the weights with the decks and works, and weighs P_wd by them', async () => {
+    const works = builder({ data: LWORKS })
+    const decks = builder({ data: [LDECK] })
+    route({ works, decks, cells: builder({ data: CELLS }), cell_states: builder({ data: LSTATES }) })
+
+    const model = await loadProjectModel('p1')
+
+    expect(String((works.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('work_layouts(layout_id, weight)')
+    expect(String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('deck_layouts(')
+    expect(String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).not.toContain('cells(')
+    const entry = model.models[0].decks[0]
+    expect(entry.deck.layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
+    expect([...(entry.layoutWeights ?? [])]).toEqual([['L1', 0.6], ['L2', 0.4]])
+    expect(entry.deck.cells.map((c) => [c.id, c.layoutId, c.qtyManual, c.stageId]))
+      .toEqual([['c1', 'L1', false, 's1'], ['c2', 'L2', true, 's1']])
+    expect(model.decks[0].layouts?.[0]).toMatchObject({ id: 'L1', imagePath: 'p1/d1/L1.png', drawingName: 'A.pdf' })
+    expect(model.decks[0].totalAreaM2).toBe(2000)
+  })
+
+  it('pages the bays past the 1000-row cap, ordered by (code, id) per the deck filter (T7)', async () => {
+    const pad = Array.from({ length: 1000 }, (_, i) => ({
+      id: `pad-${i}`, deck_id: 'd1', layout_id: 'L1', code: `P${i}`, area_m2: '0', qty_manual: false,
+    }))
+    const pages = [builder({ data: pad }), builder({ data: [CELLS[1]] })]
+    route({ works: builder({ data: LWORKS }), decks: builder({ data: [LDECK] }), cells: [...pages], cell_states: builder({ data: LSTATES }) })
+
+    const model = await loadProjectModel('p1')
+
+    expect(pages[0].in).toHaveBeenCalledWith('deck_id', ['d1'])
+    expect(pages[0].order).toHaveBeenNthCalledWith(1, 'code', { ascending: true })
+    expect(pages[0].order).toHaveBeenNthCalledWith(2, 'id', { ascending: true })
+    expect(pages[0].range).toHaveBeenCalledWith(0, 999)
+    expect(pages[1].range).toHaveBeenCalledWith(1000, 1999)
+    expect(model.models[0].decks[0].deck.cells).toHaveLength(1001)
+    expect(model.models[0].decks[0].deck.cells.at(-1)).toMatchObject({ id: 'c2', stageId: 's1' })
+  })
+
+  it('loadDeckWorks gives the deck its layouts and each work view its weights', async () => {
+    const wd = builder({ data: [{ ...WORK_DECK_ROWS[0], work_layouts: [{ layout_id: 'L1', weight: '0.6' }, { layout_id: 'L2', weight: '0.4' }] }] })
+    route({ decks: builder({ data: [LDECK] }), work_decks: wd, cells: builder({ data: CELLS }), cell_states: builder({ data: LSTATES }) })
+
+    const dw = (await loadDeckWorks('d1'))!
+
+    expect(String((wd.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('work_layouts(layout_id, weight)')
+    expect(dw.layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
+    expect(dw.deck.layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
+    expect(dw.deck.cells.map((c) => [c.id, c.layoutId, c.stageId])).toEqual([['c1', 'L1', null], ['c2', 'L2', null]])
+    expect([...(dw.works[0].layoutWeights ?? [])]).toEqual([['L1', 0.6], ['L2', 0.4]])
+    expect(dw.works[0].cells.map((c) => [c.id, c.layoutId, c.stageId])).toEqual([['c1', 'L1', 's1'], ['c2', 'L2', 's1']])
   })
 })
 
@@ -259,10 +359,28 @@ describe('latestProgressEvent', () => {
     await expect(latestProgressEvent()).resolves.toEqual({
       at: '2026-08-28T09:42:11.000Z',
       cellCode: 'R7C11',
+      layoutName: null,
+      multiLayout: false,
       toStageName: 'Coat 3',
       byName: 'Lê Trung Hiếu',
       byUsername: 'gs.hieu',
     })
+  })
+
+  it('reads the bay\'s layout name and whether its deck has more than one layout (R8-SAN)', async () => {
+    const b = builder({
+      data: [{ ...EVENT, cells: { code: 'R7C11', layout: { name: 'Tầng 2' }, decks: { deck_layouts: [{ id: 'L1' }, { id: 'L2' }] } } }],
+    })
+    from.mockImplementationOnce(() => b)
+    await expect(latestProgressEvent()).resolves.toMatchObject({ cellCode: 'R7C11', layoutName: 'Tầng 2', multiLayout: true })
+    expect(b.select).toHaveBeenCalledWith(
+      expect.stringContaining('cells(code, layout:deck_layouts!cells_layout_fkey(name), decks(deck_layouts(id)))'),
+    )
+
+    from.mockImplementationOnce(() => builder({
+      data: [{ ...EVENT, cells: { code: 'R7C11', layout: { name: 'Tầng 1' }, decks: { deck_layouts: [{ id: 'L1' }] } } }],
+    }))
+    await expect(latestProgressEvent()).resolves.toMatchObject({ layoutName: 'Tầng 1', multiLayout: false })
   })
 
   it('keeps a null stage name, which is a bay sent back to not-started', async () => {
@@ -501,7 +619,7 @@ describe('listDeckEvents', () => {
 
     expect(from).toHaveBeenCalledWith('cell_events')
     expect(b.select).toHaveBeenCalledWith(
-      expect.stringContaining('cells!inner(deck_id, code, area_m2, decks!inner(name, project_id))'),
+      expect.stringContaining('cells!inner(deck_id, layout_id, code, area_m2, decks!inner(name, project_id))'),
     )
     expect(b.select).toHaveBeenCalledWith(expect.stringContaining('work_name'))
     expect(b.select).toHaveBeenCalledWith(
@@ -513,6 +631,14 @@ describe('listDeckEvents', () => {
     expect(b.order).toHaveBeenCalledWith('id', { ascending: true })
     expect(b.range).toHaveBeenCalledWith(0, EVENT_PAGE - 1)
     expect(events).toEqual([EXPECTED])
+  })
+
+  it('carries the bay\'s layout, so a code repeated on two drawings stays two bays (R8-SAN-7)', async () => {
+    from.mockImplementation(() => builder({
+      data: [row({ cells: { deck_id: 'd1', layout_id: 'L2', code: 'R1C1', area_m2: '60.00', decks: { name: 'Cellar Deck', project_id: 'p1' } } })],
+    }))
+    const [event] = await listDeckEvents('d1')
+    expect(event).toEqual({ ...EXPECTED, layoutId: 'L2' })
   })
 
   it('pages past the 1000-row cap until a short page comes back', async () => {
@@ -594,7 +720,7 @@ describe('listProjectEvents', () => {
 
     expect(from).toHaveBeenCalledWith('cell_events')
     expect(b.select).toHaveBeenCalledWith(
-      expect.stringContaining('cells!inner(deck_id, code, area_m2, decks!inner(name, project_id))'),
+      expect.stringContaining('cells!inner(deck_id, layout_id, code, area_m2, decks!inner(name, project_id))'),
     )
     expect(b.eq).toHaveBeenCalledWith('cells.decks.project_id', 'p1')
     expect(b.order).toHaveBeenCalledWith('at', { ascending: true })

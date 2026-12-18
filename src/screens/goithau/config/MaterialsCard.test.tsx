@@ -35,7 +35,6 @@ vi.mock('../../../lib/projectReport', () => ({ downloadWorkbook: (...a: unknown[
 
 const PKG_ID = DAILY_RP.pkg.id
 const SLICE: GtMaterialsSlice = { materials: RP_MATERIALS, systems: RP_PAINT_SYSTEMS }
-const onChanged = vi.fn()
 const reload = vi.fn()
 
 function renderCard(opts: { slice?: GtMaterialsSlice | null; error?: string | null; pkg?: typeof DAILY_RP.pkg } = {}) {
@@ -44,7 +43,6 @@ function renderCard(opts: { slice?: GtMaterialsSlice | null; error?: string | nu
     <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: vi.fn() }}>
       <MaterialsCard
         slice={{ data: opts.slice === undefined ? SLICE : opts.slice, error: opts.error ?? null, reload }}
-        onChanged={onChanged}
       />
     </GtPackageContext.Provider>,
   )
@@ -74,7 +72,6 @@ beforeEach(() => {
   restore = setViewport(1280)
   role.value = 'admin'
   for (const fn of Object.values(api)) fn.mockReset()
-  onChanged.mockReset()
   reload.mockReset()
   reload.mockResolvedValue(undefined)
   api.saveMaterial.mockResolvedValue('m-new')
@@ -180,7 +177,6 @@ describe('MaterialsCard (GT-MAT-1, GT-MAT-5)', () => {
       id: null, packageId: PKG_ID, name: 'Interseal 670HS',
     })))
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
-    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('edits a computed material on its override, the computed figure as the placeholder', async () => {
@@ -213,7 +209,6 @@ describe('MaterialsCard (GT-MAT-1, GT-MAT-5)', () => {
     await waitFor(() => expect(api.deleteMaterial).toHaveBeenCalledWith('m-18'))
     expect(await screen.findByText('Đã xoá vật tư Antiskid Aluminium')).toBeInTheDocument()
     expect(reload).toHaveBeenCalledTimes(1)
-    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('shows the server\'s refusal to delete a material in use as is', async () => {
@@ -222,7 +217,7 @@ describe('MaterialsCard (GT-MAT-1, GT-MAT-5)', () => {
     await userEvent.click(within(rowEl('Interzinc 52E, Grey')).getByRole('button', { name: 'Xoá vật tư' }))
     await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Xoá vật tư' }))
     expect(await screen.findByText(GT_MSG.materialInSystem)).toBeInTheDocument()
-    expect(onChanged).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it('saves a new order on drop with the whole set, showing it at once', async () => {
@@ -234,7 +229,6 @@ describe('MaterialsCard (GT-MAT-1, GT-MAT-5)', () => {
     expect(api.reorderMaterials).toHaveBeenCalledWith(PKG_ID, ['m-18', ...RP_MATERIALS.slice(0, 17).map((m) => m.id)])
     finish()
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
-    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('says a refused reorder and reads the stored order again', async () => {
@@ -243,7 +237,6 @@ describe('MaterialsCard (GT-MAT-1, GT-MAT-5)', () => {
     drag(0, 2)
     expect(await screen.findByText(GT_MSG.materialsChanged)).toBeInTheDocument()
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
-    expect(onChanged).not.toHaveBeenCalled()
   })
 })
 
@@ -288,7 +281,6 @@ describe('MaterialsCard: Excel import (GT-MAT-1)', () => {
     ]))
     expect(await screen.findByText('Đã import Vật tư: 1 thêm, 1 sửa, 0 không đổi')).toBeInTheDocument()
     expect(reload).toHaveBeenCalledTimes(1)
-    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('refuses a file with a row error and imports nothing', async () => {
@@ -315,7 +307,7 @@ describe('MaterialsCard: Excel import (GT-MAT-1)', () => {
     const preview = await screen.findByRole('dialog')
     await userEvent.click(within(preview).getByRole('button', { name: 'Xác nhận import' }))
     expect(await within(preview).findByText('Dòng 2: Vật tư đã có phiếu nhận / xuất, không đổi đơn vị tính được')).toBeInTheDocument()
-    expect(onChanged).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
   })
 })
 

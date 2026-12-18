@@ -129,6 +129,20 @@ describe('ProjectsScreen header counters', () => {
     expect(await screen.findByText(`${dayjs('2026-08-28T09:42:00').format('DD/MM/YYYY')} · gs.hieu · R7C11 → Coat 3`)).toBeInTheDocument()
   })
 
+  it('names the bay with its layout on a deck of several layouts, the code alone on one (R8-SAN)', async () => {
+    const at = new Date('2026-08-28T09:42:00').toISOString()
+    const event = { at, cellCode: 'R7C11', toStageName: 'Coat 3', byName: null, byUsername: 'gs.hieu', layoutName: 'Tầng 2' }
+    latestProgressEvent.mockResolvedValue({ ...event, multiLayout: true })
+    const { unmount } = renderScreen()
+    const day = dayjs(at).format('DD/MM/YYYY')
+    expect(await screen.findByText(`${day} · gs.hieu · Tầng 2 · R7C11 → Coat 3`)).toBeInTheDocument()
+    unmount()
+
+    latestProgressEvent.mockResolvedValue({ ...event, multiLayout: false })
+    renderScreen()
+    expect(await screen.findByText(`${day} · gs.hieu · R7C11 → Coat 3`)).toBeInTheDocument()
+  })
+
   it('names the not-started case rather than printing an empty arrow', async () => {
     latestProgressEvent.mockResolvedValue({
       at: new Date('2026-08-28T09:42:00').toISOString(),

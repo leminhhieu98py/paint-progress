@@ -118,4 +118,14 @@ describe('todayAreaByStage', () => {
     ], stages, TODAY)
     expect(rows.map((r) => r.areaM2)).toEqual([100, 40])
   })
+
+  it('counts two bays sharing a code on two drawings once each (R8-SAN-7)', () => {
+    const rows = todayAreaByStage([
+      event({ cellCode: 'R1C1', layoutId: 'L1', cellAreaM2: 100 }),
+      event({ cellCode: 'R1C1', layoutId: 'L2', cellAreaM2: 60 }),
+      // A correction of the L2 bay: still once.
+      event({ cellCode: 'R1C1', layoutId: 'L2', cellAreaM2: 60 }),
+    ], SON, TODAY)
+    expect(rows.map((r) => r.areaM2)).toEqual([160, 0])
+  })
 })

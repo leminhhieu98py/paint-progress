@@ -28,8 +28,8 @@ export function GtNotFound() {
 }
 
 /**
- * A Gói thầu route only the admin opens (contract §6.1: Nhà thầu, the
- * drawing editor). Anyone else gets the not-found page, as for an address
+ * A Gói thầu route only the admin opens (contract §6.1: Nhà thầu; package
+ * pages use AdminTab). Anyone else gets the not-found page, as for an address
  * that does not exist -- no page that says it is forbidden.
  */
 export function GtGate({ need, children }: { need: 'admin'; children: ReactNode }) {

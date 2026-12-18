@@ -10,34 +10,46 @@ import { ZONE_EVENT_COLUMNS, callRpc, readAll, zoneEventFromRow } from './shared
  * and the caller, and its Vietnamese refusals are shown as they are.
  */
 
-/** One or several zones of ONE item to a step (null = back to not started). */
+/**
+ * One or several zones of ONE item to a step (null = back to not started).
+ * The waste hours (R8-WASTE; absent = 0 / no reason) are split by the server
+ * over the changed zones by area (contract-rel5 §3.2).
+ */
 export async function setZoneSteps(input: {
   zoneIds: string[]
   stepId: string | null
   workDate: DayKey
   note: string
+  wasteHours?: number
+  wasteReason?: string | null
 }): Promise<{ changed: number; skipped: number }> {
   const data = await callRpc<{ changed: number; skipped: number }>('gt_set_zone_steps', {
     p_zones: input.zoneIds,
     p_step: input.stepId,
     p_work_date: input.workDate,
     p_note: input.note,
+    p_waste_hours: input.wasteHours ?? 0,
+    p_waste_reason: input.wasteReason ?? null,
   })
   return { changed: Number(data.changed), skipped: Number(data.skipped) }
 }
 
-/** A percent item's cumulative % per step (R-PCT), one batch. */
+/** A percent item's cumulative % per step (R-PCT), one batch; the waste sits on the batch's first event. */
 export async function setItemPcts(input: {
   itemId: string
   pcts: { stepId: string; pct: number }[]
   workDate: DayKey
   note: string
+  wasteHours?: number
+  wasteReason?: string | null
 }): Promise<{ changed: number }> {
   const data = await callRpc<{ changed: number }>('gt_set_item_pcts', {
     p_item: input.itemId,
     p_pcts: input.pcts.map((p) => ({ step_id: p.stepId, pct: p.pct })),
     p_work_date: input.workDate,
     p_note: input.note,
+    p_waste_hours: input.wasteHours ?? 0,
+    p_waste_reason: input.wasteReason ?? null,
   })
   return { changed: Number(data.changed) }
 }

@@ -12,6 +12,8 @@ import type {
 import { setZoneSteps } from '../../../lib/goithauApi/progress'
 import { formatAreaM2 } from '../../../lib/format'
 import { palette, space } from '../../../theme'
+import { WasteFields } from '../progress/WasteFields'
+import { EMPTY_WASTE, wasteError, wastePayload, type WasteDraft } from '../progress/wasteDraft'
 
 /** gt_set_zone_steps takes at most 500 zones a call (§2.5). */
 const MAX_ZONES = 500
@@ -22,8 +24,11 @@ const REFRESH_FAILED = 'Không tải lại được tiến độ mới nhất, c
  * gt_set_zone_steps call for the plan zone's live members still BELOW its
  * step, so no zone is ever lowered; the ones at or past it are skipped and
  * counted. The work date is the admin's (any day from the package start, not
- * before the zones' latest update). Nothing below the step: an info, no
- * dialog. The server's refusal is said inside the dialog, which stays open.
+ * before the zones' latest update). Every raise carries its «Giờ hao phí»
+ * (R8-WASTE-1, required, 0 = none; above 0 a reason), sent once for the
+ * batch -- the server splits it over the zones (CR5-9). Nothing below the
+ * step: an info, no dialog. The server's refusal is said inside the dialog,
+ * which stays open.
  *
  * The zones are counted from a FRESH read of the package, never from the
  * page's: gt_set_zone_steps records a decrease as readily as a rise, so a
@@ -60,6 +65,9 @@ export function SetActualModal({
   const [saveError, setSaveError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
+  const [waste, setWaste] = useState<WasteDraft>(EMPTY_WASTE)
+  // The waste's complaint is said once a Cập nhật was tried, then follows the fields.
+  const [wasteTried, setWasteTried] = useState(false)
 
   // The rows on screen as the dialog opened, and whether the read asked for then has answered.
   const [openedWith] = useState(states)
@@ -112,15 +120,19 @@ export function SetActualModal({
   const submit = async () => {
     if (phase !== 'ready' || busyRef.current || tooMany || none) return
     const error = workDateError({ ...dateWindow, latestLabel, day })
+    setWasteTried(true)
     if (error !== null) {
       setDateError(error)
       return
     }
+    if (wasteError(waste) !== null) return
     busyRef.current = true
     setBusy(true)
     setSaveError(null)
     try {
-      const { changed } = await setZoneSteps({ zoneIds: below.zoneIds, stepId: planZone.stepId, workDate: day, note: '' })
+      const { changed } = await setZoneSteps({
+        zoneIds: below.zoneIds, stepId: planZone.stepId, workDate: day, note: '', ...wastePayload(waste),
+      })
       message.success(`Đã cập nhật ${changed} zone`)
       onDone()
       onClose()
@@ -165,6 +177,15 @@ export function SetActualModal({
           {dateError !== null && (
             <span role="alert" style={{ ...type.caption, color: palette.error }}>{dateError}</span>
           )}
+          <WasteFields
+            idPrefix="gt-set-actual"
+            draft={waste}
+            error={wasteTried ? wasteError(waste) : null}
+            onChange={(next) => {
+              setWaste(next)
+              setSaveError(null)
+            }}
+          />
         </span>
       )}
       consequences={phase === 'ready' && !none ? consequences : undefined}

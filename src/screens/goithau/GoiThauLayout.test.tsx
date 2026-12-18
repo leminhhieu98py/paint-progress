@@ -131,6 +131,30 @@ describe('GoiThauLayout on a desktop (GT-NAV-1)', () => {
   })
 })
 
+describe('GoiThauLayout sider default (R8-OV-3)', () => {
+  const toggle = () => screen.getByRole('button', { name: /thanh điều hướng$/ })
+  const sider = () => document.querySelector('.ant-layout-sider') as HTMLElement
+
+  it('starts open from 992 px', async () => {
+    restore = setViewport(992)
+    renderAt('/p1/tong-quan')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })).toBeInTheDocument()
+    expect(toggle()).toHaveAccessibleName('Thu gọn thanh điều hướng')
+    expect(sider()).not.toHaveClass('ant-layout-sider-collapsed')
+  })
+
+  it('starts collapsed below 992 px, and the toggle still opens it', async () => {
+    restore = setViewport(991)
+    renderAt('/p1/tong-quan')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })).toBeInTheDocument()
+    expect(toggle()).toHaveAccessibleName('Mở rộng thanh điều hướng')
+    expect(sider()).toHaveClass('ant-layout-sider-collapsed')
+    await userEvent.click(toggle())
+    expect(toggle()).toHaveAccessibleName('Thu gọn thanh điều hướng')
+    expect(sider()).not.toHaveClass('ant-layout-sider-collapsed')
+  })
+})
+
 describe('GoiThauLayout on a phone (GT-NAV-4)', () => {
   beforeEach(() => {
     restore = setViewport(390)
@@ -170,6 +194,23 @@ describe('GoiThauLayout on a phone (GT-NAV-4)', () => {
     expect(within(bar).getByRole('button', { name: 'Thêm' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['contractor', ['Tiến độ', 'Nhân lực', 'Vật tư', 'Tổng quan'], ['KPI', 'Năng suất']],
+    ['gs', ['Tiến độ', 'Nhân lực', 'Vật tư', 'Tổng quan'], ['KPI', 'Năng suất']],
+    ['viewer', ['Tổng quan', 'Tiến độ', 'KPI', 'Vật tư'], ['Nhân lực', 'Năng suất']],
+    ['storekeeper', ['Tổng quan', 'Tiến độ', 'KPI', 'Vật tư'], ['Nhân lực', 'Năng suất']],
+  ] as const)('gives a %s its bar and, behind Thêm, only its other visible tabs (R8-ROLE-3)', async (r, barTabs, sheetTabs) => {
+    role.value = r
+    renderAt('/p1/tong-quan')
+    await within(topBar()).findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })
+    const bar = bottomBar() as HTMLElement
+    expect(within(bar).getAllByRole('link').map((l) => l.textContent)).toEqual([...barTabs])
+    await userEvent.click(within(bar).getByRole('button', { name: 'Thêm' }))
+    const sheet = await screen.findByRole('navigation', { name: 'Các mục khác' })
+    expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual([...sheetTabs])
+    expect(document.body.textContent).not.toMatch(/Lịch sử|Cấu hình/)
+  })
+
   it('opens the other tabs from Thêm in a sheet whose links close it', async () => {
     renderAt('/p1/tong-quan')
     await within(topBar()).findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })
@@ -178,9 +219,9 @@ describe('GoiThauLayout on a phone (GT-NAV-4)', () => {
     expect(more).toHaveAttribute('aria-expanded', 'true')
     const sheet = await screen.findByRole('navigation', { name: 'Các mục khác' })
     const links = within(sheet).getAllByRole('link')
-    expect(links.map((l) => l.textContent)).toEqual(['Kế hoạch', 'Nhân lực', 'Năng suất', 'Lịch sử', 'Cấu hình'])
+    expect(links.map((l) => l.textContent)).toEqual(['Nhân lực', 'Năng suất', 'Lịch sử', 'Cấu hình'])
     expect(links.map((l) => l.getAttribute('href'))).toEqual(
-      ['ke-hoach', 'nhan-luc', 'nang-suat', 'lich-su', 'cau-hinh'].map((t) => `${GT}/p1/${t}`),
+      ['nhan-luc', 'nang-suat', 'lich-su', 'cau-hinh'].map((t) => `${GT}/p1/${t}`),
     )
     await userEvent.click(within(sheet).getByRole('link', { name: 'Năng suất' }))
     await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Các mục khác' })).toBeNull())

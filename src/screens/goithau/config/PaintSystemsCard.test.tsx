@@ -22,7 +22,6 @@ vi.mock('../../../lib/goithauApi/materials', () => ({
 }))
 
 const SLICE: GtMaterialsSlice = { materials: RP_MATERIALS, systems: RP_PAINT_SYSTEMS }
-const onChanged = vi.fn()
 const reload = vi.fn()
 
 function renderCard(opts: { slice?: GtMaterialsSlice | null; error?: string | null; data?: GtPackageData } = {}) {
@@ -31,7 +30,6 @@ function renderCard(opts: { slice?: GtMaterialsSlice | null; error?: string | nu
     <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: vi.fn() }}>
       <PaintSystemsCard
         slice={{ data: opts.slice === undefined ? SLICE : opts.slice, error: opts.error ?? null, reload }}
-        onChanged={onChanged}
       />
     </GtPackageContext.Provider>,
   )
@@ -52,7 +50,6 @@ beforeEach(() => {
   restore = setViewport(1280)
   role.value = 'admin'
   for (const fn of Object.values(api)) fn.mockReset()
-  onChanged.mockReset()
   reload.mockReset()
   reload.mockResolvedValue(undefined)
   api.savePaintSystem.mockResolvedValue('ps-new')
@@ -133,7 +130,6 @@ describe('PaintSystemsCard (GT-PS-1)', () => {
       stepId: 'st-s2', paintId: 'm-02', thinnerId: null, ndftUm: 120, vsPct: 80, lfPct: 45, coefPct: 25, thinnerNormPct: null,
     }))
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
-    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('deletes a system after a confirmation', async () => {
@@ -147,7 +143,6 @@ describe('PaintSystemsCard (GT-PS-1)', () => {
     await waitFor(() => expect(api.deletePaintSystem).toHaveBeenCalledWith('st-s3'))
     expect(await screen.findByText('Đã xoá hệ sơn')).toBeInTheDocument()
     expect(reload).toHaveBeenCalledTimes(1)
-    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('shows the server\'s refusal to delete a system with issues as is', async () => {
@@ -156,7 +151,7 @@ describe('PaintSystemsCard (GT-PS-1)', () => {
     await userEvent.click(within(rowAt('1.1.1 Structure', 'Lớp 1')).getByRole('button', { name: 'Xoá hệ sơn' }))
     await userEvent.click(within(lastDialog()).getByRole('button', { name: 'Xoá hệ sơn' }))
     expect(await screen.findByText(GT_MSG.paintSystemHasIssues)).toBeInTheDocument()
-    expect(onChanged).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
   })
 
   it.each(['gs', 'viewer', 'storekeeper', 'contractor'] as Role[])('%s reads the systems with no control at all (AC-2)', (r) => {

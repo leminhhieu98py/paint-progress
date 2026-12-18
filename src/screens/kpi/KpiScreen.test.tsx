@@ -36,7 +36,7 @@ vi.mock('../../lib/pipingApi/settingsRead', () => ({
 vi.mock('../../lib/kpiApi', () => ({
   listStagePlans: (id: string) => listStagePlans(id),
   saveStagePlan: (row: unknown) => saveStagePlan(row),
-  clearStagePlanArea: (id: string) => clearStagePlanArea(id),
+  clearStagePlanArea: (id: string, layoutId: string | null) => clearStagePlanArea(id, layoutId),
 }))
 vi.mock('../../lib/decksApi', () => ({
   setDeckKpiColors: (id: string, colors: unknown) => setDeckKpiColors(id, colors),
@@ -98,18 +98,18 @@ vi.mock('./StagePlanTable', () => ({
     rows: StagePlanRow[]
     computedAreaFor: (row: StagePlanRow, startDate: string | null) => number
     onSave: (row: StagePlanRow, w: { startDate: string; endDate: string; plannedAreaM2: number | null }) => void
-    onClearArea: (stageId: string) => void
+    onClearArea: (stageId: string, row: StagePlanRow) => void
     scopeKey?: unknown
   }) => (
-    <div data-testid="plan-table" data-scope={String(scopeKey)}>
-      {`BẢNG ${rows.map((r) => `${r.stageName}${r.plan === null ? '(trống)' : '(đã có)'}=${computedAreaFor(r, '2026-09-20')} đv=${r.quantityLabel}/${r.unit}`).join(' ; ')}`}
+    <div data-testid="plan-table" data-scope={String(scopeKey)} data-keys={rows.map((r) => r.rowKey ?? '-').join(',')}>
+      {`BẢNG ${rows.map((r) => `${r.layoutName ? `${r.deckName} · ${r.layoutName} · ` : ''}${r.stageName}${r.plan === null ? '(trống)' : '(đã có)'}=${computedAreaFor(r, '2026-09-20')} đv=${r.quantityLabel}/${r.unit}`).join(' ; ')}`}
       <button
         type="button"
         onClick={() => onSave(rows[0], { startDate: '2026-09-01', endDate: '2026-09-12', plannedAreaM2: null })}
       >
         lưu thử
       </button>
-      <button type="button" onClick={() => onClearArea(rows[0].stageId)}>xoá ghi đè</button>
+      <button type="button" onClick={() => onClearArea(rows[0].stageId, rows[0])}>xoá ghi đè</button>
     </div>
   ),
 }))
@@ -167,7 +167,7 @@ const EVENTS: DeckEvent[] = [
 ]
 
 const PLANS: StoredStagePlan[] = [{
-  stageId: 's1', workId: 'w1', deckId: 'd1', workName: 'Sơn', stageName: 'Lớp 1',
+  stageId: 's1', workId: 'w1', deckId: 'd1', layoutId: 'L0', workName: 'Sơn', stageName: 'Lớp 1',
   startDate: '2026-09-01', endDate: '2026-09-12', plannedAreaM2: null,
 }]
 
@@ -475,7 +475,8 @@ describe('KpiScreen (admin)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'lưu thử' }))
 
     await waitFor(() => expect(saveStagePlan).toHaveBeenCalledWith({
-      stageId: 's1', workId: 'w1', deckId: 'd1',
+      // A deck read without its layouts: the only layout, filled in by the database.
+      stageId: 's1', workId: 'w1', deckId: 'd1', layoutId: null,
       startDate: '2026-09-01', endDate: '2026-09-12', plannedAreaM2: null,
     }))
     // Reloaded, so the row the admin just wrote is read back rather than
@@ -488,7 +489,7 @@ describe('KpiScreen (admin)', () => {
     await screen.findByTestId('plan-table')
     await userEvent.click(screen.getByRole('button', { name: 'xoá ghi đè' }))
 
-    await waitFor(() => expect(clearStagePlanArea).toHaveBeenCalledWith('s1'))
+    await waitFor(() => expect(clearStagePlanArea).toHaveBeenCalledWith('s1', null))
     await waitFor(() => expect(listStagePlans).toHaveBeenCalledTimes(2))
   })
 
@@ -710,5 +711,118 @@ describe('KpiScreen: the work\'s quantity and unit (RV6-35)', () => {
     const table = await screen.findByTestId('plan-table')
     expect(table).toHaveTextContent('Lớp 1(đã có)=500 đv=Khối lượng/tấn')
     expect(screen.getByTestId('kpi-dashboard')).toHaveTextContent('đv=tấn')
+  })
+})
+
+describe('KpiScreen: a 5.0.0 deck of one drawing', () => {
+  // The shape the loaders give every deck since 0063: one layout, its bays naming it.
+  const ONE = {
+    id: 'L0', deckId: 'd1', seq: 1, name: 'Bản vẽ 1', imagePath: null, imageW: null, imageH: null, drawingName: null,
+    drawingPage: null, totalQty: 1000, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
+  }
+  beforeEach(() => {
+    const entry = MODELS[0].decks[0]
+    loadProjectModel.mockResolvedValue({
+      ...MODEL,
+      models: [{
+        ...MODELS[0],
+        decks: [{ ...entry, deck: { ...entry.deck, layouts: [ONE], cells: entry.deck.cells.map((c) => ({ ...c, layoutId: 'L0' })) } }],
+      }, MODELS[1]],
+    })
+    listProjectEvents.mockResolvedValue(EVENTS.map((e) => ({ ...e, layoutId: 'L0' })))
+  })
+
+  it('keeps one row per coat, labelled as in 4.1.0, with the 4.1.0 figures', async () => {
+    renderAdmin()
+    const table = await screen.findByTestId('plan-table')
+    expect(table).toHaveTextContent('BẢNG Lớp 1(đã có)=500 đv=Diện tích/m² ; Lớp 2(trống)=1000 đv=Diện tích/m²')
+    // Keyed by the coat alone, as in 4.1.0.
+    expect(table).toHaveAttribute('data-keys', 's1,s2')
+    expect(screen.getByTestId('kpi-dashboard')).toHaveTextContent('Sàn A/Lớp 1@2026-09-01 tt=1000 th=2 đv=m²')
+  })
+
+  it('saves and clears the window of its one layout', async () => {
+    renderAdmin()
+    await screen.findByTestId('plan-table')
+    await userEvent.click(screen.getByRole('button', { name: 'lưu thử' }))
+    await waitFor(() => expect(saveStagePlan).toHaveBeenCalledWith({
+      stageId: 's1', workId: 'w1', deckId: 'd1', layoutId: 'L0',
+      startDate: '2026-09-01', endDate: '2026-09-12', plannedAreaM2: null,
+    }))
+    await userEvent.click(screen.getByRole('button', { name: 'xoá ghi đè' }))
+    await waitFor(() => expect(clearStagePlanArea).toHaveBeenCalledWith('s1', 'L0'))
+  })
+})
+
+describe('KpiScreen: a deck of several drawings plans per (coat, layout) (R8-SAN-8)', () => {
+  const layout = (id: string, seq: number, name: string, totalQty: number) => ({
+    id, deckId: 'd2', seq, name, imagePath: null, imageW: null, imageH: null, drawingName: null, drawingPage: null,
+    totalQty, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
+  })
+  const bay = (id: string, code: string, layoutId: string, areaM2: number, stageId: string | null): Cell => ({
+    id, code, x: 0, y: 0, w: 0, h: 0, areaM2, stageId, layoutId,
+  })
+  // R1C1 is on both faces (codes are unique per layout only, R8-SAN-7).
+  const TWO_MODEL = {
+    models: [{
+      ...MODELS[0],
+      decks: [{
+        deck: {
+          id: 'd2', code: 'BD', name: 'Sàn B', totalAreaM2: 1600,
+          layouts: [layout('L1', 1, 'Mặt trên', 1000), layout('L2', 2, 'Mặt dưới', 600)],
+          cells: [
+            bay('a1', 'R1C1', 'L1', 500, 's1'), bay('a2', 'R1C2', 'L1', 500, null),
+            bay('b1', 'R1C1', 'L2', 300, 's1'), bay('b2', 'R1C2', 'L2', 300, null),
+          ],
+        },
+        stages: STAGES,
+        weight: 1,
+      }],
+    }],
+    decks: [{ id: 'd2', name: 'Sàn B', kpiPlanColor: null, kpiActualColor: null }],
+    audit: {},
+  }
+  const TWO_EVENTS = [
+    ev({ id: 1, deckName: 'Sàn B', cellCode: 'R1C1', layoutId: 'L1', cellAreaM2: 500, at: '2026-09-02T03:00:00Z' }),
+    ev({ id: 2, deckName: 'Sàn B', cellCode: 'R1C1', layoutId: 'L2', cellAreaM2: 300, at: '2026-09-03T03:00:00Z' }),
+  ]
+  const L2_PLAN: StoredStagePlan = {
+    stageId: 's1', workId: 'w1', deckId: 'd2', layoutId: 'L2', workName: 'Sơn', stageName: 'Lớp 1',
+    startDate: '2026-09-01', endDate: '2026-09-12', plannedAreaM2: null,
+  }
+
+  beforeEach(() => {
+    loadProjectModel.mockResolvedValue(TWO_MODEL)
+    listProjectEvents.mockResolvedValue(TWO_EVENTS)
+    listStagePlans.mockResolvedValue([L2_PLAN])
+  })
+
+  it('lists one row per (coat, layout), labelled «sàn · bản vẽ · công đoạn», each computed off its own layout', async () => {
+    renderAdmin()
+    const table = await screen.findByTestId('plan-table')
+    // As of 20/09: the L1 bay R1C1 (500) and the L2 bay R1C1 (300) are at Lớp 1.
+    expect(table).toHaveTextContent(
+      'BẢNG Sàn B · Mặt trên · Lớp 1(trống)=500 đv=Diện tích/m² ; Sàn B · Mặt trên · Lớp 2(trống)=1000 đv=Diện tích/m²'
+      + ' ; Sàn B · Mặt dưới · Lớp 1(đã có)=300 đv=Diện tích/m² ; Sàn B · Mặt dưới · Lớp 2(trống)=600 đv=Diện tích/m²',
+    )
+  })
+
+  it('charts the planned layout from its own denominator and history', async () => {
+    renderAdmin()
+    const chart = await screen.findByTestId('kpi-dashboard')
+    // On 01/09 nothing of Mặt dưới was done: its whole 600; one actual day (03/09), not the Mặt trên bay of the same code.
+    expect(chart).toHaveTextContent('Sàn B/Lớp 1@2026-09-01 tt=600 th=1 đv=m²')
+  })
+
+  it('saves and clears the window of the row\'s layout', async () => {
+    renderAdmin()
+    await screen.findByTestId('plan-table')
+    await userEvent.click(screen.getByRole('button', { name: 'lưu thử' }))
+    await waitFor(() => expect(saveStagePlan).toHaveBeenCalledWith({
+      stageId: 's1', workId: 'w1', deckId: 'd2', layoutId: 'L1',
+      startDate: '2026-09-01', endDate: '2026-09-12', plannedAreaM2: null,
+    }))
+    await userEvent.click(screen.getByRole('button', { name: 'xoá ghi đè' }))
+    await waitFor(() => expect(clearStagePlanArea).toHaveBeenCalledWith('s1', 'L1'))
   })
 })

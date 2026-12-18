@@ -100,6 +100,7 @@ export function CellStageModal({
   copy: copyOverrides,
   currentText,
   compare,
+  codeText,
 }: {
   cell: Cell | null
   stages: Stage[]
@@ -180,6 +181,11 @@ export function CellStageModal({
     isBackwards: (chosen: string | null) => boolean
     isUnchanged: (chosen: string | null) => boolean
   }
+  /**
+   * The bay's code as the screen names it: «<layout> · <code>» on a deck with
+   * several drawings (R8-SAN-7, `layoutCodeLabel`). The code itself by default.
+   */
+  codeText?: string
 }) {
   // A label passed as undefined keeps its default rather than blanking it.
   const copy: CellStageCopy = {
@@ -360,7 +366,7 @@ export function CellStageModal({
   return (
     <Modal
       open={open}
-      title={cell ? copy.title(cell.code, workName) : ''}
+      title={cell ? copy.title(codeText ?? cell.code, workName) : ''}
       onCancel={onClose}
       onOk={submit}
       okText="Xác nhận"
@@ -383,7 +389,7 @@ export function CellStageModal({
             data-testid="cell-stage-info"
             style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
           >
-            <Field label={copy.codeLabel}>{cell.code}</Field>
+            <Field label={copy.codeLabel}>{codeText ?? cell.code}</Field>
             <Field label={quantityLabel}>{`${formatAreaM2(cell.areaM2)} ${unit}`}</Field>
             <Field label={copy.currentLabel}>{currentText ?? currentStage?.name ?? NOT_STARTED_LABEL}</Field>
             {zones.length > 0 && (

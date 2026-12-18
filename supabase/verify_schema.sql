@@ -88,6 +88,8 @@
 --       an RLS-protected table (cell_events) under its own logic, which is
 --       why it must stay definer.
 --   17. cells has exactly four triggers (three from 0002, one from 0006).
+--       Since 0024 they live on cell_states; since 0063 cells carries
+--       exactly one, cells_fill_layout.
 --   18. Of those, cells_assert_gs_stage_only sorts alphabetically before
 --       cells_set_audit_columns by name -- necessary for Postgres's
 --       same-timing firing order, but not sufficient alone (see 19).
@@ -119,7 +121,9 @@
 --   22. The `drawings` bucket exists and is private. A public bucket would
 --       make every deck drawing world-readable by URL.
 --   23. storage.objects carries both drawings_admin_all and
---       drawings_member_read policies.
+--       drawings_member_read policies. Since 0063 drawings_admin_all is
+--       split in drawings_admin_read / _insert / _update / _delete, the two
+--       writes limited to two folders ('{projectId}/{deckId}/{layoutId}.png').
 --   24. assert_stage_belongs_to_project and set_cell_audit_columns -- the
 --       last two definer/invoker functions left unpinned after 0008 -- now
 --       report search_path=public, pg_temp.
@@ -503,17 +507,19 @@ begin
                      coalesce(log_ok::text, 'function not found'));
 
   -- 17. Since 0024 the four progress triggers live on cell_states, and cells
-  -- -- geometry only now -- carries none.
+  -- -- geometry only now -- carries exactly one since 0063: cells_fill_layout,
+  -- which gives a 4.1.0-style insert the deck's only layout.
   select count(*) into trig_count
   from pg_trigger t
   join pg_class c on c.oid = t.tgrelid
   where c.relname = 'cell_states' and not t.tgisinternal;
-  select count(*) into n
+  select count(*), string_agg(t.tgname, ',' order by t.tgname) into n, trig_order
   from pg_trigger t
   join pg_class c on c.oid = t.tgrelid
   where c.relname = 'cells' and not t.tgisinternal;
-  return next format('%s cell_states has four triggers and cells has none: %s and %s found',
-                     case when trig_count = 4 and n = 0 then 'PASS' else 'FAIL' end, trig_count, n);
+  return next format('%s cell_states has four triggers and cells has only cells_fill_layout: %s and %s found',
+                     case when trig_count = 4 and n = 1 and trig_order = 'cells_fill_layout' then 'PASS' else 'FAIL' end,
+                     trig_count, n);
 
   -- 18. cells_assert_gs_stage_only must sort alphabetically before
   -- cells_set_audit_columns by name. Necessary for Postgres's same-timing
@@ -593,14 +599,17 @@ begin
   return next format('%s drawings bucket exists and is private: %s',
                      case when n = 1 then 'PASS' else 'FAIL' end, n);
 
-  -- 23. storage.objects carries both drawings storage policies (0009):
-  -- admin read+write, and GS read where the path's project is in
-  -- my_projects().
+  -- 23. storage.objects carries the drawings storage policies: GS read
+  -- where the path's project is in my_projects() (0009), and since 0063 the
+  -- admin's read, insert, update and delete, the two writes limited to
+  -- '{projectId}/{deckId}/{layoutId}.png' (two folders).
   select count(*) into n from pg_policies
    where schemaname = 'storage' and tablename = 'objects'
-     and policyname in ('drawings_admin_all', 'drawings_member_read');
-  return next format('%s drawings storage policies: %s of 2',
-                     case when n = 2 then 'PASS' else 'FAIL' end, n);
+     and (policyname in ('drawings_admin_read', 'drawings_admin_delete', 'drawings_member_read')
+          or (policyname in ('drawings_admin_insert', 'drawings_admin_update')
+              and with_check like '%array_length(storage.foldername(name), 1) = 2%'));
+  return next format('%s drawings storage policies: %s (need 5)',
+                     case when n = 5 then 'PASS' else 'FAIL' end, n);
 
   -- 24. The last two definer/invoker functions (0009) now pin search_path.
   select count(*) into n from pg_proc
@@ -1583,25 +1592,32 @@ declare
   unpinned text; overloads text; rpcs int; exec_ok int; exec_extra text; anon_exec int;
   p2_views int; pkv_tail boolean; seed_ok boolean; p2_audit int; no_role int;
   stock_ok boolean; p3_audit int;
+  waste_cols int; waste_chk int; kpi_cols int; role_color boolean; role_trg boolean; slip_cols int;
+  mrd_ok boolean; stamp_ok boolean;
+  writer_ok boolean; gs_writers int; zone_defs int; pct_defs int; role_defs int;
   rpc_names text[] := array[
     -- 0055, admin
     'gt_save_contractor', 'gt_delete_contractor', 'gt_link_account', 'gt_unlink_account',
     'gt_set_account_packages', 'gt_save_package', 'gt_delete_package', 'gt_set_package_accounts',
     'gt_copy_config', 'gt_save_item', 'gt_reorder_items', 'gt_delete_item', 'gt_create_drawing',
     'gt_set_drawing_image', 'gt_rename_drawing', 'gt_delete_drawing', 'gt_copy_deck_zones', 'gt_save_zones',
-    -- 0056, admin or a contractor of the package
+    -- 0056, admin, a contractor of the package or a GS of its project
     'gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event',
     -- 0058, admin
     'gt_save_package_settings', 'gt_save_plan', 'gt_clear_plan_area', 'gt_save_plan_zone', 'gt_delete_plan_zone',
     'gt_save_role', 'gt_reorder_roles', 'gt_delete_role',
-    -- 0058, admin or a contractor of the package
+    -- 0058, admin, a contractor of the package or a GS of its project
     'gt_save_manpower',
     -- 0060, admin
     'gt_save_material', 'gt_reorder_materials', 'gt_delete_material', 'gt_import_materials',
     'gt_save_paint_system', 'gt_delete_paint_system',
-    -- 0060, admin or a contractor of the package
-    'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue'];
-  -- What authenticated may execute besides the 41 writes: the 0054 predicates.
+    -- 0060, admin, a contractor of the package or a GS of its project
+    'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue',
+    -- 0062, admin
+    'gt_save_package_kpi_colors',
+    -- 0062, admin, a contractor or a GS of the package
+    'gt_save_receipt_slip', 'gt_save_issue_slip'];
+  -- What authenticated may execute besides the 44 writes: the 0054 predicates.
   read_names text[] := array['gt_today', 'gt_my_packages', 'gt_can_read', 'gt_is_progress_writer'];
 begin
   -- 52. 0053: the contractor's isolation. is_contractor() (active) and
@@ -1741,8 +1757,8 @@ begin
          then 'PASS' else 'FAIL' end,
     bucket_ok, pol_names, pol_total, read_ok, write_ok);
 
-  -- 56. 0054-0060: every gt_ function pins search_path and has one
-  -- overload; the 41 write functions are definers authenticated executes;
+  -- 56. 0054-0062: every gt_ function pins search_path and has one
+  -- overload; the 44 write functions are definers authenticated executes;
   -- authenticated executes no other gt_ function than the 4 predicates
   -- (helpers stay revoked; trigger functions cannot be called directly and
   -- are not counted); anon executes none.
@@ -1767,8 +1783,8 @@ begin
    where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
      and has_function_privilege('anon', oid, 'execute');
   return next format(
-    '%s 0054-0060 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 41), authenticated executes %s of 45, beyond those: %s, anon executes %s (need 0)',
-    case when unpinned is null and overloads is null and rpcs = 41 and exec_ok = 45 and exec_extra is null
+    '%s 0054-0062 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 44), authenticated executes %s of 48, beyond those: %s, anon executes %s (need 0)',
+    case when unpinned is null and overloads is null and rpcs = 44 and exec_ok = 48 and exec_extra is null
               and anon_exec = 0
          then 'PASS' else 'FAIL' end,
     coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
@@ -1776,7 +1792,8 @@ begin
 
   -- 57. 0057: the phase 2 aggregate views gt_direct_hours_daily and
   -- gt_manpower_days are security_invoker and authenticated reads them;
-  -- gt_packages_v ends with the three package settings; every new package
+  -- gt_packages_v ends with the three package settings and (0061) the two
+  -- KPI colours; every new package
   -- is seeded with roles by gt_packages_seed_roles; the four configuration
   -- tables of 0057 carry their gt_audit trigger; no package is left
   -- without a role (the backfill, CR3-3).
@@ -1788,8 +1805,9 @@ begin
   pkv_tail := (select array_agg(a.attname::text order by a.attnum desc)
                  from (select attname, attnum from pg_attribute
                         where attrelid = to_regclass('public.gt_packages_v') and attnum > 0 and not attisdropped
-                        order by attnum desc limit 3) a)
-              is not distinct from array['thinner_norm_pct', 'warn_pct', 'hours_per_shift'];
+                        order by attnum desc limit 5) a)
+              is not distinct from array['kpi_actual_color', 'kpi_plan_color', 'thinner_norm_pct', 'warn_pct',
+                                         'hours_per_shift'];
   seed_ok := exists (select 1 from pg_trigger
                       where not tgisinternal and tgenabled = 'O'
                         and tgrelid = to_regclass('public.gt_packages') and tgname = 'gt_packages_seed_roles');
@@ -1803,7 +1821,7 @@ begin
      where not exists (select 1 from gt_roles r where r.package_id = pk.id);
   end if;
   return next format(
-    '%s 0057 gt_ phase 2 schema: security_invoker views authenticated reads %s (need 2), gt_packages_v ends with hours_per_shift, warn_pct, thinner_norm_pct %s, gt_packages_seed_roles enabled %s, audit triggers %s (need 4), packages without a role %s (need 0)',
+    '%s 0057 gt_ phase 2 schema: security_invoker views authenticated reads %s (need 2), gt_packages_v ends with hours_per_shift, warn_pct, thinner_norm_pct, kpi_plan_color, kpi_actual_color %s, gt_packages_seed_roles enabled %s, audit triggers %s (need 4), packages without a role %s (need 0)',
     case when p2_views = 2 and pkv_tail and seed_ok and p2_audit = 4 and no_role = 0
          then 'PASS' else 'FAIL' end,
     p2_views, pkv_tail, seed_ok, p2_audit, coalesce(no_role::text, 'no gt_roles'));
@@ -1823,6 +1841,217 @@ begin
     '%s 0059 gt_ phase 3 schema: gt_stock security_invoker and authenticated reads it %s, audit triggers %s (need 4)',
     case when stock_ok and p3_audit = 4 then 'PASS' else 'FAIL' end,
     stock_ok, p3_audit);
+
+  -- 59. 0061: the Rv8 schema. The waste pair (numeric(8,2) NOT NULL with a
+  -- default, text) and its _waste_check on both event tables; the two
+  -- package KPI colours with their checks; gt_roles.color NOT NULL with its
+  -- check and the enabled gt_roles_default_color trigger; the slip columns
+  -- (gt_receipts.slip_id, gt_issues.slip_id, gt_issues.slip_no);
+  -- gt_manpower_role_days security_invoker and readable; gt_stamp names
+  -- through gt_actor_name().
+  select count(*) into waste_cols from pg_attribute
+   where not attisdropped
+     and attrelid in (to_regclass('public.gt_zone_events'), to_regclass('public.gt_pct_events'))
+     and ((attname = 'waste_hours' and attnotnull and atthasdef and format_type(atttypid, atttypmod) = 'numeric(8,2)')
+       or (attname = 'waste_reason' and not attnotnull and format_type(atttypid, atttypmod) = 'text'));
+  select count(*) into waste_chk from pg_constraint
+   where contype = 'c' and conname in ('gt_zone_events_waste_check', 'gt_pct_events_waste_check');
+  select count(*) into kpi_cols from pg_attribute a
+   where a.attrelid = to_regclass('public.gt_packages') and not a.attisdropped
+     and a.attname in ('kpi_plan_color', 'kpi_actual_color') and not a.attnotnull
+     and exists (select 1 from pg_constraint c
+                  where c.conrelid = a.attrelid and c.contype = 'c' and c.conname = 'gt_packages_' || a.attname || '_check');
+  role_color := exists (
+    select 1 from pg_attribute a
+     where a.attrelid = to_regclass('public.gt_roles') and a.attname = 'color' and a.attnotnull
+       and not a.attisdropped
+       and exists (select 1 from pg_constraint c
+                    where c.conrelid = a.attrelid and c.contype = 'c' and c.conname = 'gt_roles_color_check'));
+  role_trg := exists (select 1 from pg_trigger
+                       where not tgisinternal and tgenabled = 'O'
+                         and tgrelid = to_regclass('public.gt_roles') and tgname = 'gt_roles_default_color');
+  select count(*) into slip_cols from pg_attribute
+   where not attisdropped
+     and ((attrelid = to_regclass('public.gt_receipts') and attname = 'slip_id')
+       or (attrelid = to_regclass('public.gt_issues') and attname in ('slip_id', 'slip_no')));
+  mrd_ok := exists (select 1 from pg_class
+                     where relnamespace = 'public'::regnamespace and relkind = 'v' and relname = 'gt_manpower_role_days'
+                       and 'security_invoker=true' = any (coalesce(reloptions, '{}'))
+                       and has_table_privilege('authenticated', oid, 'select'));
+  stamp_ok := exists (select 1 from pg_proc
+                       where pronamespace = 'public'::regnamespace and proname = 'gt_stamp'
+                         and prosrc like '%gt_actor_name()%');
+  return next format(
+    '%s 0061 gt_ Rv8 schema: waste columns %s (need 4) and checks %s (need 2), KPI colour columns with checks %s (need 2), gt_roles.color not null with check %s, gt_roles_default_color enabled %s, slip columns %s (need 3), gt_manpower_role_days security_invoker and readable %s, gt_stamp names through gt_actor_name() %s',
+    case when waste_cols = 4 and waste_chk = 2 and kpi_cols = 2 and role_color and role_trg and slip_cols = 3
+              and mrd_ok and stamp_ok
+         then 'PASS' else 'FAIL' end,
+    waste_cols, waste_chk, kpi_cols, role_color, role_trg, slip_cols, mrd_ok, stamp_ok);
+
+  -- 60. 0062: GS entry rights and the changed signatures.
+  -- gt_is_progress_writer knows a GS; the 11 writer functions (9 + the 2
+  -- slips) let a GS past their first check; gt_set_zone_steps and
+  -- gt_set_item_pcts carry 2 defaulted parameters, gt_save_role 1.
+  writer_ok := exists (select 1 from pg_proc
+                        where pronamespace = 'public'::regnamespace and proname = 'gt_is_progress_writer'
+                          and prosrc like '%is_gs()%');
+  select count(*) into gs_writers from pg_proc
+   where pronamespace = 'public'::regnamespace and prosrc like '%is_gs()%'
+     and proname in ('gt_set_zone_steps', 'gt_undo_zone_event', 'gt_set_item_pcts', 'gt_undo_pct_event',
+                     'gt_save_manpower', 'gt_save_receipt', 'gt_delete_receipt', 'gt_save_issue', 'gt_delete_issue',
+                     'gt_save_receipt_slip', 'gt_save_issue_slip');
+  select max(pronargdefaults) filter (where proname = 'gt_set_zone_steps'),
+         max(pronargdefaults) filter (where proname = 'gt_set_item_pcts'),
+         max(pronargdefaults) filter (where proname = 'gt_save_role')
+    into zone_defs, pct_defs, role_defs
+  from pg_proc
+  where pronamespace = 'public'::regnamespace and proname in ('gt_set_zone_steps', 'gt_set_item_pcts', 'gt_save_role');
+  return next format(
+    '%s 0062 gt_ Rv8 functions: gt_is_progress_writer knows a GS %s, writers letting a GS in %s (need 11), defaulted parameters gt_set_zone_steps %s (need 2), gt_set_item_pcts %s (need 2), gt_save_role %s (need 1)',
+    case when writer_ok and gs_writers = 11 and zone_defs = 2 and pct_defs = 2 and role_defs = 1
+         then 'PASS' else 'FAIL' end,
+    writer_ok, gs_writers, coalesce(zone_defs::text, 'none'), coalesce(pct_defs::text, 'none'),
+    coalesce(role_defs::text, 'none'));
+end $$;
+
+-- Checks 61-63 (migrations 0063, 0064): Sàn with many drawings (layouts).
+--   61. 0063 schema: deck_layouts and work_layouts have RLS on and exactly
+--       one policy each, the SELECT <table>_member_read; authenticated
+--       holds SELECT only, anon nothing (written only by definer
+--       functions); cells is read-only for authenticated and anon (no
+--       INSERT, UPDATE, DELETE grant: written through the 0064 definers);
+--       layout_id is not null on cells, zones and stage_plans;
+--       cells is unique on (layout_id, code) and no longer on
+--       (deck_id, code); stage_plans_pkey is (stage_id, layout_id); the nine
+--       layout triggers are enabled. Data: every deck has a layout, the
+--       weights of every work_decks row sum to 1 within 0.00001, and
+--       decks.total_area_m2 = round(Σ layout denominators, 2).
+--   62. 0063 storage: drawings_admin_all is gone; the admin reads and
+--       deletes in the bucket, and inserts / updates only two-folder paths;
+--       drawings_member_read is the project-scoped read of 0010.
+--   63. 0064 functions: the eleven layout functions are security definers
+--       with a pinned search_path and one overload each, authenticated
+--       executes them, anon none; gt_copy_deck_zones takes 3 arguments, 1
+--       defaulted (the 4.1.0 two-argument call keeps working).
+create or replace function _verify_deck_layouts() returns setof text language plpgsql as $$
+declare
+  rls_on int; policy_bad text; grant_bad int; not_null int; uniq_ok boolean; old_uniq int; pk_ok boolean;
+  trg int; no_layout int; bad_sum int; bad_total int; cells_ro boolean;
+  admin_all int; admin_ok int; member_ok boolean;
+  rpcs int; exec_ok int; anon_exec int; overloads text; copy_ok boolean;
+  rpc_names text[] := array[
+    'create_deck_layout', 'update_deck_layout', 'set_deck_layout_image', 'reorder_deck_layouts',
+    'deck_layout_impact', 'delete_deck_layout', 'save_work_layout_weights', 'save_layout_cells',
+    'copy_gt_drawing_to_deck', 'duplicate_deck', 'gt_copy_deck_zones'];
+begin
+  -- 61.
+  select count(*) into rls_on from pg_class
+   where relnamespace = 'public'::regnamespace and relkind = 'r'
+     and relname in ('deck_layouts', 'work_layouts') and relrowsecurity;
+  select string_agg(t.rel || '=' || coalesce(p.n, 0), ', ' order by t.rel) into policy_bad
+  from unnest(array['deck_layouts', 'work_layouts']) t(rel)
+  left join (select tablename, count(*) as n,
+                    count(*) filter (where cmd = 'SELECT' and policyname = tablename || '_member_read') as ok
+               from pg_policies where schemaname = 'public' group by tablename) p
+    on p.tablename = t.rel
+  where coalesce(p.n, 0) <> 1 or coalesce(p.ok, 0) <> 1;
+  select count(*) into grant_bad
+  from unnest(array['public.deck_layouts', 'public.work_layouts']) t(rel)
+  where case when to_regclass(t.rel) is null then true
+             else has_table_privilege('authenticated', t.rel, 'insert, update, delete, truncate')
+                  or not has_table_privilege('authenticated', t.rel, 'select')
+                  or has_table_privilege('anon', t.rel, 'select, insert, update, delete, truncate, references, trigger')
+        end;
+  cells_ro := not has_table_privilege('authenticated', 'public.cells', 'insert, update, delete')
+              and not has_table_privilege('anon', 'public.cells', 'insert, update, delete')
+              and has_table_privilege('authenticated', 'public.cells', 'select');
+  select count(*) into not_null from information_schema.columns
+   where table_schema = 'public' and column_name = 'layout_id' and is_nullable = 'NO'
+     and table_name in ('cells', 'zones', 'stage_plans');
+  uniq_ok := exists (select 1 from pg_constraint
+                      where conrelid = 'public.cells'::regclass and conname = 'cells_layout_id_code_key'
+                        and pg_get_constraintdef(oid) = 'UNIQUE (layout_id, code)');
+  select count(*) into old_uniq from pg_index x
+   where x.indrelid = 'public.cells'::regclass and x.indisunique
+     and (select array_agg(a.attname::text order by k.ord)
+            from unnest(x.indkey) with ordinality k(attnum, ord)
+            join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k.attnum)
+         = array['deck_id', 'code'];
+  pk_ok := exists (select 1 from pg_constraint
+                    where conrelid = 'public.stage_plans'::regclass and conname = 'stage_plans_pkey'
+                      and pg_get_constraintdef(oid) = 'PRIMARY KEY (stage_id, layout_id)');
+  select count(*) into trg from pg_trigger t join pg_class c on c.oid = t.tgrelid
+   where not t.tgisinternal and t.tgenabled = 'O' and c.relnamespace = 'public'::regnamespace
+     and (c.relname, t.tgname) in (('decks', 'decks_seed_layout'), ('decks', 'decks_guard_layout_columns'),
+                                   ('cells', 'cells_fill_layout'), ('zones', 'zones_fill_layout'),
+                                   ('stage_plans', 'stage_plans_fill_layout'),
+                                   ('zone_cells', 'zone_cells_assert_layout'),
+                                   ('work_decks', 'work_decks_seed_layout_weights'),
+                                   ('work_layouts', 'work_layouts_assert_sum'),
+                                   ('deck_layouts', 'deck_layouts_touch'));
+  if to_regclass('public.deck_layouts') is not null and to_regclass('public.work_layouts') is not null
+     and to_regprocedure('public.layout_denominator(uuid)') is not null then
+    select count(*) into no_layout from decks d
+     where not exists (select 1 from deck_layouts l where l.deck_id = d.id);
+    select count(*) into bad_sum from work_decks wd
+     where abs(coalesce((select sum(wl.weight) from work_layouts wl
+                          where wl.work_id = wd.work_id and wl.deck_id = wd.deck_id), 0) - 1) > 0.00001;
+    select count(*) into bad_total from decks d
+     where d.total_area_m2 <> (select round(coalesce(sum(layout_denominator(l.id)), 0), 2)
+                                 from deck_layouts l where l.deck_id = d.id);
+  end if;
+  return next format(
+    '%s 0063 schema: deck_layouts / work_layouts RLS on %s (need 2), tables without exactly one <table>_member_read SELECT policy: %s, grant offenders %s (need 0: authenticated SELECT only, anon nothing), cells read-only for clients %s, layout_id not null on %s of cells / zones / stage_plans, unique (layout_id, code) %s, unique (deck_id, code) left %s (need 0), stage_plans_pkey (stage_id, layout_id) %s, layout triggers enabled %s (need 9), decks without a layout %s, work_decks rows whose layout weights do not sum to 1: %s, decks whose total_area_m2 is not round(Σ layout denominators, 2): %s',
+    case when rls_on = 2 and policy_bad is null and grant_bad = 0 and cells_ro and not_null = 3 and uniq_ok and old_uniq = 0
+              and pk_ok and trg = 9 and no_layout = 0 and bad_sum = 0 and bad_total = 0
+         then 'PASS' else 'FAIL' end,
+    rls_on, coalesce(policy_bad, 'none'), grant_bad, cells_ro, not_null, uniq_ok, old_uniq, pk_ok, trg,
+    coalesce(no_layout::text, 'no deck_layouts'), coalesce(bad_sum::text, 'no work_layouts'),
+    coalesce(bad_total::text, 'no deck_layouts'));
+
+  -- 62.
+  select count(*) into admin_all from pg_policies
+   where schemaname = 'storage' and tablename = 'objects' and policyname = 'drawings_admin_all';
+  select count(*) into admin_ok from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and ((policyname = 'drawings_admin_read' and cmd = 'SELECT'
+           and qual like '%drawings%' and qual like '%is_admin()%')
+       or (policyname = 'drawings_admin_delete' and cmd = 'DELETE'
+           and qual like '%drawings%' and qual like '%is_admin()%')
+       or (policyname = 'drawings_admin_insert' and cmd = 'INSERT'
+           and with_check like '%drawings%' and with_check like '%is_admin()%'
+           and with_check like '%array_length(storage.foldername(name), 1) = 2%')
+       or (policyname = 'drawings_admin_update' and cmd = 'UPDATE'
+           and qual like '%is_admin()%' and qual like '%array_length(storage.foldername(name), 1) = 2%'
+           and with_check like '%is_admin()%' and with_check like '%array_length(storage.foldername(name), 1) = 2%'));
+  member_ok := exists (select 1 from pg_policies
+                        where schemaname = 'storage' and tablename = 'objects'
+                          and policyname = 'drawings_member_read' and cmd = 'SELECT'
+                          and qual like '%foldername%' and qual like '%my_projects()%');
+  return next format(
+    '%s 0063 storage: drawings_admin_all left %s (need 0), admin read / delete / two-folder insert / update %s of 4, drawings_member_read project-scoped %s',
+    case when admin_all = 0 and admin_ok = 4 and member_ok then 'PASS' else 'FAIL' end,
+    admin_all, admin_ok, member_ok);
+
+  -- 63.
+  select count(*) filter (where prosecdef and proconfig @> array['search_path=public, pg_temp']),
+         count(*) filter (where has_function_privilege('authenticated', oid, 'execute')),
+         count(*) filter (where has_function_privilege('anon', oid, 'execute'))
+    into rpcs, exec_ok, anon_exec
+  from pg_proc
+  where pronamespace = 'public'::regnamespace and proname = any (rpc_names);
+  select string_agg(proname, ', ' order by proname) into overloads
+  from (select proname from pg_proc
+         where pronamespace = 'public'::regnamespace and proname = any (rpc_names)
+         group by proname having count(*) > 1) o;
+  copy_ok := exists (select 1 from pg_proc
+                      where pronamespace = 'public'::regnamespace and proname = 'gt_copy_deck_zones'
+                        and pronargs = 3 and pronargdefaults = 1);
+  return next format(
+    '%s 0064 layout functions: pinned definers %s (need 11), authenticated executes %s of 11, anon executes %s (need 0), overloaded: %s, gt_copy_deck_zones 3 arguments with 1 default %s',
+    case when rpcs = 11 and exec_ok = 11 and anon_exec = 0 and overloads is null and copy_ok
+         then 'PASS' else 'FAIL' end,
+    rpcs, exec_ok, anon_exec, coalesce(overloads, 'none'), copy_ok);
 end $$;
 
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
@@ -1862,7 +2091,9 @@ select * from _verify_nhan_luc_names()
 union all
 select * from _verify_vattu()
 union all
-select * from _verify_goithau();
+select * from _verify_goithau()
+union all
+select * from _verify_deck_layouts();
 
 drop function _verify_triggers();
 drop function _verify_rls();
@@ -1877,6 +2108,10 @@ drop function _verify_report_notes();
 drop function _verify_work_items();
 drop function _verify_roles_and_work_members();
 drop function _verify_seed_work(uuid, uuid);
+drop function _verify_effort();
+drop function _verify_deadline();
+drop function _verify_employees();
 drop function _verify_nhan_luc_names();
 drop function _verify_vattu();
 drop function _verify_goithau();
+drop function _verify_deck_layouts();

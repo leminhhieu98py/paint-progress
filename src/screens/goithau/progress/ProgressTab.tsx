@@ -1,10 +1,10 @@
 import { CalendarOutlined, SelectOutlined } from '@ant-design/icons'
-import { App, Button, Select } from 'antd'
+import { App, Button, DatePicker, Select } from 'antd'
+import dayjs from 'dayjs'
 import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { DrawingCanvas } from '../../../canvas/DrawingCanvas'
 import { EmptyState } from '../../../components/EmptyState'
-import { FilterBar } from '../../../components/FilterBar'
 import { FilterSheet } from '../../../components/FilterSheet'
 import { IconAction } from '../../../components/IconAction'
 import { InfoTip } from '../../../components/InfoTip'
@@ -12,25 +12,33 @@ import { SectionCard } from '../../../components/SectionCard'
 import { searchSelectProps, useFullOptionsProps } from '../../../components/searchSelect'
 import { useTypeScale } from '../../../components/typeScale'
 import { drawingColors } from '../../../domain/goithau/bands'
+import { formatDay, gtToday } from '../../../domain/goithau/dates'
+import { packageDayRows } from '../../../domain/goithau/dayFigures'
 import { latestLive } from '../../../domain/goithau/latestLive'
-import { zoneToMeshCell } from '../../../domain/goithau/mapping'
+import { stepsToStages, zoneToMeshCell } from '../../../domain/goithau/mapping'
 import { GT_MSG } from '../../../domain/goithau/messages'
-import { liveMembers, planLinesOfZone, planOverlay } from '../../../domain/goithau/planZones'
-import { flattenTree, itemLabel } from '../../../domain/goithau/tree'
-import type { GtPctEvent, GtZone, GtZoneEvent } from '../../../domain/goithau/types'
+import { liveMembers, planLinesOfZone } from '../../../domain/goithau/planZones'
+import { flattenTree, itemLabel, leafNodes } from '../../../domain/goithau/tree'
+import type { DayKey, GtPctEvent, GtZone, GtZoneEvent } from '../../../domain/goithau/types'
+import { wasteTotals } from '../../../domain/goithau/waste'
 import { cellsInBox } from '../../../domain/geometry'
 import { loadPlanSlice } from '../../../lib/goithauApi/plans'
 import { palette, shadowCard, space } from '../../../theme'
+import { StageRollupCard } from '../../gs/DeckStatsCards'
+import { DeckTodayCard } from '../../gs/DeckTodayCard'
 import { FIELD_TAB_BAR_SPACE, useFieldPhone } from '../../gs/fieldSections'
 import { useGtSlice } from '../package/useGtSlice'
 import { useGtPackage } from '../package/usePackageData'
 import { SetActualModal } from '../plan/SetActualModal'
 import { useGtCan } from '../useGtCan'
+import { DrawingCard } from './DrawingCard'
 import { GtPercentModal } from './GtPercentModal'
 import { GtZoneModal } from './GtZoneModal'
+import { ItemProgressCard } from './ItemProgressCard'
 import { PercentItemsCard, type PercentItemRow } from './PercentItemsCard'
-import { PlanLegend, type PlanLegendEntry } from './PlanLegend'
-import { ProgressLegend, type LegendEntry } from './ProgressLegend'
+import { PlanListCard } from './PlanListCard'
+import { PlanZoneDetailModal } from './PlanZoneDetailModal'
+import { planColors, planFill, planListRows } from './planView'
 
 const ALL = '__all__'
 /** The fill of another item's zones while one item is chosen. */
@@ -40,17 +48,24 @@ const ONE_ITEM = 'Chỉ chọn các zone cùng một hạng mục'
 const MAX_SELECTION = 500
 
 /**
- * Tiến độ (GT-UPD-1..5/7/9, GT-VIEW-2/3, contract §6.7): a drawing of the
- * package with its zones coloured by step -- percent items banded, unassigned
- * zones hatched -- and the key under it. A tap opens what the zone needs: its
- * step (GtZoneModal) or its item's % (GtPercentModal). A writer can also pick
- * several zones of one item («Chọn nhiều»: taps, or a Shift-drag on a
- * desktop) and update them at once. «Hạng mục theo %» lists every percent
- * item, drawing or not. Read-only roles open the same dialogs to read.
- * «Kế hoạch» (GT-PLAN-4) outlines and names the drawing's plan zones over
- * the progress fills, for every role; the admin raises one from its key
- * (GT-PLAN-5). The plans are read apart from the package (R3-LOAD); a failed
- * read only leaves the toggle out.
+ * Tiến độ (GT-UPD-1..5/7/9, GT-VIEW-2/3, R8-PROG), laid out as the GS deck
+ * screen: from 768 px the drawing on the left and a rail on the right, one
+ * column (drawing first) below.
+ *
+ * The drawing (DrawingCard) shows the package's zones coloured by step --
+ * percent items banded, unassigned zones hatched. A tap opens what the zone
+ * needs: its step (GtZoneModal) or its item's % (GtPercentModal). A writer can
+ * also pick several zones of one item («Chọn nhiều»: taps, or a Shift-drag on
+ * a desktop) and update them at once. «Hạng mục theo %» under it lists every
+ * percent item, drawing or not. Read-only roles open the same dialogs to read.
+ *
+ * The rail: progress by item, the steps of one leaf cumulatively, what was
+ * done on a day with its waste hours, and -- «Kế hoạch» on -- the drawing's
+ * plan zones. With «Kế hoạch» on, the drawing shows the plan zones filled the
+ * way a main deck shows its plan (R8-PROG-2) instead of the progress colours;
+ * a plan row opens its detail, where the admin also has the plan zone's
+ * actions (GT-PLAN-5). The plans are read apart from the package (R3-LOAD); a
+ * failed read only leaves the toggle out.
  */
 export function ProgressTab() {
   const { message } = App.useApp()
@@ -72,10 +87,14 @@ export function ProgressTab() {
   const opened = useRef(0)
   const [zoneDialog, setZoneDialog] = useState<{ key: number; zoneIds: string[] } | null>(null)
   const [pctDialog, setPctDialog] = useState<{ key: number; itemId: string } | null>(null)
-  const { data: planSlice } = useGtSlice(loadPlanSlice)
+  const { data: planSlice, reload: reloadPlans } = useGtSlice(loadPlanSlice)
   const [planOn, setPlanOn] = useState(false)
   const [planStep, setPlanStep] = useState(ALL)
   const [raising, setRaising] = useState<string | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const [today] = useState(gtToday)
+  const [day, setDay] = useState<DayKey>(today)
+  const [leafId, setLeafId] = useState<string | null>(null)
 
   const drawings = useMemo(
     () => [...data.drawings].sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : 1)),
@@ -135,16 +154,33 @@ export function ProgressTab() {
   const planShown = planOn && planZones.length > 0
   const itemSteps = item === ALL ? [] : stepsOf(item)
   const step = itemSteps.some((s) => s.id === planStep) ? planStep : ALL
-  const overlay = planShown
-    ? planOverlay({
-      planZones, zones, steps: data.steps, items: data.items,
-      itemId: item === ALL ? null : item, stepId: step === ALL ? null : step,
-    })
-    : null
-  const planLegend: PlanLegendEntry[] = (overlay?.legend ?? []).map((e) => {
-    const node = nodeById.get(e.itemId)
-    return { id: e.id, color: e.color, text: e.text, itemLabel: item === ALL && node ? itemLabel(node) : null }
-  })
+  const colorsOfPlans = useMemo(() => planColors(planZones, data.steps), [planZones, data.steps])
+  // The plan zones shown: of zones-mode items, narrowed by the item and step chosen, in the tree's order.
+  const shownPlans = useMemo(() => {
+    if (!planShown) return []
+    const order = new Map(flat.map((n, i) => [n.item.id, i]))
+    const seqOf = new Map(data.steps.map((s) => [s.id, s.seq]))
+    return planZones
+      .filter((pz) => nodeById.get(pz.itemId)?.item.mode === 'zones'
+        && (item === ALL || pz.itemId === item)
+        && (step === ALL || pz.stepId === step))
+      .sort((a, b) => (order.get(a.itemId) ?? 0) - (order.get(b.itemId) ?? 0)
+        || (seqOf.get(a.stepId) ?? 0) - (seqOf.get(b.stepId) ?? 0)
+        || a.name.localeCompare(b.name, 'vi'))
+  }, [planShown, planZones, flat, nodeById, data.steps, item, step])
+  const fill = useMemo(
+    () => (planShown
+      ? planFill({
+        planZones: shownPlans, zones, states: data.states, steps: data.steps, colors: colorsOfPlans,
+        stepId: step === ALL ? null : step,
+      })
+      : null),
+    [planShown, shownPlans, zones, data.states, data.steps, colorsOfPlans, step],
+  )
+  const planRows = useMemo(
+    () => planListRows(shownPlans, data.zones, data.states, data.steps, colorsOfPlans),
+    [shownPlans, data.zones, data.states, data.steps, colorsOfPlans],
+  )
   const selectedItem = selection.length === 0 ? null : zoneById.get(selection[0])?.itemId ?? null
   const selectedCodes = selection.flatMap((id) => {
     const z = zoneById.get(id)
@@ -233,9 +269,6 @@ export function ProgressTab() {
       progress: leaves.get(n.item.id)?.progress ?? 0,
       lastDay: latestPct.get(n.item.id)?.workDate ?? null,
     }))
-  const legend: LegendEntry[] = itemsOn
-    .filter((n) => item === ALL || n.item.id === item)
-    .map((n) => ({ itemId: n.item.id, label: itemLabel(n), percent: n.item.mode === 'percent', steps: stepsOf(n.item.id) }))
 
   const count = selection.length
   const selectionParts = (
@@ -289,20 +322,18 @@ export function ProgressTab() {
       </Button>
     </>
   )
-  const cardExtra = writer || planZones.length > 0
-    ? (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: space.sm }}>
-        {writer && multi && !phone && (
-          <>
-            <InfoTip text="Giữ Shift và kéo trên bản vẽ để chọn nhiều zone" />
-            {selectionParts}
-          </>
-        )}
-        {planToggle}
-        {multiToggle}
-      </div>
-    )
-    : undefined
+  const cardActions = (writer || planZones.length > 0) && (
+    <>
+      {writer && multi && !phone && (
+        <>
+          <InfoTip text="Giữ Shift và kéo trên bản vẽ để chọn nhiều zone" />
+          {selectionParts}
+        </>
+      )}
+      {planToggle}
+      {multiToggle}
+    </>
+  )
 
   const drawingSelect = (
     <Select<string>
@@ -327,19 +358,25 @@ export function ProgressTab() {
     />
   )
 
+  const filters = phone
+    ? <FilterSheet count={item === ALL ? 0 : 1} inline={drawingSelect}>{itemSelect}</FilterSheet>
+    : <>{drawingSelect}{itemSelect}</>
   const url = drawing === null ? undefined : urls[drawing.id]
+  const missing = (title: string, tone?: 'error') => (
+    <DrawingCard filters={filters}><EmptyState tone={tone} title={title} /></DrawingCard>
+  )
   let body
   if (drawing === null) {
     body = <SectionCard><EmptyState title="Gói chưa có bản vẽ" /></SectionCard>
   } else if (drawing.imagePath === null || drawing.imageW === null || drawing.imageH === null) {
-    body = <SectionCard><EmptyState title="Bản vẽ chưa có ảnh" /></SectionCard>
+    body = missing('Bản vẽ chưa có ảnh')
   } else if (zones.length === 0) {
-    body = <SectionCard><EmptyState title="Bản vẽ chưa có zone" /></SectionCard>
+    body = missing('Bản vẽ chưa có zone')
   } else if (url === undefined) {
-    body = <SectionCard><EmptyState tone="error" title="Không tải được bản vẽ" /></SectionCard>
+    body = missing('Không tải được bản vẽ', 'error')
   } else {
     body = (
-      <SectionCard title={drawing.name} bodyPadding={0} extra={cardExtra} extraFill={phone}>
+      <DrawingCard filters={filters} actions={cardActions} bodyPadding={0}>
         <DrawingCanvas
           key={drawing.id}
           imageUrl={url}
@@ -347,23 +384,18 @@ export function ProgressTab() {
           imageH={drawing.imageH}
           cells={cells}
           selectedCodes={selectedCodes}
-          cellColors={paint.cellColors}
-          cellBands={bands}
-          hatchedCodes={paint.hatchedCodes}
-          cellOpacities={opacities}
-          outlineColors={overlay?.outlineColors}
-          zoneLabels={overlay?.labels}
+          // «Kế hoạch» on: the plan's fills in place of the progress colours, as the GS deck.
+          cellColors={fill === null ? paint.cellColors : fill.colors}
+          cellBands={fill === null ? bands : undefined}
+          hatchedCodes={fill === null ? paint.hatchedCodes : undefined}
+          cellOpacities={fill === null ? opacities : fill.opacities}
+          outlineColors={fill?.outlines}
+          zoneLabels={fill?.labels}
           panZoom
           onCellClick={tap}
           onSelectDraw={multi && !phone ? box : undefined}
         />
-        <div style={{ padding: '16px 20px 20px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }}>
-            <ProgressLegend entries={legend} />
-            {planShown && <PlanLegend legend={planLegend} admin={admin} onSetActual={setRaising} />}
-          </div>
-        </div>
-      </SectionCard>
+      </DrawingCard>
     )
   }
 
@@ -379,15 +411,64 @@ export function ProgressTab() {
   const pctDialogNode = pctDialog === null ? undefined : nodeById.get(pctDialog.itemId)
   const raisingZone = raising === null ? undefined : planSlice?.planZones.find((pz) => pz.id === raising)
   const raisingNode = raisingZone === undefined ? undefined : nodeById.get(raisingZone.itemId)
+  const detailRow = detailId === null ? undefined : planRows.find((r) => r.planZone.id === detailId)
   const barShown = phone && multi && writer && drawing !== null && zones.length > 0
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: phone ? space.lg : space.xl, minWidth: 0 }}>
-      {drawings.length > 0 && (phone
-        ? <FilterSheet count={item === ALL ? 0 : 1} inline={drawingSelect}>{itemSelect}</FilterSheet>
-        : <FilterBar>{drawingSelect}{itemSelect}</FilterBar>)}
-      {body}
-      {barShown && (
+  const leafList = leafNodes(nodes)
+  const leaf = leafList.find((n) => n.item.id === leafId) ?? leafList[0] ?? null
+  const figures = leaf === null ? undefined : leaves.get(leaf.item.id)
+  const dayRows = useMemo(() => packageDayRows(data, nodes, day), [data, nodes, day])
+  const waste = useMemo(() => wasteTotals(data, day), [data, day])
+
+  const rail = (
+    <>
+      <ItemProgressCard nodes={nodes} leaves={leaves} />
+      {leaf !== null && figures !== undefined && (
+        <StageRollupCard
+          title="Tiến độ theo bước · cộng dồn"
+          extra={(
+            <Select<string>
+              aria-label="Hạng mục"
+              {...searchSelectProps}
+              {...fullOptions}
+              value={leaf.item.id}
+              onChange={setLeafId}
+              options={leafList.map((n) => ({ value: n.item.id, label: itemLabel(n) }))}
+              style={{ width: phone ? '100%' : 200 }}
+            />
+          )}
+          extraFill={phone}
+          areaCaption="m²"
+          stages={stepsToStages(data.steps.filter((s) => s.itemId === leaf.item.id))}
+          stageProgress={figures.stages}
+          cells={figures.cells}
+          totalAreaM2={figures.areaM2}
+        />
+      )}
+      <DeckTodayCard
+        showHours={false}
+        todayKey={day}
+        rows={dayRows}
+        wasteHours={{ day: waste.dayHours, total: waste.totalHours }}
+        title={`Thông tin nhanh — ${day === today ? 'Hôm nay' : formatDay(day)}`}
+        emptyText="Chưa có cập nhật nào trong ngày này"
+        extra={(
+          <DatePicker
+            aria-label="Ngày"
+            value={dayjs(day)}
+            format="DD/MM/YYYY"
+            allowClear={false}
+            inputReadOnly={phone}
+            disabledDate={(d) => d.format('YYYY-MM-DD') > today}
+            onChange={(d) => { if (d) setDay(d.format('YYYY-MM-DD')) }}
+            style={{ width: 150 }}
+          />
+        )}
+      />
+      {planShown && <PlanListCard rows={planRows} onOpen={(r) => setDetailId(r.planZone.id)} />}
+    </>
+  )
+  const selectionBar = barShown && (
         // Sticky, not fixed: it rides above the tab bar while the drawing scrolls
         // and comes to rest under it, never over the copyright line.
         <div
@@ -401,8 +482,35 @@ export function ProgressTab() {
         >
           {selectionParts}
         </div>
-      )}
-      <PercentItemsCard rows={percentRows} writer={writer} onOpen={openPercent} />
+  )
+  const percentCard = <PercentItemsCard rows={percentRows} writer={writer} onOpen={openPercent} />
+  const gap = phone ? space.lg : space.xl
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap, minWidth: 0 }}>
+      <div
+        data-testid="gt-progress"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: phone ? 'minmax(0,1fr)' : 'minmax(0,1fr) minmax(320px,372px)',
+          gap,
+          alignItems: 'start',
+        }}
+      >
+        {phone ? (
+          // One column, the drawing first; flat, so the selection bar sticks against the whole tab.
+          <>{body}{selectionBar}{percentCard}{rail}</>
+        ) : (
+          <>
+            <div data-testid="gt-progress-main" style={{ display: 'flex', flexDirection: 'column', gap, minWidth: 0 }}>
+              {body}{percentCard}
+            </div>
+            <div data-testid="gt-progress-rail" style={{ display: 'flex', flexDirection: 'column', gap, minWidth: 0 }}>
+              {rail}
+            </div>
+          </>
+        )}
+      </div>
 
       {zoneDialog !== null && zoneDialogNode !== undefined && (
         <GtZoneModal
@@ -439,6 +547,22 @@ export function ProgressTab() {
           readOnly={!writer}
           onClose={() => setPctDialog(null)}
           onSaved={() => void reload()}
+        />
+      )}
+      {detailRow !== undefined && (
+        <PlanZoneDetailModal
+          key={detailRow.planZone.id}
+          row={detailRow}
+          admin={admin}
+          onClose={() => setDetailId(null)}
+          onSetActual={(pz) => {
+            setDetailId(null)
+            setRaising(pz.id)
+          }}
+          onDeleted={() => {
+            setDetailId(null)
+            void reloadPlans()
+          }}
         />
       )}
       {admin && raisingZone !== undefined && raisingNode !== undefined && (

@@ -3,20 +3,23 @@ import {
   Select, Space, Spin, Switch, Table, Tooltip, Typography,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { DrawingCanvas } from '../../canvas/DrawingCanvas'
 import { FIT_ZOOM, stepZoom } from '../../canvas/canvasView'
 import { cellStagesAsOf, HISTORY_FROM_LABEL } from '../../domain/asOf'
 import { effortDayKey } from '../../domain/effort'
 import { cellsInBox } from '../../domain/geometry'
 import {
-  codesNotReaching, paintLensColors, zoneColorMap, zoneColorOf, zoneLensLayers, ZONE_PALETTE,
+  codesNotReaching, paintLensColors, zoneColorMap, zoneColorOf, zoneLensLayers, zonesOnLayout, ZONE_PALETTE,
 } from '../../domain/lens'
+import { cellsOfLayout, layoutCodeLabel, layoutDenominator } from '../../domain/layouts'
 import { zoneLabelBoxes, type ZoneLabel } from '../../domain/plan'
 import { buildStageSlices } from '../../domain/pieSlices'
 import { formatPlanRange } from '../../domain/plan'
-import { computeDeckProgress, summariseDeck } from '../../domain/progress'
-import type { DeckEvent, Stage, StageProgress, WorkModel, Zone } from '../../domain/types'
+import { deckProgressOf, layoutStats, summariseDeck } from '../../domain/progress'
+import type {
+  DeckEvent, DeckLayout, Stage, StageProgress, WorkDeckEntry, WorkModel, Zone,
+} from '../../domain/types'
 import { getDrawingUrl } from '../../lib/decksApi'
 import { DEFAULT_UNIT } from '../../domain/unit'
 import { MISSING, formatAreaM2, formatPercent, formatWeight } from '../../lib/format'
@@ -49,6 +52,9 @@ import { searchSelectProps } from '../../components/searchSelect'
 import { tablePagination } from '../../components/tablePagination'
 import { palette, shadowCard, space, type } from '../../theme'
 import type { Cell } from '../../domain/types'
+import { ALL_LAYOUTS, openingLayout, rememberLayout } from '../gs/lastLayout'
+import { LayoutPicker } from '../gs/LayoutPicker'
+import { LayoutStats } from '../gs/LayoutStats'
 
 
 /**
@@ -128,7 +134,7 @@ interface StageWindow {
  * scaffolding is down. A bay at Coat 2 is well along on the left and still
  * blocking access on the right.
  *
- * Every number comes from `computeDeckProgress`, asserted against the customer's
+ * Every number comes from `deckProgressOf`, asserted against the customer's
  * own spreadsheet to 1e-9 (spec §3.3). Nothing is recomputed here.
  */
 /**
@@ -178,6 +184,23 @@ interface LensAsOf {
  * date changes, and everything below already reads the deck through here.
  */
 type LensView = ({ kind: 'stage'; stage: Stage } | { kind: 'all' }) & LensAsOf
+
+/**
+ * One drawing's share of the panel (5.0.0, R8-SAN-9): the deck seen through
+ * the active work on ONE layout -- its bays, its denominator D_L, its image,
+ * its plan zones and its own coat figures -- or, on a deck read without
+ * layouts, the deck itself (`layout` null). Every lens, ring and zone row
+ * reads a scope, because codes repeat across layouts and every canvas map
+ * is keyed by code.
+ */
+interface Scope {
+  key: string
+  layout: DeckLayout | null
+  entry: DeckProgressEntry
+  zones: Zone[]
+  /** The coat rows and the % of this scope (the layout's P_L, or the deck's). */
+  progress: { stages: StageProgress[]; progress: number } | null
+}
 
 /** One header chip: a coat, its colour, and the share of the deck that reached it. */
 interface LensChip {
@@ -301,6 +324,221 @@ const PROGRESS_RULES = [
   { id: 'ZON-R6', text: 'Màu zone chọn trong bảng màu đã bỏ các màu lớp sơn của công việc trên sàn này.' },
 ]
 
+/**
+ * The deck as it stood at the end of one day, or nothing while that cannot
+ * be answered yet -- no date, or the history still in flight.
+ */
+function lensAsOf(
+  date: dayjs.Dayjs | null, cells: Cell[], history: DeckEvent[] | null, workName: string | null, stages: Stage[],
+): LensAsOf {
+  if (!date) return {}
+  const day = date.format('DD/MM/YYYY')
+  if (!history || workName === null) return { day }
+  return {
+    day,
+    cells: cellStagesAsOf(cells, history, date.format('YYYY-MM-DD'), workName, stages),
+  }
+}
+
+/** The select's value and the picker's, read back as what the layer is showing. */
+function lensViewOf(picked: string | null, stage: Stage | null, asOf: LensAsOf): LensView | null {
+  if (picked === ALL_STAGES) return { kind: 'all', ...asOf }
+  return stage ? { kind: 'stage', stage, ...asOf } : null
+}
+
+/**
+ * Everything one lens needs, for one coat -- or for every coat at once.
+ *
+ * Both lenses read the same deck through this, so the split view cannot drift
+ * into showing two differently-computed pictures.
+ *
+ * On ONE coat: a bay that has REACHED it is filled: by its zone's colour
+ * where the coat has one planned, by the coat's own colour where it does
+ * not. A zone-only rule would leave an unplanned deck blank, which is most
+ * decks before the plan is drawn; a coat-only rule would lose the grouping
+ * the plan exists to show. A bay that has NOT reached the coat but is
+ * planned for it wears its zone colour faintly, under a dashed frame
+ * (Feedback Rv2, item 5: it used to get nothing, and a plan drawn before the
+ * work started was invisible on the screen it was drawn on). Unplanned and
+ * unreached, the drawing shows through. The table itself is `zoneLensLayers`.
+ *
+ * On EVERY coat (RV6-13): `paintLensColors`, which is exactly the foreman's
+ * live view -- each bay in the colour of the furthest coat it has reached.
+ * No overlay of any kind, because a zone belongs to ONE coat: a faint tint
+ * here would be the plan for a coat the picture is not about.
+ *
+ * Zone colours come from `zoneColorMap` per coat with the stage colours
+ * reserved, so a zone is one colour on every coat's view, in the GS screen
+ * and in the report -- and never a coat's colour (item 6). Settled per coat
+ * rather than over the whole list so the all-coats table's swatches are the
+ * ones the coat's own layer draws.
+ */
+function buildLens(view: LensView | null, scope: Scope | undefined, showPlan: boolean): Lens {
+  if (!scope || !view) return EMPTY_LENS
+  // The drawing's own bays, denominator and zones (one layout, or the deck).
+  const { entry } = scope
+
+  // THE substitution (RV6-16). One list of bays feeds the colours, the
+  // chips, the zone rows and the m² line below, so a layer pinned to a day
+  // and a live one are the same code over a different deck-shaped thing --
+  // there is no second rendering path to keep in step. Geometry, area and
+  // note are the live ones either way; only the coats move.
+  const cells = view.cells ?? entry.deck.cells
+
+  // The coats this layer speaks for. Sorted by seq rather than taken in
+  // array order: `listWorkStages` sorts, but nothing here should depend on
+  // that, and the all-coats table is ordered by coat then by zone.
+  const inView = view.kind === 'all'
+    ? [...entry.stages].sort((a, b) => a.seq - b.seq)
+    : [view.stage]
+  const pendingByStage = new Map(inView.map((st) => (
+    [st.id, new Set(codesNotReaching(cells, entry.stages, st.id))] as const
+  )))
+  const areaReaching = (stageId: string) => {
+    const pending = pendingByStage.get(stageId)
+    return cells
+      .reduce((sum, c) => (pending?.has(c.code) ? sum : sum + c.areaM2), 0)
+  }
+
+  // In m², like everything else on this panel now: a zone of three bays at
+  // "2/3" said nothing about how much of it was done when the bays differ
+  // in size, and they usually do.
+  const cellById = new Map(cells.map((c) => [c.id, c]))
+  const zoneColors: Record<string, string> = {}
+  const zoneRows: ZoneRow[] = []
+  const stageColorList = entry.stages.map((st) => st.color)
+  const zonesOf = (stageId: string) => scope.zones.filter((z) => z.stageId === stageId)
+  for (const st of inView) {
+    const mine = zonesOf(st.id)
+    const colorById = zoneColorMap(mine, stageColorList)
+    const pending = pendingByStage.get(st.id)
+    for (const z of mine) {
+      zoneColors[z.id] = colorById[z.id]
+      const zoneCells = z.cellIds.flatMap((id) => {
+        const c = cellById.get(id)
+        return c ? [c] : []
+      })
+      zoneRows.push({
+        zone: z,
+        color: colorById[z.id],
+        totalM2: zoneCells.reduce((sum, c) => sum + c.areaM2, 0),
+        doneM2: zoneCells.reduce((sum, c) => (pending?.has(c.code) ? sum : sum + c.areaM2), 0),
+      })
+    }
+  }
+
+  // One chip per coat in view, each carrying the share of the DECK that has
+  // reached it -- cumulative, the same ratio the spec table and the report
+  // carry. On a single coat that is the one figure the header always showed.
+  const chips: LensChip[] = inView.map((st) => ({
+    id: st.id,
+    name: st.name,
+    color: st.color,
+    ratio: entry.deck.totalAreaM2 > 0 ? areaReaching(st.id) / entry.deck.totalAreaM2 : 0,
+  }))
+  // The m² line under the drawing. On every coat at once that is the area
+  // that has STARTED -- the first coat's share -- because there is no one
+  // "reached" for five coats and the chips already break it down.
+  const reachedAreaM2 = inView.length > 0 ? areaReaching(inView[0].id) : 0
+
+  if (view.kind === 'all') {
+    return {
+      view,
+      title: 'Tất cả công đoạn',
+      colors: paintLensColors(cells, entry.stages),
+      opacities: {},
+      outlines: {},
+      labels: [],
+      zones: zoneRows,
+      zoneColors,
+      chips,
+      reachedAreaM2,
+    }
+  }
+
+  const { stage } = view
+  const zonesHere = zonesOf(stage.id)
+  const layers = zoneLensLayers(cells, entry.stages, stage, zonesHere, zoneColors)
+  // With the plan hidden (RV6-12) the reached bays wear the COAT's colour at
+  // full opacity and nothing else is drawn. Built from `zoneLensLayers`' own
+  // reachedCodes rather than from a second pass over the zones, so the two
+  // renderings can never disagree about which bays are done.
+  if (!showPlan) {
+    return {
+      view,
+      title: stage.name,
+      colors: Object.fromEntries(layers.reachedCodes.map((code) => [code, stage.color])),
+      opacities: {},
+      outlines: {},
+      labels: [],
+      zones: zoneRows,
+      zoneColors,
+      chips,
+      reachedAreaM2,
+    }
+  }
+  return {
+    view,
+    title: stage.name,
+    colors: layers.colors,
+    opacities: layers.opacities,
+    outlines: layers.outlines,
+    // The zones named where they are, not only in the list beside the drawing
+    // (Feedback Rv3, item 4) -- the same labels the foreman's screen draws.
+    labels: zoneLabelBoxes(zonesHere, cells),
+    zones: zoneRows,
+    zoneColors,
+    chips,
+    reachedAreaM2,
+  }
+}
+
+/**
+ * The ring: how the bays that have been started are spread across the coats.
+ *
+ * Deliberately not the weighted deck percentage -- that number is already the
+ * largest type on the screen, in the header above. This answers the other
+ * question: where is the work actually sitting right now.
+ */
+function buildRingSlices(scope: Scope, unit: string) {
+  const { entry, progress } = scope
+  const total = entry.deck.totalAreaM2
+  /** A coat row's figures, as the row prints them. */
+  const figures = (areaM2: number, ratio: number) =>
+    `${formatAreaM2(areaM2)} / ${formatAreaM2(total)} ${unit} · ${formatPercent(ratio)}`
+  return buildStageSlices(total, entry.deck.cells, entry.stages)
+    .filter((sl) => sl.areaM2 > 0)
+    .map((sl) => {
+      const value = total > 0 ? sl.areaM2 / total : 0
+      const row = progress?.stages.find((sp) => sp.stage.id === sl.key)
+      return {
+        key: sl.key,
+        label: sl.label,
+        areaM2: sl.areaM2,
+        value,
+        color: sl.color,
+        /*
+          The slice is the area standing at the coat now; its row beside the
+          ring is cumulative (Feedback Rv3, item 1). The tooltip says both,
+          the row's figures exactly as the row prints them, so hovering a
+          half-ring slice beside a row reading 100% explains itself. Chưa
+          bắt đầu and Chưa chia ô have no row, only their own figure.
+        */
+        detail: row
+          ? [
+              `Đang ở lớp này: ${figures(sl.areaM2, value)}`,
+              `Cộng dồn: ${figures(row.cumulativeAreaM2, row.ratio)}`,
+            ]
+          : figures(sl.areaM2, value),
+      }
+    })
+}
+
+/** One drawing's flagged bays, by code: what its canvas marks. */
+function notedCodesIn(scope: Scope): string[] {
+  return scope.entry.deck.cells.filter((c) => (c.note ?? '').trim() !== '').map((c) => c.code)
+}
+
 export function DeckProgressPanel({
   deckId,
   editable = true,
@@ -331,7 +569,12 @@ export function DeckProgressPanel({
   const controlHeight = useControlHeight()
   /** The work the lens, ring, zones and notes are scoped to. */
   const [workId, setWorkId] = useState<string | null>(null)
-  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  /**
+   * The signed drawings by path, with the set of paths they were signed for:
+   * read through `imageUrlOf`, which names them only while that set is the
+   * deck's on screen.
+   */
+  const [images, setImages] = useState<{ key: string; urls: Record<string, string> } | null>(null)
   const [zones, setZones] = useState<Zone[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -339,6 +582,12 @@ export function DeckProgressPanel({
    *  only when a zone is written -- zone_cells references cells.id, and two
    *  decks can both carry an R1C1. */
   const [selectedCodes, setSelectedCodes] = useState<string[]>([])
+  /**
+   * The layout those bays were picked on (5.0.0): a zone lives on one layout
+   * (R8-SAN-8), and codes repeat across layouts, so the selection carries it.
+   * Null on a deck read without layouts.
+   */
+  const [selectedLayout, setSelectedLayout] = useState<string | null>(null)
   const [zoneFormOpen, setZoneFormOpen] = useState(false)
   /**
    * One coat at a time, or two side by side.
@@ -394,7 +643,8 @@ export function DeckProgressPanel({
    * Shared by both lenses, which is the whole point of the split view: two
    * drawings free to sit at different scales are not a comparison.
    */
-  const [zoom, setZoom] = useState(FIT_ZOOM)
+  /** By drawing key: under «Tất cả» each layout keeps its own zoom; the split pair of one drawing shares it. */
+  const [zooms, setZooms] = useState<Record<string, number>>({})
   /** The zone whose date popover is open. */
   const [datesFor, setDatesFor] = useState<Zone | null>(null)
   /**
@@ -455,6 +705,45 @@ export function DeckProgressPanel({
     }
   }, [deckWorks, activeWork])
 
+  /** The deck's drawings in seq order (0063); empty on a deck read without them (the 4.1.0 drawing). */
+  const layouts = useMemo(
+    () => [...(deckWorks?.layouts ?? deckWorks?.deck.layouts ?? [])].sort((a, b) => a.seq - b.seq),
+    [deckWorks],
+  )
+  /** Several drawings: the picker, the per-layout figures and the layout-labelled codes (R8-SAN-7, -9). */
+  const multi = layouts.length > 1
+  /**
+   * The picker's choice, kept with the deck it was made on; until one is
+   * made, the layout remembered for the deck (`lastLayout`), else the first.
+   */
+  const [layoutPick, setLayoutPick] = useState<{ deckId: string; pick: string } | null>(null)
+  const chosen = layoutPick?.deckId === deckId ? layoutPick.pick : null
+  /** A choice still on the deck, else the opening one: a layout deleted under the panel leaves no empty picker. */
+  const pick = multi
+    ? (chosen !== null && (chosen === ALL_LAYOUTS || layouts.some((l) => l.id === chosen))
+      ? chosen
+      : openingLayout(deckId, layouts) ?? ALL_LAYOUTS)
+    : null
+  const chooseLayout = (next: string) => {
+    setLayoutPick({ deckId, pick: next })
+    rememberLayout(deckId, next)
+    // A selection belongs to the drawing it was made on.
+    setSelectedCodes([])
+  }
+  /** The active work's (work, deck) as the domain reads it: bays, layouts and this work's layout weights. */
+  const workEntry = useMemo<WorkDeckEntry | null>(() => (entry
+    ? {
+      deck: entry.deck,
+      stages: entry.stages,
+      weight: activeWork?.weight ?? 0,
+      ...(activeWork?.layoutWeights ? { layoutWeights: activeWork.layoutWeights } : {}),
+    }
+    : null), [entry, activeWork])
+  /** A bay's code as this deck names it: «<layout> · <code>» with several drawings (R8-SAN-7). */
+  const codeLabelOf = (cell: Pick<Cell, 'code' | 'layoutId'>) => (multi
+    ? layoutCodeLabel(layouts.find((l) => l.id === cell.layoutId)?.name ?? '', cell.code, true)
+    : cell.code)
+
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
@@ -490,6 +779,14 @@ export function DeckProgressPanel({
     void refreshZones()
   }, [refresh, refreshZones])
 
+  /** One re-read of the deck at a time, for the reconnect and tab-shown triggers. */
+  const rereading = useRef(false)
+  const rereadDeck = useCallback(() => {
+    if (rereading.current) return
+    rereading.current = true
+    void Promise.all([refresh(), refreshZones()]).finally(() => { rereading.current = false })
+  }, [refresh, refreshZones])
+
   /**
    * GAP-01, closed: the panel follows the deck while the crew works on it.
    *
@@ -513,6 +810,8 @@ export function DeckProgressPanel({
         void refreshZones()
       }, REFRESH_DEBOUNCE_MS)
     }
+    /** Whether this channel has been down since it was opened. */
+    let down = false
     const stop = subscribeDeckStates(deckId, {
       onStateChange: nudge,
       onCellChange: nudge,
@@ -520,38 +819,110 @@ export function DeckProgressPanel({
       // Nothing on this screen depends on the socket being up: the admin is on
       // a laptop and can reload. The banner belongs on the tablet, where the
       // foreman is writing and needs to know a write may not have landed.
-      onStatus: () => {},
+      // A reconnect re-reads the deck: the layouts and their weights are not
+      // on realtime (0063), and the socket may have missed bay changes too.
+      onStatus: (status) => {
+        if (status === 'disconnected') {
+          down = true
+          return
+        }
+        if (down) {
+          down = false
+          rereadDeck()
+        }
+      },
     })
     return () => {
       clearTimeout(timer)
       stop()
     }
-  }, [deckId, refresh, refreshZones])
+  }, [deckId, refresh, refreshZones, rereadDeck])
+
+  /** The tab shown again: the deck, its layouts and weights, and its zones, once. */
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') rereadDeck()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [rereadDeck])
 
   /**
    * The signed drawing URL. Cleared before each fetch, so a deck change can
    * never leave the previous deck's plan under this deck's bays -- the colours
    * would land on the wrong geometry and look entirely plausible.
    */
+  const imagePaths = layouts.length > 0 ? layouts.map((l) => l.imagePath) : [entry?.imagePath ?? null]
+  const imageKey = imagePaths.filter((p): p is string => !!p).join('\n')
   useEffect(() => {
-    const path = entry?.imagePath
-    if (!path) {
-      setImageUrl(null)
-      return
-    }
+    const paths = imageKey === '' ? [] : imageKey.split('\n')
+    setImages(null)
+    if (paths.length === 0) return
     let cancelled = false
-    setImageUrl(null)
-    getDrawingUrl(path)
-      .then((url) => { if (!cancelled) setImageUrl(url) })
-      .catch(() => { if (!cancelled) setImageUrl(null) })
+    void Promise.allSettled(paths.map((path) => getDrawingUrl(path))).then((results) => {
+      if (cancelled) return
+      const urls: Record<string, string> = {}
+      results.forEach((r, i) => {
+        if (r.status === 'fulfilled') urls[paths[i]] = r.value
+      })
+      setImages({ key: imageKey, urls })
+    })
     return () => { cancelled = true }
-  }, [entry?.imagePath])
+  }, [imageKey])
+  /** A drawing's signed URL, only while it was signed for the deck on screen. */
+  const imageUrlOf = (path: string | null) =>
+    (path !== null && images !== null && images.key === imageKey ? images.urls[path] ?? null : null)
 
 
-  const progress = useMemo(
-    () => (entry ? computeDeckProgress(entry.deck, entry.stages) : null),
-    [entry],
+  /** The deck for the active work, over its layouts with this work's weights (R8-SAN-6). */
+  const progress = useMemo(() => (workEntry ? deckProgressOf(workEntry) : null), [workEntry])
+  /** «Bản vẽ» / «Cả sàn» for the active work, on a deck with several drawings (CR5-22). */
+  const stats = useMemo(
+    () => (multi && activeWork && workEntry ? layoutStats(workEntry) : null),
+    [multi, activeWork, workEntry],
   )
+
+  /**
+   * One drawing's share of the panel. The deck's single layout keeps the
+   * deck's own figures, which are its figures (D_L = the deck total).
+   */
+  const scopeOf = useCallback((layout: DeckLayout | null): Scope | null => {
+    if (!entry) return null
+    if (!layout) return { key: 'deck', layout: null, entry, zones, progress }
+    const cells = cellsOfLayout(entry.deck, layout.id)
+    const row = multi ? progress?.layouts?.find((l) => l.layoutId === layout.id) : undefined
+    return {
+      key: layout.id,
+      layout,
+      entry: {
+        ...entry,
+        deck: {
+          ...entry.deck,
+          cells,
+          totalAreaM2: multi ? (row?.denominator ?? layoutDenominator(layout, cells)) : entry.deck.totalAreaM2,
+        },
+        imagePath: layout.imagePath,
+        imageW: layout.imageW,
+        imageH: layout.imageH,
+      },
+      zones: zonesOnLayout(zones, multi ? layout.id : null),
+      progress: multi ? (row ? { stages: row.stages, progress: row.progress } : null) : progress,
+    }
+  }, [entry, zones, progress, multi])
+  /** The drawings on screen: the picked layout, every layout under «Tất cả», or the deck's one. */
+  const scopes = useMemo<Scope[]>(() => {
+    if (!entry) return []
+    let shown: (DeckLayout | null)[] = [null]
+    if (layouts.length === 1) shown = layouts
+    if (multi) {
+      const picked = layouts.filter((l) => l.id === pick)
+      shown = pick === ALL_LAYOUTS ? layouts : picked.length > 0 ? picked : [layouts[0]]
+    }
+    return shown.map(scopeOf).filter((sc): sc is Scope => sc !== null)
+  }, [entry, layouts, multi, pick, scopeOf])
+  /** Whether any drawing on screen has an image, and whether one is signed and ready. */
+  const hasDrawing = scopes.some((sc) => sc.entry.imagePath)
+  const imageReady = scopes.some((sc) => imageUrlOf(sc.entry.imagePath) !== null)
 
   /**
    * The deck across its works: P_wd per work with the admin's deck weight, and
@@ -561,7 +932,10 @@ export function DeckProgressPanel({
   const workModels = useMemo<WorkModel[]>(() => (deckWorks
     ? deckWorks.works.map((v) => ({
       work: v.work,
-      decks: [{ deck: { ...deckWorks.deck, cells: v.cells }, stages: v.stages, weight: v.weight }],
+      decks: [{
+        deck: { ...deckWorks.deck, cells: v.cells }, stages: v.stages, weight: v.weight,
+        ...(v.layoutWeights ? { layoutWeights: v.layoutWeights } : {}),
+      }],
     }))
     : []), [deckWorks])
   const deckSummary = useMemo(
@@ -647,177 +1021,6 @@ export function DeckProgressPanel({
   }
 
   /**
-   * The deck as it stood at the end of one day, or nothing while that cannot
-   * be answered yet -- no date, or the history still in flight.
-   */
-  const asOfFor = (date: dayjs.Dayjs | null): LensAsOf => {
-    if (!date) return {}
-    const day = date.format('DD/MM/YYYY')
-    if (!entry || !activeWork || !historyRows) return { day }
-    return {
-      day,
-      cells: cellStagesAsOf(
-        entry.deck.cells, historyRows, date.format('YYYY-MM-DD'),
-        activeWork.work.name, entry.stages,
-      ),
-    }
-  }
-
-  /** The select's value and the picker's, read back as what the layer is showing. */
-  const viewOf = (
-    picked: string | null, stage: Stage | null, date: dayjs.Dayjs | null,
-  ): LensView | null => {
-    const asOf = asOfFor(date)
-    if (picked === ALL_STAGES) return { kind: 'all', ...asOf }
-    return stage ? { kind: 'stage', stage, ...asOf } : null
-  }
-
-  /**
-   * Everything one lens needs, for one coat -- or for every coat at once.
-   *
-   * Both lenses read the same deck through this, so the split view cannot drift
-   * into showing two differently-computed pictures.
-   *
-   * On ONE coat: a bay that has REACHED it is filled: by its zone's colour
-   * where the coat has one planned, by the coat's own colour where it does
-   * not. A zone-only rule would leave an unplanned deck blank, which is most
-   * decks before the plan is drawn; a coat-only rule would lose the grouping
-   * the plan exists to show. A bay that has NOT reached the coat but is
-   * planned for it wears its zone colour faintly, under a dashed frame
-   * (Feedback Rv2, item 5: it used to get nothing, and a plan drawn before the
-   * work started was invisible on the screen it was drawn on). Unplanned and
-   * unreached, the drawing shows through. The table itself is `zoneLensLayers`.
-   *
-   * On EVERY coat (RV6-13): `paintLensColors`, which is exactly the foreman's
-   * live view -- each bay in the colour of the furthest coat it has reached.
-   * No overlay of any kind, because a zone belongs to ONE coat: a faint tint
-   * here would be the plan for a coat the picture is not about.
-   *
-   * Zone colours come from `zoneColorMap` per coat with the stage colours
-   * reserved, so a zone is one colour on every coat's view, in the GS screen
-   * and in the report -- and never a coat's colour (item 6). Settled per coat
-   * rather than over the whole list so the all-coats table's swatches are the
-   * ones the coat's own layer draws.
-   */
-  const lensFor = (view: LensView | null): Lens => {
-    if (!entry || !view) return EMPTY_LENS
-
-    // THE substitution (RV6-16). One list of bays feeds the colours, the
-    // chips, the zone rows and the m² line below, so a layer pinned to a day
-    // and a live one are the same code over a different deck-shaped thing --
-    // there is no second rendering path to keep in step. Geometry, area and
-    // note are the live ones either way; only the coats move.
-    const cells = view.cells ?? entry.deck.cells
-
-    // The coats this layer speaks for. Sorted by seq rather than taken in
-    // array order: `listWorkStages` sorts, but nothing here should depend on
-    // that, and the all-coats table is ordered by coat then by zone.
-    const inView = view.kind === 'all'
-      ? [...entry.stages].sort((a, b) => a.seq - b.seq)
-      : [view.stage]
-    const pendingByStage = new Map(inView.map((st) => (
-      [st.id, new Set(codesNotReaching(cells, entry.stages, st.id))] as const
-    )))
-    const areaReaching = (stageId: string) => {
-      const pending = pendingByStage.get(stageId)
-      return cells
-        .reduce((sum, c) => (pending?.has(c.code) ? sum : sum + c.areaM2), 0)
-    }
-
-    // In m², like everything else on this panel now: a zone of three bays at
-    // "2/3" said nothing about how much of it was done when the bays differ
-    // in size, and they usually do.
-    const cellById = new Map(cells.map((c) => [c.id, c]))
-    const zoneColors: Record<string, string> = {}
-    const zoneRows: ZoneRow[] = []
-    const stageColorList = entry.stages.map((st) => st.color)
-    const zonesOf = (stageId: string) => zones.filter((z) => z.stageId === stageId)
-    for (const st of inView) {
-      const mine = zonesOf(st.id)
-      const colorById = zoneColorMap(mine, stageColorList)
-      const pending = pendingByStage.get(st.id)
-      for (const z of mine) {
-        zoneColors[z.id] = colorById[z.id]
-        const zoneCells = z.cellIds.flatMap((id) => {
-          const c = cellById.get(id)
-          return c ? [c] : []
-        })
-        zoneRows.push({
-          zone: z,
-          color: colorById[z.id],
-          totalM2: zoneCells.reduce((sum, c) => sum + c.areaM2, 0),
-          doneM2: zoneCells.reduce((sum, c) => (pending?.has(c.code) ? sum : sum + c.areaM2), 0),
-        })
-      }
-    }
-
-    // One chip per coat in view, each carrying the share of the DECK that has
-    // reached it -- cumulative, the same ratio the spec table and the report
-    // carry. On a single coat that is the one figure the header always showed.
-    const chips: LensChip[] = inView.map((st) => ({
-      id: st.id,
-      name: st.name,
-      color: st.color,
-      ratio: entry.deck.totalAreaM2 > 0 ? areaReaching(st.id) / entry.deck.totalAreaM2 : 0,
-    }))
-    // The m² line under the drawing. On every coat at once that is the area
-    // that has STARTED -- the first coat's share -- because there is no one
-    // "reached" for five coats and the chips already break it down.
-    const reachedAreaM2 = inView.length > 0 ? areaReaching(inView[0].id) : 0
-
-    if (view.kind === 'all') {
-      return {
-        view,
-        title: 'Tất cả công đoạn',
-        colors: paintLensColors(cells, entry.stages),
-        opacities: {},
-        outlines: {},
-        labels: [],
-        zones: zoneRows,
-        zoneColors,
-        chips,
-        reachedAreaM2,
-      }
-    }
-
-    const { stage } = view
-    const zonesHere = zonesOf(stage.id)
-    const layers = zoneLensLayers(cells, entry.stages, stage, zonesHere, zoneColors)
-    // With the plan hidden (RV6-12) the reached bays wear the COAT's colour at
-    // full opacity and nothing else is drawn. Built from `zoneLensLayers`' own
-    // reachedCodes rather than from a second pass over the zones, so the two
-    // renderings can never disagree about which bays are done.
-    if (!showPlan) {
-      return {
-        view,
-        title: stage.name,
-        colors: Object.fromEntries(layers.reachedCodes.map((code) => [code, stage.color])),
-        opacities: {},
-        outlines: {},
-        labels: [],
-        zones: zoneRows,
-        zoneColors,
-        chips,
-        reachedAreaM2,
-      }
-    }
-    return {
-      view,
-      title: stage.name,
-      colors: layers.colors,
-      opacities: layers.opacities,
-      outlines: layers.outlines,
-      // The zones named where they are, not only in the list beside the drawing
-      // (Feedback Rv3, item 4) -- the same labels the foreman's screen draws.
-      labels: zoneLabelBoxes(zonesHere, cells),
-      zones: zoneRows,
-      zoneColors,
-      chips,
-      reachedAreaM2,
-    }
-  }
-
-  /**
    * The colours a new zone may take: the palette minus this (work, deck)'s
    * stage colours. Built here so the dialog cannot offer a conflict at all;
    * `createZone` still refuses one, for any other caller.
@@ -828,49 +1031,23 @@ export function DeckProgressPanel({
   const defaultZoneColor = zoneColorOf({ color: null }, 0, stageColors)
   const chosenZoneColor = zoneColor ?? defaultZoneColor
 
-  const lensA = lensFor(viewOf(viewA, stageA, dateA))
-  const lensB = lensFor(viewOf(viewB, stageB, dateB))
-
   /**
-   * The ring: how the bays that have been started are spread across the coats.
-   *
-   * Deliberately not the weighted deck percentage -- that number is already the
-   * largest type on the screen, in the header above. This answers the other
-   * question: where is the work actually sitting right now.
+   * Per drawing on screen, by its key: both lenses (so the split view compares
+   * like with like), the ring and the flagged bays. Memoised: a hover or a
+   * dialog opening re-renders the panel, and none of these moves with it.
    */
-  const ringSlices = useMemo(() => {
-    if (!entry) return []
-    const total = entry.deck.totalAreaM2
-    /** A coat row's figures, as the row prints them. */
-    const figures = (areaM2: number, ratio: number) =>
-      `${formatAreaM2(areaM2)} / ${formatAreaM2(total)} ${unit} · ${formatPercent(ratio)}`
-    return buildStageSlices(total, entry.deck.cells, entry.stages)
-      .filter((sl) => sl.areaM2 > 0)
-      .map((sl) => {
-        const value = total > 0 ? sl.areaM2 / total : 0
-        const row = progress?.stages.find((sp) => sp.stage.id === sl.key)
-        return {
-          key: sl.key,
-          label: sl.label,
-          areaM2: sl.areaM2,
-          value,
-          color: sl.color,
-          /*
-            The slice is the area standing at the coat now; its row beside the
-            ring is cumulative (Feedback Rv3, item 1). The tooltip says both,
-            the row's figures exactly as the row prints them, so hovering a
-            half-ring slice beside a row reading 100% explains itself. Chưa
-            bắt đầu and Chưa chia ô have no row, only their own figure.
-          */
-          detail: row
-            ? [
-                `Đang ở lớp này: ${figures(sl.areaM2, value)}`,
-                `Cộng dồn: ${figures(row.cumulativeAreaM2, row.ratio)}`,
-              ]
-            : figures(sl.areaM2, value),
-        }
-      })
-  }, [entry, progress, unit])
+  const workName = activeWork?.work.name ?? null
+  const figures = useMemo(() => new Map(scopes.map((sc) => {
+    const cells = sc.entry.deck.cells
+    const lens = (picked: string | null, stage: Stage | null, date: dayjs.Dayjs | null) =>
+      buildLens(lensViewOf(picked, stage, lensAsOf(date, cells, historyRows, workName, sc.entry.stages)), sc, showPlan)
+    return [sc.key, {
+      a: lens(viewA, stageA, dateA),
+      b: lens(viewB, stageB, dateB),
+      ring: buildRingSlices(sc, unit),
+      noted: notedCodesIn(sc),
+    }] as const
+  })), [scopes, historyRows, workName, showPlan, viewA, stageA, dateA, viewB, stageB, dateB, unit])
 
   /**
    * Bays carrying a note, by code.
@@ -879,8 +1056,8 @@ export function DeckProgressPanel({
    * landed; this is the half that lets anyone read what they wrote. Without it
    * a note is a string in a table nobody opens.
    */
-  const notedCodes = useMemo(
-    () => (entry?.deck.cells ?? []).filter((c) => (c.note ?? '').trim() !== '').map((c) => c.code),
+  const notedCells = useMemo(
+    () => (entry?.deck.cells ?? []).filter((c) => (c.note ?? '').trim() !== ''),
     [entry],
   )
 
@@ -909,12 +1086,14 @@ export function DeckProgressPanel({
       .finally(() => setNoteLoading(false))
   }
 
-  const openNote = (code: string) => {
-    const cell = entry?.deck.cells.find((c) => c.code === code)
+  const openNoteCell = (cell: Cell | undefined) => {
     if (!cell || (cell.note ?? '').trim() === '') return
     setNoteCell(cell)
     loadNotes(cell.id)
   }
+  /** A tap on one drawing: its own bay of that code (codes repeat across layouts). */
+  const openNote = (code: string, scope: Scope) =>
+    openNoteCell(scope.entry.deck.cells.find((c) => c.code === code))
 
   /**
    * The admin's report-facing decisions about a note (0023): a version for
@@ -975,19 +1154,36 @@ export function DeckProgressPanel({
     )
   }
 
-  const toggleCell = (code: string) => {
-    setSelectedCodes((prev) => (
+  /**
+   * Changes the selection on one drawing. A pick on another layout than the
+   * one the selection was made on starts a new selection there: a zone holds
+   * the bays of one layout (R8-SAN-8).
+   */
+  const selectOn = (scope: Scope, next: (prev: string[]) => string[]) => {
+    const layoutId = scope.layout?.id ?? null
+    if (layoutId !== selectedLayout) {
+      setSelectedLayout(layoutId)
+      setSelectedCodes(next([]))
+      return
+    }
+    setSelectedCodes(next)
+  }
+  const toggleCell = (code: string, scope: Scope) => {
+    selectOn(scope, (prev) => (
       prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
     ))
   }
 
-  const sweep = (rect: { x: number; y: number; w: number; h: number }) => {
-    if (!entry) return
+  const sweep = (rect: { x: number; y: number; w: number; h: number }, scope: Scope) => {
     // Additive: a band adds to what is already picked, so a zone can be built
     // out of two sweeps across a deck the admin has to scroll.
-    const swept = cellsInBox(entry.deck.cells, rect)
-    setSelectedCodes((prev) => [...new Set([...prev, ...swept])])
+    const swept = cellsInBox(scope.entry.deck.cells, rect)
+    selectOn(scope, (prev) => [...new Set([...prev, ...swept])])
   }
+  /** The bays the selection's codes name: those of the layout it was made on. */
+  const selectionCells = () => (entry
+    ? (selectedLayout ? cellsOfLayout(entry.deck, selectedLayout) : entry.deck.cells)
+    : [])
 
   /** One RangePicker per coat writes both ends at once; either may be empty. */
   const setWindowRange = (stageId: string, range: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null) =>
@@ -1014,7 +1210,7 @@ export function DeckProgressPanel({
   const submitZones = async () => {
     if (!entry) return
     const values = await form.validateFields()
-    const byCode = new Map(entry.deck.cells.map((c) => [c.code, c.id]))
+    const byCode = new Map(selectionCells().map((c) => [c.code, c.id]))
     const cellIds = selectedCodes.map((c) => byCode.get(c)).filter((id): id is string => !!id)
 
     const planned = entry.stages.filter((st) => {
@@ -1038,7 +1234,8 @@ export function DeckProgressPanel({
           startDate: iso(windows[st.id]?.startDate),
           finishDate: iso(windows[st.id]?.finishDate),
           color: chosenZoneColor,
-        }, cellIds, entry.stages)
+          // The layout the bays were picked on (R8-SAN-8); none on a deck read without layouts.
+        }, cellIds, entry.stages, selectedLayout ?? undefined)
       }
       setZoneFormOpen(false)
       setSelectedCodes([])
@@ -1149,7 +1346,7 @@ export function DeckProgressPanel({
    */
   const changeZoneCells = async (zone: Zone, mode: 'add' | 'remove') => {
     if (!entry || selectedCodes.length === 0) return
-    const idByCode = new Map(entry.deck.cells.map((c) => [c.code, c.id]))
+    const idByCode = new Map(selectionCells().map((c) => [c.code, c.id]))
     const picked = selectedCodes.map((code) => idByCode.get(code)).filter((id) => id !== undefined)
     const next = mode === 'add'
       ? [...new Set([...zone.cellIds, ...picked])]
@@ -1278,8 +1475,10 @@ export function DeckProgressPanel({
     )
   }
 
-  const renderLens = (lens: Lens, side: 'A' | 'B') => {
-    if (!entry || !lens.view || !imageUrl) return null
+  const renderLens = (lens: Lens, side: 'A' | 'B', scope: Scope, first: boolean) => {
+    const imageUrl = imageUrlOf(scope.entry.imagePath)
+    if (!lens.view || !imageUrl) return null
+    const { entry } = scope
     /*
       LNS-R1 describes the plan overlay, so it is only true while the overlay
       is drawn. Every coat at once never draws one (a zone belongs to one
@@ -1345,13 +1544,13 @@ export function DeckProgressPanel({
             copy (0023) is written while editing. Once per panel, on the left
             lens, so the split view does not grow two of them.
           */}
-          {side === 'A' && (
+          {side === 'A' && first && (
             // An icon action, its count on a badge and in its name (ACT-01).
-            <Badge count={notedCodes.length} size="small" color={palette.accent}>
+            <Badge count={notedCells.length} size="small" color={palette.accent}>
               <IconAction
                 verb="notes"
-                label={`Ghi chú (${notedCodes.length})`}
-                disabled={notedCodes.length === 0}
+                label={`Ghi chú (${notedCells.length})`}
+                disabled={notedCells.length === 0}
                 onClick={() => setNotesListOpen(true)}
               />
             </Badge>
@@ -1389,15 +1588,15 @@ export function DeckProgressPanel({
             imageW={entry.imageW ?? 0}
             imageH={entry.imageH ?? 0}
             cells={entry.deck.cells}
-            selectedCodes={editable && side === 'A' ? selectedCodes : []}
+            selectedCodes={editable && side === 'A' && (scope.layout?.id ?? null) === selectedLayout ? selectedCodes : []}
             cellColors={lens.colors}
             cellOpacities={lens.opacities}
             outlineColors={lens.outlines}
             zoneLabels={lens.labels}
-            markedCodes={notedCodes}
+            markedCodes={figures.get(scope.key)?.noted ?? []}
             panZoom
-            zoom={zoom}
-            onZoomChange={setZoom}
+            zoom={zooms[scope.key] ?? FIT_ZOOM}
+            onZoomChange={(z) => setZooms((prev) => ({ ...prev, [scope.key]: z }))}
             showZoomControls={false}
             // Selecting bays is what a click means while editing; reading what
             // the foreman wrote is what it means while looking. Only the left
@@ -1405,10 +1604,10 @@ export function DeckProgressPanel({
             // admin build a zone out of bays picked on two different coats.
             onCellClick={
               editable && side === 'A'
-                ? ((code) => toggleCell(code))
-                : ((code) => openNote(code))
+                ? ((code) => toggleCell(code, scope))
+                : ((code) => openNote(code, scope))
             }
-            onSelectDraw={editable && side === 'A' ? sweep : undefined}
+            onSelectDraw={editable && side === 'A' ? ((rect) => sweep(rect, scope)) : undefined}
           />
           {/*
             One chip per coat in view (RV6-13). A single coat is the one chip
@@ -1545,6 +1744,119 @@ export function DeckProgressPanel({
     )
   }
 
+  /**
+   * One drawing's block: its lens (or two) and its coat ring, as the panel
+   * always drew the deck. Under «Tất cả» each layout's block is a section
+   * titled with its name (R8-SAN-9); a drawing not uploaded yet says so.
+   */
+  const renderScope = (scope: Scope, index: number) => {
+    if (!activeWork) return null
+    const lenses = figures.get(scope.key) ?? { a: EMPTY_LENS, b: EMPTY_LENS, ring: [] }
+    const block = scope.entry.imagePath && imageUrlOf(scope.entry.imagePath) ? (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: splitView
+              ? 'minmax(0,1fr) minmax(0,1fr)'
+              : 'minmax(0,1fr) minmax(300px,352px)',
+            gap: 18,
+            alignItems: 'start',
+          }}
+        >
+          {renderLens(lenses.a, 'A', scope, index === 0)}
+          {splitView
+            ? renderLens(lenses.b, 'B', scope, index === 0)
+            : (
+              <div
+                data-testid="stage-ring"
+                style={{
+                  border: `1px solid ${palette.borderCard}`,
+                  borderRadius: 14,
+                  background: palette.bgContainer,
+                  boxShadow: shadowCard,
+                  overflow: 'hidden',
+                }}
+              >
+                <div style={{ padding: `${space.md}px ${space.xl}px`, borderBottom: `1px solid ${palette.borderSplit}` }}>
+                  <h3 style={{ margin: 0, ...type.cardTitle, letterSpacing: '-0.015em' }}>
+                    Tiến độ theo công đoạn · cộng dồn
+                    <InfoTip text="Ô đã ở lớp sau được tính cho cả các lớp trước." />
+                  </h3>
+                </div>
+                <StageRing
+                  slices={lenses.ring}
+                  stages={scope.progress?.stages ?? []}
+                  progress={scope.progress?.progress ?? 0}
+                  totalAreaM2={scope.entry.deck.totalAreaM2}
+                  unit={unit}
+                  workName={activeWork.work.name}
+                />
+                <div
+                  data-testid="ring-footer"
+                  style={{
+                    padding: `${space.md}px ${space.xl}px`,
+                    borderTop: `1px solid ${palette.borderSplit}`,
+                    background: palette.bgSubtle,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 9,
+                  }}
+                >
+                  {/* The active work's figure: "Tiến độ sàn" is the header's, over every work (I4).
+                      A long work name is cut, with a title; the area and its unit, and the
+                      percent, never wrap apart (R4). */}
+                  <span
+                    title={`Tiến độ · ${activeWork.work.name}`}
+                    style={{
+                      ...type.label,
+                      color: palette.textSecondary,
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {`Tiến độ · ${activeWork.work.name}`}
+                  </span>
+                  <span
+                    style={{
+                      marginLeft: 'auto',
+                      ...type.caption,
+                      color: palette.textTertiary,
+                      whiteSpace: 'nowrap',
+                      flex: 'none',
+                    }}
+                  >
+                    {`${formatAreaM2(scope.entry.deck.totalAreaM2)} ${unit}`}
+                  </span>
+                  <span style={{ ...type.displaySm, letterSpacing: '-0.025em', whiteSpace: 'nowrap', flex: 'none' }}>
+                    {formatPercent(scope.progress?.progress ?? 0)}
+                  </span>
+                </div>
+              </div>
+            )}
+        </div>
+    ) : (
+      <EmptyState
+        title="Chưa có gì để hiển thị"
+        description="Sàn cần bản vẽ và lưới ô trước khi có tiến độ hay kế hoạch zone."
+      />
+    )
+    if (!(multi && pick === ALL_LAYOUTS && scope.layout)) return <Fragment key={scope.key}>{block}</Fragment>
+    return (
+      <section key={scope.key} aria-label={scope.layout.name} style={{ display: 'flex', flexDirection: 'column', gap: space.md }}>
+        <h3 style={{ margin: 0, ...type.cardTitle, letterSpacing: '-0.015em' }}>{scope.layout.name}</h3>
+        {block}
+      </section>
+    )
+  }
+
+  /** The header's zoom buttons: every drawing on screen, each from its own zoom. */
+  const zoomAll = (next: (z: number) => number) => setZooms((prev) => ({
+    ...prev,
+    ...Object.fromEntries(scopes.map((sc) => [sc.key, next(prev[sc.key] ?? FIT_ZOOM)])),
+  }))
+
   const facts = progress
     ? [{ value: formatPercent(progress.progress) }, { value: zones.length, label: 'zone' }]
     : undefined
@@ -1562,7 +1874,7 @@ export function DeckProgressPanel({
       bodyPadding={0}
       footer={<RulesDisclosure rules={PROGRESS_RULES} />}
       extra={
-        entry && entry.imagePath && imageUrl ? (
+        entry && imageReady ? (
           <Space size={10}>
             {/*
               The plan overlay, on a switch (RV6-12). Before the layer control
@@ -1593,7 +1905,7 @@ export function DeckProgressPanel({
             {/* The zoom buttons at the theme's one height, the Segmented's
                 beside them (CTL-02): no frame to pad small buttons up to it. */}
             <Space size={4} data-testid="zoom-group">
-              <IconAction verb="zoomOut" label="Thu nhỏ" onClick={() => setZoom((z) => stepZoom(z, -1))} />
+              <IconAction verb="zoomOut" label="Thu nhỏ" onClick={() => zoomAll((z) => stepZoom(z, -1))} />
               <span
                 style={{
                   display: 'inline-flex',
@@ -1603,10 +1915,10 @@ export function DeckProgressPanel({
                   color: palette.textSecondary,
                 }}
               >
-                {`${Math.round(zoom * 100)}%`}
+                {`${Math.round((zooms[scopes[0]?.key ?? ''] ?? FIT_ZOOM) * 100)}%`}
               </span>
-              <IconAction verb="zoomIn" label="Phóng to" onClick={() => setZoom((z) => stepZoom(z, 1))} />
-              <IconAction verb="fit" label="Vừa khung" onClick={() => setZoom(FIT_ZOOM)} />
+              <IconAction verb="zoomIn" label="Phóng to" onClick={() => zoomAll((z) => stepZoom(z, 1))} />
+              <IconAction verb="fit" label="Vừa khung" onClick={() => zoomAll(() => FIT_ZOOM)} />
             </Space>
           </Space>
         ) : undefined
@@ -1632,21 +1944,28 @@ export function DeckProgressPanel({
               description="Thử tải lại trang. Nếu vẫn không được, kiểm tra kết nối tới máy chủ."
             />}
 
-          {entry && !entry.imagePath && (
+          {/* R8-SAN-9: the deck's drawings by name, «Tất cả» stacking them. */}
+          {multi && pick !== null && (
+            <div style={{ marginBottom: 16 }}>
+              <LayoutPicker layouts={layouts} value={pick} onChange={chooseLayout} />
+            </div>
+          )}
+
+          {entry && !hasDrawing && (
             <EmptyState
               title="Chưa có gì để hiển thị"
               description="Sàn cần bản vẽ và lưới ô trước khi có tiến độ hay kế hoạch zone."
             />
           )}
 
-          {deckWorks && deckWorks.works.length === 0 && entry?.imagePath && (
+          {deckWorks && deckWorks.works.length === 0 && hasDrawing && (
             <EmptyState
               title="Sàn này chưa thuộc công việc nào"
               description="Gán sàn vào một công việc ở mục Công việc, rồi cấu hình lớp sơn cho nó."
             />
           )}
 
-          {entry && entry.imagePath && imageUrl && activeWork && (
+          {entry && imageReady && activeWork && (
             <>
               <div style={{ display: 'flex', gap: 14, alignItems: 'flex-end', marginBottom: 16 }}>
                 {!(deckWorks && deckWorks.works.length > 1) && (
@@ -1712,89 +2031,25 @@ export function DeckProgressPanel({
                 )}
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: splitView
-                    ? 'minmax(0,1fr) minmax(0,1fr)'
-                    : 'minmax(0,1fr) minmax(300px,352px)',
-                  gap: 18,
-                  alignItems: 'start',
-                }}
-              >
-                {renderLens(lensA, 'A')}
-                {splitView
-                  ? renderLens(lensB, 'B')
-                  : (
-                    <div
-                      data-testid="stage-ring"
-                      style={{
-                        border: `1px solid ${palette.borderCard}`,
-                        borderRadius: 14,
-                        background: palette.bgContainer,
-                        boxShadow: shadowCard,
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <div style={{ padding: `${space.md}px ${space.xl}px`, borderBottom: `1px solid ${palette.borderSplit}` }}>
-                        <h3 style={{ margin: 0, ...type.cardTitle, letterSpacing: '-0.015em' }}>
-                          Tiến độ theo công đoạn · cộng dồn
-                          <InfoTip text="Ô đã ở lớp sau được tính cho cả các lớp trước." />
-                        </h3>
-                      </div>
-                      <StageRing
-                        slices={ringSlices}
-                        stages={progress?.stages ?? []}
-                        progress={progress?.progress ?? 0}
-                        totalAreaM2={entry.deck.totalAreaM2}
-                        unit={unit}
-                        workName={activeWork.work.name}
-                      />
-                      <div
-                        data-testid="ring-footer"
-                        style={{
-                          padding: `${space.md}px ${space.xl}px`,
-                          borderTop: `1px solid ${palette.borderSplit}`,
-                          background: palette.bgSubtle,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 9,
-                        }}
-                      >
-                        {/* The active work's figure: "Tiến độ sàn" is the header's, over every work (I4).
-                            A long work name is cut, with a title; the area and its unit, and the
-                            percent, never wrap apart (R4). */}
-                        <span
-                          title={`Tiến độ · ${activeWork.work.name}`}
-                          style={{
-                            ...type.label,
-                            color: palette.textSecondary,
-                            minWidth: 0,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {`Tiến độ · ${activeWork.work.name}`}
-                        </span>
-                        <span
-                          style={{
-                            marginLeft: 'auto',
-                            ...type.caption,
-                            color: palette.textTertiary,
-                            whiteSpace: 'nowrap',
-                            flex: 'none',
-                          }}
-                        >
-                          {`${formatAreaM2(entry.deck.totalAreaM2)} ${unit}`}
-                        </span>
-                        <span style={{ ...type.displaySm, letterSpacing: '-0.025em', whiteSpace: 'nowrap', flex: 'none' }}>
-                          {formatPercent(progress?.progress ?? 0)}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-              </div>
+              {/* R8-SAN-9: the drawing(s) on screen, then the deck, for the active work. */}
+              {stats && (
+                <div style={{ marginBottom: 16 }}>
+                  <LayoutStats
+                    variant="admin"
+                    layouts={scopes.flatMap((sc) => {
+                      const row = sc.layout ? stats.layouts.find((l) => l.layoutId === sc.layout!.id) : undefined
+                      return row && sc.layout ? [{ id: row.layoutId, name: sc.layout.name, total: row.total, done: row.done, pct: row.pct }] : []
+                    })}
+                    deck={stats.deck}
+                    unit={unit}
+                  />
+                </div>
+              )}
+              {multi ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
+                  {scopes.map((scope, i) => renderScope(scope, i))}
+                </div>
+              ) : scopes.map((scope, i) => renderScope(scope, i))}
 
             </>
           )}
@@ -1809,7 +2064,7 @@ export function DeckProgressPanel({
       */}
       <Modal
         open={noteCell !== null}
-        title={noteCell ? `Ghi chú · ô ${noteCell.code}` : ''}
+        title={noteCell ? `Ghi chú · ô ${codeLabelOf(noteCell)}` : ''}
         onCancel={() => setNoteCell(null)}
         width={560}
         footer={[
@@ -1859,9 +2114,8 @@ export function DeckProgressPanel({
         {...modalProps}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {(entry?.deck.cells ?? [])
-            .filter((c) => notedCodes.includes(c.code))
-            .sort((a, b) => a.code.localeCompare(b.code))
+          {[...notedCells]
+            .sort((a, b) => codeLabelOf(a).localeCompare(codeLabelOf(b)))
             .map((c) => (
               <Button
                 key={c.id}
@@ -1870,10 +2124,10 @@ export function DeckProgressPanel({
                 style={{ justifyContent: 'flex-start', height: 'auto', padding: '8px 10px', textAlign: 'left' }}
                 onClick={() => {
                   setNotesListOpen(false)
-                  openNote(c.code)
+                  openNoteCell(c)
                 }}
               >
-                <span style={{ ...type.bodyStrong, marginRight: 8 }}>{c.code}</span>
+                <span style={{ ...type.bodyStrong, marginRight: 8 }}>{codeLabelOf(c)}</span>
                 <span style={{ color: palette.textSecondary, whiteSpace: 'normal' }}>
                   {(c.note ?? '').trim()}
                 </span>
@@ -1884,7 +2138,7 @@ export function DeckProgressPanel({
 
       <Modal
         open={reportEdit !== null}
-        title={reportEdit ? `Bản cho báo cáo · ô ${noteCell?.code ?? ''}` : ''}
+        title={reportEdit ? `Bản cho báo cáo · ô ${noteCell ? codeLabelOf(noteCell) : ''}` : ''}
         onCancel={closeReportEdit}
         width={520}
         footer={[
@@ -2120,7 +2374,7 @@ export function DeckProgressPanel({
       the card inset (LAY-01). Same guard as the drawing above -- there is
       nothing to sum before the deck has a drawing and cells.
     */}
-    {!loading && entry && entry.imagePath && imageUrl && activeWork && deckSummary && (
+    {!loading && entry && imageReady && activeWork && deckSummary && (
       <SectionCard
         code="A3.5"
         title="Sàn này theo từng công việc"
@@ -2165,7 +2419,7 @@ export function DeckProgressPanel({
       </SectionCard>
     )}
 
-    {!loading && entry && entry.imagePath && imageUrl && activeWork && (
+    {!loading && entry && imageReady && activeWork && (
       <SectionCard
         code="A3.6"
         title="Diện tích cộng dồn theo công đoạn"

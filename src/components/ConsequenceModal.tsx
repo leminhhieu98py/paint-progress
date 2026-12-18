@@ -77,6 +77,7 @@ export function ConsequenceModal({
   onCancel,
   confirmText,
   confirmLabel = 'Gõ đúng tên để xác nhận',
+  placeholder,
   error,
 }: {
   open: boolean
@@ -107,6 +108,8 @@ export function ConsequenceModal({
   confirmText?: string
   /** The typed confirmation's label, when what is typed is not a name (e.g. "Gõ XOÁ để xác nhận"). */
   confirmLabel?: string
+  /** The typed confirmation's placeholder; the text to type (`confirmText`) when absent. */
+  placeholder?: string
   /**
    * A refused confirm, said inside the dialog the admin is looking at rather
    * than on the page behind its mask (M8). The dialog stays open to retry.
@@ -284,7 +287,7 @@ export function ConsequenceModal({
           <Input
             id="consequence-confirm"
             value={typed}
-            placeholder={confirmText}
+            placeholder={placeholder ?? confirmText}
             autoComplete="off"
             onChange={(e) => setTyped(e.target.value)}
             onPressEnter={confirm}

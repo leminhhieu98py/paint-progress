@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   codesNotReaching, paintLensColors, scaffoldLensColors, zoneColorMap, zoneColorOf,
-  zoneLensColors, zoneLensLayers, PLANNED_FILL_OPACITY, SCAFFOLD_PENDING_COLOR, ZONE_PALETTE,
+  zoneLensColors, zoneLensLayers, zoneLensLayersByLayout, zonesOnLayout,
+  PLANNED_FILL_OPACITY, SCAFFOLD_PENDING_COLOR, ZONE_PALETTE,
 } from './lens'
-import type { Cell, Stage } from './types'
+import type { Cell, DeckLayout, Stage } from './types'
 
 const STAGES: Stage[] = [
   { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 0.25 },
@@ -257,5 +258,50 @@ describe('zoneLensLayers', () => {
   it('names the reached bays so the panel can sum their area', () => {
     const layers = zoneLensLayers(cells, stages, stages[1], zones, colors)
     expect(layers.reachedCodes).toEqual(['A', 'B'])
+  })
+})
+
+describe('zone layers per layout (R8-SAN-8)', () => {
+  const layout = (id: string, seq: number): DeckLayout => ({
+    id, deckId: 'd1', seq, name: `Bản vẽ ${seq}`, imagePath: null, imageW: null, imageH: null,
+    drawingName: null, drawingPage: null, totalQty: 100, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+  })
+  const L1 = layout('L1', 1)
+  const L2 = layout('L2', 2)
+  const stages = STAGES
+  // R1C1 on both faces (codes are unique per layout only, R8-SAN-7).
+  const top: Cell = { ...cell('R1C1', 's2'), id: 'top', layoutId: 'L1' }
+  const bottom: Cell = { ...cell('R1C1', null), id: 'bottom', layoutId: 'L2' }
+  const zones = [
+    { id: 'zA', cellIds: ['top'], layoutId: 'L1' },
+    { id: 'zB', cellIds: ['bottom'], layoutId: 'L2' },
+  ]
+  const colors = { zA: '#eb2f96', zB: '#13c2c2' }
+
+  it('keeps the zones of one layout, or every zone when no layout is named', () => {
+    expect(zonesOnLayout(zones, 'L2').map((z) => z.id)).toEqual(['zB'])
+    expect(zonesOnLayout(zones, null).map((z) => z.id)).toEqual(['zA', 'zB'])
+  })
+
+  it('leaves out a zone that names no layout once a layout is named', () => {
+    const legacy: { id: string; cellIds: string[]; layoutId?: string }[] = [{ id: 'z0', cellIds: [] }]
+    expect(zonesOnLayout(legacy, 'L1')).toEqual([])
+  })
+
+  it('draws each layout from its own bays and zones, so a repeated code never borrows the other face', () => {
+    const byLayout = zoneLensLayersByLayout([L1, L2], [top, bottom], stages, stages[1], zones, colors)
+    // L1: R1C1 reached Coat 2, in zone A: solid zone A.
+    expect(byLayout.L1.colors).toEqual({ R1C1: '#eb2f96' })
+    expect(byLayout.L1.opacities).toEqual({})
+    // L2: R1C1 not started, planned in zone B: faint zone B, dashed.
+    expect(byLayout.L2.colors).toEqual({ R1C1: '#13c2c2' })
+    expect(byLayout.L2.opacities).toEqual({ R1C1: PLANNED_FILL_OPACITY })
+    expect(byLayout.L2.outlines).toEqual({ R1C1: '#13c2c2' })
+  })
+
+  it('gives a deck with one layout every bay and every zone, as zoneLensLayers does', () => {
+    const legacyCell: Cell = { ...cell('R1C1', 's2'), id: 'top' }
+    const byLayout = zoneLensLayersByLayout([L1], [legacyCell], stages, stages[1], [{ id: 'zA', cellIds: ['top'] }], colors)
+    expect(byLayout.L1).toEqual(zoneLensLayers([legacyCell], stages, stages[1], [{ id: 'zA', cellIds: ['top'] }], colors))
   })
 })
