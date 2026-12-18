@@ -105,4 +105,12 @@ describe('hoursChartRows (R8-WASTE-3)', () => {
     expect(rows.map((r) => r.wasteHours)).toEqual([0, 0, 0, 2, null, null, null, null])
     expect(rows.map((r) => r.hours)).toEqual(trend.map((p) => p.hours))
   })
+
+  it('sums a day\'s waste back to cents: 0,1 + 0,2 reads 0,3', () => {
+    const events = {
+      zoneEvents: [{ ...DAILY_RP.zoneEvents[1], wasteHours: 0.1 }, { ...DAILY_RP.zoneEvents[2], wasteHours: 0.2 }],
+      pctEvents: [],
+    }
+    expect(hoursChartRows(trend, events, new Set(['it-struct']))[2]).toEqual({ day: '2026-12-10', hours: 150, wasteHours: 0.3 })
+  })
 })
