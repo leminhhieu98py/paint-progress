@@ -161,13 +161,6 @@ export function packageProgress(nodes: GtItemNode[], leaves: Map<string, LeafPro
   return nodes.reduce((sum, n) => sum + n.item.weight * (progress.get(n.item.id) ?? 0), 0)
 }
 
-/** GT-CALC-6 over a set of leaves: Σ wᵢ·Aᵢ, unweighted by the item weights. */
-export function convertedM2(leaves: Iterable<LeafProgress>): number {
-  let sum = 0
-  for (const leaf of leaves) sum += leaf.convertedM2
-  return sum
-}
-
 /**
  * Every package's progress for the list screen; a package without items is
  * absent. `inputs` must be treated as immutable (see `leafProgressOf`).
