@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WASTE_REASONS, wasteReasonLabel } from '../../../domain/effort'
 import { DAILY_RP, RP_ITEMS, RP_STEPS, RP_ZONES } from '../../../domain/goithau/__fixtures__/dailyRp'
 import type { GtPackage, GtZoneEvent, GtZoneState } from '../../../domain/goithau/types'
+import type { CellNote } from '../../../lib/progressApi'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption, optionTitles } from '../../../test/select'
 import { setViewport } from '../../../test/viewport'
@@ -436,5 +437,18 @@ describe('GtZoneModal (contract §6.7, GT-UPD-2/3)', () => {
     renderModal(['S3', 'S4'], { planLines: PLAN_LINES })
     await screen.findByText('2 zone · 1.1.1 Structure')
     expect(info().queryByText('Kế hoạch')).toBeNull()
+  })
+
+  it('signs a note whose writer has no stored name «-», not «Không rõ người ghi» (R8-NAME)', async () => {
+    // An admin's name is never stored in Gói thầu (R8-NAME): the note's author is null.
+    const note: CellNote = {
+      id: 7, at: '2026-12-13T08:00:00Z', stageName: 'Lớp 2', note: 'Sửa lại góc', byName: null, byUsername: null,
+      byId: null, workName: null, reportNote: null, reportHidden: false, reportEditedByName: null, reportEditedAt: null,
+    }
+    api.listZoneNotes.mockResolvedValue([note])
+    renderModal(['S3'])
+    const thread = await screen.findByTestId('note-thread')
+    expect(within(thread).getByText('-')).toBeInTheDocument()
+    expect(screen.queryByText('Không rõ người ghi')).toBeNull()
   })
 })
