@@ -1,5 +1,5 @@
 import type { StageEfficiency } from './effort'
-import type { Stage, StageProgress } from './types'
+import type { DeckProgress, Stage, StageProgress } from './types'
 
 /**
  * How much work is left on a deck and whether its deadline is reachable
@@ -66,6 +66,16 @@ export function daysUntil(today: string, deadline: string): number {
   const from = Date.parse(`${today}T00:00:00Z`)
   const to = Date.parse(`${deadline}T00:00:00Z`)
   return Math.round((to - from) / day) + 1
+}
+
+/**
+ * The quantity a deck's forecast measures what is left against: Σ D_L over its
+ * layouts (R8-SAN-6) -- m², summed, never weighted -- and the deck's own total
+ * for a deck read without layouts (4.1.0). `progress` is that deck's, so its
+ * stage m² and this total are the same bays over the same denominators.
+ */
+export function deckQuantityOf(deck: { totalAreaM2: number }, progress: DeckProgress): number {
+  return progress.layouts ? progress.layouts.reduce((sum, l) => sum + l.denominator, 0) : deck.totalAreaM2
 }
 
 export function deckForecast(input: {

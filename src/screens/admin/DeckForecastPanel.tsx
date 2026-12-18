@@ -10,7 +10,7 @@ import { useTablePagination } from '../../components/tablePagination'
 import {
   dailyEffort, deckEffortTotals, effortDayKey, stageEfficiency, stageOrder,
 } from '../../domain/effort'
-import { DAYS_NEEDED_TIP, deckForecast, type StageForecast } from '../../domain/forecast'
+import { DAYS_NEEDED_TIP, deckForecast, deckQuantityOf, type StageForecast } from '../../domain/forecast'
 import { deckProgressOf } from '../../domain/progress'
 import type { DeckEvent, WorkModel } from '../../domain/types'
 import { DEFAULT_UNIT, perUnit } from '../../domain/unit'
@@ -105,7 +105,8 @@ export function DeckForecastPanel({
     const order = stageOrder(models)
     const mine = stageEfficiency(dailyEffort(events ?? []), order)
       .filter((e) => e.workName === activeWork.work.name)
-    // The work's own layout weights (R8-SAN-6); the m² it reads sum across layouts.
+    // m² summed across the layouts against Σ D_L (R8-SAN-6). The work's layout
+    // weights ride along but do not enter a forecast: it is in m², not %.
     const progress = deckProgressOf({
       deck: { ...deckWorks.deck, cells: activeWork.cells },
       stages: activeWork.stages,
@@ -113,7 +114,7 @@ export function DeckForecastPanel({
       ...(activeWork.layoutWeights ? { layoutWeights: activeWork.layoutWeights } : {}),
     })
     return deckForecast({
-      totalAreaM2: deckWorks.deck.totalAreaM2,
+      totalAreaM2: deckQuantityOf(deckWorks.deck, progress),
       stages: activeWork.stages,
       stageProgress: progress.stages,
       efficiency: mine,

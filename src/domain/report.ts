@@ -1,6 +1,6 @@
 import dayjs from 'dayjs'
 import { NOT_STARTED_STAGE, dailyEffort, stageEfficiency, stageOrder } from './effort'
-import { deckForecast, type DeckForecast } from './forecast'
+import { deckForecast, deckQuantityOf, type DeckForecast } from './forecast'
 import { zoneColorMap } from './lens'
 import { cellsOfLayout, layoutCodeLabel, layoutDenominator } from './layouts'
 import { computeProjectProgress, computeWorkProgress, deckProgressOf } from './progress'
@@ -371,10 +371,12 @@ export function buildEffortSheetRows(decks: DeckReportInput[], models: WorkModel
     for (const model of models) {
       const wd = model.decks.find((d) => d.deck.id === entry.deck.id)
       if (!wd) continue
+      // m² against Σ D_L, as the screens forecast it (R8-SAN-6).
+      const progress = deckProgressOf(wd)
       forecasts.set(model.work.name, deckForecast({
-        totalAreaM2: wd.deck.totalAreaM2,
+        totalAreaM2: deckQuantityOf(wd.deck, progress),
         stages: wd.stages,
-        stageProgress: deckProgressOf(wd).stages,
+        stageProgress: progress.stages,
         efficiency: efficiency.filter((e) => e.workName === model.work.name),
         // The sheet reports what is LEFT; whether a date is missed is a
         // question for a screen, where the reader knows what day it is.

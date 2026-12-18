@@ -411,6 +411,42 @@ describe('ProductivityDashboard forecast (Feedback Rv2, item 13)', () => {
   })
 })
 
+describe('ProductivityDashboard forecast on a deck of several drawings (R8-SAN-6)', () => {
+  it('measures what is left against Σ D_L, m² summed across layouts; the layout weights do not enter it', () => {
+    const layout = (id: string, seq: number, over: Record<string, unknown> = {}) => ({
+      id, deckId: 'dh', seq, name: id, imagePath: null, imageW: null, imageH: null, drawingName: null,
+      drawingPage: null, totalQty: 600, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null, ...over,
+    })
+    const bay = (id: string, layoutId: string, areaM2: number, stageId: string) =>
+      ({ id, code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2, stageId, note: '', layoutId })
+    const stages = [stage('h1', 1, 'Lớp 1', '#111111'), stage('h2', 2, 'Lớp 2', '#222222')]
+    // L1: 600 by its total; L2 drawn by the GS: its bays' 300. Σ D_L = 900, not
+    // the 1.000 the deck row still says. Weights 0,2 / 0,8 are not the 2:1
+    // quantity shares, and must change nothing: a forecast is in m².
+    const models: WorkModel[] = [{
+      work: { id: 'w1', projectId: 'p1', seq: 1, name: 'Sơn', kind: 'bays', weight: 1, counts: true, manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²' },
+      decks: [{
+        deck: {
+          id: 'dh', code: 'HD', name: 'Sàn H', totalAreaM2: 1000,
+          layouts: [layout('L1', 1), layout('L2', 2, { gsEdit: true, gsCeilingQty: 500 })],
+          cells: [bay('c1', 'L1', 500, 'h2'), bay('c2', 'L1', 100, 'h1'), bay('c3', 'L2', 300, 'h1')],
+        },
+        weight: 1, stages, layoutWeights: new Map([['L1', 0.2], ['L2', 0.8]]),
+      }],
+    }]
+    // 1 Mhr/m² on Lớp 1, 2 Mhr/m² on Lớp 2.
+    const events = [
+      ev({ deckName: 'Sàn H', cellAreaM2: 100, toStageName: 'Lớp 1', effort: { workHours: 100 } }),
+      ev({ deckName: 'Sàn H', cellAreaM2: 100, toStageName: 'Lớp 2', effort: { workHours: 200 } }),
+    ]
+    render(<Harness events={events} models={models} decks={[{ name: 'Sàn H' }]} />)
+    const [row] = within(screen.getByTestId('forecast-table')).getAllByRole('row').slice(1)
+    // Lớp 1: 900 − 900 = 0 left; Lớp 2: 900 − 500 = 400 m² at 2 Mhr/m² = 800 Mhr.
+    // Against the deck row's 1.000 it would read 100 + 1.000 = 1.100.
+    expect(within(row).getByText('800,00')).toBeInTheDocument()
+  })
+})
+
 describe('ProductivityDashboard: the chosen work\'s unit (RV6-36)', () => {
   it('labels the totals, the tables and the efficiency figures in the chosen work\'s unit', async () => {
     const tonnes = MODELS.map((m) => (m.work.id === 'w1' ? { ...m, work: { ...m.work, quantityLabel: 'Khối lượng', unit: 'tấn' } } : m))

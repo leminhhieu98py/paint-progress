@@ -542,6 +542,20 @@ describe('reports over a deck of several drawings', () => {
     expect(block.rows[0].totalAreaM2).toBe(2000)
   })
 
+  it('forecasts the Năng suất rows against Σ D_L, m² summed across layouts', () => {
+    // The deck row is made stale (5.000) so that it and Σ D_L (2.000) differ.
+    const stale = { ...LINH, decks: [{ ...LINH.decks[0], deck: { ...HELI, totalAreaM2: 5000 } }] }
+    const event: DeckEvent = {
+      id: 1, cellCode: 'R1C1', layoutId: 'L1', cellAreaM2: 500, workName: 'Sơn', toStageName: 'Sơn hoàn thiện',
+      at: '2026-09-01T03:00:00Z', byId: null, note: '', reportNote: null, reportHidden: false, deckName: 'Helideck',
+      effort: { ...EMPTY_EFFORT, workHours: 500 }, effortEditedAt: null, effortEditedByName: null,
+    }
+    const [row] = buildEffortSheetRows([{ ...HELI_INPUT, events: [event] }], [stale])
+    // 2.000 − 1.300 done = 700 m² left, at 1 Mhr/m².
+    expect(row.remainingAreaM2).toBe(700)
+    expect(row.mhrNeeded).toBe(700)
+  })
+
   it('gives one block per layout, titled with its name, with its own figures per work', () => {
     const blocks = buildLayoutBlocks(HELI_INPUT, [LINH])
     expect(blocks.map((b) => [b.name, b.totalQty, b.prorated])).toEqual([
