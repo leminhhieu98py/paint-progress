@@ -539,7 +539,7 @@ function addReportSheets(
         value: (r) => r.plan[i], width: 18, numFmt: PERCENT_FMT,
       },
       {
-        header: node === null ? 'Thực tế gói (%)' : `${itemLabel(node)} thực tế (%)`,
+        header: node === null ? 'Thực hiện gói (%)' : `${itemLabel(node)} thực hiện (%)`,
         value: (r) => r.actual[i], width: 18, numFmt: PERCENT_FMT,
       },
     ]),
@@ -571,9 +571,9 @@ function addReportSheets(
     { header: 'Hạng mục', value: (r) => r.label, width: 32 },
     { header: 'Bước', value: (r) => r.step, width: 20 },
     { header: 'Kế hoạch (m²)', value: (r) => r.planM2, width: 16, numFmt: AREA_FMT },
-    { header: 'Thực tế (m²)', value: (r) => r.actualM2, width: 16, numFmt: AREA_FMT },
+    { header: 'Thực hiện (m²)', value: (r) => r.actualM2, width: 16, numFmt: AREA_FMT },
     { header: 'Kế hoạch lũy kế (m²)', value: (r) => r.planCum, width: 20, numFmt: AREA_FMT },
-    { header: 'Thực tế lũy kế (m²)', value: (r) => r.actualCum, width: 20, numFmt: AREA_FMT },
+    { header: 'Thực hiện lũy kế (m²)', value: (r) => r.actualCum, width: 20, numFmt: AREA_FMT },
   ], stepKpiRows)
 
   // 6. Nhân lực: per day × shift; a leaf's hours are its headcount × hours per shift + its OT (CR3-9).
@@ -739,9 +739,9 @@ function addReportSheets(
     }
   })
   addTableSheet<SummaryRow>(wb, 'Tổng hợp vật tư', `Tổng hợp vật tư ${asOf}`, [
-    { header: 'Vật tư', value: (r) => r.name, width: 36 },
+    { header: 'Tên vật tư', value: (r) => r.name, width: 36 },
     { header: 'ĐVT', value: (r) => r.unit, width: 8 },
-    { header: 'Nhóm', value: (r) => r.group, width: 12 },
+    { header: 'Nhóm vật tư', value: (r) => r.group, width: 14 },
     ...(extra.isAdmin
       ? [
         { header: 'Tính theo định mức', value: (r: SummaryRow) => r.computed, width: 18, numFmt: QTY_FMT },
@@ -750,10 +750,10 @@ function addReportSheets(
       : []),
     { header: 'PMC dự kiến cấp', value: (r) => r.plan, width: 16, numFmt: QTY_FMT },
     { header: 'Đã nhận', value: (r) => r.received, width: 12, numFmt: QTY_FMT },
-    { header: '% nhận', value: (r) => r.receivedPct, width: 10, numFmt: PERCENT_FMT },
+    { header: '% đã nhận', value: (r) => r.receivedPct, width: 12, numFmt: PERCENT_FMT },
     { header: 'Đã xuất', value: (r) => r.issued, width: 12, numFmt: QTY_FMT },
     { header: 'Tồn kho', value: (r) => r.stock, width: 12, numFmt: QTY_FMT },
-    { header: 'Còn phải cấp', value: (r) => r.toSupply, width: 14, numFmt: QTY_FMT },
+    { header: 'SL còn phải cấp', value: (r) => r.toSupply, width: 16, numFmt: QTY_FMT },
     { header: 'Trạng thái', value: (r) => r.status, width: 20 },
   ], summaryRows)
 
