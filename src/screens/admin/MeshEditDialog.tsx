@@ -11,10 +11,10 @@ const EDIT_CONFIRM: Record<EditKind, string> = {
   mesh: 'Vẫn lưu',
 }
 
-/** An edit that replaces the deck's cell set, held while the warning is on screen. */
-export interface PendingEdit {
+/** An edit that replaces one layout's cell set, held while the warning is on screen. */
+export interface PendingEdit<T extends MeshCell = MeshCell> {
   kind: EditKind
-  cells: MeshCell[]
+  cells: T[]
   impact: ZoneImpact[]
   inheritFrom: Record<string, string[]>
   /** Cells whose recorded progress this edit discards, with the stage name. */
@@ -77,18 +77,15 @@ export function MeshEditDialog({
       meta: 'giữ tiến độ',
     })),
   ]
+  /*
+    Since 5.0.0 the write is one layout's bays and nothing else (no guides,
+    no deck area), so no unconditional line about them is said any more.
+  */
   const consequences = [
-    ...(wipes > 0 ? [`Xoá cả ${wipes} ô hiện có của sàn`] : []),
+    ...(wipes > 0 ? [`Xoá cả ${wipes} ô hiện có của bản vẽ`] : []),
     ...(impact.length > 0 ? ['Ô rời zone ra khỏi zone của nó'] : []),
     ...(progressLoss.length > 0 ? ['Ô mất tiến độ bị xoá tiến độ đã ghi'] : []),
     ...(reshaped.length > 0 ? ['Ô giữ tiến độ đổi diện tích cùng phần trăm hoàn thành'] : []),
-    /*
-      Unconditional, because it is always true: `apply` writes saveGuides and
-      updateDeckArea on every path through this dialog, not only on a mesh
-      save. A delete or a merge also commits whatever the admin has done to
-      the guide table and the deck-area field, so it is said every time.
-    */
-    'Lưu cả các đường chia trên bản vẽ và diện tích sàn đang nhập',
   ]
 
   return (
@@ -103,7 +100,7 @@ export function MeshEditDialog({
           // that reaches outside this deck's geometry into a zone's plan. The
           // wipe keeps its own consequence either way.
           : wipes > 0
-            ? 'Xoá toàn bộ lưới ô của sàn'
+            ? 'Xoá toàn bộ lưới ô của bản vẽ'
             : 'Xác nhận thay đổi lưới ô'
       }
       description={items.length > 0 ? 'Các ô bị ảnh hưởng:' : undefined}

@@ -39,9 +39,24 @@ import { loadingEmpty } from '../../components/tableEmpty'
 import { useTablePagination } from '../../components/tablePagination'
 import { roundSharesToTotal } from '../../domain/rounding'
 import { categoricalColor, palette, space, type, visuallyHidden } from '../../theme'
+import { deckQuantityOf } from './layouts/weightPreview'
 
 /** A deck by name with its code in brackets, "Main Deck (MD)": no Mã column (RLP-01). */
 const deckName = (name: string, code: string) => <NameWithCode name={name} code={code} />
+
+/**
+ * Whether a deck has a drawing (5.0.0): any of its layouts has an image. The
+ * deck's own image columns are frozen legacy copies; read only when the row
+ * carries no layouts.
+ */
+const hasDrawing = (deck: DeckRow): boolean =>
+  (deck.layouts ? deck.layouts.some((l) => l.imagePath !== null) : deck.imagePath !== null)
+
+/** The drawings a delete takes with the deck: how many layouts have an image, or Chưa có. */
+function drawingsMeta(deck: DeckRow): string {
+  const count = deck.layouts ? deck.layouts.filter((l) => l.imagePath !== null).length : (deck.imagePath ? 1 : 0)
+  return count > 0 ? `${count} bản vẽ` : 'Chưa có'
+}
 
 interface RollupRow {
   key: string
@@ -559,7 +574,8 @@ export function DecksScreen() {
                 dataIndex: 'totalAreaM2',
                 width: 160,
                 align: 'center',
-                render: (v: number, deck) => listScope.cell(deck.id, v),
+                // R8-SAN-3: the deck's quantity is the sum of its layouts'.
+                render: (_v: number, deck) => listScope.cell(deck.id, deckQuantityOf(deck)),
               },
               {
                 title: 'Bản vẽ',
@@ -567,7 +583,7 @@ export function DecksScreen() {
                 key: 'drawing',
                 width: 130,
                 render: (_v, deck) => (
-                  <CategoryBadge category="drawing" value={deck.imagePath ? 'Đã có' : 'Chưa có'} />
+                  <CategoryBadge category="drawing" value={hasDrawing(deck) ? 'Đã có' : 'Chưa có'} />
                 ),
               },
               {
@@ -807,7 +823,7 @@ export function DecksScreen() {
         ]}
       >
         <Typography.Paragraph type="secondary" style={{ ...type.caption, marginTop: 0 }}>
-          Sao chép bản vẽ, khung và lưới ô nhưng không sao chép công việc, lớp sơn, tiến độ hay kế hoạch.
+          Sao chép các bản vẽ, khung và lưới ô nhưng không sao chép công việc, lớp sơn, tiến độ hay kế hoạch.
         </Typography.Paragraph>
         <Form form={copyForm} layout="vertical" onFinish={(v) => void copyDeck(v)}>
           <Form.Item name="name" label="Tên sàn mới" rules={[{ required: true, message: 'Đặt tên sàn' }]}>
@@ -841,7 +857,7 @@ export function DecksScreen() {
           { label: 'Toàn bộ ô và lịch sử công đoạn', meta: removingDeck ? `${removingDeck.cellCount} ô` : undefined },
           { label: 'Zone và kế hoạch' },
           { label: 'Ghi chú của GS' },
-          { label: 'Bản vẽ đã tải lên', meta: removingDeck?.imagePath ? 'Đã có' : 'Chưa có' },
+          { label: 'Bản vẽ đã tải lên', meta: removingDeck ? drawingsMeta(removingDeck) : undefined },
         ]}
         consequences={['Không khôi phục được', 'Máy tính bảng đang mở sàn này không ghi được nữa cho tới khi tải lại']}
         okText="Xóa sàn"
