@@ -1,8 +1,8 @@
 import type { Worksheet } from 'exceljs'
 import { leadEfficiency, recordsWorkOnACoat } from '../domain/effort'
-import { computeDeckProgress, summariseDeck } from '../domain/progress'
+import { deckProgressOf, summariseDeck } from '../domain/progress'
 import {
-  buildEffortSheetRows, buildEventRows, buildOverview, buildPlanRows, type DeckReportInput,
+  buildEffortSheetRows, buildEventRows, buildLayoutBlocks, buildOverview, buildPlanRows, type DeckReportInput,
 } from '../domain/report'
 import type { Work, WorkModel } from '../domain/types'
 import {
@@ -77,6 +77,16 @@ function ruleSheet(sheet: Worksheet, isHeader: (rowNumber: number) => boolean): 
   })
 }
 
+/** Spec §9's disclosure of a prorated area, on a deck of one drawing or per layout block (contract §4.6). */
+const PRORATED_NOTE = 'Diện tích từng ô được chia theo tỉ lệ từ tổng diện tích khai báo, không đo từ bản vẽ.'
+
+/**
+ * Zero-based columns of a deck of several drawings' pictures: O, right of the
+ * history's last column (Ghi chú, N), then the pie clear of the 900 px drawing.
+ */
+const LAYOUT_PICTURE_COL = 14
+const LAYOUT_PIE_COL = 30
+
 /** A work that is on the sheet but not in P (RPT-26): shown, greyed. */
 const GREY_FONT = { color: { argb: 'FF8C8C8C' } }
 /**
@@ -132,6 +142,21 @@ export interface DeckImages {
    * needs. Absent falls back to a fixed box, so a caller that cannot work it
    * out still gets a picture.
    */
+  drawingAspect?: number | null
+  /**
+   * A deck of several drawings (R8-SAN-13): one drawing and one pie per
+   * layout, in seq order, each under a title naming it. When present the
+   * deck-level pictures above are not used.
+   */
+  layouts?: LayoutImages[]
+}
+
+/** One layout's pictures, as `DeckImages` carries them for a deck of several drawings. */
+export interface LayoutImages {
+  layoutId: string
+  name: string
+  drawingPng: string | null
+  piePng: string | null
   drawingAspect?: number | null
 }
 
@@ -364,11 +389,13 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       entry.deck.totalAreaM2,
     ])
     sheet.getCell('B2').numFmt = AREA_FORMAT
-    if (entry.areaSource === 'prorated') {
+    // A deck of several drawings carries the caption per layout block instead (§4.6).
+    const layoutBlocks = buildLayoutBlocks(entry, input.works)
+    if (layoutBlocks.length === 0 && entry.areaSource === 'prorated') {
       // Spec §9 requires this disclosed. A prorated area was divided out of the
       // declared total rather than measured off the drawing, and somebody
       // pricing a variation needs to know which they are looking at.
-      sheet.addRow(['Ghi chú', 'Diện tích từng ô được chia theo tỉ lệ từ tổng diện tích khai báo, không đo từ bản vẽ.'])
+      sheet.addRow(['Ghi chú', PRORATED_NOTE])
     }
     sheet.addRow([])
 
@@ -390,22 +417,29 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       sheet.lastRow!.font = { italic: true, ...GREY_FONT }
       sheet.addRow([])
     }
-    for (const { work, view } of views) {
-      const progress = computeDeckProgress(view.deck, view.stages)
-      const title = sheet.addRow(['Công việc', work.name, 'Trọng số sàn', view.weight])
+    /** One work's spec block: its weight row, the coats, m², % Total Deck and % Progress. */
+    const specBlock = (
+      work: Work, weightLabel: string, weight: number,
+      stages: { stage: { name: string }; cumulativeAreaM2: number; ratio: number }[], progress: number,
+    ) => {
+      const title = sheet.addRow(['Công việc', work.name, weightLabel, weight])
       title.font = { bold: true }
       title.getCell(4).numFmt = PERCENT_FORMAT
-      const deckStageNames = view.stages.map((st: { name: string }) => st.name)
-      sheet.addRow(['', ...deckStageNames])
+      sheet.addRow(['', ...stages.map((sp) => sp.stage.name)])
       sheet.lastRow!.font = { bold: true }
-      const areaRow = sheet.addRow([work.unit, ...progress.stages.map((sp) => sp.cumulativeAreaM2)])
-      const ratioRow = sheet.addRow(['% Total Deck', ...progress.stages.map((sp) => sp.ratio)])
-      for (let i = 2; i <= deckStageNames.length + 1; i += 1) {
+      const areaRow = sheet.addRow([work.unit, ...stages.map((sp) => sp.cumulativeAreaM2)])
+      const ratioRow = sheet.addRow(['% Total Deck', ...stages.map((sp) => sp.ratio)])
+      for (let i = 2; i <= stages.length + 1; i += 1) {
         areaRow.getCell(i).numFmt = AREA_FORMAT
         ratioRow.getCell(i).numFmt = PERCENT_FORMAT
       }
-      sheet.addRow(['% Progress', progress.progress]).getCell(2).numFmt = PERCENT_FORMAT
+      sheet.addRow(['% Progress', progress]).getCell(2).numFmt = PERCENT_FORMAT
       sheet.addRow([])
+    }
+    for (const { work, view } of views) {
+      // The work's layout weights (R8-SAN-6): the deck's % is weighted, its m² summed.
+      const progress = deckProgressOf(view)
+      specBlock(work, 'Trọng số sàn', view.weight, progress.stages, progress.progress)
     }
     if (views.length > 1) {
       const summary = summariseDeck(entry.deck.id, input.works)
@@ -413,6 +447,27 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       row.font = { bold: true }
       row.getCell(2).numFmt = PERCENT_FORMAT
       sheet.addRow([])
+    }
+
+    /**
+     * A deck of several drawings (R8-SAN-13): one block per layout, titled
+     * with its name, its quantity and the «prorated» caption by the layout
+     * rule (§4.6), then per work its weight w_L and its own figures -- the
+     * P_L the deck % above is weighted from.
+     */
+    for (const block of layoutBlocks) {
+      const title = sheet.addRow(['Bản vẽ', block.name])
+      title.font = { bold: true }
+      const qty = sheet.addRow([
+        deckQuantity.unit === null ? `${deckQuantity.label} bản vẽ` : `${deckQuantity.label} bản vẽ (${deckQuantity.unit})`,
+        block.totalQty,
+      ])
+      qty.getCell(2).numFmt = AREA_FORMAT
+      if (block.prorated) sheet.addRow(['Ghi chú', PRORATED_NOTE])
+      sheet.addRow([])
+      for (const figures of block.works) {
+        specBlock(figures.work, 'Tỷ trọng bản vẽ', figures.weight, figures.stages, figures.progress)
+      }
     }
 
     // One row per stage change, not per bay (Feedback Rv1, item 8): "100 ô,
@@ -468,7 +523,37 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
       to read a bay code off.
     */
     const pictures = input.images?.[entry.deck.id]
-    if (pictures?.drawingPng) {
+    // The filter's last row is the history's: a layout title written below it is not data.
+    const listEnd = sheet.rowCount
+    if (pictures?.layouts && pictures.layouts.length > 0) {
+      /*
+        A deck of several drawings: each layout's drawing and pie, stacked,
+        each pair under a bold title naming the layout. Anchored past the
+        history's columns (Ghi chú is N), so a title cell never lands on a
+        row's data; the rows a picture covers are skipped by height (20 px a
+        row) so the next title cannot land on it.
+      */
+      let titleRow = listHeader.number + 1
+      for (const layout of pictures.layouts) {
+        const titleCell = sheet.getRow(titleRow).getCell(LAYOUT_PICTURE_COL + 1)
+        titleCell.value = layout.name
+        titleCell.font = { bold: true }
+        let height = 0
+        if (layout.drawingPng) {
+          const id = wb.addImage({ base64: layout.drawingPng, extension: 'png' })
+          const aspect = layout.drawingAspect
+          const h = aspect && aspect > 0 ? Math.round(900 * aspect) : 660
+          sheet.addImage(id, { tl: { col: LAYOUT_PICTURE_COL, row: titleRow }, ext: { width: 900, height: h } })
+          height = h
+        }
+        if (layout.piePng) {
+          const id = wb.addImage({ base64: layout.piePng, extension: 'png' })
+          sheet.addImage(id, { tl: { col: LAYOUT_PIE_COL, row: titleRow }, ext: { width: 748, height: 442 } })
+          height = Math.max(height, 442)
+        }
+        titleRow += Math.ceil(height / 20) + 2
+      }
+    } else if (pictures?.drawingPng) {
       const id = wb.addImage({ base64: pictures.drawingPng, extension: 'png' })
       const w = 900
       const aspect = pictures.drawingAspect
@@ -492,7 +577,7 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
     }
     sheet.autoFilter = {
       from: { row: listHeader.number, column: 1 },
-      to: { row: sheet.rowCount, column: 8 },
+      to: { row: listEnd, column: 8 },
     }
     listHeader.eachCell({ includeEmpty: true }, (c) => {
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_FILL } }

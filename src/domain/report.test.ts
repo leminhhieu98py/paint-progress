@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildEffortSheetRows, buildEventRows, buildOverview, buildPlanRows, planImagePairs, reportStageColumns,
-  type DeckReportInput,
+  buildEffortSheetRows, buildEventRows, buildLayoutBlocks, buildOverview, buildPlanRows, planImagePairs,
+  reportStageColumns, type DeckReportInput,
 } from './report'
 import type { DeckEvent } from '../lib/progressApi'
 import { NOT_STARTED_STAGE } from './effort'
-import { EMPTY_EFFORT, type Cell, type Work, type WorkModel } from './types'
+import { EMPTY_EFFORT, type Cell, type DeckLayout, type Work, type WorkModel } from './types'
 
 const STAGES = [
   { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 0.25 },
@@ -505,5 +505,93 @@ describe('buildEffortSheetRows forecast columns (Feedback Rv2, item 13)', () => 
     expect(row.remainingAreaM2).toBeNull()
     expect(row.mhrNeeded).toBeNull()
     expect(row.daysNeeded).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 5.0.0 -- a deck of several drawings (R8-SAN-6, -7, -13)
+// ---------------------------------------------------------------------------
+
+describe('reports over a deck of several drawings', () => {
+  const layout = (id: string, seq: number, name: string, over: Partial<DeckLayout> = {}): DeckLayout => ({
+    id, deckId: 'd5', seq, name, imagePath: `p1/d5/${id}.png`, imageW: 1000, imageH: 500,
+    drawingName: null, drawingPage: null, totalQty: 1000, qtyMode: 'area', gsEdit: false, gsCeilingQty: null, ...over,
+  })
+  const ONE_COAT = [{ id: 'k1', seq: 1, name: 'Sơn hoàn thiện', color: '#52c41a', weight: 1 }]
+  const on = (c: Cell, layoutId: string): Cell => ({ ...c, layoutId })
+  /** Linh's example: L1 1.000 (500 done, w 0,6), L2 1.000 (800 done, w 0,4) -> 62 %, 1.300 m². */
+  const HELI = {
+    id: 'd5', code: 'HD', name: 'Helideck', totalAreaM2: 2000,
+    layouts: [layout('L1', 1, 'Mặt trên'), layout('L2', 2, 'Mặt dưới', { qtyMode: 'manual' })],
+    cells: [
+      on(bay('a1', 'R1C1', 500, 'k1'), 'L1'), on(bay('a2', 'R1C2', 500, null), 'L1'),
+      on(bay('b1', 'R1C1', 800, 'k1'), 'L2'), on(bay('b2', 'R1C2', 200, null), 'L2'),
+    ],
+  }
+  const LINH: WorkModel = {
+    work: work('w9', 1, 'Sơn', 'bays', 1),
+    decks: [{ deck: HELI, stages: ONE_COAT, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
+  }
+  const HELI_INPUT: DeckReportInput = { deck: HELI, zones: [], events: [], areaSource: 'prorated' }
+
+  it('shows the deck row\'s weighted % with the m² summed across layouts', () => {
+    const [block] = buildOverview([LINH]).blocks
+    expect(block.rows[0].progress).toBeCloseTo(0.62, 12)
+    expect(block.rows[0].stageAreaM2['Sơn hoàn thiện']).toBe(1300)
+    expect(block.rows[0].stageRatio['Sơn hoàn thiện']).toBeCloseTo(0.62, 12)
+    expect(block.rows[0].totalAreaM2).toBe(2000)
+  })
+
+  it('gives one block per layout, titled with its name, with its own figures per work', () => {
+    const blocks = buildLayoutBlocks(HELI_INPUT, [LINH])
+    expect(blocks.map((b) => [b.name, b.totalQty, b.prorated])).toEqual([
+      ['Mặt trên', 1000, true],
+      // A manual layout's quantities were typed: no «prorated» caption (§4.6).
+      ['Mặt dưới', 1000, false],
+    ])
+    expect(blocks[0].works.map((w) => [w.work.name, w.weight, w.progress])).toEqual([['Sơn', 0.6, 0.5]])
+    expect(blocks[1].works[0].stages.map((st) => st.cumulativeAreaM2)).toEqual([800])
+    expect(blocks[1].works[0].progress).toBeCloseTo(0.8, 12)
+  })
+
+  it('captions no layout the GS draws, and gives a deck of one drawing no layout block', () => {
+    const gs = { ...HELI, layouts: [layout('L1', 1, 'Mặt trên', { gsEdit: true }), layout('L2', 2, 'Mặt dưới')] }
+    expect(buildLayoutBlocks({ ...HELI_INPUT, deck: gs }, [LINH]).map((b) => b.prorated)).toEqual([false, true])
+    const single = { ...CD, deck: { ...CD.deck, layouts: [layout('L0', 1, 'Bản vẽ 1')] } }
+    expect(buildLayoutBlocks(single, MODELS)).toEqual([])
+    expect(buildLayoutBlocks(CD, MODELS)).toEqual([])
+  })
+
+  it('codes each history row «<bản vẽ> · <mã ô>», in layout order', () => {
+    const ev = (id: number, cellCode: string, layoutId: string, at: string): DeckEvent => ({
+      id, cellCode, layoutId, cellAreaM2: 500, workName: 'Sơn', toStageName: 'Sơn hoàn thiện', at, byId: null,
+      note: '', reportNote: null, reportHidden: false, deckName: 'Helideck', effort: EMPTY_EFFORT,
+      effortEditedAt: null, effortEditedByName: null,
+    })
+    const rows = buildEventRows({
+      ...HELI_INPUT,
+      events: [
+        ev(1, 'R1C1', 'L2', '2026-09-01T03:00:00Z'),
+        ev(2, 'R1C2', 'L1', '2026-09-02T03:00:00Z'),
+        ev(3, 'R1C1', 'L1', '2026-09-03T03:00:00Z'),
+      ],
+    })
+    expect(rows.map((r) => r.code)).toEqual(['Mặt trên · R1C1', 'Mặt trên · R1C2', 'Mặt dưới · R1C1'])
+  })
+
+  it('pictures each layout\'s plan on its own drawing, its zones only, and names the layout on the plan rows', () => {
+    const zone = (id: string, layoutId: string, cellIds: string[]) => ({
+      id, name: `Zone ${id}`, stageId: 'k1', color: null, startDate: '2026-09-01', finishDate: '2026-09-07',
+      cellIds, layoutId,
+    })
+    const planned = { ...HELI_INPUT, zones: [zone('z1', 'L1', ['a1']), zone('z2', 'L2', ['b2'])] }
+    const pairs = planImagePairs([planned], [LINH])
+    expect(pairs.map((p) => [p.layoutId, p.layoutName, p.zones.map((z) => z.id), p.cells.map((c) => c.id)])).toEqual([
+      ['L1', 'Mặt trên', ['z1'], ['a1', 'a2']],
+      ['L2', 'Mặt dưới', ['z2'], ['b1', 'b2']],
+    ])
+    expect(buildPlanRows([planned], [LINH]).map((r) => [r.deckName, r.areaM2])).toEqual([
+      ['Helideck · Mặt trên', 500], ['Helideck · Mặt dưới', 200],
+    ])
   })
 })

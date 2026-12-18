@@ -54,7 +54,10 @@ vi.mock('../../lib/progressApi', () => ({
 }))
 const buildProjectReport = vi.hoisted(() => vi.fn())
 const downloadWorkbook = vi.hoisted(() => vi.fn())
-vi.mock('../../lib/projectReport', () => ({
+vi.mock('../../lib/projectReport', async (importOriginal) => ({
+  // The deck export's picture helpers are real: they render through the
+  // deckSnapshot and decksApi doubles below.
+  ...await importOriginal<typeof import('../../lib/projectReport')>(),
   buildProjectReport: (input: unknown) => buildProjectReport(input),
   downloadWorkbook: (blob: unknown, name: string) => downloadWorkbook(blob, name),
 }))
@@ -2872,6 +2875,37 @@ describe('GsScreen: exporting the open deck', () => {
     expect(downloads).toHaveLength(1)
     expect(downloads[0]).toMatch(/^tien-do-BB1-CD-\d{4}-\d{2}-\d{2}\.xlsx$/)
     expect(await screen.findByText('Đã xuất báo cáo')).toBeInTheDocument()
+  })
+
+  it('pictures each drawing of a deck of several and keeps the work\'s layout weights (R8-SAN-13)', async () => {
+    const layout = (id: string, seq: number, name: string) => ({
+      id, deckId: 'd1', seq, name, imagePath: `p1/d1/${id}.png`, imageW: 1000, imageH: 500, drawingName: null,
+      drawingPage: null, totalQty: 500, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
+    })
+    const layouts = [layout('L1', 1, 'Mặt trên'), layout('L2', 2, 'Mặt dưới')]
+    const cells = D1_CELLS.map((c, i) => ({ ...c, layoutId: i % 2 === 0 ? 'L1' : 'L2' }))
+    const weights = new Map([['L1', 0.7], ['L2', 0.3]])
+    loadDeckWorks.mockImplementation((deckId: string) => Promise.resolve({
+      seq: 1,
+      deck: { id: deckId, code: 'CD', name: 'Cellar Deck', totalAreaM2: 1000, cells, layouts },
+      imagePath: null, imageW: null, imageH: null, areaSource: 'guides', layouts,
+      works: [{ work: WORK, weight: 1, stages: STAGES, cells, audit: {}, layoutWeights: weights }],
+    }))
+    renderScreen()
+    await screen.findByRole('button', { name: 'ô R1C1' })
+
+    await chooseExport('Report')
+
+    await waitFor(() => expect(buildReportWorkbook).toHaveBeenCalledTimes(1))
+    const [input] = buildReportWorkbook.mock.calls[0]
+    expect(input.images.d1.drawingPng).toBeNull()
+    expect(input.images.d1.layouts.map((l: { name: string; drawingPng: string }) => [l.name, l.drawingPng]))
+      .toEqual([['Mặt trên', 'PNGDATA'], ['Mặt dưới', 'PNGDATA']])
+    // Each layout's own image, not the (absent) legacy one.
+    expect(getDrawingUrl).toHaveBeenCalledWith('p1/d1/L1.png')
+    expect(getDrawingUrl).toHaveBeenCalledWith('p1/d1/L2.png')
+    expect(input.works[0].decks[0].layoutWeights).toBe(weights)
+    expect(input.decks[0].deck.layouts).toBe(layouts)
   })
 
   it('puts a layout picture of the deck\'s plan under the Plan table (Feedback Rv2, item 10)', async () => {
