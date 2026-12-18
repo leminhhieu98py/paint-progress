@@ -129,6 +129,17 @@ afterEach(() => {
 })
 
 describe('OverviewTab (GT-VIEW-1, R8-OV)', () => {
+  it('renders the tree header with its InfoTip without a ref landing on a Fragment', async () => {
+    // A column title `<>text<InfoTip/></>` let antd's header hand a ref to a
+    // React.Fragment, which React reports as an invalid prop in the console.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    renderTab()
+    expect((await screen.findAllByText('Năng suất (giờ/m²)')).length).toBeGreaterThan(0)
+    const fragmentErrors = errors.mock.calls.filter((c) => c.some((a) => String(a).includes('React.Fragment')))
+    errors.mockRestore()
+    expect(fragmentErrors).toEqual([])
+  })
+
   describe('KeyFacts', () => {
     it('reads the DailyRP package: progress, end date and days left -- no m² or zone counts (R8-OV-1)', () => {
       renderTab()

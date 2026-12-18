@@ -46,7 +46,7 @@ export function ForecastCard({ figures, endDate }: { figures: GtLeafFigures[]; e
       render: (_v, f) => formatAreaM2(f.forecast.remainingM2),
     },
     {
-      title: <>Cách tính<InfoTip text={BASIS_TIP} /></>,
+      title: <span>Cách tính<InfoTip text={BASIS_TIP} /></span>,
       key: 'basis',
       align: 'center',
       render: (_v, f) => (

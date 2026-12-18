@@ -76,7 +76,7 @@ export function OverviewTreeTable({ nodes, leaves, figures }: {
       render: (_v, { node }) => formatAreaM2(converted.get(node.item.id) ?? 0),
     },
     {
-      title: <>Năng suất (giờ/m²)<InfoTip text="Chỉ tính các hạng mục đã nhập giờ công trực tiếp" /></>,
+      title: <span>Năng suất (giờ/m²)<InfoTip text="Chỉ tính các hạng mục đã nhập giờ công trực tiếp" /></span>,
       key: 'ratio',
       align: 'center',
       render: (_v, { node }) => ratioText(node.item.id),
