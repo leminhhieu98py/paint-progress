@@ -80,7 +80,12 @@ policies, every `gt_` function pinned with the exact execute grants), all
 catalog-only; each reports `FAIL` until its migration is applied. Since
 `0057`–`0060` (4.1.0) rows 53 and 56 count their tables and functions too and
 rows 57–58 check `0057` and `0059`, so a project with only `0053`–`0056`
-reports those four rows as `FAIL`.
+reports those four rows as `FAIL`. Since `0061`–`0064` (5.0.0) row 17
+expects the `cells_fill_layout` trigger, row 23 the five drawings storage
+policies, rows 56 and 57 count the new functions and view columns, and rows
+59–63 check `0061`, `0062`, `0063` (schema, storage) and `0064`: 63 rows in
+a passing run, and a project with only `0057`–`0060` reports rows 17, 23,
+56, 57 and 59–63 as `FAIL`.
 
 The `0019` note check reports `FAIL` until that migration is applied, and the
 three note tests in `tests/rls.integration.test.ts` are `it.skip`ped for the
@@ -597,6 +602,88 @@ on every table but the three manpower ones.
   material's stock below 0. `gt_copy_config` also copies materials (without `plan_qty`) and paint systems,
   `gt_delete_item` refuses an item with issues, and `gt_items_assert_parent` is replaced again with the same lock as
   `0058`.
+
+Release 5.0.0 (spec `2026-12-17-rv8-goithau-san`: Gói thầu Rv8 and Sàn with many drawings) is four migrations,
+`0061`–`0064`, not yet applied to production. They must reach production before the app. Deploy order: `0061` →
+`0062` → `0063` → `0064` → the 5.0.0 app; no Edge Function changes. Apply `0063` off-shift (below). Every file carries
+the same deploy paragraph in its header, ends in a self-verifying `do $$ ... $$` block with rolled-back probes that
+impersonate callers through the JWT claims, and sets `lock_timeout` to 10 s first, so a busy table fails the
+migration instead of queueing behind field writes.
+
+- `0061_goithau_rv8_schema.sql` — waste hours and reason on `gt_zone_events` and `gt_pct_events` (a reason exactly
+  when the hours are above 0), the package KPI colours `kpi_plan_color` / `kpi_actual_color` (null = the app's
+  defaults; `gt_packages_v` re-created with them appended last), `gt_roles.color` (not null, filled from the palette
+  by `seq` by the trigger `gt_roles_default_color` and backfilled with the audit trigger held for that statement),
+  `slip_id` on receipts and issues and `slip_no` on issues, the `security_invoker` view `gt_manpower_role_days`,
+  `gt_actor_name()` (null for the admin) and `gt_stamp()` replaced (an admin's update keeps `updated_by` and
+  `updated_by_name`), and the backfill that clears every stored admin name on the `gt_` tables (an admin's last
+  edit goes back to a non-admin creator). `gt_audit_log.actor_name` is untouched.
+- `0062_goithau_rv8_rpcs.sql` — a GS of the package's project becomes a writer: `gt_is_progress_writer` and the 9
+  entry functions (progress, undo, manpower, receipts, issues) let an active GS in, with the contractor's limits.
+  `gt_set_zone_steps` / `gt_set_item_pcts` gain `p_waste_hours` (default 0) and `p_waste_reason` (default null), split
+  over a multi-zone save by area share and kept on the first event of a percent save, and check the writer before
+  any zone or item name; `gt_save_role` gains `p_color` (default null); new `gt_save_package_kpi_colors` (admin) and
+  the multi-line slips `gt_save_receipt_slip` / `gt_save_issue_slip` (all lines or none, «Dòng N: …»);
+  `gt_copy_config` also copies the colours. Events and undo stamps store `gt_actor_name()`.
+- `0063_deck_layouts_schema.sql` — the tables `deck_layouts` (a deck's drawings: image, quantity, `qty_mode`
+  area / even / manual, `gs_edit`, the GS ceiling) and `work_layouts` (a weight per work and drawing, summing to 1
+  per work and deck, checked at commit); `layout_id` on `cells`, `zones` and `stage_plans` (`stage_plans_pkey` becomes
+  `(stage_id, layout_id)`), `cells.qty_manual`, cell codes unique per `(layout_id, code)` instead of `(deck_id,
+  code)`; the seed, fill, guard, zone-layout, weight and touch triggers (created after the backfill); RLS (one
+  SELECT policy per new table, no client write grant) and INSERT / UPDATE / DELETE on `cells` revoked from
+  `authenticated` and `anon`;
+  the `drawings` storage policies (`drawings_admin_all` replaced by admin read / delete / insert / update, insert and
+  update only on `{projectId}/{deckId}/{layoutId}.png`). Backfill: one drawing per deck (its drawing name or "Bản vẽ
+  1", image fields copied, quantity = `total_area_m2`, `area`, no GS drawing) at weight 1 for every work containing
+  the deck; no cell id changes, and a proof block fails the migration, naming the deck, unless every deck keeps its
+  cell count, Σ cell area, total area, zones and KPI plan rows, and has exactly one drawing.
+- `0064_deck_layouts_rpcs.sql` — the 11 functions every client write of drawings goes through: `create_deck_layout`,
+  `update_deck_layout`, `set_deck_layout_image`, `reorder_deck_layouts`, `deck_layout_impact`, `delete_deck_layout`,
+  `save_work_layout_weights`, `save_layout_cells` (the cells of ONE drawing in one transaction, for the admin and for
+  a GS on a `gs_edit` drawing within its ceiling, never over a cell with progress), `copy_gt_drawing_to_deck`,
+  `duplicate_deck` (same signature, copies the drawings) and `gt_copy_deck_zones` (new `p_layout`, default null = the
+  deck's only drawing). Each ends with `deck_sync_total`, which keeps `decks.total_area_m2` = round(Σ drawing
+  denominators, 2) for legacy readers.
+
+The window between `0061` and the 5.0.0 app: the 4.1.0 app keeps reading correctly. What keeps working: the
+contractor's Gói thầu entry (every 4.1.0 function signature stays callable; the new parameters have defaults, so
+its waste is 0), the GS's Sàn progress entry (`cell_states`, `cell_events` and realtime untouched), the admin's
+Gói thầu configuration, `createDeck`, zone and `zone_cells` inserts and `work_decks` upserts (the seed and fill
+triggers give them the deck's only drawing), and clearing a Sàn KPI override (a plain update by stage). What is
+refused loudly, with nothing lost: the admin's deck drawing upload (the storage policies refuse the old
+`{projectId}/{deckId}.png` path, and the stored file is never overwritten), cell geometry edits (the old `syncCells`
+upsert on `(deck_id, code)` fails with 42P10 before its delete step; any other client write of `cells` is 42501),
+deck drawing and area edits («Sàn đã chuyển sang nhiều bản vẽ: tải lại trang để dùng bản mới», from
+`decks_guard_layout_columns`), deck duplication's drawing copy, and saving a Sàn KPI plan window (the `stage_plans`
+upsert on `stage_id` fails with 42P10). GS entry in Gói thầu exists only in the 5.0.0 app. Caveat: after the deploy,
+a 4.1.0 tab left open that clears a KPI override clears it for every drawing of that stage; retype it to recover.
+
+Locks and duration, each held until the migration commits: `0061` alters `gt_zone_events`, `gt_pct_events`,
+`gt_packages`, `gt_roles`, `gt_receipts` and `gt_issues` (ACCESS EXCLUSIVE: Gói thầu reads and writes of them wait,
+briefly). `0063` first locks `decks` and `work_decks` in SHARE ROW EXCLUSIVE (reads go on, deck writes wait, so no
+deck appears between the backfill and its proof), then alters `cells`, `zones` and `stage_plans` (ACCESS EXCLUSIVE:
+reads of them and GS progress saves, whose `cell_states` / `cell_events` rows reference a cell, wait). It rewrites
+every `cells` row once to set `layout_id`; `cells` is published for realtime with REPLICA IDENTITY FULL, so the
+update writes one full-row WAL record per cell and every open GS screen receives one realtime `cells` UPDATE per
+cell while it runs. Its run time grows with the number of cells: apply it off-shift. `0062` and `0064` only create
+and replace functions. With `lock_timeout` at 10 s a migration that cannot get its lock fails whole and can be
+pushed again.
+
+`verify_schema.sql` re-checks all four on demand: row 17 (`cells` has only the `cells_fill_layout` trigger), row 23
+(five `drawings` storage policies), row 56 (44 `gt_` write functions, 48 that `authenticated` executes), row 57
+(`gt_packages_v` ends with the two KPI colours), row 59 (`0061`), row 60 (`0062`: a GS in `gt_is_progress_writer`
+and the 11 writers, the defaulted parameters), row 61 (`0063` schema: RLS, grants, `layout_id` not null, the unique
+`(layout_id, code)`, the 9 triggers, every deck with a drawing, every weight sum 1, every `total_area_m2` in step),
+row 62 (`0063` storage) and row 63 (`0064`: the 11 functions pinned, executable by `authenticated` only, one overload
+each). A passing run returns 63 rows, all `PASS`.
+
+Lesson from dev: the first `db push` of `0063` failed at its first statement («LOCK TABLE can only be used in
+transaction blocks») and applied nothing. `db push` runs a file as one extended-protocol transaction without a
+transaction block, where `SET LOCAL` and `LOCK TABLE` are refused or ignored; the earlier dry runs wrapped the file
+in `begin … rollback`, which IS a transaction block, so they could not catch it. All four files therefore set
+`lock_timeout` with `set_config('lock_timeout', '10s', true)` and take the deck lock inside `do` blocks, where both
+hold until commit. A `begin … rollback` dry run remains useful for everything else, but cannot prove a file
+`db push` will accept.
 
 ## Vật tư alert email (`vt-digest`)
 
