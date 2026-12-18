@@ -77,8 +77,8 @@ function Thumb({ drawing, data, url }: { drawing: GtDrawing; data: GtPackageData
 }
 
 /**
- * «Bản vẽ» of Tổng quan (GT-VIEW-1, contract §6.9): every drawing of the
- * package small, coloured as on Tiến độ, its name under it; a click opens it
+ * «Tiến độ» of Tổng quan (GT-VIEW-1, R8-OV-1): every drawing of the package
+ * small, coloured as on the Tiến độ tab, its name under it; a click opens it
  * there.
  */
 export function DrawingThumbs({ data, urls }: { data: GtPackageData; urls: Record<string, string> }) {
@@ -88,7 +88,7 @@ export function DrawingThumbs({ data, urls }: { data: GtPackageData; urls: Recor
   )
   return (
     <div data-testid="gt-drawing-thumbs">
-      <SectionCard title="Bản vẽ">
+      <SectionCard title="Tiến độ">
         {drawings.length === 0 ? <EmptyState title="Gói chưa có bản vẽ" /> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: space.lg }}>
             {drawings.map((d) => <Thumb key={d.id} drawing={d} data={data} url={urls[d.id]} />)}
