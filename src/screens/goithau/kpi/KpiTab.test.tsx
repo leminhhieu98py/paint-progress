@@ -124,7 +124,7 @@ describe('KpiTab (R8-KPI-1..4, GT-KPI-1..3, R3-ACTUAL)', () => {
       'chênh lệch +26,96 điểm',
     ])
     expect(chartName()).toBe('Cả gói')
-    expect(screen.getByText('Thực tế theo ngày thi công')).toBeInTheDocument()
+    expect(screen.getByText('Thực hiện theo ngày thi công')).toBeInTheDocument()
     expectNoSpecIds()
   })
 
@@ -229,7 +229,32 @@ describe('KpiTab (R8-KPI-1..4, GT-KPI-1..3, R3-ACTUAL)', () => {
     await choose('Bước', 'Lớp 1')
     await waitFor(() => expect(chartName()).toBe('1.1.1 Structure - Lớp 1'))
     expect(lastChart().data).toEqual(expected)
-    expect(screen.getByText('Thực tế theo ngày thi công')).toBeInTheDocument()
+    expect(screen.getByText('Thực hiện theo ngày thi công')).toBeInTheDocument()
+  })
+
+  it('stretches a leaf\'s axis to a later actual on a step without a plan, not the chosen step\'s', async () => {
+    // S3 goes Lớp 1 → Lớp 2 on 14/12; Lớp 2 has no plan, Lớp 1's ends on 13/12.
+    const late = {
+      ...DAILY_RP.zoneEvents[3], id: 8, batchId: 'b-z8', fromStepId: 'st-s1', toStepId: 'st-s2',
+      fromStepName: 'Lớp 1', toStepName: 'Lớp 2', fromSeq: 1, toSeq: 2, workDate: '2026-12-14',
+      createdAt: '2026-12-14T03:00:00Z',
+    }
+    renderTab({ ...DAILY_RP, zoneEvents: [...DAILY_RP.zoneEvents, late] })
+    await screen.findByTestId('kpi-chart')
+    await choose('Phạm vi', '1.1.1 Structure')
+    await waitFor(() => expect(chartName()).toBe('1.1.1 Structure'))
+    const data = lastChart().data
+    expect(span(data)).toEqual({ from: '2026-12-09', to: '2026-12-14' })
+    // The added day carries the curves on: nothing planned or done on Lớp 1 that day.
+    expect(data.at(-1)).toEqual({ ...data.at(-2)!, day: '2026-12-14', planM2: 0, actualM2: 0 })
+    expect(keyFactTexts(card())).toEqual([
+      'kế hoạch đến hôm nay 500,00 m² · 100,00%',
+      'thực hiện 400,00 m² · 80,00%',
+    ])
+    // Lớp 1 alone: its own last actual (10/12) is inside its plan.
+    await choose('Bước', 'Lớp 1')
+    await waitFor(() => expect(chartName()).toBe('1.1.1 Structure - Lớp 1'))
+    expect(span(lastChart().data)).toEqual({ from: '2026-12-09', to: '2026-12-13' })
   })
 
   it('counts a leaf\'s plan only up to today: Truss Row half planned, half done', async () => {
@@ -382,7 +407,7 @@ describe('KpiTab (R8-KPI-1..4, GT-KPI-1..3, R3-ACTUAL)', () => {
       const grid = screen.getByTestId('gt-kpi-facts')
       expect(grid.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))')
       expect(keyFactTexts(grid)).toEqual(['kế hoạch đến hôm nay 26,08%', 'thực hiện 53,04%', 'chênh lệch +26,96 điểm'])
-      expect(screen.getByText('Thực tế theo ngày thi công')).toBeInTheDocument()
+      expect(screen.getByText('Thực hiện theo ngày thi công')).toBeInTheDocument()
     })
   })
 })

@@ -1,4 +1,5 @@
 import type { KeyFact } from '../../../components/KeyFacts'
+import { addDays } from '../../../domain/goithau/dates'
 import { formatPoints } from '../../../domain/goithau/format'
 import {
   gtLeafKpiFacts, gtWeightedKpiSeries, kpiFacts, kpiRangeForScope, scopeHasPlan, stepKpiEntries,
@@ -21,6 +22,13 @@ export interface KpiCardView {
   name: string
   chartKey: string
   percent: boolean
+}
+
+/** The scope's last day with work up to today, over `rows`: an actual after the last plan end widens the axis. */
+function lastActualDayOf(rows: ActualStageDay[], today: DayKey): DayKey | null {
+  let last: DayKey | null = null
+  for (const r of rows) if (r.day <= today && (last === null || r.day > last)) last = r.day
+  return last
 }
 
 /**
@@ -47,13 +55,7 @@ export function weightedKpiView(input: {
   if (scopeHasPlan(nodes, plans, scopeId)) {
     const scope = scopeId === null ? nodes : flattenTree(nodes).filter((n) => n.item.id === scopeId)
     const leafIds = new Set(leafNodes(scope).map((n) => n.item.id))
-    // The scope's last day with work, up to today: an actual after the last plan end widens the axis.
-    let lastActualDay: DayKey | null = null
-    for (const id of leafIds) {
-      for (const r of rowsByLeaf.get(id) ?? []) {
-        if (r.day <= today && (lastActualDay === null || r.day > lastActualDay)) lastActualDay = r.day
-      }
-    }
+    const lastActualDay = lastActualDayOf([...leafIds].flatMap((id) => rowsByLeaf.get(id) ?? []), today)
     const range = kpiRangeForScope({ pkg, plans, leafIds, stepId: null, lastActualDay, today })
     series = gtWeightedKpiSeries({ ...input, ...range })
   }
@@ -78,11 +80,15 @@ const m2AndShare = (m2: number, share: number | null) =>
 /**
  * One leaf (GT-KPI-3, R3-1): the main KPI screen's series in m² -- plan and
  * actual m² a day, cumulative curves -- over the leaf's planned steps, one or
- * all («Tất cả lớp», summed as the main screen sums its coats); its axis is
- * those plans, stretched by a later actual. Facts (R8-KPI-2): the plan and the
- * actual m² up to today, each with its share of the planned m².
+ * all («Tất cả lớp», summed as the main screen sums its coats). Its axis is
+ * the scope's (R8-KPI-3, kpiRangeForScope): those plans, stretched to the
+ * last actual of the leaf (or of the chosen step) up to today -- a step
+ * without a plan included, whose days carry the curves on. Facts (R8-KPI-2):
+ * the plan and the actual m² up to today, each with its share of the planned
+ * m².
  */
 export function stepKpiView(input: {
+  pkg: GtPackage
   node: GtItemNode
   steps: GtStep[]
   plans: GtPlan[]
@@ -93,9 +99,24 @@ export function stepKpiView(input: {
   stepId: string | null
   today: DayKey
 }): KpiCardView {
-  const { node, steps, stepId, today } = input
+  const { pkg, node, steps, plans, rows, stepId, today } = input
   const entries = stepKpiEntries(input)
   const series = kpiSeries(entries, today)
+  const last = series.at(-1)
+  if (last !== undefined) {
+    const lastActualDay = lastActualDayOf(stepId === null ? rows : rows.filter((r) => r.stageId === stepId), today)
+    const { to } = kpiRangeForScope({ pkg, plans, leafIds: new Set([node.item.id]), stepId, lastActualDay, today })
+    for (let day = addDays(last.day, 1); day <= to; day = addDays(day, 1)) {
+      const future = day > today
+      series.push({
+        day,
+        planM2: 0,
+        actualM2: future ? null : 0,
+        planCumShare: last.planCumShare,
+        actualCumShare: future ? null : last.actualCumShare,
+      })
+    }
+  }
   const totalPlanned = entries.reduce((sum, e) => sum + plannedAreaM2(e.plan, e.computedAreaM2), 0)
   const { planM2, planPct, actualM2, actualPct } = gtLeafKpiFacts(series, totalPlanned, today)
   const step = stepId === null ? undefined : steps.find((s) => s.id === stepId)

@@ -76,6 +76,7 @@ export default function GtKpiChartCard({ scopeSelect, plans }: {
     if (slice === null) return null
     if (node?.isLeaf) {
       return stepKpiView({
+        pkg: data.pkg,
         node,
         steps: data.steps,
         plans: slice.plans,
@@ -167,7 +168,7 @@ export default function GtKpiChartCard({ scopeSelect, plans }: {
         <div style={{ display: 'flex', flexDirection: 'column', gap: space.xs }}>
           {/* RV7-6: under the chart, whose legend is its last row. */}
           <p data-testid="kpi-chart-title" style={{ ...type.bodyStrong, ...centred }}>{view.name}</p>
-          <p style={{ ...type.caption, ...centred }}>Thực tế theo ngày thi công</p>
+          <p style={{ ...type.caption, ...centred }}>Thực hiện theo ngày thi công</p>
         </div>
       </div>
     )
