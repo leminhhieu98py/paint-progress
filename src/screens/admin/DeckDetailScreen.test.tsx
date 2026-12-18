@@ -25,16 +25,22 @@ vi.mock('../../lib/decksApi', () => ({
 // The drawing tools are their own screen with their own tests; here all that
 // matters is whether they are on the page and which deck and layout they were
 // handed -- and the layout chooser the screen puts in their header.
+/** Mounts of the stubbed editor and progress panel: a write elsewhere must not remount the editor. */
+const mounts = vi.hoisted(() => ({ editor: 0, progress: 0 }))
 vi.mock('./DeckEditor', () => ({
-  DeckEditor: ({ deck, layout, editable, quantityLabel, unit, layoutSelect }: {
+  DeckEditor: ({ deck, layout, editable, quantityLabel, unit, layoutSelect, onDirtyChange }: {
     deck: { code: string }; layout: { id: string }; editable?: boolean; quantityLabel?: string; unit?: string | null
-    layoutSelect?: ReactNode
-  }) => (
-    <div>
-      <div>{`editor ${deck.code} ${layout.id} ${editable ? 'sửa' : 'xem'} ${quantityLabel ?? '?'}/${unit === null ? 'none' : unit ?? '?'}`}</div>
-      {layoutSelect}
-    </div>
-  ),
+    layoutSelect?: ReactNode; onDirtyChange?: (dirty: boolean) => void
+  }) => {
+    useEffect(() => { mounts.editor += 1 }, [])
+    return (
+      <div>
+        <div>{`editor ${deck.code} ${layout.id} ${editable ? 'sửa' : 'xem'} ${quantityLabel ?? '?'}/${unit === null ? 'none' : unit ?? '?'}`}</div>
+        <button onClick={() => onDirtyChange?.(true)}>sửa ô</button>
+        {layoutSelect}
+      </div>
+    )
+  },
 }))
 // The layout list and the weights have their own test files (layouts/*).
 vi.mock('./layouts/LayoutListCard', () => ({
@@ -103,6 +109,7 @@ vi.mock('./DeckProgressPanel', () => ({
     onProgress?: (p: number | null) => void
   }) => {
     useEffect(() => onProgress?.(0.4438), [onProgress])
+    useEffect(() => { mounts.progress += 1 }, [])
     return <div>progress {deckId}</div>
   },
 }))
@@ -258,6 +265,42 @@ describe('DeckDetailScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'đổi bản vẽ' }))
     await waitFor(() => expect(getDeck.mock.calls.length).toBeGreaterThan(decks))
     await waitFor(() => expect(listWorkLayoutWeights.mock.calls.length).toBeGreaterThan(weights))
+  })
+
+  it('keeps the cell editor mounted when a drawing changes, and re-reads the panels under it', async () => {
+    getDeck.mockImplementation(async () => ({ ...DECK, layouts: [TOP, BOTTOM] }))
+    renderAt('/decks/d1')
+    await screen.findByText(/^editor MD L1/)
+    await waitFor(() => expect(mounts.progress).toBeGreaterThan(0))
+    const [editor, progress, decks] = [mounts.editor, mounts.progress, getDeck.mock.calls.length]
+    await userEvent.click(screen.getByRole('button', { name: 'đổi bản vẽ' }))
+    await waitFor(() => expect(getDeck.mock.calls.length).toBeGreaterThan(decks))
+    await waitFor(() => expect(mounts.progress).toBeGreaterThan(progress))
+    expect(mounts.editor).toBe(editor)
+    expect(screen.getByText(/^editor MD L1/)).toBeInTheDocument()
+  })
+
+  it('asks before dropping unsaved bays: another drawing, «Vẽ ô» or Xem', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    renderAt('/decks/d1')
+    await screen.findByText(/^editor MD L1/)
+    await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
+
+    await chooseOption('Bản vẽ · Phân ô', 'Mặt dưới')
+    expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument()
+    expect(screen.getByText(/^editor MD L1/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    expect(screen.getByText(/^editor MD L1/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'vẽ L2' }))
+    expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Bỏ thay đổi' }))
+    expect(await screen.findByText(/^editor MD L2/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByText('Sửa'))
+    await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
+    await userEvent.click(screen.getByText('Xem'))
+    expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument()
   })
 
   it('has no area field and no drawing picker in the deck form: both belong to a drawing now', async () => {

@@ -161,6 +161,7 @@ export function DeckEditor({
   unit = DEFAULT_UNIT,
   layoutSelect,
   onSaved,
+  onDirtyChange,
 }: {
   /** The deck the layout belongs to: its id scopes the zone and progress reads. */
   deck: DeckRow
@@ -194,6 +195,8 @@ export function DeckEditor({
    */
   editable?: boolean
   onSaved?: () => void
+  /** Whether there are bays on screen that are not saved (the screen asks before dropping them). */
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const { cells, commit: commitCells, reset: resetCells, undo, redo, clearHistory } = useMeshHistory<EditorCell>()
   const gs = mode === 'gs'
@@ -304,6 +307,22 @@ export function DeckEditor({
    */
   const [shortcuts, setShortcuts] = useState(false)
 
+  /**
+   * The bays as last read or written: what `cells` is compared with to tell
+   * the screen there are unsaved bays (`onDirtyChange`).
+   */
+  const [savedCells, setSavedCells] = useState<EditorCell[]>([])
+  /** The set on screen and the saved set at once: after a read or a write. */
+  const settleCells = (next: EditorCell[]) => {
+    resetCells(next)
+    setSavedCells(next)
+  }
+
+  /*
+    Re-read when the layout's bays may have changed under the editor: another
+    layout, or a new total / split / GS setting (the server re-split them). A
+    new image alone keeps the bays on screen, unsaved edits included.
+  */
   const load = useCallback(async () => {
     try {
       // The layout's bays only (`listLayoutCells`); works and states are the
@@ -313,20 +332,34 @@ export function DeckEditor({
         listDeckWorks(deck.id),
         listDeckStates(deck.id),
       ])
-      resetCells(c.map(toEditorCell))
+      settleCells(c.map(toEditorCell))
       setCellStages(recordedProgressByCode(c, works, states))
-      if (layout.imagePath) setImageUrl(await getDrawingUrl(layout.imagePath))
       setLoadFailed(false)
       setError(null)
     } catch (e) {
       setLoadFailed(true)
       setError((e as Error).message)
     }
-  }, [deck.id, layout.id, layout.imagePath])
+  }, [deck.id, layout.id, layout.totalQty, layout.qtyMode, layout.gsEdit]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (!layout.imagePath) return
+    let cancelled = false
+    getDrawingUrl(layout.imagePath)
+      .then((url) => { if (!cancelled) setImageUrl(url) })
+      .catch((e: Error) => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [layout.imagePath])
+
+  /** Bays on screen that are not saved yet. */
+  const dirty = useMemo(() => JSON.stringify(cells) !== JSON.stringify(savedCells), [cells, savedCells])
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
 
   const sumCellArea = useMemo(() => cells.reduce((s, c) => s + c.areaM2, 0), [cells])
   // No cells means nothing to diverge FROM: the divergence of an empty set
@@ -393,7 +426,8 @@ export function DeckEditor({
   /** A bay's quantity typed into the box (R8-SAN-4), the rest re-shared. */
   const setCellQty = (code: string, value: number) => {
     commitCells(reshare(cells.map((c) => (c.code === code
-      ? { ...c, areaM2: toMilli(value) / 1000, qtyManual: typedOnly ? (gs || layout.gsEdit || c.qtyManual) : true }
+      // Typed is typed in every mode (`qty_manual`, as the server records it).
+      ? { ...c, areaM2: toMilli(value) / 1000, qtyManual: true }
       : c))))
   }
 
@@ -495,7 +529,8 @@ export function DeckEditor({
       }
       // The survivor is named from the merged cell itself, not from next's last
       // element: its identity is what the progress-loss warning turns on.
-      await reviewEdit('merge', merge.next, {
+      // Re-shared like any other edit: the bays left share the layout total.
+      await reviewEdit('merge', reshare(merge.next), {
         // Spec 8.3: the survivor inherits every zone its sources belonged to.
         inheritFrom: merge.inheritFrom,
         survivor: merge.survivor,
@@ -625,7 +660,7 @@ export function DeckEditor({
     setBusy(true)
     try {
       await saveLayoutCells(layout.id, next, { inheritFrom })
-      resetCells(next)
+      settleCells(next)
       // The written set is the new floor: see useMeshHistory for why undoing
       // past a write is not offered.
       clearHistory()
@@ -648,7 +683,7 @@ export function DeckEditor({
         const [fresh, works, states] = await Promise.all([
           listLayoutCells(layout.id), listDeckWorks(deck.id), listDeckStates(deck.id),
         ])
-        resetCells(fresh.map(toEditorCell))
+        settleCells(fresh.map(toEditorCell))
         setCellStages(recordedProgressByCode(fresh, works, states))
       } catch {
         // Now the screen matches neither the database nor a successful read.

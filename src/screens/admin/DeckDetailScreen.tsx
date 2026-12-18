@@ -21,6 +21,7 @@ import { DeckForecastPanel } from './DeckForecastPanel'
 import { LayoutListCard } from './layouts/LayoutListCard'
 import { WeightsCard } from './layouts/WeightsCard'
 import { deckQuantityOf, type LayoutCellSums } from './layouts/weightPreview'
+import { ConsequenceModal } from '../../components/ConsequenceModal'
 import { PageBody, PageHeader } from '../../components/PageHeader'
 import { InfoTip } from '../../components/InfoTip'
 import { SectionCard } from '../../components/SectionCard'
@@ -175,14 +176,20 @@ export function DeckDetailScreen() {
   const quantityTitle = `${quantityLabel} sàn (${unit})`
 
   /**
-   * Reads the deck (with its layouts). Every write below reloads through
-   * here, spinner and all, as before 5.0.0: the panels under it (progress,
-   * forecast) re-read on mount, so a layout, weight or bay change shows in
-   * them at once.
+   * Bumped by every write on this screen: the panels that read the deck's
+   * progress on mount (progress, forecast) are keyed by it, so a layout,
+   * weight or bay change shows in them at once.
    */
-  const load = useCallback(async () => {
+  const [panelsVersion, setPanelsVersion] = useState(0)
+
+  /**
+   * Reads the deck (with its layouts). `quiet` -- every reload after a write
+   * -- keeps the page on screen: the cell editor stays mounted with any bays
+   * the admin has not saved yet, and only the panels above are re-read.
+   */
+  const load = useCallback(async (quiet = false) => {
     if (creating || !deckId) return
-    setLoading(true)
+    if (!quiet) setLoading(true)
     try {
       const row = await getDeck(deckId)
       setDeck(row)
@@ -197,7 +204,11 @@ export function DeckDetailScreen() {
       setLoading(false)
     }
   }, [creating, deckId])
-  const reload = useCallback(() => void load(), [load])
+  const reload = useCallback(() => {
+    setPanelsVersion((v) => v + 1)
+    reloadEvents()
+    void load(true)
+  }, [load, reloadEvents])
 
   useEffect(() => {
     void load()
@@ -218,6 +229,24 @@ export function DeckDetailScreen() {
   /** The layout the cell editor shows; the first one until another is chosen. */
   const [editorLayoutId, setEditorLayoutId] = useState<string | null>(null)
   const editorRef = useRef<HTMLDivElement>(null)
+  /** Unsaved bays in the cell editor (its `onDirtyChange`). */
+  const [editorDirty, setEditorDirty] = useState(false)
+  /** Bumped to throw the editor's unsaved bays away (a fresh editor re-reads its layout). */
+  const [editorEpoch, setEditorEpoch] = useState(0)
+  /** What the admin asked for while the editor held unsaved bays, held behind the confirmation. */
+  const [leaving, setLeaving] = useState<{ then: () => void } | null>(null)
+  /** At once when nothing is unsaved, else after «Bỏ thay đổi chưa lưu?» (the ManpowerEntryCard pattern). */
+  const confirmDrop = (then: () => void) => {
+    if (editorDirty) setLeaving({ then })
+    else then()
+  }
+  const dropAndGo = () => {
+    const next = leaving
+    setLeaving(null)
+    setEditorDirty(false)
+    setEditorEpoch((e) => e + 1)
+    next?.then()
+  }
   useEffect(() => {
     if (!deck) return
     let cancelled = false
@@ -287,7 +316,7 @@ export function DeckDetailScreen() {
       if (creating) navigate(`../${id}`, { replace: true, relative: 'path' })
       else {
         setEditing(false)
-        await load()
+        reload()
         message.success('Đã lưu thông tin sàn')
       }
     } catch (e) {
@@ -314,10 +343,13 @@ export function DeckDetailScreen() {
       navigate('..', { relative: 'path' })
       return
     }
-    setName(deck?.name ?? '')
-    setCode(deck?.code ?? '')
-    setEditing(false)
+    confirmDrop(() => {
+      setName(deck?.name ?? '')
+      setCode(deck?.code ?? '')
+      setEditing(false)
+    })
   }
+  const leavePage = () => confirmDrop(() => navigate('..', { relative: 'path' }))
 
   const identity = (
     /*
@@ -357,8 +389,12 @@ export function DeckDetailScreen() {
 
   /** «Vẽ ô» on a layout: that layout in the cell editor, scrolled into view. */
   const drawLayout = (layoutId: string) => {
-    setEditorLayoutId(layoutId)
-    editorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    const show = () => {
+      setEditorLayoutId(layoutId)
+      editorRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    }
+    if (layoutId === editorLayout?.id) show()
+    else confirmDrop(show)
   }
 
   /** The layout chooser of the cell editor, on a deck with several (FLT-07: a searchable select). */
@@ -369,7 +405,7 @@ export function DeckDetailScreen() {
       {...fullOptions}
       style={{ width: WORK_SELECT_WIDTH }}
       value={editorLayout.id}
-      onChange={(id: string) => setEditorLayoutId(id)}
+      onChange={(id: string) => confirmDrop(() => setEditorLayoutId(id))}
       options={layouts.map((l) => ({ label: l.name, value: l.id }))}
     />
   ) : undefined
@@ -388,8 +424,8 @@ export function DeckDetailScreen() {
               { value: formatAreaM2(deckQuantity), label: unit ?? undefined },
             ]
         }
-        breadcrumbs={[{ label: 'Sàn', onClick: () => navigate('..', { relative: 'path' }) }]}
-        onBack={() => navigate('..', { relative: 'path' })}
+        breadcrumbs={[{ label: 'Sàn', onClick: leavePage }]}
+        onBack={leavePage}
         extra={
           creating ? undefined : (
             <>
@@ -576,7 +612,7 @@ export function DeckDetailScreen() {
         {deck && editorLayout && (
           <div ref={editorRef}>
             <DeckEditor
-              key={editorLayout.id}
+              key={`${editorLayout.id}:${editorEpoch}`}
               deck={deck}
               layout={editorLayout}
               editable={editing}
@@ -584,6 +620,7 @@ export function DeckDetailScreen() {
               unit={unit}
               layoutSelect={layoutSelect}
               onSaved={reload}
+              onDirtyChange={setEditorDirty}
             />
           </div>
         )}
@@ -599,7 +636,7 @@ export function DeckDetailScreen() {
             drawing. Looking is not editing; only the writes are behind the
             button. */}
         {deck && (
-          <DeckProgressPanel deckId={deck.id} editable={editing} onProgress={setProgress} />
+          <DeckProgressPanel key={panelsVersion} deckId={deck.id} editable={editing} onProgress={setProgress} />
         )}
 
         {/* Man-hours per update (Feedback Rv2, item 11), with the admin's
@@ -621,8 +658,18 @@ export function DeckDetailScreen() {
         )}
 
         {/* What is left, and whether the deadline holds (Feedback Rv2, item 13). */}
-        {deck && <DeckForecastPanel deckId={deck.id} editable={editing} events={events} />}
+        {deck && <DeckForecastPanel key={panelsVersion} deckId={deck.id} editable={editing} events={events} />}
       </PageBody>
+
+      <ConsequenceModal
+        open={leaving !== null}
+        tone="warn"
+        title="Bỏ thay đổi chưa lưu?"
+        consequences={[`Các ô vừa sửa của bản vẽ «${editorLayout?.name ?? ''}» chưa được lưu`]}
+        okText="Bỏ thay đổi"
+        onOk={dropAndGo}
+        onCancel={() => setLeaving(null)}
+      />
     </>
   )
 }

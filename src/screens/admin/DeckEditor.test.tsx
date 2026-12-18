@@ -521,7 +521,8 @@ describe('DeckEditor', () => {
       { id: 'coat1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 0.15 },
       { id: 'coat3', seq: 3, name: 'Coat 3', color: '#52c41a', weight: 0.35 },
     ])
-    renderInApp(deck)
+    // The layout total is the two bays' 200 m², so the merged bay's share is 200.
+    renderInApp({ ...deck, totalAreaM2: 200 })
     await screen.findByTestId('canvas')
 
     await selectAll()
@@ -1428,6 +1429,10 @@ describe('DeckEditor: one layout of a deck with many (5.0.0)', () => {
   it('reads and saves only its own layout, never another layout of the deck (Review Focus 1)', async () => {
     listLayoutCells.mockImplementation(byLayout)
     saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 1, deleted: 1 })
+    // The deck's states carry layout B's progress -- on B's R1C1, the same
+    // code as A's. A bay of A must never borrow it.
+    listDeckStates.mockResolvedValue({ w1: { b1: { stageId: 'coat1', note: '' } } })
+    stagesOfTheWork.mockResolvedValue([{ id: 'coat1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 1 }])
     renderInApp(deck, layoutA)
     await screen.findByTestId('canvas')
     expect(screen.getByTestId('canvas')).toHaveTextContent('R1C1,R1C2')
@@ -1441,6 +1446,10 @@ describe('DeckEditor: one layout of a deck with many (5.0.0)', () => {
     await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
     const [layoutId, cells] = saveLayoutCells.mock.calls[0] as [string, { code: string; areaM2: number }[]]
     expect(layoutId).toBe('LA')
+    // A's R1C1 grows 500 → 1000 with no progress of its own: no loss or
+    // reshape dialog was raised for B's ticked R1C1.
+    expect(screen.queryByRole('button', { name: 'Vẫn lưu' })).toBeNull()
+    expect(screen.queryByText(/Coat 1/)).toBeNull()
     // Layout A's survivor alone, re-split over A's own total; nothing of B.
     expect(cells).toEqual([{ code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 1000, qtyManual: false }])
     expect(listLayoutCells.mock.calls.every(([id]) => id === 'LA')).toBe(true)
@@ -1508,7 +1517,85 @@ describe('DeckEditor: one layout of a deck with many (5.0.0)', () => {
 
     await saveDeck()
     await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
-    expect((saveLayoutCells.mock.calls[0][1] as { areaM2: number }[]).map((c) => c.areaM2)).toEqual([500, 12.5])
+    // A typed value is a typed bay in every mode, as the server records it.
+    expect((saveLayoutCells.mock.calls[0][1] as { areaM2: number; qtyManual: boolean }[])
+      .map((c) => [c.areaM2, c.qtyManual])).toEqual([[500, false], [12.5, true]])
+  })
+
+  describe('merging re-shares the layout total', () => {
+    const ROW = [
+      { id: 'a1', layoutId: 'LA', code: 'R1C1', x: 0, y: 0, w: 0.25, h: 1, areaM2: 30, qtyManual: false, stageId: null },
+      { id: 'a2', layoutId: 'LA', code: 'R1C2', x: 0.25, y: 0, w: 0.25, h: 1, areaM2: 30, qtyManual: false, stageId: null },
+      { id: 'a3', layoutId: 'LA', code: 'R1C3', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 30, qtyManual: false, stageId: null },
+    ]
+    const mergeFirstTwo = async () => {
+      await arm()
+      await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
+      await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+      press('m')
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      return (saveLayoutCells.mock.calls[0][1] as { code: string; areaM2: number; qtyManual: boolean }[])
+        .map((c) => [c.code, c.areaM2, c.qtyManual])
+    }
+
+    it('in Chia đều: two bays left share the total equally', async () => {
+      listLayoutCells.mockResolvedValue(ROW)
+      saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 1 })
+      renderInApp(deck, { id: 'LA', totalQty: 90, qtyMode: 'even' })
+      await screen.findByTestId('canvas')
+      expect(await mergeFirstTwo()).toEqual([['R1C3', 45, false], ['R1C1', 45, false]])
+    })
+
+    it('a typed bay merged with a shared one takes a share: typed only when every source was', async () => {
+      listLayoutCells.mockResolvedValue([{ ...ROW[0], areaM2: 10, qtyManual: true }, ROW[1], ROW[2]])
+      saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 1 })
+      renderInApp(deck, { id: 'LA', totalQty: 100, qtyMode: 'area' })
+      await screen.findByTestId('canvas')
+      expect(await mergeFirstTwo()).toEqual([['R1C3', 50, false], ['R1C1', 50, false]])
+    })
+
+    it('two typed bays merge into one typed bay holding their sum', async () => {
+      listLayoutCells.mockResolvedValue([{ ...ROW[0], areaM2: 10, qtyManual: true }, { ...ROW[1], areaM2: 15, qtyManual: true }, ROW[2]])
+      saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 1 })
+      renderInApp(deck, { id: 'LA', totalQty: 100, qtyMode: 'area' })
+      await screen.findByTestId('canvas')
+      expect(await mergeFirstTwo()).toEqual([['R1C3', 75, false], ['R1C1', 25, true]])
+    })
+  })
+
+  it('reports unsaved bays to the screen, and clears them once saved', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 1, deleted: 1 })
+    const onDirtyChange = vi.fn()
+    renderInApp(deck, layoutA, { onDirtyChange })
+    await screen.findByTestId('canvas')
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+    await arm()
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+    press('Delete')
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+  })
+
+  it('keeps unsaved bays when only the layout\'s image changes', async () => {
+    listLayoutCells.mockImplementation(byLayout)
+    const view = renderInApp(deck, layoutA)
+    await screen.findByTestId('canvas')
+    await arm()
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+    press('Delete')
+    await waitFor(() => expect(keyFactTexts()).toEqual(['1 ô đã dựng']))
+    view.rerender(
+      <AntApp>
+        <input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { ...layoutA, imagePath: 'p1/d1/LA.png' })} />
+      </AntApp>,
+    )
+    await waitFor(() => expect(getDrawingUrl).toHaveBeenLastCalledWith('p1/d1/LA.png'))
+    expect(keyFactTexts()).toEqual(['1 ô đã dựng'])
+    expect(listLayoutCells).toHaveBeenCalledTimes(1)
   })
 
   it('refuses to save typed quantities above the layout total, in the server\'s words', async () => {
