@@ -149,8 +149,8 @@ export function canEditEntry(a: {
  * The Excel's range, downloaded without a dialog (R8 Excel): from the
  * earlier of the package start and the first work date of any progress
  * event (undone ones included), manpower day, receipt or issue -- the lists
- * are passed in, GtPackageData holds no manpower or stock -- to today (never
- * before `from`).
+ * are passed in, GtPackageData holds no manpower or stock -- to today. A
+ * package starting after today: from today (never a day in the future).
  */
 export function gtExportRange(input: {
   pkg: Pick<GtPackage, 'startDate'>
@@ -164,5 +164,5 @@ export function gtExportRange(input: {
   for (const list of [input.data.zoneEvents, input.data.pctEvents, input.manpowerDays, input.receipts, input.issues]) {
     for (const r of list) if (r.workDate < from) from = r.workDate
   }
-  return { from, to: maxDay(input.today, from) }
+  return { from: from < input.today ? from : input.today, to: input.today }
 }
