@@ -52,6 +52,7 @@ export function LayoutListCard({
   onChanged,
   onDraw,
   confirmDrop = (_layoutId, then) => then(),
+  onImageChanged,
 }: {
   deck: DeckRow
   editable: boolean
@@ -71,6 +72,8 @@ export function LayoutListCard({
    * admin drops them. Absent: straight through.
    */
   confirmDrop?: (layoutId: string, then: () => void) => void
+  /** A layout's picture may have changed (an upload, a copy from a package): before `onChanged`. */
+  onImageChanged?: () => void
 }) {
   const { message } = App.useApp()
   // The list as stored, until a drag moves a row ahead of the reload; a new
@@ -155,6 +158,7 @@ export function LayoutListCard({
       })
       message.success(`Đã tải bản vẽ «${uploading.name}»`)
       setUploading(null)
+      onImageChanged?.()
       onChanged()
     } catch (e) {
       setUploadError((e as Error).message)
@@ -392,6 +396,7 @@ export function LayoutListCard({
           onCancel={() => setCopying(false)}
           onDone={() => {
             setCopying(false)
+            onImageChanged?.()
             onChanged()
           }}
         />

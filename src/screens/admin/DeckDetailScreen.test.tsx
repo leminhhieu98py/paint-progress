@@ -28,15 +28,16 @@ vi.mock('../../lib/decksApi', () => ({
 /** Mounts of the stubbed editor and progress panel: a write elsewhere must not remount the editor. */
 const mounts = vi.hoisted(() => ({ editor: 0, progress: 0 }))
 vi.mock('./DeckEditor', () => ({
-  DeckEditor: ({ deck, layout, editable, quantityLabel, unit, layoutSelect, onDirtyChange }: {
+  DeckEditor: ({ deck, layout, editable, quantityLabel, unit, layoutSelect, onDirtyChange, imageVersion }: {
     deck: { code: string }; layout: { id: string }; editable?: boolean; quantityLabel?: string; unit?: string | null
-    layoutSelect?: ReactNode; onDirtyChange?: (dirty: boolean) => void
+    layoutSelect?: ReactNode; onDirtyChange?: (dirty: boolean) => void; imageVersion?: number
   }) => {
     useEffect(() => { mounts.editor += 1 }, [])
     return (
       <div>
         <div>{`editor ${deck.code} ${layout.id} ${editable ? 'sửa' : 'xem'} ${quantityLabel ?? '?'}/${unit === null ? 'none' : unit ?? '?'}`}</div>
         <button onClick={() => onDirtyChange?.(true)}>sửa ô</button>
+        <span>{`ảnh v${imageVersion ?? 0}`}</span>
         {layoutSelect}
       </div>
     )
@@ -46,22 +47,26 @@ vi.mock('./DeckEditor', () => ({
 /** What a guarded layout write ran (`confirmDrop`'s `then`). */
 const layoutWrites = vi.hoisted(() => vi.fn())
 vi.mock('./layouts/LayoutListCard', () => ({
-  LayoutListCard: ({ deck, editable, onDraw, onChanged, confirmDrop }: {
+  LayoutListCard: ({ deck, editable, onDraw, onChanged, confirmDrop, onImageChanged }: {
     deck: { layouts?: { name: string }[] }; editable: boolean; onDraw: (id: string) => void; onChanged: () => void
-    confirmDrop?: (id: string, then: () => void) => void
+    confirmDrop?: (id: string, then: () => void) => void; onImageChanged?: () => void
   }) => (
     <div>
       <span>{`layouts ${(deck.layouts ?? []).map((l) => l.name).join(',')} ${editable ? 'sửa' : 'xem'}`}</span>
       <button onClick={() => onDraw('L2')}>vẽ L2</button>
       <button onClick={onChanged}>đổi bản vẽ</button>
+      <button onClick={() => { onImageChanged?.(); onChanged() }}>tải ảnh</button>
       <button onClick={() => confirmDrop?.('L1', () => layoutWrites('L1'))}>chia lại L1</button>
       <button onClick={() => confirmDrop?.('L2', () => layoutWrites('L2'))}>chia lại L2</button>
     </div>
   ),
 }))
 vi.mock('./layouts/WeightsCard', () => ({
-  WeightsCard: ({ workId, deckId, editable }: { workId: string; deckId: string; editable: boolean }) => (
-    <div>{`weights ${workId} ${deckId} ${editable ? 'sửa' : 'xem'}`}</div>
+  WeightsCard: ({ workId, deckId, editable, onSaved }: { workId: string; deckId: string; editable: boolean; onSaved: () => void }) => (
+    <div>
+      <span>{`weights ${workId} ${deckId} ${editable ? 'sửa' : 'xem'}`}</span>
+      <button onClick={onSaved}>{`lưu tỷ trọng ${workId}`}</button>
+    </div>
   ),
 }))
 // Stubbed for the same reason DeckEditor is: this file is about the deck's own
@@ -331,6 +336,20 @@ describe('DeckDetailScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'chia lại L1' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }))
     expect(layoutWrites).toHaveBeenCalledWith('L1')
+  })
+
+  it('re-signs the editor\'s picture after an upload, never after a weight save (no blank flicker)', async () => {
+    getDeck.mockImplementation(async () => ({ ...DECK, layouts: [TOP, BOTTOM] }))
+    renderAt('/decks/d1')
+    expect(await screen.findByText('ảnh v0')).toBeInTheDocument()
+    const decks = getDeck.mock.calls.length
+    await userEvent.click(await screen.findByRole('button', { name: 'lưu tỷ trọng w1' }))
+    await waitFor(() => expect(getDeck.mock.calls.length).toBeGreaterThan(decks))
+    expect(screen.getByText('ảnh v0')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'đổi bản vẽ' }))
+    expect(screen.getByText('ảnh v0')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'tải ảnh' }))
+    expect(await screen.findByText('ảnh v1')).toBeInTheDocument()
   })
 
   it('has no area field and no drawing picker in the deck form: both belong to a drawing now', async () => {

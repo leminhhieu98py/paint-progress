@@ -65,6 +65,7 @@ const SUMS = new Map([['L2', { qty: 250, count: 5 }]])
 
 const onChanged = vi.fn()
 const onDraw = vi.fn()
+const onImageChanged = vi.fn()
 
 const renderCard = (over: Partial<Parameters<typeof LayoutListCard>[0]> = {}) => renderApp(
   <LayoutListCard
@@ -75,6 +76,7 @@ const renderCard = (over: Partial<Parameters<typeof LayoutListCard>[0]> = {}) =>
     cellSums={SUMS}
     onChanged={onChanged}
     onDraw={onDraw}
+    onImageChanged={onImageChanged}
     {...over}
   />,
 )
@@ -90,7 +92,7 @@ const dialogTitled = async (title: string) => {
 beforeEach(() => {
   for (const m of [
     createLayout, updateLayout, uploadLayoutDrawing, reorderLayouts, layoutImpact, deleteLayout,
-    listLayoutCells, saveLayoutCells, pdfPageCount, renderPdfPage, onChanged, onDraw,
+    listLayoutCells, saveLayoutCells, pdfPageCount, renderPdfPage, onChanged, onDraw, onImageChanged,
   ]) m.mockReset()
   createLayout.mockResolvedValue('L9')
   updateLayout.mockResolvedValue(undefined)
@@ -223,6 +225,7 @@ describe('LayoutListCard', () => {
     }))
     expect(listLayoutCells).not.toHaveBeenCalled()
     expect(saveLayoutCells).not.toHaveBeenCalled()
+    expect(onImageChanged).not.toHaveBeenCalled()
   })
 
   it('refuses a total below the bays typed by hand, before writing anything', async () => {
@@ -323,6 +326,7 @@ describe('LayoutListCard', () => {
       origin: { name: 'moi.pdf', page: null },
     })
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(onImageChanged).toHaveBeenCalledTimes(1)
   })
 
   it('renders the page chosen from a multi-page PDF and records it', async () => {

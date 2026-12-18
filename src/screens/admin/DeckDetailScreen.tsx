@@ -181,6 +181,12 @@ export function DeckDetailScreen() {
    * weight or bay change shows in them at once.
    */
   const [panelsVersion, setPanelsVersion] = useState(0)
+  /**
+   * Bumped only when a layout's picture may have changed (an upload, a copy
+   * from a package): re-signs the editor's image. Any other write leaves the
+   * drawing on screen as it is.
+   */
+  const [imageVersion, setImageVersion] = useState(0)
 
   /**
    * Reads the deck (with its layouts). `quiet` -- every reload after a write
@@ -517,6 +523,7 @@ export function DeckDetailScreen() {
             onChanged={reload}
             onDraw={drawLayout}
             confirmDrop={(layoutId, then) => (layoutId === editorLayout?.id ? confirmDrop(then) : then())}
+            onImageChanged={() => setImageVersion((v) => v + 1)}
           />
         )}
 
@@ -622,7 +629,7 @@ export function DeckDetailScreen() {
               layoutSelect={layoutSelect}
               onSaved={reload}
               onDirtyChange={setEditorDirty}
-              imageVersion={panelsVersion}
+              imageVersion={imageVersion}
             />
           </div>
         )}
