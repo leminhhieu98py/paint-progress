@@ -48,7 +48,13 @@ export function LayoutStats({
     </div>
   )
   return (
-    <div data-testid="layout-stats" style={{ display: 'flex', flexDirection: 'column', gap: space.lg }}>
+    // The deck panel is a desk screen: the blocks side by side, wrapping.
+    <div
+      data-testid="layout-stats"
+      style={variant === 'field'
+        ? { display: 'flex', flexDirection: 'column', gap: space.lg }
+        : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: space.xl }}
+    >
       {layouts.map((l) => block(l.id, 'Bản vẽ', l.name, [
         ['Tổng', qty(l.total)], ['Đã làm', qty(l.done)], ['Tiến độ', formatPercent(l.pct)],
       ]))}

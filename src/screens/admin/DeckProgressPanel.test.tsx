@@ -38,7 +38,9 @@ vi.mock('../../lib/gsApi', () => ({
 }))
 vi.mock('../../lib/zonesApi', () => ({
   listDeckZones: (d: string) => listDeckZones(d),
-  createZone: (d: string, draft: unknown, ids: string[], stages: unknown) => createZone(d, draft, ids, stages),
+  // The layout travels only when the panel names one (5.0.0), so every older call reads as it did.
+  createZone: (d: string, draft: unknown, ids: string[], stages: unknown, layoutId?: string) =>
+    (layoutId === undefined ? createZone(d, draft, ids, stages) : createZone(d, draft, ids, stages, layoutId)),
   updateZone: (id: string, f: unknown, stages?: unknown) =>
     (stages === undefined ? updateZone(id, f) : updateZone(id, f, stages)),
   deleteZone: (id: string) => deleteZone(id),
@@ -1971,5 +1973,137 @@ describe('DeckProgressPanel — shared pieces exported (R3-SEAMS)', () => {
     expect(screen.getByRole('button', { name: 'Ghi thực tế' })).toBeDisabled()
     expect(screen.getByRole('group', { name: 'Ghi thực tế' })).toHaveAttribute('tabindex', '0')
     expect(screen.getByText('Chọn zone trước.')).toBeInTheDocument()
+  })
+})
+
+/*
+  A deck with several drawings (5.0.0, R8-SAN-6..9): the picker, the
+  per-layout figures, the plan zones of each layout, and the layout-labelled
+  codes. Linh's example (contract §4.5): two 1.000 m² faces, 500 and 800 m²
+  through every coat, weights 0,6 / 0,4 → 62 %.
+*/
+describe('DeckProgressPanel on a deck with several drawings', () => {
+  const layout = (id: string, seq: number, name: string) => ({
+    id, deckId: 'd1', seq, name, imagePath: `p1/d1/${id}.png`, imageW: 2000, imageH: 1600,
+    drawingName: null, drawingPage: null, totalQty: 1000, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
+  })
+  const LAYOUTS = [layout('L1', 1, 'Mặt trên'), layout('L2', 2, 'Mặt dưới')]
+  /** R1C1 on both faces (R8-SAN-7). */
+  const ML_CELLS = [
+    { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, areaM2: 500, stageId: 's3', note: '', layoutId: 'L1' },
+    { id: 'c2', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 500, stageId: null, note: '', layoutId: 'L1' },
+    { id: 'c3', code: 'R1C1', x: 0, y: 0, w: 0.8, h: 1, areaM2: 800, stageId: 's3', note: 'Bong sơn', layoutId: 'L2' },
+    { id: 'c4', code: 'R1C2', x: 0.8, y: 0, w: 0.2, h: 1, areaM2: 200, stageId: null, note: '', layoutId: 'L2' },
+  ]
+  const ML_ENTRY = {
+    seq: 1,
+    deck: {
+      id: 'd1', code: 'CD', name: 'Cellar Deck', totalAreaM2: 2000,
+      cells: ML_CELLS.map((c) => ({ ...c, stageId: null, note: '' })), layouts: LAYOUTS,
+    },
+    imagePath: 'p1/d1.png', imageW: 2000, imageH: 1600,
+    areaSource: 'guides' as const,
+    layouts: LAYOUTS,
+    works: [{
+      work: WORK, weight: 1, stages: STAGES, cells: ML_CELLS, audit: {},
+      layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]),
+    }],
+  }
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    loadDeckWorks.mockResolvedValue(ML_ENTRY)
+  })
+
+  const canvases = () => screen.queryAllByTestId('canvas')
+  const blocks = () => screen.getAllByTestId('layout-stat-block')
+  const rowsOf = (block: HTMLElement) =>
+    within(block).getAllByTestId('layout-stat-row').map((r) => r.textContent)
+
+  it('keeps the deck % weighted by layout beside the title, and offers the layouts by name', async () => {
+    renderPanel()
+    await screen.findByTestId('lens-A')
+    await waitFor(() => expect(keyFactTexts()[0]).toBe('62,00%'))
+    const picker = screen.getByRole('radiogroup', { name: 'Bản vẽ' })
+    expect(within(picker).getAllByRole('radio').map((r) => r.closest('label')?.textContent))
+      .toEqual(['Mặt trên', 'Mặt dưới', 'Tất cả'])
+  })
+
+  it('opens on the first layout: its drawing, its bays and its figures beside the deck\'s', async () => {
+    renderPanel()
+    await screen.findByTestId('lens-A')
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    expect(canvases()[0]).toHaveAttribute('data-image', 'https://signed/p1/d1/L1.png')
+    // Lens A opens on the first coat: L1's R1C1 has reached it, R1C2 has not.
+    expect(within(canvases()[0]).getByTestId('cell-R1C1')).toHaveAttribute('data-color', '#fadb14')
+    expect(within(canvases()[0]).getByTestId('cell-R1C2')).toHaveAttribute('data-color', '')
+    const [drawing, deck] = blocks()
+    expect(within(drawing).getByText('Mặt trên')).toBeInTheDocument()
+    expect(rowsOf(drawing)).toEqual(['Tổng1.000,00 m²', 'Đã làm500,00 m²', 'Tiến độ50,00%'])
+    expect(rowsOf(deck)).toEqual(['Tổng2.000,00 m²', 'Đã làm1.300,00 m²', 'Tiến độ (theo tỷ trọng)62,00%'])
+  })
+
+  it('stacks every layout under «Tất cả», each titled with its name', async () => {
+    renderPanel()
+    await screen.findByTestId('lens-A')
+    await userEvent.click(screen.getByText('Tất cả'))
+    await waitFor(() => expect(canvases()).toHaveLength(2))
+    expect(canvases().map((c) => c.getAttribute('data-image')))
+      .toEqual(['https://signed/p1/d1/L1.png', 'https://signed/p1/d1/L2.png'])
+    expect(screen.getByRole('heading', { name: 'Mặt trên' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Mặt dưới' })).toBeInTheDocument()
+    expect(sessionStorage.getItem('pp:lastLayout:d1')).toBe('__all__')
+  })
+
+  it('creates a plan zone on the layout its bays were picked on', async () => {
+    renderPanel()
+    await screen.findByTestId('lens-A')
+    await userEvent.click(screen.getByText('Mặt dưới'))
+    await waitFor(() => expect(canvases()[0]).toHaveAttribute('data-image', 'https://signed/p1/d1/L2.png'))
+    await userEvent.click(within(canvases()[0]).getByTestId('cell-R1C1'))
+    await userEvent.click(await screen.findByRole('button', { name: /Gộp thành zone \(1\)/ }))
+    await userEvent.type(screen.getByLabelText('Tên zone'), 'Khu B')
+    await userEvent.type(startInputOf('Coat 2'), '01/09/2026')
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(screen.getByRole('button', { name: 'Tạo zone' }))
+    await waitFor(() => expect(createZone).toHaveBeenCalledTimes(1))
+    expect(createZone.mock.calls[0][2]).toEqual(['c3'])
+    expect(createZone.mock.calls[0][4]).toBe('L2')
+  })
+
+  it('lists each layout\'s plan zones under its own drawing only', async () => {
+    listDeckZones.mockResolvedValue([{
+      id: 'z2', name: 'Khu B — Blast + Coat 1', stageId: 's1', color: null,
+      startDate: '2026-09-01', finishDate: '2026-09-07', cellIds: ['c4'], layoutId: 'L2',
+    }])
+    renderPanel(false)
+    await screen.findByTestId('lens-A')
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    expect(screen.queryByText('Khu B — Blast + Coat 1')).toBeNull()
+    await userEvent.click(screen.getByText('Mặt dưới'))
+    expect(await screen.findByText('Khu B — Blast + Coat 1')).toBeInTheDocument()
+  })
+
+  it('names a bay by its layout and code in its note dialog', async () => {
+    renderPanel(false)
+    await screen.findByTestId('lens-A')
+    await userEvent.click(screen.getByText('Mặt dưới'))
+    await waitFor(() => expect(canvases()[0]).toHaveAttribute('data-image', 'https://signed/p1/d1/L2.png'))
+    await userEvent.click(within(canvases()[0]).getByTestId('cell-R1C1'))
+    expect(await screen.findByText('Ghi chú · ô Mặt dưới · R1C1')).toBeInTheDocument()
+  })
+
+  it('shows no picker and no layout figures on a deck with one drawing, and draws its layout\'s image', async () => {
+    const only = { ...LAYOUTS[0], name: 'Bản vẽ 1', imagePath: 'p1/d1/L1.png' }
+    loadDeckWorks.mockResolvedValue({
+      ...ENTRY,
+      deck: { ...ENTRY.deck, layouts: [only] },
+      layouts: [only],
+    })
+    renderPanel()
+    await screen.findByTestId('lens-A')
+    await waitFor(() => expect(canvases()[0]).toHaveAttribute('data-image', 'https://signed/p1/d1/L1.png'))
+    expect(screen.queryByRole('radiogroup', { name: 'Bản vẽ' })).toBeNull()
+    expect(screen.queryByTestId('layout-stats')).toBeNull()
   })
 })

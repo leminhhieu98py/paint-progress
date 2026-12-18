@@ -34,4 +34,12 @@ describe('LayoutStats (R8-SAN-9, CR5-22)', () => {
     render(<LayoutStats layouts={[L1]} deck={DECK} unit="tấn" />)
     expect(screen.getAllByText('1.000,00 tấn')).toHaveLength(1)
   })
+
+  it('stands the blocks side by side on the deck panel, one under another on the GS rail', () => {
+    const { unmount } = render(<LayoutStats layouts={[L1]} deck={DECK} unit="m²" variant="admin" />)
+    expect(screen.getByTestId('layout-stats')).toHaveStyle({ display: 'grid' })
+    unmount()
+    render(<LayoutStats layouts={[L1]} deck={DECK} unit="m²" />)
+    expect(screen.getByTestId('layout-stats')).toHaveStyle({ display: 'flex', flexDirection: 'column' })
+  })
 })
