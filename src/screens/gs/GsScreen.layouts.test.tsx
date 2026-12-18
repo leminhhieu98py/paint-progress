@@ -383,3 +383,40 @@ describe('GsScreen on a deck with one drawing (5.0.0 schema, 4.1.0 screen)', () 
     await waitFor(() => expect(within(screen.getByTestId('gs-deck-progress')).getByText('50,00%')).toBeInTheDocument())
   })
 })
+
+describe('GsScreen when the admin adds a layout while the deck is open', () => {
+  it('re-reads the deck model on a bay of an unknown layout, and puts the bay on its new layout', async () => {
+    loadGsProject.mockResolvedValueOnce({
+      decks: [{ ...DECK, totalAreaM2: 1000, layouts: [L1] }], isMember: true, name: 'BlockB1', layoutWeights: [],
+    })
+    listDeckCells.mockResolvedValue(CELLS.slice(0, 2))
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    expect(screen.queryByRole('radiogroup', { name: 'Bản vẽ' })).toBeNull()
+    const reads = loadGsProject.mock.calls.length
+    const c5 = { id: 'c5', code: 'R2C1', x: 0, y: 0, w: 0.1, h: 0.1, areaM2: 0, stageId: null, note: '', layoutId: 'L2' }
+    // The server now holds the new layout's bay too.
+    listDeckCells.mockResolvedValue([...CELLS.slice(0, 2), c5])
+    act(() => { liveHandlers!.onCellChange(c5) })
+    await waitFor(() => expect(loadGsProject.mock.calls.length).toBe(reads + 1))
+    const picker = await screen.findByRole('radiogroup', { name: 'Bản vẽ' })
+    // Layout 1 never takes the new layout's bay (both drawings re-signed for the new set first).
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    expect(within(canvases()[0]).queryByRole('button', { name: 'ô R2C1' })).toBeNull()
+    await userEvent.click(within(picker).getByText('Mặt dưới'))
+    await waitFor(() => expect(imageOf(canvases()[0])).toBe('https://signed/p1/d1/L2.png'))
+    expect(within(canvases()[0]).getByRole('button', { name: 'ô R2C1' })).toBeInTheDocument()
+  })
+
+  it('does not re-read for a bay of a layout it knows', async () => {
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    const reads = loadGsProject.mock.calls.length
+    act(() => {
+      liveHandlers!.onCellChange({
+        id: 'c6', code: 'R3C1', x: 0, y: 0, w: 0.1, h: 0.1, areaM2: 0, stageId: null, note: '', layoutId: 'L1',
+      })
+    })
+    expect(loadGsProject.mock.calls.length).toBe(reads)
+  })
+})

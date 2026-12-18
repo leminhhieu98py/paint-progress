@@ -442,6 +442,33 @@ export function GsScreen() {
     }
   }, [activeDeckId, refetchDeck])
 
+  /**
+   * The layouts the open deck is known to have. A bay arriving over realtime
+   * on any other layout means the admin added one while this screen was open:
+   * folded into the known ones it would count toward layout 1 (single-layout
+   * rule), so the deck model -- layouts, weights, bays -- is read again.
+   */
+  const knownLayoutIds = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    knownLayoutIds.current = new Set((decks.find((d) => d.id === activeDeckId)?.layouts ?? []).map((l) => l.id))
+  }, [decks, activeDeckId])
+  /** One model re-read at a time: a burst of new bays asks once. */
+  const modelReread = useRef(false)
+  const rereadModel = useCallback((deckId: string) => {
+    if (!projectId || modelReread.current) return
+    modelReread.current = true
+    loadGsProject(projectId)
+      .then((project) => {
+        if (wantedDeckId.current !== deckId) return
+        setDecks(project.decks)
+        setLayoutWeightRows(project.layoutWeights ?? [])
+        return refetchDeck(deckId)
+      })
+      // A failed re-read keeps the screen as it is; the next unknown bay asks again.
+      .catch(() => {})
+      .finally(() => { modelReread.current = false })
+  }, [projectId, refetchDeck])
+
   const [realtimeStatus, setRealtimeStatus] = useState<GsRealtimeStatus>('subscribed')
   /**
    * Whether this subscription has been down since it was opened. A ref, not
@@ -512,6 +539,9 @@ export function GsScreen() {
       },
       onCellChange: (next) => {
         if (disposed) return
+        if (next.layoutId && knownLayoutIds.current.size > 0 && !knownLayoutIds.current.has(next.layoutId)) {
+          rereadModel(activeDeckId)
+        }
         // The mesh moved under the states: a bay reshaped by a merge, or one the
         // admin has just added to a deck a foreman is already looking at. Merged
         // by id, appended when unknown; its states, if any, are keyed by the
@@ -600,7 +630,7 @@ export function GsScreen() {
       // the last known state is carried across instead.
       unsubscribe()
     }
-  }, [activeDeckId, refetchDeck])
+  }, [activeDeckId, refetchDeck, rereadModel])
 
   /**
    * Re-signed on every deck change rather than cached per deck: the URL is good
