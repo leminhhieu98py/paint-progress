@@ -1,5 +1,6 @@
+import { cellsOfLayout } from './layouts'
 import { stageSeqOf } from './progress'
-import type { Cell, Stage } from './types'
+import type { Cell, DeckLayout, Stage } from './types'
 
 /**
  * Two ways of colouring the same `cells.stage_id` (spec §8.5).
@@ -269,4 +270,41 @@ export function zoneLensLayers(
     }
   }
   return layers
+}
+
+/**
+ * The zones drawn on one layout (R8-SAN-8: a plan zone belongs to one
+ * layout). `null` is a deck with one layout, or none recorded: every zone is
+ * its own. Once a layout is named, a zone naming no layout belongs to none
+ * of them -- on a deck with several faces there is no telling which.
+ */
+export function zonesOnLayout<Z extends { layoutId?: string }>(zones: readonly Z[], layoutId: string | null): Z[] {
+  return layoutId === null ? [...zones] : zones.filter((z) => z.layoutId === layoutId)
+}
+
+/**
+ * `zoneLensLayers` once per layout, keyed by layout id: each over its own
+ * bays and its own zones. Per layout because the layers are keyed by bay
+ * code, and codes repeat across layouts (R8-SAN-7) -- one map over the whole
+ * deck would paint the top face's R1C1 onto the bottom face's. A deck with
+ * one layout gives it every bay and every zone, which is `zoneLensLayers`
+ * over the deck exactly.
+ */
+export function zoneLensLayersByLayout(
+  layouts: readonly DeckLayout[],
+  cells: Cell[],
+  stages: Stage[],
+  stage: Stage,
+  zones: readonly { id: string; cellIds: string[]; layoutId?: string }[],
+  zoneColors: Record<string, string>,
+): Record<string, ZoneLensLayers> {
+  const multi = layouts.length > 1
+  const deck = { cells, layouts: [...layouts] }
+  const out: Record<string, ZoneLensLayers> = {}
+  for (const layout of layouts) {
+    out[layout.id] = zoneLensLayers(
+      cellsOfLayout(deck, layout.id), stages, stage, zonesOnLayout(zones, multi ? layout.id : null), zoneColors,
+    )
+  }
+  return out
 }
