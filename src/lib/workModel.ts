@@ -1,6 +1,6 @@
 import { cellsOfLayout, layoutDenominator } from '../domain/layouts'
 import type {
-  Cell, Deck, DeckLayout, LayoutQtyMode, Stage, Work, WorkKind, WorkLayout, WorkModel,
+  Cell, Deck, DeckLayout, LayoutQtyMode, Stage, Work, WorkKind, WorkModel,
 } from '../domain/types'
 import { DEFAULT_QUANTITY_LABEL, DEFAULT_UNIT } from '../domain/unit'
 
@@ -207,10 +207,6 @@ export function mapLayout(row: LayoutRowIn): DeckLayout {
     gsEdit: Boolean(row.gs_edit),
     gsCeilingQty: numOrNull(row.gs_ceiling_qty),
   }
-}
-
-export function mapWorkLayout(row: WorkLayoutRowIn): WorkLayout {
-  return { workId: row.work_id, deckId: row.deck_id, layoutId: row.layout_id, weight: Number(row.weight) }
 }
 
 /** Every `deck_layouts` row embedded in these deck rows, flat. */

@@ -593,18 +593,6 @@ export async function listDeckLayouts(deckId: string): Promise<DeckLayout[]> {
   return rows.map(mapLayout)
 }
 
-/** Every layout of a project's decks, ordered (deck_id, seq). */
-export async function listProjectLayouts(projectId: string): Promise<DeckLayout[]> {
-  const rows = await readAll<LayoutRowIn>((a, b) => supabase
-    .from('deck_layouts')
-    .select(`${LAYOUT_COLUMNS}, decks!inner(project_id)`)
-    .eq('decks.project_id', projectId)
-    .order('deck_id', { ascending: true })
-    .order('seq', { ascending: true })
-    .range(a, b))
-  return rows.map(mapLayout)
-}
-
 /** A new layout (`create_deck_layout`); the server rescales every work's weights (R8-RUL-4). */
 export async function createLayout(input: {
   deckId: string

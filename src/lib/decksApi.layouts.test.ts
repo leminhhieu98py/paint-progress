@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LAYOUT_MSG } from '../domain/layouts'
 import {
   copyGtDrawingToDeck, createLayout, deleteLayout, layoutImpact, listDeckLayouts, listLayoutCells,
-  listProjectLayouts, listWorkLayoutWeights, reorderLayouts, saveLayoutCells, saveWorkLayoutWeights, updateLayout,
+  listWorkLayoutWeights, reorderLayouts, saveLayoutCells, saveWorkLayoutWeights, updateLayout,
   uploadLayoutDrawing,
 } from './decksApi'
 import { NO_PERMISSION } from './pipingApi/shared'
@@ -62,7 +62,7 @@ beforeEach(() => {
   for (const f of [storage.upload, storage.remove, storage.copy, storage.download]) f.mockReset()
 })
 
-describe('listDeckLayouts / listProjectLayouts', () => {
+describe('listDeckLayouts', () => {
   it('reads one deck\'s layouts in seq order, numbers coerced', async () => {
     const b = builder({ data: [LAYOUT_ROW] })
     from.mockImplementationOnce(() => b)
@@ -71,18 +71,6 @@ describe('listDeckLayouts / listProjectLayouts', () => {
     expect(from).toHaveBeenCalledWith('deck_layouts')
     expect(b.eq).toHaveBeenCalledWith('deck_id', 'd1')
     expect(b.order).toHaveBeenCalledWith('seq', { ascending: true })
-  })
-
-  it('reads a project\'s layouts through the deck, ordered (deck_id, seq), paged', async () => {
-    const b = builder({ data: [{ ...LAYOUT_ROW, decks: { project_id: 'p1' } }] })
-    from.mockImplementationOnce(() => b)
-
-    expect(await listProjectLayouts('p1')).toEqual([LAYOUT])
-    expect(String((b.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('decks!inner(project_id)')
-    expect(b.eq).toHaveBeenCalledWith('decks.project_id', 'p1')
-    expect(b.order).toHaveBeenNthCalledWith(1, 'deck_id', { ascending: true })
-    expect(b.order).toHaveBeenNthCalledWith(2, 'seq', { ascending: true })
-    expect(b.range).toHaveBeenCalledWith(0, 999)
   })
 })
 
