@@ -10,6 +10,296 @@ own branch, verified against the development Supabase project, and deployed to
 production by the owner. **Database migrations are listed per release and must
 reach production before the app that needs them.**
 
+## [5.0.0] - 2026-12-18
+
+Linh's Rv8 feedback of 17/12/2026 in one release, in two parts. Gói thầu:
+the Giám sát enters data like the Nhà thầu, admin names leave the history,
+Tiến độ takes the layout of the GS deck screen with filled plan zones and a
+plan list, every progress update records its waste hours, Kế hoạch moves
+into KPI, Nhân lực opens on a chart, receipts and issues take many lines,
+and the Excel downloads without a date dialog. A package now has eight tabs
+for the admin (Tổng quan · Tiến độ · KPI · Nhân lực · Năng suất · Vật tư ·
+Lịch sử · Cấu hình) and six for every other role (no Lịch sử, no Cấu
+hình). Sàn: a deck holds one or more drawings ("bản vẽ", e.g. "Mặt trên",
+"Mặt dưới"), each with its own image, quantity and cells, weighted per
+work; every existing deck becomes one drawing and reads exactly as before.
+A major version because the Sàn data model changes. **Four database
+migrations, `0061` to `0064`; no Edge Function change. They must reach
+production before the app.** Deploy in this order: `0061` → `0062` →
+`0063` → `0064` → the app, `0063` off-shift. Between the migrations and the
+app the 4.1.0 app keeps reading correctly, the Nhà thầu's Gói thầu entry
+and the GS's Sàn progress entry keep working, and a few admin actions on
+Sàn are refused with a message until the 5.0.0 app ships (see
+Operational). The 5.0.0 app calls the functions of `0062` and `0064` and
+reads the drawings of `0063`, so it ships last.
+
+### Added
+
+Gói thầu:
+
+- **Giám sát entry**: a GS of the package's project gets the Nhà thầu's
+  entry rights: progress and its undo, manpower, receipts and issues, with
+  the same limits (an active package only, the "Số ngày được sửa" window, a
+  Hoàn thành package for the admin only). The server checks it
+  (`gt_is_progress_writer` and the 11 entry functions); Lịch sử and the
+  ledgers show the GS's name.
+- **Giờ hao phí**: the zone, multi-zone and percent dialogs ask for "Giờ
+  hao phí" (required, 0 = none) and, above 0, a "Lý do hao phí" from the
+  same list as Sàn. A multi-zone save splits the hours over its zones by
+  area share (1 h over three equal zones: 0,33 / 0,34 / 0,33), so undoing
+  one zone removes only its share; a percent save keeps them on its first
+  event. Waste does not change giờ/m². It shows in "Thông tin nhanh" (the
+  day and the total to that day), as a "Giờ hao phí" column in Năng suất,
+  and in the Excel. The server requires a reason whenever the hours are
+  above 0.
+- **Plan zones on Tiến độ**: with "Kế hoạch" on, plan zones are drawn
+  filled like Sàn plans (cells that reached the step solid in the zone
+  colour, the rest faint with a dashed outline, labels when a step is
+  chosen in "Bước kế hoạch"), and the rail lists them under "Kế hoạch"
+  (colour, name, step, dates, done / plan m², %), rows highlighted on hover
+  and keyboard focus. A row opens "Zone kế hoạch · <tên>" (step, dates,
+  plan and done m², %, its zones), read-only; the admin also gets "Mở trong
+  trình vẽ", "Cập nhật cả zone kế hoạch lên lớp này" and "Xoá".
+- **Màu biểu đồ KPI** per package (Cấu hình, package card, "Kế hoạch" and
+  "Thực hiện", "Màu mặc định" resets them), used by KPI and the Tổng quan
+  KPI chart.
+- **KPI leaf facts**: "Kế hoạch đến hôm nay: 12.785,09 m² · 51,61%" and
+  "Thực hiện: 4.932,83 m² · 19,91%", the % against the total planned m² of
+  the leaf's steps.
+- **Nhân lực theo ngày** (Recharts, loaded on demand): stacked bars per role
+  in the role's colour, people per day (day and night shifts summed,
+  overtime excluded), from the package start to its end (or the last
+  entered day when later or without an end); filters Hạng mục, Ca and Loại
+  nhân lực (Trực tiếp, Gián tiếp or chosen roles); a legend click hides a
+  role. Every role gets a colour ("Màu" in Vai trò nhân lực), by default
+  from a fixed palette in role order, existing roles included.
+- **Hạng mục hiển thị** in the manpower entry card hides leaf cards for
+  display only, remembered per user and package; a hidden leaf keeps its
+  stored figures when the sheet is saved.
+- **Multi-line slips**: "Thêm phiếu nhận" / "Thêm phiếu xuất" open a slip
+  with Ngày, Số phiếu, Ghi chú (an issue also one Hạng mục or "Chung cả
+  gói") and any number of lines (Vật tư, Số lượng; an issue also Lớp when
+  the paint needs it). The slip saves whole or not at all: a bad line or a
+  line over stock refuses it with the line named ("Dòng 2: …"), and the
+  same material twice is refused. The ledgers keep one row per line,
+  edited ("Sửa dòng phiếu nhận" / "Sửa dòng phiếu xuất") and deleted per
+  line; Sổ xuất shows Số phiếu.
+- **Ledger totals**: the "Vật tư" filter of Sổ nhận and Sổ xuất takes many
+  materials, and a table under the ledger gives the total per material
+  (Vật tư, Tổng, ĐVT).
+- **Kiểm soát sơn**: column "KL thi công (m²)" after Sơn (KL hoàn thành ×
+  hệ số / 100, KL hoàn thành without a coefficient); the "Cộng" row gives
+  the weighted LF lý thuyết.
+- **Năng suất (giờ/m²)** column right after "m² tương ứng" in the Tổng quan
+  tree.
+- **Excel**: the Tổng quan sheet ends with one picture per Theo zone
+  drawing in today's progress colours (as the Tiến độ canvas), titled
+  "<tên bản vẽ> — <hạng mục>" ("Không tải được bản vẽ" when it cannot be
+  painted); a new sheet "Hao phí" (Ngày, Hạng mục, Zone / %, Giờ hao phí,
+  Lý do, Người cập nhật); a "Giờ hao phí" column in Năng suất. 13 sheets.
+
+Sàn:
+
+- **Many drawings per deck**: the deck screen's "Bản vẽ" card adds,
+  edits, reorders (drag), uploads and deletes drawings. Each has "Tổng
+  khối lượng" and "Cách chia": "Theo diện tích vẽ" (as before), "Chia đều"
+  or "Nhập tay"; a cell typed by hand keeps its quantity in every mode and
+  the other cells share the rest. Cell codes are unique per drawing (R1C1
+  may exist on both faces). New images are stored at
+  `{projectId}/{deckId}/{layoutId}.png`.
+- **Tỷ trọng bản vẽ** per work, next to the stage weights: "Tỷ trọng (%)"
+  per drawing, saved only when they sum to 100% ("Tổng tỷ trọng các bản vẽ
+  phải bằng 100%"). Deck % = Σ weight × drawing %; project % follows. A new
+  drawing takes its quantity share and scales the others down; deleting one
+  scales the rest back to 100%; a drawing with no quantity gets 0. Every
+  weight change first warns "% sàn sẽ thay đổi".
+- **GS draws cells** on a drawing marked "Cho Giám sát tự vẽ ô": a GS of a
+  work containing the deck opens "Vẽ ô" (screens from 1024 px wide) and
+  draws, splits and types cell quantities, within "Khối lượng trần" (the
+  server refuses more); the drawing's quantity is then the sum of the GS's
+  cells. A GS can neither delete nor reshape a cell that has progress (the
+  server refuses it). Turning the right off keeps every cell and quantity.
+- **Drawing picker** on the GS screen and the admin deck progress panel of
+  a deck with two or more drawings: the drawing names and "Tất cả" (every
+  drawing stacked, each under its name, all tappable), remembered per deck
+  for the browser tab. "Bản vẽ" (Tổng, Đã làm, Tiến độ) and "Cả sàn" (Tổng,
+  Đã làm, Tiến độ (theo tỷ trọng)) stay visible in every view.
+- **Copy both ways**: Gói thầu "Sao chép từ sàn" picks "Bản vẽ của sàn";
+  Sàn "Sao chép từ gói thầu" picks a package and a Theo zone drawing and
+  creates a drawing with its image and its zones as cells (quantity = zone
+  area), no progress.
+- **Plans and KPI per drawing**: plan zones belong to one drawing; on a
+  deck with two or more drawings the KPI plan has one row per stage and
+  drawing ("<sàn> · <bản vẽ> · <công đoạn>") and the deck sums them. Every
+  m² figure (KPI m²/day, remaining m², forecast, pie, Today, reports) sums
+  the drawings.
+- **Reports** (Excel and the project report): one picture and one block per
+  drawing, titled with its name; deck rows show the weighted %; on a deck
+  with several drawings a code reads "<bản vẽ> · <mã>" in reports, history
+  and exports.
+- **Deleting a drawing** with progress asks to type its exact name and says
+  how many cells have progress and how many labour and waste hours are
+  logged on it; all of them are deleted with it and the deck % is
+  recalculated. Replacing an image keeps cells and progress.
+
+### Changed
+
+What changes for packages, decks and screens already in use:
+
+- **Tabs**: Kế hoạch is part of KPI (KPI card on top, the plan table below;
+  `ke-hoach` opens KPI). Lịch sử and Cấu hình are the admin's only: tabs,
+  the phone "Thêm" list and in-app links are hidden, and their addresses
+  redirect to Tổng quan; undo stays in the zone and percent dialogs. Phone
+  tab bar: Tiến độ, Nhân lực, Vật tư, Tổng quan for the Nhà thầu and the
+  GS; Tổng quan, Tiến độ, KPI, Vật tư for everyone else.
+- **No admin names in Gói thầu**: the server no longer stores the admin's
+  name on progress, undo or any stamped row, and an admin edit keeps the
+  name of the person who wrote the row before. `0061` clears every stored
+  admin name (and gives an admin's last edit back to a non-admin creator).
+  A missing name reads "-" for every viewer, admin included; the Lịch sử
+  people filter groups them under "-". `gt_audit_log` keeps its actor
+  names.
+- **"Nhật ký cấu hình"** leaves Cấu hình (the audit table and trigger
+  stay). **"Nhật ký nhân lực"** is the admin's only.
+- **Tiến độ** follows the GS deck screen: the drawing card on the left
+  (Bản vẽ, Hạng mục, the "Kế hoạch" switch, Theo % items under it), a rail
+  on the right ("Tiến độ theo hạng mục", the step roll-up, "Thông tin
+  nhanh" with a date picker, the plan list); one column on a phone, drawing
+  first. The step colour key under the drawing is gone; plan zones moved
+  here from Kế hoạch.
+- **KPI**: the x-axis spans only the plans of the leaves in scope, extended
+  by later actuals; "thực tế" reads "thực hiện".
+- **Nhân lực**: the chart comes first; the entry card stays hidden until
+  "Cập nhật nhân lực" (a missing day or an admin log edit opens it on that
+  date and shift).
+- **Vật tư**: four sub-tabs (Tổng hợp, Kiểm soát sơn, Sổ nhận, Sổ xuất);
+  Tổng hợp is one "Bảng vật tư" for every material, SL còn phải cấp =
+  max(0, PMC dự kiến cấp − Đã nhận); Thinner sits under Kiểm soát sơn; old
+  `?muc=` links open Tổng hợp. Ledgers: "Nơi dùng" reads "Hạng mục", "Bước"
+  is gone.
+- **LF thực tế shows negative values** (example: Coat 3 at −5,36%),
+  reverting the 4.1.0 rule (B4) that showed "-" below 0; it is blank only
+  when nothing was issued.
+- **Tổng quan**: chips "m² quy đổi", "Zone đang thi công" and "Zone hoàn
+  thành" and the tree's "Loại" column are gone; "m² quy đổi" reads "m²
+  tương ứng" (screen, Năng suất, Excel); "Bản vẽ" reads "Tiến độ". Left:
+  the tree, Tiến độ, the KPI chart, the Nhân lực chart, a read-only Bảng
+  vật tư; right: the step roll-up and Thông tin nhanh. From 768 px the two
+  columns stay side by side; tables keep each row on one line and scroll
+  inside their card.
+- **Xuất Excel** downloads at once, from the package start (or the earliest
+  data, if earlier) to today; the "Khoảng ngày" dialog is gone. Sheets
+  "Năng suất theo ngày" and "Lịch sử" are dropped. File name as before.
+- **"Sao chép cấu hình từ gói khác"** also copies the KPI colours and the
+  role colours.
+- **Every existing deck** becomes one drawing (its drawing name, or "Bản vẽ
+  1"), with its image, quantity and cells, at weight 100% in every work:
+  every %, history and effort figure reads as before. No tool merges decks
+  that were split by face before.
+- **Saving a drawing's cells** is one server transaction scoped to that
+  drawing (`save_layout_cells`), where it was three client steps over the
+  whole deck.
+
+### Fixed
+
+- **Gói thầu progress writes** (from 4.0.0): `gt_set_zone_steps` and
+  `gt_set_item_pcts` now check that the caller may write before looking up
+  any zone or item (nothing was exposed: the package had to be readable).
+- **Sàn Excel report** (4.1.0 and earlier): the deck sheet's drawing,
+  anchored at column H, covered the history's columns H–N; it now starts
+  at column O, the pie past it, and "Mã ô" is wider on decks with several
+  drawings.
+- **`supabase/verify_schema.sql`** (4.1.0 and earlier) left
+  `_verify_effort`, `_verify_deadline` and `_verify_employees` behind after
+  a run; it now drops every helper it creates.
+
+### Security
+
+- Gói thầu entry (progress, undo, manpower, receipts, issues, both slip
+  functions) admits the admin, a Nhà thầu given the package and now a GS of
+  its project; configuration stays the admin's. Admin names are not stored
+  (above).
+- `deck_layouts` and `work_layouts` are read through one SELECT policy
+  each; clients have no write grant (every write is a security definer
+  function of `0064`). Client INSERT, UPDATE and DELETE on `cells` are
+  revoked: cells are written only by those functions and by cascades. A GS
+  draws only on a drawing that allows it, of a deck in one of his works,
+  within its ceiling, never over a cell with progress.
+- The legacy drawing and area columns of `decks` are frozen for clients
+  (`decks_guard_layout_columns`). Storage: `drawings_admin_all` is replaced
+  by admin read, delete, insert and update, the last two only on
+  `{projectId}/{deckId}/{layoutId}.png`, so a stored deck image can no
+  longer be overwritten at its old path.
+
+### Database
+
+- `0061_goithau_rv8_schema.sql` — waste hours and reason on both event
+  tables, the package KPI colours (`gt_packages_v` re-created with them
+  appended), a colour per role (default from the palette by order,
+  backfilled), the slip of a receipt or issue line and an issue's slip number, the view
+  `gt_manpower_role_days`, `gt_actor_name()` and `gt_stamp()` replaced
+  (no admin names), and the admin-name backfill.
+- `0062_goithau_rv8_rpcs.sql` — GS entry in `gt_is_progress_writer` and the
+  9 entry functions; waste on `gt_set_zone_steps` / `gt_set_item_pcts` (2
+  defaulted parameters), `gt_save_role` colour (1 defaulted parameter),
+  `gt_save_package_kpi_colors`, the slip functions `gt_save_receipt_slip`
+  and `gt_save_issue_slip`; `gt_copy_config` also copies the colours.
+- `0063_deck_layouts_schema.sql` — the tables `deck_layouts` and
+  `work_layouts`, `layout_id` on `cells`, `zones` and `stage_plans`
+  (`stage_plans` keyed by stage and drawing), `cells.qty_manual`, codes
+  unique per drawing, the seed, fill, guard and weight triggers, RLS, the
+  storage policies, and one drawing per existing deck with a proof that
+  every deck's cells and areas are unchanged.
+- `0064_deck_layouts_rpcs.sql` — the 11 functions: drawings (create,
+  update, image, reorder, impact, delete), weights, `save_layout_cells`,
+  `copy_gt_drawing_to_deck`, `duplicate_deck` (with its drawings) and
+  `gt_copy_deck_zones` (a drawing to copy, defaulted).
+
+### Operational
+
+Deploy order above, `0063` off-shift; no Edge Function to redeploy. Every
+migration ends in a self-verifying block with rolled-back probes that
+impersonate callers, and sets a 10 s `lock_timeout`: a busy table fails the
+migration instead of queueing behind field writes. Between the migrations
+and the 5.0.0 app:
+
+- Keeps working in the 4.1.0 app: every read, the Nhà thầu's Gói thầu
+  entry (every 4.1.0 function signature stays callable; new parameters
+  have defaults, so waste is 0), the GS's Sàn progress entry, the admin's
+  Gói thầu configuration, creating decks and zones and adding a deck to a
+  work (seed and fill triggers). Clearing a KPI override on Sàn still
+  works; after the deploy a 4.1.0 tab left open clears it for every
+  drawing of that stage (retype to recover).
+- Refused with a message until the 5.0.0 app: admin drawing upload, cell
+  geometry and deck area edits on Sàn, deck duplication's drawing copy, and
+  saving a KPI plan window on Sàn. GS entry in Gói thầu exists only in the
+  5.0.0 app.
+
+Locks while each migration runs, until it commits: `0061` alters six `gt_`
+tables (Gói thầu reads and writes of them wait, briefly); `0063` locks
+`decks` and `work_decks` (SHARE ROW EXCLUSIVE: reads go on, writes wait)
+and alters `cells`, `zones` and `stage_plans`, so reads of them and GS
+progress saves wait until it commits. `0063` rewrites every `cells` row
+once: open GS screens receive one realtime UPDATE per cell, and its run time
+grows with the number of cells. `0062` and `0064` only create and replace
+functions.
+`supabase/verify_schema.sql` widens rows 56 (44 write functions, 48
+executable) and 57 (the two KPI colour columns), changes rows 17 (the
+`cells_fill_layout` trigger) and 23 (five drawings storage policies), and
+gains rows 59–63 (`0061`, `0062`, `0063` schema, `0063` storage, `0064`):
+63 rows, each `FAIL` until its migrations are applied. A `begin … rollback`
+dry run did not catch a statement that needs a transaction block: `db push`
+runs a file as one transaction without one, so the migrations set
+`lock_timeout` and take the deck lock inside `do` blocks.
+
+### Known issues
+
+- Drawing and weight changes are not sent by realtime: open GS and admin
+  deck screens read them again on reconnect and when the tab is shown
+  again.
+- Still open from 4.1.0: "Cập nhật cả zone kế hoạch lên lớp này" has no
+  server-side raise-only check.
+
 ## [4.1.0] - 2026-12-16
 
 Linh's "Gói thầu" module, phases 2 and 3 in one release: the plan of every
