@@ -168,6 +168,7 @@ describe('OverviewTab (GT-VIEW-1, R8-OV)', () => {
         ['1.1.2', 'Truss Row', '10,00%', '27,50%', '27,50', '0,727'],
         ['1.2', 'Floor CD', '45,00%', '54,00%', '2.430,00', '-'],
       ]))
+      expect(within(tree()).getByRole('img', { name: 'Chỉ tính các hạng mục đã nhập giờ công trực tiếp' })).toBeInTheDocument()
       expect(within(tree()).queryByRole('progressbar')).toBeNull()
       expect(tree().querySelector('.ant-progress')).toBeNull()
     })
@@ -375,7 +376,8 @@ describe('OverviewTab (GT-VIEW-1, R8-OV)', () => {
       it(`keeps the rail beside the main column at ${width} px, the cards in order`, async () => {
         setViewport(width)
         renderTab()
-        expect(screen.getByTestId('gt-overview')).toHaveStyle({ gridTemplateColumns: 'minmax(0,1fr) minmax(320px,372px)' })
+        // The rail takes 30% (at least 260 px) so the main column keeps most of a 768 px page.
+        expect(screen.getByTestId('gt-overview')).toHaveStyle({ gridTemplateColumns: 'minmax(0,1fr) minmax(260px,30%)' })
         await screen.findByTestId('manpower-chart')
         expect(cardIds(screen.getByTestId('gt-overview-main'))).toEqual([
           'gt-overview-tree', 'gt-drawing-thumbs', 'gt-overview-kpi', 'gt-overview-manpower', 'gt-overview-materials',

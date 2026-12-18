@@ -41,8 +41,8 @@ const loading = <Spin style={{ display: 'block', margin: `${space.xl}px auto` }}
  * today with its waste. Nothing here writes; a writer of manpower also gets
  * the way to the days of progress without it (GT-FC-2). The forecast and
  * giờ/m² read the Năng suất slice, the table the stock slice, each chart its
- * own (R3-LOAD). From 768 px the rail stays beside the main column and the
- * page grows downwards (R8-OV-3); a phone has one column.
+ * own (R3-LOAD). From 768 px the rail (30%, at least 260 px) stays beside the
+ * main column and the page grows downwards (R8-OV-3); a phone has one column.
  */
 export function OverviewTab() {
   const { data, urls, nodes, leaves } = useGtPackage()
@@ -167,7 +167,7 @@ export function OverviewTab() {
         data-testid="gt-overview"
         style={{
           display: 'grid',
-          gridTemplateColumns: phone ? 'minmax(0,1fr)' : 'minmax(0,1fr) minmax(320px,372px)',
+          gridTemplateColumns: phone ? 'minmax(0,1fr)' : 'minmax(0,1fr) minmax(260px,30%)',
           gap,
           alignItems: 'start',
         }}

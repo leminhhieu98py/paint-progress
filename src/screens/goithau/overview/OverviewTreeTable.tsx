@@ -2,6 +2,7 @@ import { Table } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useMemo, useState } from 'react'
 import { EmptyState } from '../../../components/EmptyState'
+import { InfoTip } from '../../../components/InfoTip'
 import { SectionCard } from '../../../components/SectionCard'
 import { convertedByItem } from '../../../domain/goithau/convertedArea'
 import { itemProductivity } from '../../../domain/goithau/productivity'
@@ -75,7 +76,7 @@ export function OverviewTreeTable({ nodes, leaves, figures }: {
       render: (_v, { node }) => formatAreaM2(converted.get(node.item.id) ?? 0),
     },
     {
-      title: 'Năng suất (giờ/m²)',
+      title: <>Năng suất (giờ/m²)<InfoTip text="Chỉ tính các hạng mục đã nhập giờ công trực tiếp" /></>,
       key: 'ratio',
       align: 'center',
       render: (_v, { node }) => ratioText(node.item.id),

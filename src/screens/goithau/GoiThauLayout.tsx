@@ -19,6 +19,8 @@ import {
 
 const OPEN_WIDTH = 240
 const COLLAPSED_WIDTH = 66
+/** antd's lg: below it the sider starts collapsed, leaving the page its two columns (R8-OV-3). */
+const SIDER_OPEN_FROM = '(min-width: 992px)'
 /** The phone's top bar: a 48 px field control and 8 px either side, as FieldHeader. */
 const TOP_BAR_HEIGHT = 64
 
@@ -121,7 +123,10 @@ export function GoiThauLayout() {
 function GtSider({ role, section, back }: { role: Role; section: GtSection | undefined; back: BackLink }) {
   const { profile, signOut } = useAuth()
   const navigate = useNavigate()
-  const [collapsed, setCollapsed] = useState(false)
+  // Only the first state: the reader's toggle rules afterwards, whatever the width.
+  const [collapsed, setCollapsed] = useState(() => (
+    typeof window.matchMedia === 'function' && !window.matchMedia(SIDER_OPEN_FROM).matches
+  ))
   const [confirmingOut, setConfirmingOut] = useState(false)
 
   return (

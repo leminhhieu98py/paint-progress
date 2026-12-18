@@ -131,6 +131,30 @@ describe('GoiThauLayout on a desktop (GT-NAV-1)', () => {
   })
 })
 
+describe('GoiThauLayout sider default (R8-OV-3)', () => {
+  const toggle = () => screen.getByRole('button', { name: /thanh điều hướng$/ })
+  const sider = () => document.querySelector('.ant-layout-sider') as HTMLElement
+
+  it('starts open from 992 px', async () => {
+    restore = setViewport(992)
+    renderAt('/p1/tong-quan')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })).toBeInTheDocument()
+    expect(toggle()).toHaveAccessibleName('Thu gọn thanh điều hướng')
+    expect(sider()).not.toHaveClass('ant-layout-sider-collapsed')
+  })
+
+  it('starts collapsed below 992 px, and the toggle still opens it', async () => {
+    restore = setViewport(991)
+    renderAt('/p1/tong-quan')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sơn sàn (BB1)' })).toBeInTheDocument()
+    expect(toggle()).toHaveAccessibleName('Mở rộng thanh điều hướng')
+    expect(sider()).toHaveClass('ant-layout-sider-collapsed')
+    await userEvent.click(toggle())
+    expect(toggle()).toHaveAccessibleName('Thu gọn thanh điều hướng')
+    expect(sider()).not.toHaveClass('ant-layout-sider-collapsed')
+  })
+})
+
 describe('GoiThauLayout on a phone (GT-NAV-4)', () => {
   beforeEach(() => {
     restore = setViewport(390)
