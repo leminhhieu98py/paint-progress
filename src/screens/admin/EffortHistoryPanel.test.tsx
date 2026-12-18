@@ -25,6 +25,12 @@ vi.mock('../../lib/employeesApi', () => ({
   listEmployees: (includeRetired?: boolean) => listEmployees(includeRetired),
 }))
 
+// The deck's drawings, for «<bản vẽ> · <mã ô>» on a deck of several (R8-SAN-7).
+const listDeckLayouts = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/decksApi', () => ({
+  listDeckLayouts: (deckId: string) => listDeckLayouts(deckId),
+}))
+
 const ev = (over: Partial<DeckEvent> = {}): DeckEvent => ({
   id: 1, deckName: 'Cellar Deck', cellCode: 'R1C1', cellAreaM2: 100, workName: 'Sơn', toStageName: 'Lớp 1',
   at: '2026-09-01T03:00:00Z', byId: 'u1', note: '', reportNote: null, reportHidden: false,
@@ -62,6 +68,8 @@ const renderPanel = (editable = true, over: { events?: DeckEvent[] | null; error
 const rows = () => screen.getAllByRole('row').slice(1)
 
 beforeEach(() => {
+  listDeckLayouts.mockReset()
+  listDeckLayouts.mockResolvedValue([])
   setCellEventEffort.mockReset()
   listGsUsers.mockReset()
   onRetry.mockReset()
@@ -334,5 +342,31 @@ describe('EffortHistoryPanel — pager scope (UI-06)', () => {
     expect(screen.getByTitle('2')).toHaveClass('ant-pagination-item-active')
     rerender(panel('d2'))
     expect(screen.getByTitle('1')).toHaveClass('ant-pagination-item-active')
+  })
+})
+
+describe('EffortHistoryPanel on a deck of several drawings (R8-SAN-7)', () => {
+  const layout = (id: string, seq: number, name: string) => ({
+    id, deckId: 'd1', seq, name, imagePath: null, imageW: null, imageH: null, drawingName: null, drawingPage: null,
+    totalQty: 100, qtyMode: 'area' as const, gsEdit: false, gsCeilingQty: null,
+  })
+
+  it('codes each row «<bản vẽ> · <mã ô>», in the table and in the dialog title', async () => {
+    listDeckLayouts.mockResolvedValue([layout('L1', 1, 'Mặt trên'), layout('L2', 2, 'Mặt dưới')])
+    renderPanel(true, {
+      events: [ev({ id: 1, cellCode: 'R1C1', layoutId: 'L1' }), ev({ id: 2, cellCode: 'R1C1', layoutId: 'L2', at: '2026-09-02T03:00:00Z' })],
+    })
+    expect(await screen.findByText('Mặt dưới · R1C1')).toBeInTheDocument()
+    expect(screen.getByText('Mặt trên · R1C1')).toBeInTheDocument()
+    expect(listDeckLayouts).toHaveBeenCalledWith('d1')
+    const [first] = screen.getAllByRole('button', { name: 'Sửa' })
+    await userEvent.click(first)
+    expect(await screen.findByText('Giờ công · Ô Mặt dưới · R1C1 · Lớp 1')).toBeInTheDocument()
+  })
+
+  it('keeps the bare code on a deck of one drawing', async () => {
+    listDeckLayouts.mockResolvedValue([layout('L1', 1, 'Bản vẽ 1')])
+    renderPanel(true, { events: [ev({ id: 1, cellCode: 'R1C1', layoutId: 'L1' })] })
+    expect(await screen.findByText('R1C1')).toBeInTheDocument()
   })
 })
