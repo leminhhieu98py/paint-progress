@@ -742,13 +742,30 @@ describe('setCellState', () => {
 })
 
 describe('subscribeDeckStates', () => {
+  it('opens a channel of its own on every call, so a re-subscribe never reuses a channel still subscribed', () => {
+    // supabase.channel(topic) hands back the existing channel for a topic it
+    // still holds, and removeChannel finishes asynchronously: a second
+    // subscription to the same deck under the same topic then binds callbacks
+    // after subscribe() and throws (the admin deck screen crashed this way).
+    channel.mockImplementation(() => fakeChannel())
+    const handlers = { onStateChange: vi.fn(), onCellChange: vi.fn(), onCellDelete: vi.fn(), onStatus: vi.fn() }
+
+    subscribeDeckStates('d1', handlers)
+    subscribeDeckStates('d1', handlers)
+
+    const topics = channel.mock.calls.map((c) => c[0] as string)
+    expect(topics).toHaveLength(2)
+    expect(new Set(topics).size).toBe(2)
+    for (const t of topics) expect(t).toMatch(/^gs-states-d1-\d+$/)
+  })
+
   it('subscribes to one deck\'s states, plus the deck\'s cell deletions, on its own channel', () => {
     const ch = fakeChannel()
     channel.mockReturnValue(ch)
 
     subscribeDeckStates('d1', { onStateChange: vi.fn(), onCellChange: vi.fn(), onCellDelete: vi.fn(), onStatus: vi.fn() })
 
-    expect(channel).toHaveBeenCalledWith('gs-states-d1')
+    expect(channel).toHaveBeenCalledWith(expect.stringMatching(/^gs-states-d1-\d+$/))
     // States from cell_states; the mesh under them still from cells, because a
     // merge in the deck editor reshapes the survivor (UPDATE) and removes the
     // absorbed bays (DELETE), and a new bay (INSERT) has to be there before its

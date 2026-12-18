@@ -452,7 +452,15 @@ export interface CellStateChange {
  * the absorbed bays (DELETE) -- their states go with them by cascade, and the
  * cell DELETE is the one event that names the bay -- and a new bay (INSERT) has
  * to be on the tablet before its first state can land on it.
+ *
+ * Each call opens a channel under a topic of its own. `supabase.channel(topic)`
+ * returns the channel it still holds for a topic, and `removeChannel` completes
+ * asynchronously, so an effect that re-subscribes the same deck (a dependency
+ * change, or StrictMode's double mount) would otherwise get the old channel back
+ * and bind callbacks after `subscribe()`, which throws.
  */
+let deckChannelSeq = 0
+
 export function subscribeDeckStates(
   deckId: string,
   handlers: {
@@ -470,7 +478,7 @@ export function subscribeDeckStates(
     note: (row.note as string | null) ?? '',
   })
   const channel = supabase
-    .channel(`gs-states-${deckId}`)
+    .channel(`gs-states-${deckId}-${++deckChannelSeq}`)
     .on(
       'postgres_changes',
       { event: 'INSERT', schema: 'public', table: 'cell_states', filter: `deck_id=eq.${deckId}` },
