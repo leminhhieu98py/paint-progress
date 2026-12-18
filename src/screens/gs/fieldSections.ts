@@ -88,3 +88,28 @@ const narrowPhoneOnServer = () => false
 export function useFieldNarrowPhone(): boolean {
   return useSyncExternalStore(subscribeNarrowPhone, narrowPhoneNow, narrowPhoneOnServer)
 }
+
+/** Where a GS may draw bays (R8-SAN-5): desktop and tablet landscape, never a phone. */
+const DRAW_WIDTH_QUERY = '(min-width: 1024px)'
+
+/** Subscribes to the draw-width query; module scope for the same reason as the narrow-phone one. */
+function subscribeDrawWidth(onChange: () => void): () => void {
+  const mq = window.matchMedia(DRAW_WIDTH_QUERY)
+  if (typeof mq.addEventListener === 'function') {
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }
+  mq.addListener(onChange)
+  return () => mq.removeListener(onChange)
+}
+
+const drawWidthNow = () => window.matchMedia(DRAW_WIDTH_QUERY).matches
+const drawWidthOnServer = () => false
+
+/**
+ * A screen of at least 1024 px, where the GS cell editor is offered
+ * (R8-SAN-5). antd's `lg` is 992, so it asks the browser directly.
+ */
+export function useFieldDrawWidth(): boolean {
+  return useSyncExternalStore(subscribeDrawWidth, drawWidthNow, drawWidthOnServer)
+}
