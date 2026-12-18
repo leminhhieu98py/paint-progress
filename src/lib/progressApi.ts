@@ -273,6 +273,10 @@ export interface ProgressEvent {
   /** ISO timestamp, as `timestamptz` comes back from PostgREST. */
   at: string
   cellCode: string
+  /** The bay's layout (R8-SAN); null when the embed came back empty. */
+  layoutName: string | null
+  /** The bay's deck has more than one layout: the code reads «layout · code». */
+  multiLayout: boolean
   /** null is a bay sent back to "not started", which is a real thing a GS does. */
   toStageName: string | null
   byName: string | null
@@ -542,7 +546,9 @@ export async function latestProgressEvent(): Promise<ProgressEvent | null> {
     // keys onto profiles since 0023 (by, report_edited_by), and an unhinted
     // embed is refused as ambiguous -- which this screen swallowed as "no
     // event yet".
-    .select('at, to_stage_name, cells(code), by:profiles!cell_events_by_fkey(username, full_name)')
+    // The deck's layout ids, counted here: `deck_layouts(count)` needs the
+    // aggregate switch PostgREST ships off.
+    .select('at, to_stage_name, cells(code, layout:deck_layouts!cells_layout_fkey(name), decks(deck_layouts(id))), by:profiles!cell_events_by_fkey(username, full_name)')
     .order('at', { ascending: false })
     .limit(1)
   if (error) throw new Error(error.message)
@@ -550,11 +556,18 @@ export async function latestProgressEvent(): Promise<ProgressEvent | null> {
   const row = (data ?? [])[0] as Record<string, unknown> | undefined
   if (!row) return null
 
-  const cell = row.cells as { code?: string } | null
+  const cell = row.cells as {
+    code?: string
+    layout?: { name?: string } | null
+    decks?: { deck_layouts?: { id: string }[] } | null
+  } | null
   const by = row.by as { username?: string; full_name?: string } | null
+  const layoutName = cell?.layout?.name ?? null
   return {
     at: row.at as string,
     cellCode: cell?.code ?? '',
+    layoutName,
+    multiLayout: layoutName !== null && (cell?.decks?.deck_layouts?.length ?? 0) > 1,
     toStageName: (row.to_stage_name as string | null) ?? null,
     byName: by?.full_name ?? null,
     byUsername: by?.username ?? null,

@@ -39,7 +39,7 @@ import { loadingEmpty } from '../../components/tableEmpty'
 import { useTablePagination } from '../../components/tablePagination'
 import { roundSharesToTotal } from '../../domain/rounding'
 import { categoricalColor, palette, space, type, visuallyHidden } from '../../theme'
-import { deckQuantityOf } from './layouts/weightPreview'
+import { deckRowQuantity } from './layouts/weightPreview'
 
 /** A deck by name with its code in brackets, "Main Deck (MD)": no Mã column (RLP-01). */
 const deckName = (name: string, code: string) => <NameWithCode name={name} code={code} />
@@ -575,7 +575,7 @@ export function DecksScreen() {
                 width: 160,
                 align: 'center',
                 // R8-SAN-3: the deck's quantity is the sum of its layouts'.
-                render: (_v: number, deck) => listScope.cell(deck.id, deckQuantityOf(deck)),
+                render: (_v: number, deck) => listScope.cell(deck.id, deckRowQuantity(deck)),
               },
               {
                 title: 'Bản vẽ',

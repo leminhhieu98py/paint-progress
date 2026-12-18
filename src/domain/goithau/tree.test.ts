@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DAILY_RP, RP_ITEMS } from './__fixtures__/dailyRp'
 import {
   WEIGHT_TOLERANCE, buildItemTree, canAddChild, flattenTree, itemFacts, itemLabel, leafNodes, siblingGroups,
+  sumOverLeaves,
 } from './tree'
 import type { GtItem } from './types'
 
@@ -39,6 +40,27 @@ describe('flattenTree / leafNodes / itemLabel', () => {
   it('lists leaves in pre-order and labels them "<stt> <name>"', () => {
     const tree = buildItemTree(RP_ITEMS)
     expect(leafNodes(tree).map(itemLabel)).toEqual(['1.1.1 Structure', '1.1.2 Truss Row', '1.2 Floor CD'])
+  })
+})
+
+describe('sumOverLeaves', () => {
+  it('sums a per-leaf figure up every group and the package, a leaf absent reading 0', () => {
+    const tree = buildItemTree(RP_ITEMS)
+    const { byItem, total } = sumOverLeaves(tree, new Map([['it-struct', 0.1], ['it-floor', 0.2]]))
+    expect(byItem.get('it-struct')).toBe(0.1)
+    expect(byItem.get('it-truss')).toBe(0)
+    expect(byItem.get('it-11')).toBe(0.1)
+    expect(byItem.get('it-floor')).toBe(0.2)
+    // Unrounded: the package adds its leaves, 0,1 + 0,2 as the float it is.
+    expect(byItem.get('it-root')).toBe(0.1 + 0.2)
+    expect(total).toBe(0.1 + 0.2)
+  })
+
+  it('reads 0 on a group without a child and on an empty tree', () => {
+    const { byItem, total } = sumOverLeaves(buildItemTree([item({ id: 'g' })]), new Map([['g', 5]]))
+    expect(byItem.get('g')).toBe(0)
+    expect(total).toBe(0)
+    expect(sumOverLeaves([], new Map()).total).toBe(0)
   })
 })
 

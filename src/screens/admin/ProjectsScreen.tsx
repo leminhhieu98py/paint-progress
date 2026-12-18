@@ -11,6 +11,7 @@ import { SectionCard } from '../../components/SectionCard'
 import { modalProps } from '../../components/modalChrome'
 import { StatCard } from '../../components/StatCard'
 import { StatusPill } from '../../components/StatusPill'
+import { layoutCodeLabel } from '../../domain/layouts'
 import { loadingEmpty } from '../../components/tableEmpty'
 import { tablePagination } from '../../components/tablePagination'
 import { MISSING, formatAreaM2, formatPercent } from '../../lib/format'
@@ -49,7 +50,8 @@ function eventDetail(e: ProgressEvent): string {
   const who = e.byUsername ?? e.byName ?? 'không rõ'
   // A null stage is a bay sent back to the start -- a real and consequential
   // thing a foreman does. Printing "R7C11 → " would read as a rendering bug.
-  return `${dayjs(e.at).format('DD/MM/YYYY')} · ${who} · ${e.cellCode} → ${e.toStageName ?? 'Chưa bắt đầu'}`
+  const code = layoutCodeLabel(e.layoutName ?? '', e.cellCode, e.multiLayout)
+  return `${dayjs(e.at).format('DD/MM/YYYY')} · ${who} · ${code} → ${e.toStageName ?? 'Chưa bắt đầu'}`
 }
 
 export function ProjectsScreen() {

@@ -21,6 +21,12 @@ import { EMPTY_WASTE, wasteError, wastePayload, type WasteDraft } from './wasteD
 /** The one cell that stands for several zones; its notes are nobody's. */
 const MULTI_ID = '__multi__'
 const noNotes = async (): Promise<CellNote[]> => []
+/**
+ * The zone's notes with a writer who has no stored name signed «-» (R8-NAME):
+ * an admin's name is never kept in Gói thầu, so a null author is not unknown.
+ */
+const zoneNotes = async (zoneId: string): Promise<CellNote[]> =>
+  (await listZoneNotes(zoneId)).map((n) => ({ ...n, byName: n.byName ?? '-' }))
 /** The field labels of CellStageModal, so the date reads as one of its fields. */
 const fieldLabel = { display: 'block', marginBottom: 4, ...fieldType.label } as const
 
@@ -263,7 +269,7 @@ export function GtZoneModal({
         quantityLabel="Diện tích"
         readOnly={readOnly}
         effort="off"
-        loadNotes={multi ? noNotes : listZoneNotes}
+        loadNotes={multi ? noNotes : zoneNotes}
         extraFields={extraFields}
         copy={copy}
         currentText={multi && !same ? 'Khác nhau' : undefined}

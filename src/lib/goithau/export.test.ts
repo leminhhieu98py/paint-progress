@@ -238,7 +238,7 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18, R
   it('KPI: one row per day of the range, package and level-1 weighted plan and actual %', async () => {
     const ws = (await readFull()).getWorksheet('KPI')!
     expect(headers(ws)).toEqual([
-      'Ngày', 'Kế hoạch gói (%)', 'Thực tế gói (%)', '1 DailyRP kế hoạch (%)', '1 DailyRP thực tế (%)',
+      'Ngày', 'Kế hoạch gói (%)', 'Thực hiện gói (%)', '1 DailyRP kế hoạch (%)', '1 DailyRP thực hiện (%)',
     ])
     expect(ws.rowCount).toBe(2 + 15)
     expect(rowValues(ws, 3, 5)).toEqual([day('2026-12-01'), close(0), close(0), close(0), close(0)])
@@ -252,7 +252,7 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18, R
   it('KPI theo bước: per planned leaf × step and day of the range inside its series, with cumulative m²', async () => {
     const ws = (await readFull()).getWorksheet('KPI theo bước')!
     expect(headers(ws)).toEqual([
-      'Ngày', 'Hạng mục', 'Bước', 'Kế hoạch (m²)', 'Thực tế (m²)', 'Kế hoạch lũy kế (m²)', 'Thực tế lũy kế (m²)',
+      'Ngày', 'Hạng mục', 'Bước', 'Kế hoạch (m²)', 'Thực hiện (m²)', 'Kế hoạch lũy kế (m²)', 'Thực hiện lũy kế (m²)',
     ])
     const rows = bodyRows(ws, 7)
     expect(rows).toHaveLength(17)
@@ -403,7 +403,8 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18, R
   it('Tổng hợp vật tư: the effective plan only for a non-admin (AC-9)', async () => {
     const ws = (await readFull()).getWorksheet('Tổng hợp vật tư')!
     expect(headers(ws)).toEqual([
-      'Vật tư', 'ĐVT', 'Nhóm', 'PMC dự kiến cấp', 'Đã nhận', '% nhận', 'Đã xuất', 'Tồn kho', 'Còn phải cấp', 'Trạng thái',
+      'Tên vật tư', 'ĐVT', 'Nhóm vật tư', 'PMC dự kiến cấp', 'Đã nhận', '% đã nhận', 'Đã xuất', 'Tồn kho', 'SL còn phải cấp',
+      'Trạng thái',
     ])
     expect(ws.rowCount).toBe(2 + 18)
     // Interzinc 52E: ⌈32,69 + 26,15⌉ = 59 L computed from the current areas.
@@ -422,8 +423,8 @@ describe('buildGtWorkbook with a range (GT-XLS-2, contract-p23 §5.10, CR3-18, R
     const materials = RP_MATERIALS.map((m) => (m.id === 'm-01' ? { ...m, planQty: 70 } : m))
     const ws = (await readFull({ isAdmin: true, materials })).getWorksheet('Tổng hợp vật tư')!
     expect(headers(ws)).toEqual([
-      'Vật tư', 'ĐVT', 'Nhóm', 'Tính theo định mức', 'PMC chốt', 'PMC dự kiến cấp', 'Đã nhận', '% nhận', 'Đã xuất',
-      'Tồn kho', 'Còn phải cấp', 'Trạng thái',
+      'Tên vật tư', 'ĐVT', 'Nhóm vật tư', 'Tính theo định mức', 'PMC chốt', 'PMC dự kiến cấp', 'Đã nhận', '% đã nhận',
+      'Đã xuất', 'Tồn kho', 'SL còn phải cấp', 'Trạng thái',
     ])
     expect(rowValues(ws, 3, 12)).toEqual([
       'Interzinc 52E, Grey', 'Lít', 'Sơn', 59, 70, 70, 60, close(60 / 70), 28, 32, 10, 'Đang nhận',

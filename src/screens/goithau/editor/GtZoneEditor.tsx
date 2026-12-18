@@ -722,7 +722,6 @@ function PlanZoneEditor({ drawing, modeSwitch }: { drawing: GtDrawing; modeSwitc
         itemId={itemId}
         zones={data.zones}
         steps={data.steps}
-        drawings={data.drawings}
         nodes={nodes}
         onEdit={open}
         onSetActual={setRaising}

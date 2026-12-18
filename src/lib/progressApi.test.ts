@@ -359,10 +359,28 @@ describe('latestProgressEvent', () => {
     await expect(latestProgressEvent()).resolves.toEqual({
       at: '2026-08-28T09:42:11.000Z',
       cellCode: 'R7C11',
+      layoutName: null,
+      multiLayout: false,
       toStageName: 'Coat 3',
       byName: 'Lê Trung Hiếu',
       byUsername: 'gs.hieu',
     })
+  })
+
+  it('reads the bay\'s layout name and whether its deck has more than one layout (R8-SAN)', async () => {
+    const b = builder({
+      data: [{ ...EVENT, cells: { code: 'R7C11', layout: { name: 'Tầng 2' }, decks: { deck_layouts: [{ id: 'L1' }, { id: 'L2' }] } } }],
+    })
+    from.mockImplementationOnce(() => b)
+    await expect(latestProgressEvent()).resolves.toMatchObject({ cellCode: 'R7C11', layoutName: 'Tầng 2', multiLayout: true })
+    expect(b.select).toHaveBeenCalledWith(
+      expect.stringContaining('cells(code, layout:deck_layouts!cells_layout_fkey(name), decks(deck_layouts(id)))'),
+    )
+
+    from.mockImplementationOnce(() => builder({
+      data: [{ ...EVENT, cells: { code: 'R7C11', layout: { name: 'Tầng 1' }, decks: { deck_layouts: [{ id: 'L1' }] } } }],
+    }))
+    await expect(latestProgressEvent()).resolves.toMatchObject({ layoutName: 'Tầng 1', multiLayout: false })
   })
 
   it('keeps a null stage name, which is a bay sent back to not-started', async () => {

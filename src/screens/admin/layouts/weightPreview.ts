@@ -49,7 +49,7 @@ export function layoutQtyOf(layout: DeckLayout, cellSums: LayoutCellSums): numbe
  * layout (or without layouts at all) the stored `decks.total_area_m2`, which
  * the 0064 functions keep equal to that same sum, stands.
  */
-export function deckQuantityOf(
+export function deckRowQuantity(
   row: { totalAreaM2: number; layouts?: readonly DeckLayout[] }, cellSums?: LayoutCellSums,
 ): number {
   const layouts = row.layouts ?? []
