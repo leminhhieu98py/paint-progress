@@ -239,4 +239,11 @@ describe('ConsequenceModal — typed confirmation, closed by the parent', () => 
     expect(screen.getByLabelText('Gõ đúng tên để xác nhận')).toHaveValue('')
     expect(screen.getByRole('button', { name: /Xóa sàn/ })).toBeDisabled()
   })
+
+  it('shows the typed confirmation\'s placeholder when given one, and the name by default', () => {
+    const { rerender } = render(<ConsequenceModal {...base} confirmText="Mặt trên" />)
+    expect(screen.getByLabelText('Gõ đúng tên để xác nhận')).toHaveAttribute('placeholder', 'Mặt trên')
+    rerender(<ConsequenceModal {...base} confirmText="Mặt trên" placeholder="Gõ đúng tên bản vẽ để xác nhận" />)
+    expect(screen.getByLabelText('Gõ đúng tên để xác nhận')).toHaveAttribute('placeholder', 'Gõ đúng tên bản vẽ để xác nhận')
+  })
 })

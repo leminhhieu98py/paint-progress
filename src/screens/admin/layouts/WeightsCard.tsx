@@ -28,6 +28,7 @@ const fromPct = (pct: number): number => Math.round(pct * 1e8) / 1e10
  */
 export function WeightsCard({
   workId,
+  workName,
   deckId,
   layouts,
   weights,
@@ -36,6 +37,8 @@ export function WeightsCard({
   onSaved,
 }: {
   workId: string
+  /** The work the weights are of, named in the title. */
+  workName: string
   deckId: string
   layouts: readonly DeckLayout[]
   /** Stored weights; only this (work, deck)'s are read. */
@@ -88,7 +91,7 @@ export function WeightsCard({
   return (
     <SectionCard
       code="A3.5"
-      title="Tỷ trọng bản vẽ"
+      title={`Tỷ trọng bản vẽ · ${workName}`}
       facts={[{ prefix: 'tổng', value: formatPercent(total), ...(balanced ? {} : { tone: 'warning' as const }) }]}
       collapsible
       bodyPadding={0}

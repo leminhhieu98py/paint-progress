@@ -514,6 +514,7 @@ export function DeckDetailScreen() {
             {layouts.length > 1 && (
               <WeightsCard
                 workId={works[0].work.id}
+                workName={works[0].work.name}
                 deckId={deck.id}
                 layouts={layouts}
                 weights={weights}
@@ -555,6 +556,7 @@ export function DeckDetailScreen() {
                   {layouts.length > 1 && (
                     <WeightsCard
                       workId={w.work.id}
+                      workName={w.work.name}
                       deckId={deck.id}
                       layouts={layouts}
                       weights={weights}

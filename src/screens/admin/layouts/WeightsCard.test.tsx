@@ -25,7 +25,7 @@ const WEIGHTS: WorkLayout[] = [
 const onSaved = vi.fn()
 
 const renderCard = (editable = true) => renderApp(
-  <WeightsCard workId="w1" deckId="d1" layouts={LAYOUTS} weights={WEIGHTS} editable={editable} onSaved={onSaved} />,
+  <WeightsCard workId="w1" workName="Sơn" deckId="d1" layouts={LAYOUTS} weights={WEIGHTS} editable={editable} onSaved={onSaved} />,
 )
 const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement
 const setPct = async (name: string, value: string) => {
@@ -44,7 +44,8 @@ beforeEach(() => {
 describe('WeightsCard (R8-SAN-2)', () => {
   it('lists this work\'s weight of each drawing, with the total', () => {
     renderCard(false)
-    expect(screen.getByText('Tỷ trọng bản vẽ')).toBeInTheDocument()
+    // Named by its work: one card per work, beside that work's coats.
+    expect(screen.getByText('Tỷ trọng bản vẽ · Sơn')).toBeInTheDocument()
     expect([...document.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['Bản vẽ', 'Tỷ trọng (%)'])
     expect(within(rowOf('Mặt trên')).getByText('60,00%')).toBeInTheDocument()
     expect(within(rowOf('Mặt dưới')).getByText('40,00%')).toBeInTheDocument()

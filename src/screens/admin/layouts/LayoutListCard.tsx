@@ -1,5 +1,5 @@
-import { HolderOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
-import { App, Button, Space, Table, Tooltip } from 'antd'
+import { HolderOutlined, PlusOutlined } from '@ant-design/icons'
+import { App, Button, Space, Table } from 'antd'
 import { useRef, useState } from 'react'
 import { CategoryBadge } from '../../../components/CategoryBadge'
 import { ConsequenceModal } from '../../../components/ConsequenceModal'
@@ -19,7 +19,9 @@ import { palette, type, visuallyHidden } from '../../../theme'
 import { CopyFromGtModal } from './CopyFromGtModal'
 import { LayoutModal, type LayoutFormValues } from './LayoutModal'
 import { LayoutUploadModal, type LayoutUpload } from './LayoutUploadModal'
-import { QTY_MODE_LABEL, QTY_MODE_TONE, drawingLabelOf, effectiveQtyMode } from './layoutCopy'
+import {
+  QTY_MODE_LABEL, QTY_MODE_TONE, WEIGHTS_CHANGE_TITLE, drawingLabelOf, effectiveQtyMode,
+} from './layoutCopy'
 import {
   previewAddWeights, previewDeleteWeights, weightPreviewItems, type LayoutCellSums,
 } from './weightPreview'
@@ -182,7 +184,12 @@ export function LayoutListCard({
       setRemoveBusy(false)
     }
   }
-  const withData = removing !== null && (removing.impact.cellsWithProgress > 0 || removing.impact.workHours > 0)
+  /** Progress or any logged hours (work or waste, R8-RUL-1): the delete needs the exact name. */
+  const withData = removing !== null
+    && (removing.impact.cellsWithProgress > 0 || removing.impact.workHours > 0 || removing.impact.wasteHours > 0)
+  const removePreview = removing
+    ? weightPreviewItems(previewDeleteWeights({ ...previewInput, layoutId: removing.layout.id }))
+    : []
 
   // Reorder (ORD-01): the whole new order in one call; the real one re-read on failure.
   const [reordering, setReordering] = useState(false)
@@ -314,19 +321,14 @@ export function LayoutListCard({
               <Space size={6}>
                 <IconAction verb="edit" label="Sửa" onClick={() => openEditor(layout)} />
                 <IconAction verb="editMode" label="Vẽ ô" onClick={() => onDraw(layout.id)} />
-                {/* Shaped as IconAction (ACT-01); the verb map has no upload icon yet. */}
-                <Tooltip title="Tải bản vẽ">
-                  <span style={{ display: 'inline-flex' }}>
-                    <Button
-                      aria-label="Tải bản vẽ"
-                      icon={<UploadOutlined aria-hidden />}
-                      onClick={() => {
-                        setUploadError(null)
-                        setUploading(layout)
-                      }}
-                    />
-                  </span>
-                </Tooltip>
+                <IconAction
+                  verb="upload"
+                  label="Tải bản vẽ"
+                  onClick={() => {
+                    setUploadError(null)
+                    setUploading(layout)
+                  }}
+                />
                 <IconAction
                   verb="delete"
                   label="Xoá"
@@ -385,15 +387,25 @@ export function LayoutListCard({
         tone="danger"
         tag="Thao tác phá huỷ"
         title={removing ? `Xoá bản vẽ «${removing.layout.name}»${withData ? '' : '?'}` : ''}
-        description={removing && withData
-          ? `Bản vẽ này có ${removing.impact.cellsWithProgress} ô đã cập nhật tiến độ, ${formatHours(removing.impact.workHours)} giờ công và `
-            + `${formatHours(removing.impact.wasteHours)} giờ hao phí đã ghi. Xoá bản vẽ sẽ xoá toàn bộ ô, tiến độ và giờ đã ghi trên `
-            + 'bản vẽ này; % sàn sẽ được tính lại.'
-          : undefined}
-        items={removing ? weightPreviewItems(previewDeleteWeights({ ...previewInput, layoutId: removing.layout.id })) : []}
+        description={removing && (withData || removePreview.length > 0) ? (
+          <>
+            {withData && (
+              `Bản vẽ này có ${removing.impact.cellsWithProgress} ô đã cập nhật tiến độ, ${formatHours(removing.impact.workHours)} giờ công và `
+              + `${formatHours(removing.impact.wasteHours)} giờ hao phí đã ghi. Xoá bản vẽ sẽ xoá toàn bộ ô, tiến độ và giờ đã ghi trên `
+              + 'bản vẽ này; % sàn sẽ được tính lại.'
+            )}
+            {/* The heading of the weight rows below (contract §5.3). */}
+            {removePreview.length > 0 && (
+              <span style={{ display: 'block', marginTop: withData ? 8 : 0, ...type.label, color: palette.text }}>
+                {WEIGHTS_CHANGE_TITLE}
+              </span>
+            )}
+          </>
+        ) : undefined}
+        items={removePreview}
         okText={withData ? 'Xoá bản vẽ' : 'Xoá'}
         confirmText={withData ? removing?.layout.name : undefined}
-        confirmLabel="Gõ đúng tên bản vẽ để xác nhận"
+        placeholder="Gõ đúng tên bản vẽ để xác nhận"
         confirmLoading={removeBusy}
         error={removeError}
         onCancel={() => setRemoving(null)}

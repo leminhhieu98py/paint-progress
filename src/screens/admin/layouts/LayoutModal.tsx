@@ -81,12 +81,23 @@ export function LayoutModal({
   const set = (patch: Partial<LayoutFormValues>) => setValues((v) => ({ ...v, ...patch }))
   /** The GS types every bay: no admin total, no split (R8-RUL-2). */
   const typedByGs = values.gsEdit || (layout?.gsEdit ?? false)
+  /** «Nhập tay»: the total is the sum of the bays, kept by the server. */
+  const totalFromBays = values.qtyMode === 'manual'
   const resplits = layout !== null && !typedByGs
-    && (values.totalQty !== layout.totalQty || values.qtyMode !== layout.qtyMode)
+    && (values.qtyMode !== layout.qtyMode || (!totalFromBays && values.totalQty !== layout.totalQty))
+  /** Turning GS drawing off (R8-RUL-2): every bay stays, typed, and the total becomes their sum. */
+  const gsTurnedOff = layout !== null && layout.gsEdit && !values.gsEdit
   const submit = () => {
     const refused = refusalOf(values, otherNames)
     setRefusal(refused)
-    if (!refused) onSubmit({ ...values, name: values.name.trim(), gsCeilingQty: values.gsEdit ? values.gsCeilingQty : (layout?.gsCeilingQty ?? null) })
+    if (!refused) {
+      onSubmit({
+        ...values,
+        name: values.name.trim(),
+        totalQty: totalFromBays ? (layout?.totalQty ?? 0) : values.totalQty,
+        gsCeilingQty: values.gsEdit ? values.gsCeilingQty : (layout?.gsCeilingQty ?? null),
+      })
+    }
   }
   const shown = refusal ?? error
 
@@ -105,13 +116,17 @@ export function LayoutModal({
         <Form.Item label="Tên bản vẽ" htmlFor="layout-name" required>
           <Input id="layout-name" value={values.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} />
         </Form.Item>
-        <Form.Item label="Tổng khối lượng" htmlFor="layout-total">
+        <Form.Item
+          label="Tổng khối lượng"
+          htmlFor="layout-total"
+          extra={totalFromBays && !typedByGs ? '= Σ khối lượng ô' : undefined}
+        >
           <InputNumber
             id="layout-total"
             style={{ width: '100%' }}
             min={0}
-            disabled={typedByGs}
-            value={values.totalQty}
+            disabled={typedByGs || totalFromBays}
+            value={totalFromBays ? (layout?.totalQty ?? 0) : values.totalQty}
             {...viAreaInputProps}
             onChange={(n) => set({ totalQty: typeof n === 'number' ? n : 0 })}
           />
@@ -152,6 +167,9 @@ export function LayoutModal({
       </Form>
       <Space direction="vertical" style={{ width: '100%' }}>
         {resplits && <Alert type="warning" showIcon message="Khối lượng các ô được chia lại theo tổng và cách chia mới" />}
+        {gsTurnedOff && (
+          <Alert type="info" showIcon message="Bản vẽ chuyển sang Nhập tay, tổng khối lượng = Σ khối lượng các ô" />
+        )}
         {preview && (
           <LayoutWeightPreview
             preview={preview({ ...values, name: values.name.trim() || 'Bản vẽ mới' })}

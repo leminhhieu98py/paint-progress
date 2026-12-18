@@ -249,9 +249,11 @@ describe('LayoutListCard', () => {
     await userEvent.click(within(rowOf('Mặt dưới')).getByRole('button', { name: 'Xoá' }))
     const dialog = await dialogTitled('Xoá bản vẽ «Mặt dưới»?')
     expect(layoutImpact).toHaveBeenCalledWith('L2')
+    // The weight rows sit under their «% sàn sẽ thay đổi» heading.
+    expect(within(dialog).getByText('% sàn sẽ thay đổi')).toBeInTheDocument()
     expect(within(dialog).getByText('Sơn · Mặt trên')).toBeInTheDocument()
     expect(within(dialog).getByText('60,00% → 100,00%')).toBeInTheDocument()
-    expect(within(dialog).queryByLabelText('Gõ đúng tên bản vẽ để xác nhận')).toBeNull()
+    expect(within(dialog).queryByPlaceholderText('Gõ đúng tên bản vẽ để xác nhận')).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: /^Xoá$/ }))
     await waitFor(() => expect(deleteLayout).toHaveBeenCalledWith('L2', 'Mặt dưới'))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
@@ -269,9 +271,20 @@ describe('LayoutListCard', () => {
     expect(consequenceItems(dialog)).toEqual([])
     const ok = within(dialog).getByRole('button', { name: /Xoá bản vẽ/ })
     expect(ok).toBeDisabled()
-    await userEvent.type(within(dialog).getByLabelText('Gõ đúng tên bản vẽ để xác nhận'), 'Mặt trên')
+    expect(within(dialog).getByText('% sàn sẽ thay đổi')).toBeInTheDocument()
+    await userEvent.type(within(dialog).getByPlaceholderText('Gõ đúng tên bản vẽ để xác nhận'), 'Mặt trên')
     await userEvent.click(ok)
     await waitFor(() => expect(deleteLayout).toHaveBeenCalledWith('L1', 'Mặt trên'))
+  })
+
+  it('asks for the name when only waste hours were logged, and counts them', async () => {
+    layoutImpact.mockResolvedValue({ cells: 3, cellsWithProgress: 0, workHours: 0, wasteHours: 2, zones: 0 })
+    renderCard()
+    await userEvent.click(within(rowOf('Mặt dưới')).getByRole('button', { name: 'Xoá' }))
+    const dialog = await dialogTitled('Xoá bản vẽ «Mặt dưới»')
+    expect(within(dialog).getByText(/0,00 giờ công và 2,00 giờ hao phí đã ghi/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /Xoá bản vẽ/ })).toBeDisabled()
+    expect(within(dialog).getByPlaceholderText('Gõ đúng tên bản vẽ để xác nhận')).toBeInTheDocument()
   })
 
   it('says a refused delete inside the dialog', async () => {
@@ -310,6 +323,19 @@ describe('LayoutListCard', () => {
       origin: { name: 'moi.pdf', page: null },
     })
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
+  })
+
+  it('renders the page chosen from a multi-page PDF and records it', async () => {
+    pdfPageCount.mockResolvedValue(3)
+    renderCard()
+    await userEvent.click(within(rowOf('Mặt trên')).getByRole('button', { name: 'Tải bản vẽ' }))
+    const dialog = await dialogTitled('Tải bản vẽ «Mặt trên»')
+    await userEvent.upload(within(dialog).getByLabelText('Bản vẽ (PDF)'), new File(['%PDF'], 'moi.pdf', { type: 'application/pdf' }))
+    await within(dialog).findByText('Tệp có 3 trang')
+    await userEvent.type(within(dialog).getByLabelText('Trang'), '{Backspace}2')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Tải lên' }))
+    await waitFor(() => expect(renderPdfPage).toHaveBeenCalledWith(expect.any(File), 2))
+    expect(uploadLayoutDrawing.mock.calls[0][0]).toMatchObject({ origin: { name: 'moi.pdf', page: 2 } })
   })
 
   it('saves a new order on Alt+↓ as the deck\'s whole list (ORD-01)', async () => {
