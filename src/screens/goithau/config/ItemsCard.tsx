@@ -150,7 +150,10 @@ export function ItemsCard() {
       setDialogKey(id)
       setDeleting({ id, impact })
     } catch (e) {
-      if (latest()) message.error((e as Error).message)
+      if (!latest()) return
+      const reason = (e as Error).message
+      if (reason === GT_MSG.itemNotFound) deleteGone()
+      else message.error(reason)
     } finally {
       if (latest()) setReadingId(null)
     }

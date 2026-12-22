@@ -249,6 +249,16 @@ describe('ItemsCard: the item tree (GT-CFG-2)', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('reloads when the item is already gone at the first read', async () => {
+    api.itemDeleteImpact.mockRejectedValue(new Error(GT_MSG.itemNotFound))
+    renderCard()
+    await userEvent.click(within(rowOf('Structure')).getByRole('button', { name: 'Xoá hạng mục' }))
+    expect(await screen.findByText(GT_MSG.itemNotFound)).toBeInTheDocument()
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(within(rowOf('Floor CD')).getByRole('button', { name: 'Xoá hạng mục' })).toBeEnabled()
+  })
+
   it('reads the impact again when data arrived after the dialog opened, and then asks for the name', async () => {
     api.itemDeleteImpact.mockResolvedValueOnce(NO_DATA).mockResolvedValue({ ...NO_DATA, zonesWithProgress: 1, progressEvents: 1 })
     api.deleteItem.mockRejectedValueOnce(new Error(GT_MSG.itemHasProgress))
