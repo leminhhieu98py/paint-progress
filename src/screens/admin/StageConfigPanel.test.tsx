@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App as AntApp } from 'antd'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1117,6 +1117,20 @@ describe('StageConfigPanel: the saved list changed while the panel was open (006
       .toEqual([...now].sort((a, b) => a.seq - b.seq).map((s) => s.name))
     expect(screen.queryByText(CHANGED)).toBeNull()
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('locks the fields while the reload reads, so nothing typed meanwhile is dropped', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await userEvent.type(await screen.findByDisplayValue('Lót'), ' 1')
+    listLayoutStages.mockResolvedValue(WITH_THIRD)
+    await pressSave()
+    await screen.findByText(CHANGED)
+    let answer = () => {}
+    listLayoutStages.mockReturnValue(new Promise((r) => { answer = () => r(WITH_THIRD) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+    for (const field of screen.getAllByRole('textbox', { name: 'Tên lớp sơn' })) expect(field).toBeDisabled()
+    await act(async () => { answer() })
+    expect(await screen.findByDisplayValue('Coat 3')).toBeEnabled()
   })
 
   it('refuses a change made while the dialog was open', async () => {

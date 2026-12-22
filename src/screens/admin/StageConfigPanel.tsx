@@ -355,6 +355,8 @@ export function StageConfigPanel({
   /** The admin's answer to CHANGED_LIST: the saved list in place of the draft, once it has been read. */
   const reload = async () => {
     const mine = ++generation.current
+    // Locked: what is typed meanwhile would go with the draft being replaced.
+    setBusy(true)
     try {
       const stages = await listLayoutStages(workId, layoutId)
       if (mine !== generation.current) return
@@ -365,6 +367,8 @@ export function StageConfigPanel({
       markDirty(false)
     } catch (e) {
       if (mine === generation.current) setError((e as Error).message)
+    } finally {
+      setBusy(false)
     }
   }
 
