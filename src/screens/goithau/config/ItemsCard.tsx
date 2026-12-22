@@ -47,12 +47,31 @@ function lossesOf(i: ItemDeleteImpact): ConsequenceItem[] {
     ['Hạng mục', i.items],
     ['Tiến độ của zone', i.zonesWithProgress],
     ['Lần cập nhật tiến độ', i.progressEvents],
+    ['Giờ hao phí', i.wasteHours, formatHours(i.wasteHours)],
     ['Dòng nhân lực', i.manpowerRows],
     ['Giờ công', i.manpowerHours, formatHours(i.manpowerHours)],
-    ['Dòng tăng ca', i.overtimeRows],
+    ['Tăng ca', i.overtimeRows, `${i.overtimeRows} dòng${i.overtimeHours > 0 ? ` · ${formatHours(i.overtimeHours)} giờ` : ''}`],
     ['Dòng phiếu xuất vật tư', i.issues],
+    ['Kế hoạch theo bước', i.plans],
+    ['Hệ sơn', i.paintSystems],
   ]
   return lines.filter(([, n]) => n > 0).map(([label, n, text]) => ({ label, meta: text ?? String(n) }))
+}
+
+/**
+ * What happens on delete. Plans and paint systems are here only without data:
+ * with it, `lossesOf` lists them. No impact: the dialog is closed or closing.
+ */
+function consequencesOf(impact: ItemDeleteImpact | undefined, withData: boolean): string[] {
+  const { plans = 0, paintSystems = 0, zones = 0, issues = 0 } = impact ?? {}
+  return [
+    ...(withData ? ['Không khôi phục được'] : []),
+    'Xoá cả hạng mục con và các bước',
+    ...(!withData && plans > 0 ? [`Xoá ${plans} kế hoạch theo bước`] : []),
+    ...(!withData && paintSystems > 0 ? [`Xoá ${paintSystems} hệ sơn`] : []),
+    zones > 0 ? `${zones} zone của hạng mục trở thành chưa gán` : 'Zone của hạng mục trở thành chưa gán',
+    ...(withData && issues > 0 ? ['Tồn kho của gói tăng lại theo số vật tư đã xuất'] : []),
+  ]
 }
 
 /**
@@ -304,14 +323,7 @@ export function ItemsCard() {
           title={`Xoá hạng mục ${target?.stt ?? ''} ${target?.item.name ?? ''}${withData ? '' : '?'}`}
           description={withData ? 'Mất vĩnh viễn theo hạng mục:' : undefined}
           items={withData ? lossesOf(deleting.impact) : undefined}
-          consequences={[
-            ...(withData ? ['Không khôi phục được'] : []),
-            'Xoá cả hạng mục con và các bước',
-            deleting !== null && deleting.impact.zones > 0
-              ? `${deleting.impact.zones} zone của hạng mục trở thành chưa gán`
-              : 'Zone của hạng mục trở thành chưa gán',
-            ...(withData && deleting.impact.issues > 0 ? ['Tồn kho của gói tăng lại theo số vật tư đã xuất'] : []),
-          ]}
+          consequences={consequencesOf(deleting?.impact, withData)}
           okText="Xoá hạng mục"
           confirmText={withData ? target?.item.name : undefined}
           placeholder="Gõ đúng tên hạng mục để xác nhận"
