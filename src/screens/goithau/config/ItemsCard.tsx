@@ -53,21 +53,23 @@ function lossesOf(i: ItemDeleteImpact): ConsequenceItem[] {
     ['Tăng ca', i.overtimeRows, `${i.overtimeRows} dòng${i.overtimeHours > 0 ? ` · ${formatHours(i.overtimeHours)} giờ` : ''}`],
     ['Dòng phiếu xuất vật tư', i.issues],
     ['Kế hoạch theo bước', i.plans],
+    ['Zone kế hoạch', i.planZones],
     ['Hệ sơn', i.paintSystems],
   ]
   return lines.filter(([, n]) => n > 0).map(([label, n, text]) => ({ label, meta: text ?? String(n) }))
 }
 
 /**
- * What happens on delete. Plans and paint systems are here only without data:
+ * What happens on delete. Plans, plan zones and paint systems are here only without data:
  * with it, `lossesOf` lists them. No impact: the dialog is closed or closing.
  */
 function consequencesOf(impact: ItemDeleteImpact | undefined, withData: boolean): string[] {
-  const { plans = 0, paintSystems = 0, zones = 0, issues = 0 } = impact ?? {}
+  const { plans = 0, planZones = 0, paintSystems = 0, zones = 0, issues = 0 } = impact ?? {}
   return [
     ...(withData ? ['Không khôi phục được'] : []),
     'Xoá cả hạng mục con và các bước',
     ...(!withData && plans > 0 ? [`Xoá ${plans} kế hoạch theo bước`] : []),
+    ...(!withData && planZones > 0 ? [`Xoá ${planZones} zone kế hoạch`] : []),
     ...(!withData && paintSystems > 0 ? [`Xoá ${paintSystems} hệ sơn`] : []),
     zones > 0 ? `${zones} zone của hạng mục trở thành chưa gán` : 'Zone của hạng mục trở thành chưa gán',
     ...(withData && issues > 0 ? ['Tồn kho của gói tăng lại theo số vật tư đã xuất'] : []),

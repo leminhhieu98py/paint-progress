@@ -309,6 +309,8 @@ describe('LayoutListCard', () => {
     expect(within(dialog).getByText('% sàn sẽ thay đổi')).toBeInTheDocument()
     expect(within(dialog).getByText('Sơn · Mặt trên')).toBeInTheDocument()
     expect(within(dialog).getByText('60,00% → 100,00%')).toBeInTheDocument()
+    // Its steps and KPI windows go too (0065), with progress or without.
+    expect(within(dialog).getByText('Các bước thi công và kế hoạch KPI của bản vẽ cũng bị xoá.')).toBeInTheDocument()
     expect(within(dialog).queryByPlaceholderText('Gõ đúng tên bản vẽ để xác nhận')).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: /^Xoá$/ }))
     await waitFor(() => expect(deleteLayout).toHaveBeenCalledWith('L2', 'Mặt dưới'))
@@ -324,6 +326,7 @@ describe('LayoutListCard', () => {
       'Bản vẽ này có 4 ô đã cập nhật tiến độ, 12,50 giờ công và 1,50 giờ hao phí đã ghi. Xoá bản vẽ sẽ xoá toàn bộ ô, '
       + 'tiến độ và giờ đã ghi trên bản vẽ này; % sàn sẽ được tính lại.',
     )).toBeInTheDocument()
+    expect(within(dialog).getByText('Các bước thi công, kế hoạch KPI và 2 zone kế hoạch của bản vẽ cũng bị xoá.')).toBeInTheDocument()
     expect(consequenceItems(dialog)).toEqual([])
     const ok = within(dialog).getByRole('button', { name: /Xoá bản vẽ/ })
     expect(ok).toBeDisabled()

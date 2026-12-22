@@ -406,16 +406,22 @@ export function LayoutListCard({
         tone="danger"
         tag="Thao tác phá huỷ"
         title={removing ? `Xoá bản vẽ «${removing.layout.name}»${withData ? '' : '?'}` : ''}
-        description={removing && (withData || removePreview.length > 0) ? (
+        description={removing ? (
           <>
             {withData && (
               `Bản vẽ này có ${removing.impact.cellsWithProgress} ô đã cập nhật tiến độ, ${formatHours(removing.impact.workHours)} giờ công và `
               + `${formatHours(removing.impact.wasteHours)} giờ hao phí đã ghi. Xoá bản vẽ sẽ xoá toàn bộ ô, tiến độ và giờ đã ghi trên `
               + 'bản vẽ này; % sàn sẽ được tính lại.'
             )}
+            {/* Its own since 0065: they go with it, with progress or without. */}
+            <span style={{ display: 'block', marginTop: withData ? 8 : 0 }}>
+              {removing.impact.zones > 0
+                ? `Các bước thi công, kế hoạch KPI và ${removing.impact.zones} zone kế hoạch của bản vẽ cũng bị xoá.`
+                : 'Các bước thi công và kế hoạch KPI của bản vẽ cũng bị xoá.'}
+            </span>
             {/* The heading of the weight rows below (contract §5.3). */}
             {removePreview.length > 0 && (
-              <span style={{ display: 'block', marginTop: withData ? 8 : 0, ...type.label, color: palette.text }}>
+              <span style={{ display: 'block', marginTop: 8, ...type.label, color: palette.text }}>
                 {WEIGHTS_CHANGE_TITLE}
               </span>
             )}
