@@ -1,5 +1,5 @@
 import { Alert, App, Descriptions, InputNumber, Space, Switch, Tooltip } from 'antd'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AREA_DIVERGENCE_THRESHOLD, areaDivergence, cellReshaped,
   cellsInBox, divergesBeyondThreshold, hasUndeclaredArea,
@@ -370,42 +370,39 @@ export function DeckEditor({
     admin draws on while the read is out: unsaved edits are never replaced by
     it. Two reads can be out at once; only the last one asked for counts.
   */
-  const loadTurn = useRef(0)
   const loadedLayout = useRef<string | null>(null)
   const takeInRef = useRef<(read: EditorCell[], again: boolean) => void>(() => {})
-  const load = useCallback(async () => {
-    loadTurn.current += 1
-    const turn = loadTurn.current
-    try {
-      let settled: number
-      let answer: Awaited<ReturnType<typeof readBays>>
-      do {
-        // Read again when a save landed meanwhile: this answer may be older than it.
-        settled = settledRef.current
-        answer = await readBays(layout.id, deck.id)
-        if (turn !== loadTurn.current) return
-      } while (settled !== settledRef.current)
-      const [c, works, states] = answer
-      const read = c.map(toEditorCell)
-      // The first read of a layout replaces whatever is there: that is no edit of its bays.
-      takeInRef.current(read, loadedLayout.current === layout.id)
-      loadedLayout.current = layout.id
-      setSavedCells(read)
-      setCellStages(recordedProgressByCode(c, works, states))
-      setLoadFailed(false)
-      setError(null)
-    } catch (e) {
-      if (turn !== loadTurn.current) return
-      setLoadFailed(true)
-      setError((e as Error).message)
-    }
-  }, [deck.id, layout.id])
-
-  // The layout's total, split or GS setting changed: the server re-split its bays.
   const sharedCeiling = areaSplit ? layout.gsCeilingQty : null
   useEffect(() => {
+    let superseded = false
+    const load = async () => {
+      try {
+        let settled: number
+        let answer: Awaited<ReturnType<typeof readBays>>
+        do {
+          // Read again when a save landed meanwhile: this answer may be older than it.
+          settled = settledRef.current
+          answer = await readBays(layout.id, deck.id)
+          if (superseded) return
+        } while (settled !== settledRef.current)
+        const [c, works, states] = answer
+        const read = c.map(toEditorCell)
+        // The first read of a layout replaces whatever is there: that is no edit of its bays.
+        takeInRef.current(read, loadedLayout.current === layout.id)
+        loadedLayout.current = layout.id
+        setSavedCells(read)
+        setCellStages(recordedProgressByCode(c, works, states))
+        setLoadFailed(false)
+        setError(null)
+      } catch (e) {
+        if (superseded) return
+        setLoadFailed(true)
+        setError((e as Error).message)
+      }
+    }
     void load()
-  }, [load, layout.totalQty, layout.qtyMode, layout.gsEdit, areaSplit, sharedCeiling])
+    return () => { superseded = true }
+  }, [deck.id, layout.id, layout.totalQty, layout.qtyMode, layout.gsEdit, areaSplit, sharedCeiling])
 
   /*
     The picture, re-signed whenever anything about it may have changed --
@@ -611,19 +608,6 @@ export function DeckEditor({
     saving.current = false
     setPending(null)
   }
-  const saveMesh = (next: EditorCell[]) => startSave(() => reviewEdit('mesh', next))
-
-  // The save as of the latest render: a blurred field's draft is in its closure.
-  const latestSave = useRef(() => {})
-  useLayoutEffect(() => {
-    latestSave.current = () => void saveMesh(cells)
-  })
-  /** Cmd+S: leaves the field being typed in first, so its draft commits, then saves on the next tick. */
-  const requestSave = () => {
-    if (saving.current) return
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    setTimeout(() => latestSave.current(), 0)
-  }
 
   const beginMerge = async () => {
     if (!cells.some((c) => selected.includes(c.code)) || refusedWhileSaving()) return
@@ -810,7 +794,19 @@ export function DeckEditor({
     }
   }
 
+  const saveMesh = (next: EditorCell[]) => startSave(() => reviewEdit('mesh', next))
 
+  // The save as of the latest render: a blurred field's draft is in its closure.
+  const latestSave = useRef(() => {})
+  useLayoutEffect(() => {
+    latestSave.current = () => void saveMesh(cells)
+  })
+  /** Cmd+S: leaves the field being typed in first, so its draft commits, then saves on the next tick. */
+  const requestSave = () => {
+    if (saving.current) return
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setTimeout(() => latestSave.current(), 0)
+  }
 
   /**
    * The window's keys, while the admin has handed them over (see
