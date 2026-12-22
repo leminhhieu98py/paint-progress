@@ -1,6 +1,6 @@
 import { App as AntApp } from 'antd'
 import type { ComponentProps } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DeckEditor } from './DeckEditor'
@@ -50,18 +50,29 @@ vi.mock('../../lib/gsApi', () => ({
 // One button per cell so a test can select a SUBSET, which "Chọn tất cả"
 // cannot: a merge of some-but-not-all cells is the only shape in which the
 // survivor's identity can be got wrong.
+/** What the canvas was last given for drawing, beyond what the buttons below reach. */
+const canvas = vi.hoisted(() => ({
+  onShapeDraw: undefined as undefined | ((points: [number, number][]) => boolean),
+  snapEdges: undefined as undefined | boolean,
+}))
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
     cells, selectedCodes, onCellClick, cellColors, onCellDraw, onSelectDraw, imageUrl, imageW, imageH,
+    onShapeDraw, snapEdges,
   }: {
     imageUrl: string; imageW: number; imageH: number
     cells: { code: string; x: number; w: number }[]
     selectedCodes: string[]
     onCellClick?: (code: string, additive: boolean) => void
     cellColors?: Record<string, string>
-    onCellDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
+    onCellDraw?: (rect: { x: number; y: number; w: number; h: number }, snap: boolean) => void
+    onShapeDraw?: (points: [number, number][]) => boolean
+    snapEdges?: boolean
     onSelectDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
-  }) => (
+  }) => {
+    canvas.onShapeDraw = onShapeDraw
+    canvas.snapEdges = snapEdges
+    return (
     <div data-testid="canvas">
       {/* The picture it was handed: the URL and the size. */}
       <div data-testid="image">{`${imageUrl} ${imageW}x${imageH}`}</div>
@@ -70,10 +81,10 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
       {/* Whether the canvas was put in draw-a-bay mode is observable only as
           these two, for the same reason the crop buttons exist. */}
       {onCellDraw && (
-        <button onClick={() => onCellDraw({ x: 0.6, y: 0.6, w: 0.2, h: 0.2 })}>vẽ ô vào chỗ trống</button>
+        <button onClick={() => onCellDraw({ x: 0.6, y: 0.6, w: 0.2, h: 0.2 }, snapEdges !== false)}>vẽ ô vào chỗ trống</button>
       )}
       {onCellDraw && (
-        <button onClick={() => onCellDraw({ x: 0.05, y: 0.05, w: 0.2, h: 0.2 })}>vẽ ô đè lên ô cũ</button>
+        <button onClick={() => onCellDraw({ x: 0.05, y: 0.05, w: 0.2, h: 0.2 }, snapEdges !== false)}>vẽ ô đè lên ô cũ</button>
       )}
       {/* The Shift-band, which the canvas only offers while the shortcuts are on. */}
       {onSelectDraw && (
@@ -99,7 +110,8 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
         </button>
       ))}
     </div>
-  ),
+    )
+  },
 }))
 vi.mock('../../lib/pdfToPng', () => ({
   pdfPageCount: vi.fn(), renderPdfPage: vi.fn(), imageFileToPng: vi.fn(), PDF_RENDER_WIDTH: 2000,
@@ -1273,11 +1285,139 @@ describe('mergeErrorInVietnamese', () => {
       press('i')
       await userEvent.click(screen.getByRole('button', { name: 'vẽ ô đè lên ô cũ' }))
 
-      await waitFor(() => expect(toastText()).toContain('đã có ô'))
+      await waitFor(() => expect(toastText()).toContain('Hình vẽ chồng lên ô R1C1. Chỉ vẽ được vào chỗ còn trống.'))
       expect(screen.getByTestId('canvas')).toHaveTextContent('R1C1')
       expect(keyFactTexts()).toEqual(['1 ô đã dựng'])
     })
 
+  })
+
+  describe('«Vẽ tự do» (R9B-SHAPE)', () => {
+    const ONE_CELL = [{ id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 0.5, areaM2: 100, stageId: null }]
+    const TRIANGLE: [number, number][] = [[0.6, 0.6], [0.8, 0.6], [0.8, 0.9]]
+    /** Hands the screen a finished shape, as the canvas does; what it answers is whether it was taken. */
+    const drawShape = (points: [number, number][]) => {
+      let taken: boolean | undefined
+      act(() => { taken = canvas.onShapeDraw!(points) })
+      return taken
+    }
+    const tool = (name: string) => screen.getByRole('button', { name })
+
+    beforeEach(() => {
+      sessionStorage.clear()
+      listLayoutCells.mockResolvedValue(ONE_CELL)
+      saveLayoutCells.mockResolvedValue({ inserted: 1, updated: 1, deleted: 0 })
+    })
+
+    it('stands beside «Vẽ ô chữ nhật», one of the two at a time, by button or by key', async () => {
+      renderInApp(deck)
+      await screen.findByTestId('canvas')
+      expect(canvas.onShapeDraw).toBeUndefined()
+      await userEvent.click(tool('Vẽ tự do'))
+      expect(tool('Vẽ tự do')).toHaveAttribute('aria-pressed', 'true')
+      expect(canvas.onShapeDraw).toBeDefined()
+      await userEvent.click(tool('Vẽ ô chữ nhật'))
+      expect(tool('Vẽ tự do')).toHaveAttribute('aria-pressed', 'false')
+      expect(canvas.onShapeDraw).toBeUndefined()
+      expect(tool('vẽ ô vào chỗ trống')).toBeInTheDocument()
+      await userEvent.click(tool('Vẽ ô chữ nhật'))
+      expect(screen.queryByRole('button', { name: 'vẽ ô vào chỗ trống' })).toBeNull()
+      await arm()
+      press('p')
+      expect(canvas.onShapeDraw).toBeDefined()
+      press('i')
+      expect(canvas.onShapeDraw).toBeUndefined()
+      press('p')
+      press('p')
+      expect(canvas.onShapeDraw).toBeUndefined()
+    })
+
+    it.each(['admin', 'gs'] as const)('adds the shape as X1, its share by its own area; undo takes it back (%s)', async (mode) => {
+      renderInApp({ ...deck, totalAreaM2: 280 }, mode === 'gs'
+        ? { gsEdit: true, gsAreaSplit: true, gsCeilingQty: 280 } : {}, { mode })
+      await arm()
+      press('p')
+      expect(drawShape(TRIANGLE)).toBe(true)
+      expect(await screen.findByTestId('canvas')).toHaveTextContent('R1C1,X1')
+      await userEvent.click(tool('Lưu hình học ô'))
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      // A quarter of the drawing against 0,03 of it, not the 0,06 of its box.
+      expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+        expect.objectContaining({ code: 'R1C1', areaM2: 250 }),
+        expect.objectContaining({ code: 'X1', areaM2: 30, poly: TRIANGLE, x: 0.6, y: 0.6 }),
+      ])
+    })
+
+    it('takes the shape back with one undo', async () => {
+      renderInApp(deck)
+      await arm()
+      press('p')
+      drawShape(TRIANGLE)
+      press('z', { metaKey: true })
+      await waitFor(() => expect(keyFactTexts()).toEqual(['1 ô đã dựng']))
+    })
+
+    it.each([
+      ['Hình vẽ chồng lên ô R1C1. Chỉ vẽ được vào chỗ còn trống.', [[0.4, 0.4], [0.8, 0.4], [0.8, 0.9]]],
+      ['Cần ít nhất ba điểm để khép hình.', [[0.6, 0.6], [0.8, 0.6]]],
+      ['Hình vẽ tự cắt chính nó. Bỏ điểm cuối rồi vẽ lại.', [[0.6, 0.6], [0.9, 0.9], [0.9, 0.6], [0.6, 0.8]]],
+      ['Ô vừa vẽ quá nhỏ. Vẽ lại lớn hơn.', [[0.6, 0.6], [0.601, 0.6], [0.601, 0.601]]],
+      ['Hình vẽ có quá nhiều điểm: tối đa 40.', Array.from({ length: 41 }, (_, i) => [
+        0.75 + 0.2 * Math.cos((i * 2 * Math.PI) / 41), 0.75 + 0.2 * Math.sin((i * 2 * Math.PI) / 41)])],
+    ])('refuses with «%s», and says so to the canvas so the points stay', async (text, points) => {
+      renderInApp(deck)
+      await arm()
+      press('p')
+      expect(drawShape(points as [number, number][])).toBe(false)
+      await waitFor(() => expect(toastText()).toContain(text))
+      expect(keyFactTexts()).toEqual(['1 ô đã dựng'])
+    })
+
+    it('«Hút cạnh» starts on, reaches both tools, and is remembered for the tab', async () => {
+      listLayoutCells.mockResolvedValue([{ ...ONE_CELL[0], w: 0.592 }])
+      const view = renderInApp(deck)
+      await screen.findByTestId('canvas')
+      expect(tool('Hút cạnh')).toHaveAttribute('aria-pressed', 'true')
+      expect(canvas.snapEdges).toBe(true)
+      await userEvent.click(tool('Hút cạnh'))
+      expect(canvas.snapEdges).toBe(false)
+      await userEvent.click(tool('Vẽ ô chữ nhật'))
+      await userEvent.click(tool('vẽ ô vào chỗ trống'))
+      // Drawn at 0,6, a hair from the bay that ends at 0,592: left where it was drawn.
+      expect(screen.getByTestId('cell-geometry')).toHaveTextContent('X1:0.6+0.2')
+      view.unmount()
+      renderInApp(deck)
+      await screen.findByTestId('canvas')
+      expect(tool('Hút cạnh')).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    it('takes no shape while a save is running, and says why', async () => {
+      saveLayoutCells.mockReturnValue(new Promise(() => {}))
+      renderInApp(deck)
+      await arm()
+      press('p')
+      press('s', { metaKey: true })
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalled())
+      expect(drawShape(TRIANGLE)).toBe(false)
+      await waitFor(() => expect(toastText()).toContain('Đang lưu'))
+    })
+
+    it('says a merge takes rectangles only', async () => {
+      listLayoutCells.mockResolvedValue([
+        ...ONE_CELL, { id: 'x', code: 'X1', x: 0.5, y: 0, w: 0.2, h: 0.2, poly: [[0.5, 0], [0.7, 0], [0.5, 0.2]], areaM2: 5, stageId: null },
+      ])
+      renderInApp(deck)
+      await selectAll()
+      press('m')
+      await waitFor(() => expect(toastText()).toContain('Chỉ gộp được các ô hình chữ nhật'))
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+    })
+
+    it('offers no drawing tool to a viewer', async () => {
+      renderInApp(deck, {}, { editable: false })
+      await screen.findByTestId('canvas')
+      expect(screen.queryByRole('button', { name: 'Vẽ tự do' })).toBeNull()
+    })
   })
 
   describe('keyboard shortcuts', () => {

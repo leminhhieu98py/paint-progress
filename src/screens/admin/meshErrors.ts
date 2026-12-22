@@ -1,3 +1,5 @@
+import { CellOverlapError, MAX_POINTS } from '../../domain/shape'
+
 /**
  * Everything geometry.ts and the network can refuse a mesh edit with, in the
  * admin's language.
@@ -25,6 +27,9 @@
 export function mergeErrorInVietnamese(message: string): string {
   if (message.includes('solid rectangle')) {
     return 'Các ô đã chọn phải ghép thành một hình chữ nhật kín. Bỏ chọn ô lẻ, hoặc chọn thêm ô để bù chỗ trống.'
+  }
+  if (message.includes('not a rectangle')) {
+    return 'Chỉ gộp được các ô hình chữ nhật'
   }
   if (message.includes('overlapping cells')) {
     return 'Các ô đã chọn bị trùng nhau nên không gộp được. Sinh lại lưới ô rồi chọn lại.'
@@ -64,17 +69,20 @@ export function saveErrorInVietnamese(message: string): string {
 }
 
 /**
- * Refusals from `drawnCell`, in the admin's language. Same rule as
- * mergeErrorInVietnamese: the domain throws in English and stays that way, and
- * both of these are things an admin hits by drawing, not infrastructure
- * failures, so neither may reach them raw.
+ * Refusals from `drawnCell` and `drawnShape`, in the admin's language. Same
+ * rule as mergeErrorInVietnamese: the domain throws in English and stays that
+ * way, and all of these are things an admin hits by drawing, not
+ * infrastructure failures, so none may reach them raw. `noun` is what is being
+ * drawn: a zone in Gói thầu.
  */
-export function drawErrorInVietnamese(message: string): string {
-  if (message.includes('too small')) {
-    return 'Ô vừa vẽ quá nhỏ. Kéo một khung lớn hơn.'
+export function drawErrorInVietnamese(error: Error, noun: 'ô' | 'zone' = 'ô'): string {
+  if (error instanceof CellOverlapError) {
+    return `Hình vẽ chồng lên ${noun} ${error.code}. Chỉ vẽ được vào chỗ còn trống.`
   }
-  if (message.includes('overlaps')) {
-    return 'Chỗ đó đã có ô rồi. Chỉ vẽ được vào chỗ còn trống.'
-  }
+  const { message } = error
+  if (message.includes('too small')) return `${noun === 'ô' ? 'Ô' : 'Zone'} vừa vẽ quá nhỏ. Vẽ lại lớn hơn.`
+  if (message.includes('at least three points')) return 'Cần ít nhất ba điểm để khép hình.'
+  if (message.includes('too many points')) return `Hình vẽ có quá nhiều điểm: tối đa ${MAX_POINTS}.`
+  if (message.includes('crosses itself')) return 'Hình vẽ tự cắt chính nó. Bỏ điểm cuối rồi vẽ lại.'
   return message
 }

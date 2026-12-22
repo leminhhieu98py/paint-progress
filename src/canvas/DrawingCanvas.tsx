@@ -4,7 +4,7 @@ import Konva from 'konva'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from 'react-konva'
 import useImage from 'use-image'
-import type { MeshCell } from '../domain/types'
+import type { MeshCell, Point } from '../domain/types'
 import { spreadLabelBoxes, type ZoneLabel } from '../domain/plan'
 import {
   clampStagePan, clampZoom, boxFromDrag, fitLabelFontSize, stepZoom,
@@ -12,6 +12,7 @@ import {
 } from './canvasView'
 import { createHatchPattern } from './hatchPattern'
 import { bandStrips, noteFlag, tracePoly } from './shapePath'
+import { usePointTool } from './usePointTool'
 
 /** The card behind a zone's name: opaque enough to lift the text off a busy
  *  drawing, light enough that the bays under it still read. */
@@ -57,6 +58,8 @@ const CROP_STROKE = '#08979c'
  * twitch; whether the result is a usable bay is `drawnCell`'s to say.
  */
 const MIN_DRAWN_FRACTION = 0.004
+/** How far, in px, a press may move while placing points and still be a click. */
+const POINT_DRAG_DISTANCE = 8
 
 /**
  * The corner flag on a bay that carries a note.
@@ -132,6 +135,8 @@ export function DrawingCanvas({
   onCellClick,
   onCellHover,
   onCellDraw,
+  onShapeDraw,
+  snapEdges = true,
   onSelectDraw,
 }: {
   imageUrl: string
@@ -243,7 +248,16 @@ export function DrawingCanvas({
    * fires this and its screen falls back to the bay dialog instead.
    */
   onCellHover?: (code: string | null) => void
-  onCellDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
+  /** `snap`: whether its edges are to be drawn to their neighbours' (`snapEdges`, turned round by Alt). */
+  onCellDraw?: (rect: { x: number; y: number; w: number; h: number }, snap: boolean) => void
+  /**
+   * Present = a shape is drawn point by point (R9B-SHAPE), exclusive with
+   * `onCellDraw`. Given the points once they close, snapped already; returns
+   * false to refuse them, and they stay on the drawing to be put right.
+   */
+  onShapeDraw?: (points: Point[]) => boolean
+  /** «Hút cạnh»: what is drawn snaps to the cells already there. Alt inverts it while held. */
+  snapEdges?: boolean
   /**
    * Present = a drag started with Shift held reports the band it swept, so the
    * screen above can select what is under it.
@@ -331,6 +345,7 @@ export function DrawingCanvas({
   }, [])
 
   const drawingCell = Boolean(onCellDraw)
+  const drawingAny = drawingCell || Boolean(onShapeDraw)
   // One gesture, two meanings. Drawing a bay takes the drawing out of
   // selection; a Shift-band does not, because it IS selection.
   const banding = drawingCell || Boolean(onSelectDraw)
@@ -381,7 +396,7 @@ export function DrawingCanvas({
    * two agree again at any zoom and any pan. The comment this replaces predicted
    * exactly this failure; it is here now.
    */
-  const pointerIn = (e: Konva.KonvaEventObject<MouseEvent>) =>
+  const pointerIn = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) =>
     e.target.getStage()?.getRelativePointerPosition() ?? null
 
   /**
@@ -441,9 +456,13 @@ export function DrawingCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoneLabels, width, height])
 
+  const pointTool = usePointTool({
+    onShapeDraw, snapEdges, cells, imageUrl, width, height, zoom, containerRef, swallowClickRef,
+  })
+
   const dragHandlers = banding
     ? {
-        onMouseDown: (e: Konva.KonvaEventObject<MouseEvent>) => {
+        onMouseDown: (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
           const point = pointerIn(e)
           if (!point) return
           // Which gesture this is, decided once at the start and carried to the
@@ -458,7 +477,7 @@ export function DrawingCanvas({
           // React has no way to re-render for.
           setDrag({ ...dragRef.current, kind })
         },
-        onMouseMove: (e: Konva.KonvaEventObject<MouseEvent>) => {
+        onMouseMove: (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
           const point = pointerIn(e)
           // Only while a gesture is live: without the guard every idle mouse
           // move over the drawing would re-render the whole stage.
@@ -466,7 +485,7 @@ export function DrawingCanvas({
           dragRef.current = { ...dragRef.current, to: point }
           setDrag((live) => (live ? { ...live, to: point } : live))
         },
-        onMouseUp: (e: Konva.KonvaEventObject<MouseEvent>) => {
+        onMouseUp: (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
           const drag = dragRef.current
           const point = pointerIn(e) ?? drag?.to
           dragRef.current = null
@@ -484,16 +503,22 @@ export function DrawingCanvas({
           swallowClickRef.current = true
           setTimeout(() => { swallowClickRef.current = false }, 0)
           if (kind === 'select') onSelectDraw?.(rect)
-          else onCellDraw?.(rect)
+          else onCellDraw?.(rect, snapEdges !== Boolean(e.evt.altKey))
         },
+      }
+    : null
+  // A finger draws a bay as the mouse does: the GS works on a tablet.
+  const touchHandlers = drawingCell && dragHandlers
+    ? {
+        onTouchStart: dragHandlers.onMouseDown, onTouchMove: dragHandlers.onMouseMove, onTouchEnd: dragHandlers.onMouseUp,
       }
     : {}
   /**
    * The pointer this mode asks for. Crop and band both sweep a rectangle;
    * drawing a bay adds one, which is what the OS's own "copy" pointer means
-   * everywhere else.
+   * everywhere else. A shape's points are aimed, so they get the crosshair.
    */
-  const cursor = drawingCell ? 'copy' : ''
+  const cursor = drawingCell ? 'copy' : onShapeDraw ? 'crosshair' : ''
 
   /**
    * Makes the browser look at the pointer again after the mode changed.
@@ -597,8 +622,16 @@ export function DrawingCanvas({
             e.target.stopDrag()
           }
         }}
+        // A hand placing points shakes: further than Konva's own 3px before a click becomes a pan.
+        dragDistance={pointTool.active ? POINT_DRAG_DISTANCE : undefined}
         dragBoundFunc={(pos) => clampStagePan(pos, width, height, zoom)}
         {...dragHandlers}
+        {...touchHandlers}
+        {...pointTool.handlers}
+        onMouseMove={(e: Konva.KonvaEventObject<MouseEvent>) => {
+          dragHandlers?.onMouseMove(e)
+          pointTool.handlers?.onMouseMove(e)
+        }}
         /*
           One event, two gestures, told apart by ctrlKey.
 
@@ -649,7 +682,7 @@ export function DrawingCanvas({
           <KonvaImage name="deck-drawing" image={image} width={width} height={height} />
         </Layer>
 
-        <Layer name="cells" listening={!drawingCell}>
+        <Layer name="cells" listening={!drawingAny}>
           {cells.map((cell) => cellNode(cell, width, height, cell.code, {
             name: `cell-${cell.code}`,
             fill: cellColors?.[cell.code] ?? PLAIN_FILL,
@@ -659,7 +692,7 @@ export function DrawingCanvas({
             onMouseEnter: () => onCellHover?.(cell.code),
             onMouseLeave: () => onCellHover?.(null),
             onClick: (e: Konva.KonvaEventObject<MouseEvent>) => {
-              if (drawingCell || swallowClickRef.current) return
+              if (drawingAny || swallowClickRef.current) return
               // Shift belongs to the band, so a click carrying it is the tail
               // of one, not a selection. Two guards rather than one: the flag
               // catches a band whose Shift was let go before the mouse, and
@@ -669,7 +702,7 @@ export function DrawingCanvas({
               onCellClick?.(cell.code, e.evt.metaKey || e.evt.ctrlKey)
             },
             onTap: () => {
-              if (drawingCell) return
+              if (drawingAny) return
               onCellClick?.(cell.code, false)
             },
           }))}
@@ -839,8 +872,10 @@ export function DrawingCanvas({
               dash={[4, 4]}
             />
           )}
+          {pointTool.preview}
         </Layer>
       </Stage>
+      {pointTool.bar}
     </div>
   )
 }

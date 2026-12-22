@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DrawingCanvas } from './DrawingCanvas'
 import { MIN_LABEL_FONT_SIZE } from './canvasView'
+import type { Point } from '../domain/types'
 
 // Simulates the one piece of Konva node state that the drag-clamp reset
 // exists to guard: a dragged node's `.x()`/`.y()` report its position
@@ -69,6 +70,9 @@ vi.mock('react-konva', () => {
     // throws on the first one it reads, and the gesture never starts.
     evt: domEvt,
   })
+  const touchPointer = (domEvt: React.TouchEvent) => konvaPointer({
+    clientX: domEvt.changedTouches[0].clientX, clientY: domEvt.changedTouches[0].clientY,
+  })
   const clipOf = (clip: (ctx: unknown) => void) => {
     const calls: string[] = []
     clip({
@@ -133,8 +137,19 @@ vi.mock('react-konva', () => {
           : '',
       )}
       onClick={(domEvt: React.MouseEvent) =>
-        (props.onClick as ((e: unknown) => void) | undefined)?.({ evt: domEvt })
+        (props.onClick as ((e: unknown) => void) | undefined)?.(konvaPointer(domEvt))
       }
+      // A finger: Konva reports the touch itself, then a tap once it lifts (after a real drag it does not).
+      onTouchStart={(e: React.TouchEvent) =>
+        (props.onTouchStart as ((e: unknown) => void) | undefined)?.(touchPointer(e))
+      }
+      onTouchMove={(e: React.TouchEvent) =>
+        (props.onTouchMove as ((e: unknown) => void) | undefined)?.(touchPointer(e))
+      }
+      onTouchEnd={(e: React.TouchEvent) => {
+        (props.onTouchEnd as ((e: unknown) => void) | undefined)?.(touchPointer(e))
+        ;(props.onTap as ((e: unknown) => void) | undefined)?.(touchPointer(e))
+      }}
       onDoubleClick={(domEvt: React.MouseEvent) =>
         (props.onDblClick as ((e: unknown) => void) | undefined)?.(konvaPointer(domEvt))
       }
@@ -978,7 +993,35 @@ describe('DrawingCanvas', () => {
       fireEvent.mouseDown(stage, { clientX: 90, clientY: 72 })
       fireEvent.mouseMove(stage, { clientX: 180, clientY: 144 })
       fireEvent.mouseUp(stage, { clientX: 180, clientY: 144 })
-      expect(onCellDraw).toHaveBeenCalledWith({ x: 0.1, y: 0.1, w: 0.1, h: 0.1 })
+      expect(onCellDraw).toHaveBeenCalledWith({ x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, true)
+    })
+
+    it('says whether the bay\'s edges are to snap: «Hút cạnh», the other way round while Alt is held', () => {
+      const onCellDraw = vi.fn()
+      const dragOut = (init: object) => {
+        const stage = screen.getByTestId('stage:drawing')
+        fireEvent.mouseDown(stage, { clientX: 90, clientY: 72 })
+        fireEvent.mouseUp(stage, { clientX: 180, clientY: 144, ...init })
+        return onCellDraw.mock.lastCall![1]
+      }
+      const view = render(<DrawingCanvas {...boxProps} onCellDraw={onCellDraw} />)
+      expect(dragOut({})).toBe(true)
+      expect(dragOut({ altKey: true })).toBe(false)
+      view.rerender(<DrawingCanvas {...boxProps} onCellDraw={onCellDraw} snapEdges={false} />)
+      expect(dragOut({})).toBe(false)
+      expect(dragOut({ altKey: true })).toBe(true)
+    })
+
+    it('draws a bay with a finger too: the GS works on a tablet', () => {
+      const onCellDraw = vi.fn()
+      render(<DrawingCanvas {...boxProps} onCellDraw={onCellDraw} />)
+      const stage = screen.getByTestId('stage:drawing')
+      const at = (clientX: number, clientY: number) => ({ changedTouches: [{ clientX, clientY }] })
+      fireEvent.touchStart(stage, at(90, 72))
+      fireEvent.touchMove(stage, at(120, 100))
+      expect(screen.getByTestId('rect:drag-band')).toBeInTheDocument()
+      fireEvent.touchEnd(stage, at(180, 144))
+      expect(onCellDraw).toHaveBeenCalledWith({ x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, true)
     })
 
     it('does not select a cell with the gesture that drew a bay', () => {
@@ -1425,5 +1468,235 @@ describe('cells drawn free (R9B-SHAPE)', () => {
     draw({ markedCodes: ['X1'] })
     // The L reaches the corner of its box, so this is the flag a rectangle gets there.
     expect(pointsOf('line:note-X1')).toEqual(near([440, 72, 450, 72, 450, 82]))
+  })
+})
+
+describe('drawing a shape point by point (R9B-SHAPE)', () => {
+  // 900 x 720 as above: one hundredth of the drawing is 9 px across, 7.2 px down.
+  const onShapeDraw = vi.fn((_points: Point[]) => true)
+  const props = {
+    imageUrl: 'u', imageW: 2000, imageH: 1600, selectedCodes: [] as string[], panZoom: true, onShapeDraw,
+    cells: [{ code: 'R1C1', x: 0, y: 0, w: 0.2, h: 0.2, areaM2: 160 }],
+  }
+  const stage = () => screen.getByTestId('stage:drawing')
+  let clock = 0
+  /** A click at a hundredth of the drawing, a second after the last unless told otherwise. */
+  const click = (x: number, y: number, init: object = {}, after = 1000) => {
+    clock += after
+    vi.setSystemTime(clock)
+    fireEvent.click(stage(), { clientX: x * 9, clientY: y * 7.2, ...init })
+  }
+  const tap = (x: number, y: number, after = 1000) => {
+    clock += after
+    vi.setSystemTime(clock)
+    fireEvent.touchEnd(stage(), { changedTouches: [{ clientX: x * 9, clientY: y * 7.2 }] })
+  }
+  /** The points down, in hundredths, as the outline shows them. */
+  const down = () => screen.queryAllByTestId('rect:draw-point').map((n) => [
+    Math.round((Number(n.dataset.x) / 9) * 10) / 10, Math.round((Number(n.dataset.y) / 7.2) * 10) / 10,
+  ])
+  const drawn = () => onShapeDraw.mock.lastCall![0].map(([x, y]) => [Math.round(x * 1000) / 10, Math.round(y * 1000) / 10])
+  const key = (k: string, target: Element | Window = window) => fireEvent.keyDown(target, { key: k })
+  const TRIANGLE = [[40, 40], [60, 40], [60, 70]]
+  const place = (points = TRIANGLE) => points.forEach(([x, y]) => click(x, y))
+
+  beforeEach(() => {
+    clock = 1_000_000
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onShapeDraw.mockReset().mockReturnValue(true)
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('adds a point per click and closes on the first one', () => {
+    render(<DrawingCanvas {...props} />)
+    place()
+    expect(down()).toEqual(TRIANGLE)
+    expect(onShapeDraw).not.toHaveBeenCalled()
+    click(40.5, 40.5)
+    expect(onShapeDraw).toHaveBeenCalledTimes(1)
+    expect(drawn()).toEqual(TRIANGLE)
+    expect(down()).toEqual([])
+  })
+
+  it('takes the first point within the same reach on screen at any zoom', () => {
+    // 1,5 hundredths across: 13,5 px at fit, 27 px at 200%, 6,75 px at 50%.
+    const view = render(<DrawingCanvas {...props} zoom={2} />)
+    place()
+    click(41.5, 40)
+    expect(onShapeDraw).not.toHaveBeenCalled()
+    expect(down()).toHaveLength(4)
+    view.unmount()
+    render(<DrawingCanvas {...props} zoom={0.5} />)
+    place()
+    click(41.5, 40)
+    expect(onShapeDraw).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes on a double click, whose point is added once', () => {
+    render(<DrawingCanvas {...props} />)
+    click(40, 40)
+    click(60, 40)
+    click(60, 70)
+    click(60, 70, {}, 150)
+    expect(onShapeDraw).toHaveBeenCalledTimes(1)
+    expect(drawn()).toEqual(TRIANGLE)
+    // A double click on the first point: the second click starts nothing new.
+    place()
+    click(40, 40)
+    click(40, 40, {}, 150)
+    expect(onShapeDraw).toHaveBeenCalledTimes(2)
+    expect(down()).toEqual([])
+  })
+
+  it('does nothing for a double click that starts a shape, beyond its one point', () => {
+    render(<DrawingCanvas {...props} />)
+    click(40, 40)
+    click(40, 40, {}, 150)
+    expect(down()).toEqual([[40, 40]])
+    expect(onShapeDraw).not.toHaveBeenCalled()
+  })
+
+  it('keeps the points of a shape the screen refuses', () => {
+    onShapeDraw.mockReturnValue(false)
+    render(<DrawingCanvas {...props} />)
+    place()
+    key('Enter')
+    expect(onShapeDraw).toHaveBeenCalledTimes(1)
+    expect(down()).toEqual(TRIANGLE)
+  })
+
+  it('Enter closes, Backspace takes the last point back, Esc drops them all; none reaches the page', () => {
+    const page = vi.fn()
+    window.addEventListener('keydown', page)
+    try {
+      render(<DrawingCanvas {...props} />)
+      place()
+      key('Backspace')
+      expect(down()).toEqual(TRIANGLE.slice(0, 2))
+      click(60, 70)
+      key('Enter')
+      expect(drawn()).toEqual(TRIANGLE)
+      place()
+      key('Escape')
+      expect(down()).toEqual([])
+      // One Backspace too many must not delete the bays that are selected.
+      key('Backspace')
+      expect(page).not.toHaveBeenCalled()
+      // With nothing down, Esc and Enter are the page's again.
+      key('Escape')
+      key('Enter')
+      expect(page).toHaveBeenCalledTimes(2)
+    } finally {
+      window.removeEventListener('keydown', page)
+    }
+  })
+
+  it('leaves the keys of a field, and of a dialog over the drawing, alone', () => {
+    render(
+      <>
+        <input aria-label="ô nhập" />
+        <div role="dialog"><button>trong hộp thoại</button></div>
+        <DrawingCanvas {...props} />
+      </>,
+    )
+    place()
+    for (const target of [screen.getByLabelText('ô nhập'), screen.getByText('trong hộp thoại')]) {
+      expect(key('Backspace', target)).toBe(true)
+      expect(key('Escape', target)).toBe(true)
+      expect(key('Enter', target)).toBe(true)
+    }
+    expect(down()).toEqual(TRIANGLE)
+  })
+
+  it('works inside a dialog, as the GS draws', () => {
+    render(<div role="dialog"><button>nút khác</button><DrawingCanvas {...props} /></div>)
+    place()
+    expect(key('Escape', screen.getByText('nút khác'))).toBe(false)
+    expect(down()).toEqual([])
+  })
+
+  it('draws with taps and three buttons, no keyboard', async () => {
+    render(<DrawingCanvas {...props} />)
+    const button = (name: string) => screen.getByRole('button', { name })
+    expect(screen.getByText('Bấm từng điểm, bấm lại điểm đầu để khép hình')).toBeInTheDocument()
+    for (const name of ['Xong', 'Bỏ điểm cuối', 'Huỷ']) expect(button(name)).toBeDisabled()
+    TRIANGLE.forEach(([x, y]) => tap(x, y))
+    tap(50, 90)
+    fireEvent.click(button('Bỏ điểm cuối'))
+    expect(down()).toEqual(TRIANGLE)
+    fireEvent.click(button('Xong'))
+    expect(drawn()).toEqual(TRIANGLE)
+    tap(50, 50)
+    fireEvent.click(button('Huỷ'))
+    expect(down()).toEqual([])
+    // Enter on one of its own buttons is that button's.
+    tap(50, 50)
+    expect(key('Enter', button('Huỷ'))).toBe(true)
+    expect(down()).toEqual([[50, 50]])
+  })
+
+  it('counts a tap once when the browser sends a mouse click after it, and reaches wider for a finger', () => {
+    render(<DrawingCanvas {...props} />)
+    tap(40, 40)
+    click(40, 40, {}, 300)
+    expect(down()).toEqual([[40, 40]])
+    tap(60, 40)
+    tap(60, 70)
+    // 18 px off the first point: past a mouse's reach, within a finger's.
+    tap(42, 40)
+    expect(onShapeDraw).toHaveBeenCalledTimes(1)
+  })
+
+  it('snaps each point as it is placed: to a corner, to an edge, not at all with Alt or «Hút cạnh» off', () => {
+    const view = render(<DrawingCanvas {...props} />)
+    click(20.5, 19.5)
+    click(20.5, 10)
+    click(20.5, 5, { altKey: true })
+    expect(down()).toEqual([[20, 20], [20, 10], [20.5, 5]])
+    view.rerender(<DrawingCanvas {...props} snapEdges={false} />)
+    click(21, 15)
+    click(21, 3, { altKey: true })
+    expect(down().slice(3)).toEqual([[21, 15], [20, 3]])
+  })
+
+  it('takes only the left button, and not the click a Shift band leaves', () => {
+    render(<DrawingCanvas {...props} onSelectDraw={vi.fn()} />)
+    click(40, 40, { button: 2 })
+    click(40, 40, { shiftKey: true })
+    expect(down()).toEqual([])
+  })
+
+  it('keeps the points through a zoom, stays draggable, and lets no bay be clicked', () => {
+    const onCellClick = vi.fn()
+    render(<DrawingCanvas {...props} onCellClick={onCellClick} />)
+    place()
+    fireEvent.click(screen.getByRole('button', { name: 'Phóng to' }))
+    expect(down()).toEqual(TRIANGLE)
+    expect(stage()).toHaveAttribute('data-draggable', 'true')
+    fireEvent.click(screen.getByTestId('rect:cell-R1C1'), { clientX: 90, clientY: 72 })
+    expect(onCellClick).not.toHaveBeenCalled()
+    expect(screen.getByTestId('layer:cells')).toHaveAttribute('data-listening', 'false')
+  })
+
+  it('drops the points without a word when the tool is put away or the drawing changes', () => {
+    const view = render(<DrawingCanvas {...props} />)
+    place()
+    view.rerender(<DrawingCanvas {...props} onShapeDraw={undefined} />)
+    expect(screen.queryByRole('button', { name: 'Xong' })).toBeNull()
+    view.rerender(<DrawingCanvas {...props} />)
+    expect(down()).toEqual([])
+    place()
+    view.rerender(<DrawingCanvas {...props} imageUrl="v" />)
+    expect(down()).toEqual([])
+    expect(onShapeDraw).not.toHaveBeenCalled()
+  })
+
+  it('shows the edge that is coming, from the last point to where a click would land', () => {
+    render(<DrawingCanvas {...props} />)
+    click(40, 40)
+    fireEvent.mouseMove(stage(), { clientX: 20.5 * 9, clientY: 19.5 * 7.2 })
+    expect(screen.getByTestId('line:draw-line').dataset.points).toBe('360,288,180,144')
+    fireEvent.mouseLeave(stage())
+    expect(screen.getByTestId('line:draw-line').dataset.points).toBe('360,288')
   })
 })

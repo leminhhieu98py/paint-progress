@@ -434,6 +434,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     onRedo: () => !saving.current && redo(),
     onMerge: merge,
     onToggleDraw: () => setDrawingZone((on) => !on),
+    onToggleFreeDraw: () => {},
     onDelete: deleteSelected,
     busy,
   })

@@ -1,7 +1,7 @@
 import {
-  ArrowRightOutlined, BlockOutlined, CalculatorOutlined, ClearOutlined,
+  AimOutlined, ArrowRightOutlined, BlockOutlined, BorderOutlined, CalculatorOutlined, ClearOutlined,
   CloseCircleOutlined, CloseOutlined, ControlOutlined, CopyOutlined, MergeCellsOutlined,
-  DeleteOutlined, DownloadOutlined, EditOutlined, ExpandOutlined, EyeInvisibleOutlined, EyeOutlined, LockOutlined,
+  DeleteOutlined, DownloadOutlined, EditOutlined, ExpandOutlined, EyeInvisibleOutlined, EyeOutlined, GatewayOutlined, LockOutlined,
   MessageOutlined, MinusOutlined, PieChartOutlined, PlusOutlined, RollbackOutlined, SaveOutlined,
   TableOutlined, ThunderboltOutlined, UndoOutlined, UnlockOutlined,
   DisconnectOutlined, LinkOutlined, TagsOutlined,
@@ -55,6 +55,9 @@ export const ACTION_ICONS = {
   settings: SlidersOutlined, // Sửa thông số gói (Gói thầu 4.1.0)
   setActual: VerticalAlignTopOutlined, // Cập nhật cả zone kế hoạch lên lớp này (Gói thầu 4.1.0)
   upload: UploadOutlined, // Tải bản vẽ (Sàn layouts, 5.0.0)
+  drawRect: BorderOutlined, // Vẽ ô / zone chữ nhật (mesh editors, 5.1.0)
+  drawShape: GatewayOutlined, // Vẽ tự do
+  snapEdges: AimOutlined, // Hút cạnh
 } satisfies Record<string, ComponentType>
 
 export type ActionVerb = keyof typeof ACTION_ICONS

@@ -8,7 +8,7 @@ import { nameBays, type BayOptions } from '../../domain/bayDetect'
 import { formatGtQty } from '../../domain/goithau/stock'
 import { LAYOUT_MSG, fillMsg, sharesCeiling, splitLayoutQuantities } from '../../domain/layouts'
 import { movedGround, polyOf } from '../../domain/shape'
-import type { DeckLayout, MeshCell } from '../../domain/types'
+import type { DeckLayout, MeshCell, Point } from '../../domain/types'
 import { DEFAULT_QUANTITY_LABEL, DEFAULT_UNIT } from '../../domain/unit'
 import {
   getDrawingUrl, listLayoutCells, saveLayoutCells, zoneImpactOf, type DeckRow,
@@ -25,12 +25,14 @@ import { InfoTip } from '../../components/InfoTip'
 import { palette, type } from '../../theme'
 import { DrawingCanvas } from '../../canvas/DrawingCanvas'
 import {
-  fromBays, mergeSelection, toggleSelection, withDrawn, withoutCodes,
+  fromBays, mergeSelection, toggleSelection, withDrawn, withDrawnShape, withoutCodes,
 } from '../../canvas/meshOps'
 import { detectBaysFromImage } from '../../canvas/rgbFromImage'
 import { useMeshHistory } from './useMeshHistory'
 import { useMeshShortcuts } from './useMeshShortcuts'
 import { MeshShortcutsLegend } from './MeshShortcutsLegend'
+import { DrawTools } from './DrawTools'
+import { useDrawTool } from './useDrawTool'
 import {
   drawErrorInVietnamese, mergeErrorInVietnamese, saveErrorInVietnamese,
 } from './meshErrors'
@@ -107,6 +109,7 @@ const toEditorCell = (c: MeshCell & { qtyManual?: boolean }): EditorCell => ({
 
 /** Why the GS may not delete or reshape a bay (R8-SAN-5; the server refuses it too). */
 const CELL_HAS_PROGRESS = 'Ô đã có tiến độ'
+const SAVE_BUSY = 'Đang lưu ô, thử lại sau khi lưu xong'
 
 const toMilli = (x: number): number => Math.round(x * 1000)
 
@@ -308,15 +311,8 @@ export function DeckEditor({
   const [loadFailed, setLoadFailed] = useState(false)
   /** Only for the detect button's own spinner -- distinct from `busy`, which gates the save/delete/merge round trips. */
   const [detecting, setDetecting] = useState(false)
-  /**
-   * Whether a drag on the drawing adds a bay.
-   *
-   * Exclusive with `cropping`: both are one drag on the same pixels, and
-   * leaving the other listening would make which one fires depend on nothing
-   * the admin can see. Not persisted and not a property of the deck -- it is a
-   * mode, like crop mode, and it ends when the admin turns it off.
-   */
-  const [drawingCell, setDrawingCell] = useState(false)
+  /** What a press on the drawing adds (a dragged rectangle, a shape point by point, nothing) and «Hút cạnh». */
+  const draw = useDrawTool()
   /**
    * Whether the window's keys belong to this screen.
    *
@@ -475,12 +471,24 @@ export function DeckEditor({
    * total, so a bay added without it leaves the cells summing to more than the
    * layout is, and every percentage the project reports reads low.
    */
-  const onCellDraw = (rect: { x: number; y: number; w: number; h: number }) => {
+  const onCellDraw = (rect: { x: number; y: number; w: number; h: number }, snap: boolean) => {
+    addDrawn(() => withDrawn(cells, rect, reshare, asNew, snap ? undefined : 0))
+  }
+  /** The same for a shape drawn point by point; false leaves its points on the drawing. */
+  const onShapeDraw = (points: Point[]): boolean => addDrawn(() => withDrawnShape(cells, points, reshare, asNew))
+  const addDrawn = (added: () => EditorCell[]): boolean => {
+    // The read after a save would drop it.
+    if (busy) {
+      message.warning(SAVE_BUSY)
+      return false
+    }
     try {
-      commitCells(withDrawn(cells, rect, reshare, asNew))
+      commitCells(added())
       setError(null)
+      return true
     } catch (e) {
-      fail(drawErrorInVietnamese((e as Error).message))
+      fail(drawErrorInVietnamese(e as Error))
+      return false
     }
   }
 
@@ -750,7 +758,8 @@ export function DeckEditor({
     onRedo: redo,
     // Guarded by `busy`, like the button it replaces.
     onMerge: () => void beginMerge(),
-    onToggleDraw: () => setDrawingCell((on) => !on),
+    onToggleDraw: () => draw.toggle('rect'),
+    onToggleFreeDraw: () => draw.toggle('shape'),
     onDelete: deleteSelected,
     busy,
   })
@@ -906,9 +915,9 @@ export function DeckEditor({
             type={shortcuts ? 'primary' : 'default'}
             onClick={() => setShortcuts((on) => !on)}
           />
-          {/* Only for the mode entered by a key, which has no control to
-              hang a tooltip on (CPY-01). */}
-          {drawingCell && (
+          <DrawTools draw={draw} disabled={!imageUrl} />
+          {/* What the rectangle tool waits for; «Vẽ tự do» says its own beside its buttons. */}
+          {draw.tool === 'rect' && (
             <span style={{ marginLeft: 'auto', ...type.caption, color: palette.textTertiary }}>
               Kéo một khung vào chỗ còn thiếu ô.
             </span>
@@ -946,7 +955,9 @@ export function DeckEditor({
           // is the first thing anyone does after a drawing is replaced, and at
           // fit-to-width a 200-bay deck is unreadable.
           panZoom
-          onCellDraw={editable && drawingCell ? onCellDraw : undefined}
+          onCellDraw={editable && draw.tool === 'rect' ? onCellDraw : undefined}
+          onShapeDraw={editable && draw.tool === 'shape' ? onShapeDraw : undefined}
+          snapEdges={draw.snapEdges}
           // Shift-drag belongs to the same opt-in as the keys: it is the
           // mouse half of the same way of working, and an admin who has not
           // asked for it should not find their drags doing something new.
