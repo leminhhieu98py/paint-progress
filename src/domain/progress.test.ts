@@ -195,14 +195,49 @@ describe('summariseDeck', () => {
     expect(s.perWork.map((p) => [p.work.id, p.weight, p.progress])).toEqual([['A', 0.5, 0.5], ['B', 1, 1]])
   })
 
-  it('reads zero, with zero weight, for a deck in no counted work', () => {
-    const s = summariseDeck('d1', [
-      { work: work({ id: 'A', counts: false }), decks: [{ deck: d1ForA, stages: oneCoat('a1'), weight: 1 }] },
-    ])
-    expect(s.progress).toBe(0)
+  // R9B-PCT: a deck whose works weigh nothing in P reads its own %, still at weight 0.
+  const inWork = (id: string, w: Partial<Work>, deck: Deck, weight: number): WorkModel =>
+    ({ work: work({ id, ...w }), decks: [{ deck, stages: oneCoat(`${id.toLowerCase()}1`), weight }] })
+
+  it('reads the work\'s own deck %, with zero weight, for a deck in one uncounted work', () => {
+    const only = [inWork('A', { counts: false }, d1ForA, 1)]
+    const s = summariseDeck('d1', only)
+    expect(s.progress).toBeCloseTo(0.5, 12)
     expect(s.effectiveWeight).toBe(0)
-    // Still listed: the deck IS in the work, the work just does not count.
-    expect(s.perWork).toHaveLength(1)
+    // Listed with its weight IN the work, as a counted one is; the work says it does not count.
+    expect(s.perWork.map((p) => [p.work.id, p.work.counts, p.weight, p.progress])).toEqual([['A', false, 1, 0.5]])
+    expect(computeProjectProgress(only).progress).toBe(0)
+  })
+
+  it('averages several uncounted works by the deck\'s weight in each', () => {
+    const s = summariseDeck('d1', [
+      inWork('A', { counts: false }, d1ForA, 0.35), inWork('B', { counts: false }, d1ForB, 0.65),
+    ])
+    expect(s.progress).toBeCloseTo(0.35 * 0.5 + 0.65 * 1, 12)
+    expect(s.effectiveWeight).toBe(0)
+  })
+
+  it('shares equally when the deck weighs nothing in every one of them', () => {
+    const s = summariseDeck('d1', [
+      inWork('A', { counts: false }, d1ForA, 0), inWork('B', { counts: false }, d1ForB, 0),
+    ])
+    expect(s.progress).toBeCloseTo(0.75, 12)
+    expect(s.effectiveWeight).toBe(0)
+  })
+
+  it('treats a counted work of weight 0 as an unweighted one', () => {
+    const s = summariseDeck('d1', [inWork('A', { counts: true, weight: 0 }, d1ForA, 1)])
+    expect(s.progress).toBeCloseTo(0.5, 12)
+    expect(s.effectiveWeight).toBe(0)
+  })
+
+  it('leaves the uncounted works out as soon as one counted work carries weight', () => {
+    const s = summariseDeck('d1', [
+      inWork('A', { counts: true, weight: 0.6 }, d1ForA, 0.5), inWork('B', { counts: false }, d1ForB, 1),
+    ])
+    expect(s.progress).toBeCloseTo(0.5, 12)
+    expect(s.effectiveWeight).toBeCloseTo(0.3, 12)
+    expect(s.perWork).toHaveLength(2)
   })
 
   it('reads zero for a deck in no work at all', () => {

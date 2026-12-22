@@ -257,8 +257,8 @@ export function DecksScreen() {
   }))
   /**
    * Feedback Rv2, item 4: a deck in no counted work weighs nothing in P, and a
-   * row that will read 0,00% for ever is noise in the one table that says how
-   * the project is going. It is hidden here, not removed: the Sàn list above
+   * row whose share is 0,00% for ever is noise in the one table that says how
+   * the project is going, whatever the deck's own % reads (R9B-PCT). It is hidden here, not removed: the Sàn list above
    * says what exists, the works table says what counts, and one line under
    * this table says how many rows it is not showing.
    *

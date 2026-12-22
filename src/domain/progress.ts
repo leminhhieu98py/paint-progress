@@ -215,9 +215,15 @@ export function computeProjectProgress(models: WorkModel[]): ProjectProgress {
  * it is part of. A convenience figure for the deck header, the GS tab and the
  * deck list; the report and the rollup carry the real ones.
  *
+ * A deck that weighs nothing in P (only uncounted works, or weights of 0)
+ * still has work done on it (R9B-PCT): it reads the average over its bays
+ * works by its weight D in each, equal shares when those are all 0.
+ * `effectiveWeight` stays 0, so it adds nothing to P. A deck in no work at
+ * all reads 0.
+ *
  * `perWork` lists every work the deck is in, counted or not, so the screens
- * can show the uncounted ones too. A deck in no counted work reads 0 with
- * weight 0 rather than dividing by it.
+ * can show the uncounted ones too. Its `weight` is D, the deck's weight
+ * within that work, never a share of P.
  */
 export function summariseDeck(deckId: string, models: WorkModel[]): DeckSummary {
   const perWork: DeckSummary['perWork'] = []
@@ -233,6 +239,11 @@ export function summariseDeck(deckId: string, models: WorkModel[]): DeckSummary 
     const share = model.work.weight * entry.weight
     weighted += share * progress
     effectiveWeight += share
+  }
+  if (effectiveWeight <= 0 && perWork.length > 0) {
+    const total = perWork.reduce((sum, w) => sum + w.weight, 0)
+    const progress = perWork.reduce((sum, w) => sum + (total > 0 ? w.weight / total : 1 / perWork.length) * w.progress, 0)
+    return { deckId, progress, effectiveWeight: 0, perWork }
   }
   return {
     deckId,
