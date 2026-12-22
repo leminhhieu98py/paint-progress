@@ -17,7 +17,7 @@ import { cellsOfLayout, layoutCodeLabel, layoutDenominator, layoutWeightMap } fr
 import { deckProgressOf, layoutStats, summariseDeck } from '../../domain/progress'
 import { planImagePairs } from '../../domain/report'
 import {
-  EMPTY_EFFORT, type Cell, type DeckEvent, type DeckLayout, type Effort, type Stage, type WorkDeckEntry,
+  EMPTY_EFFORT, type Cell, type DeckEvent, type DeckLayout, type Effort, type WorkDeckEntry,
   type WorkLayout, type WorkModel, type Zone,
 } from '../../domain/types'
 // One signed-URL helper for both roles: the bucket name and the 3600-second
@@ -122,7 +122,7 @@ interface LayoutView {
   imageH: number | null
 }
 
-const EMPTY_STAGES: Stage[] = []
+const NO_STEPS: Pick<WorkDeckEntry, 'stages' | 'layoutStages'> = { stages: [], layoutStages: undefined }
 const EMPTY_WORKS: DeckWork[] = []
 const EMPTY_EVENTS: DeckEvent[] = []
 
@@ -142,7 +142,7 @@ function projectCells(geometry: Cell[], byCell: Record<string, CellStateView> | 
  */
 function workDeckEntry(
   deck: GsDeck, layouts: DeckLayout[], total: number, weightRows: WorkLayout[],
-  stages: Stage[], weight: number, workId: string | null, cells: Cell[],
+  steps: Pick<WorkDeckEntry, 'stages' | 'layoutStages'>, weight: number, workId: string | null, cells: Cell[],
 ): WorkDeckEntry {
   const weights = workId ? layoutWeightMap(weightRows, workId, deck.id) : undefined
   return {
@@ -150,7 +150,8 @@ function workDeckEntry(
       id: deck.id, code: deck.code, name: deck.name, totalAreaM2: total, cells,
       ...(layouts.length > 0 ? { layouts } : {}),
     },
-    stages,
+    stages: steps.stages,
+    layoutStages: steps.layoutStages,
     weight,
     ...(weights ? { layoutWeights: weights } : {}),
   }
@@ -289,7 +290,9 @@ export function GsScreen() {
   const workList = works ?? EMPTY_WORKS
   /** The chosen work, or the first until the foreman chooses (GSW-R1). */
   const activeWork = workList.find((w) => w.work.id === activeWorkId) ?? workList[0] ?? null
-  const stages = activeWork?.stages ?? EMPTY_STAGES
+  /** The active work's steps: the deck's rows, and each drawing's own list (0065). */
+  const steps = activeWork ?? NO_STEPS
+  const stages = steps.stages
   /** The active work's quantity and unit label everything below (RV6-35). */
   const quantityLabel = activeWork?.work.quantityLabel ?? DEFAULT_QUANTITY_LABEL
   const unit = activeWork?.work.unit ?? DEFAULT_UNIT
@@ -706,8 +709,8 @@ export function GsScreen() {
    * layout's D_L (Σ for the deck), never the bays' own sum (spec §3.2).
    */
   const activeEntry = useMemo(() => (deck
-    ? workDeckEntry(deck, layouts, deckTotal, layoutWeightRows, stages, activeWork?.weight ?? 0, activeWork?.work.id ?? null, cells)
-    : null), [deck, layouts, deckTotal, layoutWeightRows, stages, activeWork, cells])
+    ? workDeckEntry(deck, layouts, deckTotal, layoutWeightRows, steps, activeWork?.weight ?? 0, activeWork?.work.id ?? null, cells)
+    : null), [deck, layouts, deckTotal, layoutWeightRows, steps, activeWork, cells])
   const deckProgress = useMemo(() => (activeEntry ? deckProgressOf(activeEntry) : null), [activeEntry])
   /** «Bản vẽ» and «Cả sàn» for the active work (CR5-22), on a deck with several drawings. */
   const stats = useMemo(
@@ -741,7 +744,7 @@ export function GsScreen() {
     ? workList.map((w) => ({
       work: w.work,
       decks: [workDeckEntry(
-        deck, layouts, deckTotal, layoutWeightRows, w.stages, w.weight, w.work.id, projectCells(geometry, states[w.work.id]),
+        deck, layouts, deckTotal, layoutWeightRows, w, w.weight, w.work.id, projectCells(geometry, states[w.work.id]),
       )],
     }))
     : []), [deck, layouts, deckTotal, layoutWeightRows, workList, geometry, states])
@@ -1212,7 +1215,7 @@ export function GsScreen() {
       const works = dw.works.map((v) => ({
         work: v.work,
         decks: [{
-          deck: { ...dw.deck, cells: v.cells }, stages: v.stages, weight: v.weight,
+          deck: { ...dw.deck, cells: v.cells }, stages: v.stages, layoutStages: v.layoutStages, weight: v.weight,
           ...(v.layoutWeights ? { layoutWeights: v.layoutWeights } : {}),
         }],
       }))

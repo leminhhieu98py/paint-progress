@@ -30,15 +30,15 @@ const work = (
 const SON: WorkModel = {
   work: work('w1', 1, 'Sơn', 'bays', 0.5),
   decks: [
-    { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 's3'), bay('c2', 'R1C2', 500, 's2')] }, stages: STAGES, weight: 0.5 },
-    { deck: { ...MD_META, cells: [bay('c9', 'R1C1', 250, 's1')] }, stages: STAGES, weight: 0.5 },
+    { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 's3'), bay('c2', 'R1C2', 500, 's2')] }, stages: STAGES, layoutStages: undefined, weight: 0.5 },
+    { deck: { ...MD_META, cells: [bay('c9', 'R1C1', 250, 's1')] }, stages: STAGES, layoutStages: undefined, weight: 0.5 },
   ],
 }
 /** Tháo giáo (W .3): CD only, 500 of 1000 at its one coat -> 50%. */
 const TG: WorkModel = {
   work: work('w2', 2, 'Tháo giáo', 'bays', 0.3),
   decks: [
-    { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 't1'), bay('c2', 'R1C2', 500, null)] }, stages: TG_STAGES, weight: 1 },
+    { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 't1'), bay('c2', 'R1C2', 500, null)] }, stages: TG_STAGES, layoutStages: undefined, weight: 1 },
   ],
 }
 /** Chứng từ (W .2): a manual figure, 50%. */
@@ -137,6 +137,7 @@ describe('buildOverview', () => {
     const helideck = {
       deck: { ...MD_META, cells: [bay('c9', 'R1C1', 250, 'h1')] },
       stages: [{ id: 'h1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 1 }],
+      layoutStages: undefined,
       weight: 0.5,
     }
     const [block] = buildOverview([{ ...SON, decks: [SON.decks[0], helideck] }]).blocks
@@ -530,7 +531,7 @@ describe('reports over a deck of several drawings', () => {
   }
   const LINH: WorkModel = {
     work: work('w9', 1, 'Sơn', 'bays', 1),
-    decks: [{ deck: HELI, stages: ONE_COAT, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
+    decks: [{ deck: HELI, stages: ONE_COAT, layoutStages: undefined, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
   }
   const HELI_INPUT: DeckReportInput = { deck: HELI, zones: [], events: [], areaSource: 'prorated' }
 

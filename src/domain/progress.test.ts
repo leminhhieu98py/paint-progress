@@ -19,7 +19,7 @@ const singleWork = (decks: Deck[]): WorkModel => {
   const total = decks.reduce((sum, d) => sum + d.totalAreaM2, 0)
   return {
     work: work(),
-    decks: decks.map((deck) => ({ deck, stages, weight: total > 0 ? deck.totalAreaM2 / total : 0 })),
+    decks: decks.map((deck) => ({ deck, stages, layoutStages: undefined, weight: total > 0 ? deck.totalAreaM2 / total : 0 })),
   }
 }
 
@@ -111,7 +111,7 @@ describe('computeWorkProgress', () => {
     const b = deckFromCumulative('B', 'B', 100, [100, 100, 0, 0, 0], stages) // P = 0.25+0.15
     const result = computeWorkProgress({
       work: work(),
-      decks: [{ deck: a, stages, weight: 0.7 }, { deck: b, stages, weight: 0.3 }],
+      decks: [{ deck: a, stages, layoutStages: undefined, weight: 0.7 }, { deck: b, stages, layoutStages: undefined, weight: 0.3 }],
     })
     expect(result.progress).toBeCloseTo(0.7 * 0.125 + 0.3 * 0.4, 12)
     expect(result.decks.map((d) => [d.deckId, d.weight])).toEqual([['A', 0.7], ['B', 0.3]])
@@ -183,8 +183,8 @@ describe('summariseDeck', () => {
     cells: [{ id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0, h: 0, areaM2: 100, stageId: 'b1' }],
   }
   const models: WorkModel[] = [
-    { work: work({ id: 'A', weight: 0.6 }), decks: [{ deck: d1ForA, stages: oneCoat('a1'), weight: 0.5 }] },
-    { work: work({ id: 'B', weight: 0.4 }), decks: [{ deck: d1ForB, stages: oneCoat('b1'), weight: 1 }] },
+    { work: work({ id: 'A', weight: 0.6 }), decks: [{ deck: d1ForA, stages: oneCoat('a1'), layoutStages: undefined, weight: 0.5 }] },
+    { work: work({ id: 'B', weight: 0.4 }), decks: [{ deck: d1ForB, stages: oneCoat('b1'), layoutStages: undefined, weight: 1 }] },
   ]
 
   it('averages the deck\'s per-work progress by W·D, and reports that weight', () => {
@@ -197,7 +197,7 @@ describe('summariseDeck', () => {
 
   it('reads zero, with zero weight, for a deck in no counted work', () => {
     const s = summariseDeck('d1', [
-      { work: work({ id: 'A', counts: false }), decks: [{ deck: d1ForA, stages: oneCoat('a1'), weight: 1 }] },
+      { work: work({ id: 'A', counts: false }), decks: [{ deck: d1ForA, stages: oneCoat('a1'), layoutStages: undefined, weight: 1 }] },
     ])
     expect(s.progress).toBe(0)
     expect(s.effectiveWeight).toBe(0)
@@ -338,7 +338,7 @@ describe('computeDeckProgress over layouts', () => {
 })
 
 describe('deckProgressOf and the rollups over layouts', () => {
-  const entry: WorkDeckEntry = { deck: linhDeck, stages: ONE_COAT, weight: 1, layoutWeights: linhWeights }
+  const entry: WorkDeckEntry = { deck: linhDeck, stages: ONE_COAT, layoutStages: undefined, weight: 1, layoutWeights: linhWeights }
 
   it('passes the entry\'s own layout weights', () => {
     expect(deckProgressOf(entry).progress).toBeCloseTo(0.62, 12)
@@ -368,7 +368,7 @@ describe('deckProgressOf and the rollups over layouts', () => {
 
 describe('layoutStats (CR5-22)', () => {
   it('reads Linh\'s example per layout and for «Cả sàn», weighted', () => {
-    const stats = layoutStats({ deck: linhDeck, stages: ONE_COAT, weight: 1, layoutWeights: linhWeights })
+    const stats = layoutStats({ deck: linhDeck, stages: ONE_COAT, layoutStages: undefined, weight: 1, layoutWeights: linhWeights })
     expect(stats.layouts).toEqual([
       { layoutId: 'L1', total: 1000, done: 500, pct: 0.5 },
       { layoutId: 'L2', total: 1000, done: 800, pct: 0.8 },
@@ -380,7 +380,7 @@ describe('layoutStats (CR5-22)', () => {
 
   it('reads a legacy deck as one block on its own total', () => {
     const cd = WORKBOOK_DECKS.find((d) => d.code === 'CD')!
-    const stats = layoutStats({ deck: cd, stages, weight: 1 })
+    const stats = layoutStats({ deck: cd, stages, layoutStages: undefined, weight: 1 })
     const p = computeDeckProgress(cd, stages).progress
     expect(stats.layouts).toEqual([])
     expect(stats.deck).toEqual({ total: cd.totalAreaM2, done: cd.totalAreaM2 * p, pct: p })

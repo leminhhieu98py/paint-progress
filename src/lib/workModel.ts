@@ -204,7 +204,7 @@ export function resolveStages(
   rows: StageRowIn[], layouts: { id: string; weight: number }[],
 ): Pick<WorkDeckEntry, 'stages' | 'layoutStages'> {
   const stages = rows.map(mapStage).sort((a, b) => a.seq - b.seq)
-  if (layouts.length <= 1 || !stages.some((s) => s.layoutId)) return { stages }
+  if (layouts.length <= 1 || !stages.some((s) => s.layoutId)) return { stages, layoutStages: undefined }
   const lists = layouts.map((l) => ({
     layoutId: l.id, weight: l.weight, stages: stages.filter((s) => s.layoutId === l.id),
   }))

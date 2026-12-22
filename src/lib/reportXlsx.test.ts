@@ -21,7 +21,7 @@ const work = (
 /** One work over one deck: 500 of 1000 m² at the last of two coats -> 50%. */
 const SON: WorkModel = {
   work: work('w1', 1, 'Sơn', 'bays', 1),
-  decks: [{ deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 's2')] }, stages: STAGES, weight: 1 }],
+  decks: [{ deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 's2')] }, stages: STAGES, layoutStages: undefined, weight: 1 }],
 }
 const DECK: DeckReportInput = {
   deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, null)] },
@@ -36,7 +36,7 @@ const BASE: ReportInput = { projectName: 'BB1', projectCode: 'BB1', works: [SON]
 /** Sơn W .6 and Tháo giáo W .4 over the same deck: .6·.5 + .4·.5 = 50,00% either way. */
 const TG: WorkModel = {
   work: work('w2', 2, 'Tháo giáo', 'bays', 0.4),
-  decks: [{ deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 't1')] }, stages: TG_STAGES, weight: 1 }],
+  decks: [{ deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 't1')] }, stages: TG_STAGES, layoutStages: undefined, weight: 1 }],
 }
 const TWO_WORKS: ReportInput = {
   ...BASE, works: [{ ...SON, work: { ...SON.work, weight: 0.6 } }, TG],
@@ -146,6 +146,7 @@ describe('buildReportWorkbook', () => {
     const other = {
       deck: { id: 'd2', code: 'MD', name: 'Main Deck', totalAreaM2: 1000, cells: [] },
       stages: [{ id: 'x1', seq: 1, name: 'Sơn chống trượt', color: '#eb2f96', weight: 1 }],
+      layoutStages: undefined,
       weight: 0.5,
     }
     const wb = await readBack(await buildReportWorkbook({
@@ -764,7 +765,7 @@ describe('a deck of several drawings (R8-SAN-13)', () => {
   }
   const LINH: WorkModel = {
     work: work('w9', 1, 'Sơn', 'bays', 1),
-    decks: [{ deck: HELI, stages: ONE_COAT, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
+    decks: [{ deck: HELI, stages: ONE_COAT, layoutStages: undefined, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
   }
   const INPUT: ReportInput = {
     projectName: 'BB1', projectCode: 'BB1', works: [LINH],

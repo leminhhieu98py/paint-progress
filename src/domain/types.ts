@@ -184,7 +184,7 @@ export interface WorkDeckEntry {
    */
   stages: Stage[]
   /** Each drawing's own list in drawing order (0065). Only on a deck with several drawings. */
-  layoutStages?: ReadonlyMap<string, Stage[]>
+  layoutStages: ReadonlyMap<string, Stage[]> | undefined
   /** D_wd, 0..1. Across the decks in one work these sum to 1. */
   weight: number
   /**

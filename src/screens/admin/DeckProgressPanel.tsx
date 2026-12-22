@@ -735,6 +735,7 @@ export function DeckProgressPanel({
     ? {
       deck: entry.deck,
       stages: entry.stages,
+      layoutStages: activeWork?.layoutStages,
       weight: activeWork?.weight ?? 0,
       ...(activeWork?.layoutWeights ? { layoutWeights: activeWork.layoutWeights } : {}),
     }
@@ -933,7 +934,7 @@ export function DeckProgressPanel({
     ? deckWorks.works.map((v) => ({
       work: v.work,
       decks: [{
-        deck: { ...deckWorks.deck, cells: v.cells }, stages: v.stages, weight: v.weight,
+        deck: { ...deckWorks.deck, cells: v.cells }, stages: v.stages, layoutStages: v.layoutStages, weight: v.weight,
         ...(v.layoutWeights ? { layoutWeights: v.layoutWeights } : {}),
       }],
     }))

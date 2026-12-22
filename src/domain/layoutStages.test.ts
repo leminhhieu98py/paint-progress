@@ -28,8 +28,8 @@ describe('stagesOfLayout', () => {
   })
 
   it('is the deck\'s one list when there are no lists per drawing', () => {
-    expect(stagesOfLayout({ stages: L1 }, 'L1')).toBe(L1)
-    expect(stagesOfLayout({ stages: L1 }, 'other')).toBe(L1)
+    expect(stagesOfLayout({ stages: L1, layoutStages: undefined }, 'L1')).toBe(L1)
+    expect(stagesOfLayout({ stages: L1, layoutStages: undefined }, 'other')).toBe(L1)
   })
 
   it('is empty, never another drawing\'s list, for a drawing that has none', () => {
@@ -124,7 +124,7 @@ describe('stageIdsNamed', () => {
   })
 
   it('reads the one list of a deck without lists per drawing', () => {
-    expect(stageIdsNamed({ stages: L1 }, 'B')).toEqual(['b1'])
+    expect(stageIdsNamed({ stages: L1, layoutStages: undefined }, 'B')).toEqual(['b1'])
   })
 })
 

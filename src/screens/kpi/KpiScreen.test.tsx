@@ -133,6 +133,7 @@ const MODELS: WorkModel[] = [
         cells: [cell('R1C1', 's1'), cell('R1C2', 's1'), cell('R1C3', null), cell('R1C4', null)],
       },
       stages: STAGES,
+      layoutStages: undefined,
       weight: 1,
     }],
   },

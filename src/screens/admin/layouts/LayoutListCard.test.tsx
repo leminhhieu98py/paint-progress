@@ -71,7 +71,7 @@ const renderCard = (over: Partial<Parameters<typeof LayoutListCard>[0]> = {}) =>
   <LayoutListCard
     deck={DECK}
     editable
-    works={[{ work: WORK, weight: 1, stages: [] }]}
+    works={[{ work: WORK, weight: 1, stages: [], layoutStages: undefined }]}
     weights={WEIGHTS}
     cellSums={SUMS}
     onChanged={onChanged}

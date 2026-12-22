@@ -310,7 +310,7 @@ export interface DeckWork {
   /** As `WorkDeckEntry.stages`: grouped rows on a deck with several drawings. */
   stages: Stage[]
   /** Each drawing's own steps, in drawing order (0065); only on a deck with several drawings. */
-  layoutStages?: ReadonlyMap<string, Stage[]>
+  layoutStages: ReadonlyMap<string, Stage[]> | undefined
 }
 
 /**

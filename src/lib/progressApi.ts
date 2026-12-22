@@ -186,7 +186,7 @@ export interface DeckWorkView {
   /** As `WorkDeckEntry.stages`: grouped rows on a deck with several drawings. */
   stages: Stage[]
   /** Each drawing's own steps (0065); only on a deck with several drawings. */
-  layoutStages?: ReadonlyMap<string, Stage[]>
+  layoutStages: ReadonlyMap<string, Stage[]> | undefined
   /** The deck's bays projected for this work. */
   cells: Cell[]
   /** Keyed by cell id. */
@@ -264,7 +264,7 @@ export async function loadDeckWorks(deckId: string): Promise<DeckWorks | null> {
         weight: m.decks[0].weight,
         deadline: m.decks[0].deadline ?? null,
         stages: m.decks[0].stages,
-        ...(m.decks[0].layoutStages ? { layoutStages: m.decks[0].layoutStages } : {}),
+        layoutStages: m.decks[0].layoutStages,
         cells: m.decks[0].deck.cells,
         audit: model.audit[m.work.id] ?? {},
         ...(m.decks[0].layoutWeights ? { layoutWeights: m.decks[0].layoutWeights } : {}),
