@@ -1,5 +1,5 @@
 import { Alert, App, Descriptions, InputNumber, Space, Switch, Tooltip } from 'antd'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AREA_DIVERGENCE_THRESHOLD, areaDivergence, cellReshaped,
   cellsInBox, divergesBeyondThreshold, hasUndeclaredArea,
@@ -120,11 +120,13 @@ const toMilli = (x: number): number => Math.round(x * 1000)
  * undo steps by value, not by keystroke.
  */
 function CellQtyField({
-  cell, typed, showToggle, onQty, onToggle,
+  cell, typed, showToggle, locked, onQty, onToggle,
 }: {
   cell: EditorCell
   typed: boolean
   showToggle: boolean
+  /** A save is under way. */
+  locked: boolean
   onQty: (value: number) => void
   onToggle: (manual: boolean) => void
 }) {
@@ -140,7 +142,7 @@ function CellQtyField({
         style={{ width: 140 }}
         min={0}
         value={draft}
-        disabled={!typed}
+        disabled={!typed || locked}
         {...viAreaInputProps}
         onChange={(v) => setDraft(typeof v === 'number' ? v : null)}
         onPressEnter={commit}
@@ -148,13 +150,20 @@ function CellQtyField({
       />
       {showToggle && (
         <>
-          <Switch aria-label="Nhập tay" checked={cell.qtyManual} onChange={onToggle} />
+          <Switch aria-label="Nhập tay" checked={cell.qtyManual} disabled={locked} onChange={onToggle} />
           <span style={type.body}>Nhập tay</span>
         </>
       )}
     </span>
   )
 }
+
+/**
+ * The layout's bays only (`listLayoutCells`); works and states are the
+ * deck's, keyed by cell id, so another layout's never match a bay here.
+ */
+const readBays = (layoutId: string, deckId: string) =>
+  Promise.all([listLayoutCells(layoutId), listDeckWorks(deckId), listDeckStates(deckId)])
 
 export function DeckEditor({
   deck,
@@ -178,8 +187,8 @@ export function DeckEditor({
   layout: DeckLayout
   /**
    * 'gs': a GS drawing on a `gs_edit` layout (R8-SAN-5) -- every bay typed by
-   * hand (or none, when the bays share the ceiling), no detection, no wipe, and a bay with progress is never deleted or
-   * merged. The admin's ConsequenceModal flow is the 'admin' path.
+   * hand (or none, when the bays share the ceiling), no detection, no wipe,
+   * and a bay with progress is never deleted or merged. The admin's ConsequenceModal flow is the 'admin' path.
    */
   mode?: 'admin' | 'gs'
   /** The layout chooser of a deck with several, in the card's header. */
@@ -254,14 +263,14 @@ export function DeckEditor({
    * A total smaller than the typed bays leaves everything as it is, and the
    * save refuses it in the server's words.
    */
-  const reshare = (c: EditorCell[]): EditorCell[] =>
-    typedOnly ? c : splitLayoutQuantities(splitMode, sharedQty, gs ? asStored(c) : c).cells
+  const reshare = (c: EditorCell[], stored = savedCells): EditorCell[] =>
+    typedOnly ? c : splitLayoutQuantities(splitMode, sharedQty, gs ? asStored(c, stored) : c).cells
   /**
    * A GS in the area split never sends a quantity: the server takes whether a
    * bay is typed, and at what, from the row stored under its code.
    */
-  const asStored = (c: EditorCell[]): EditorCell[] => {
-    const typed = new Map(savedCells.filter((s) => s.qtyManual).map((s) => [s.code, s.areaM2]))
+  const asStored = (c: EditorCell[], stored: EditorCell[]): EditorCell[] => {
+    const typed = new Map(stored.filter((s) => s.qtyManual).map((s) => [s.code, s.areaM2]))
     return c.map((cell) => ({ ...cell, qtyManual: typed.has(cell.code), areaM2: typed.get(cell.code) ?? cell.areaM2 }))
   }
   /** A bay that arrives from a drag or a detection: typed when the GS's, unless the bays share the ceiling. */
@@ -303,6 +312,20 @@ export function DeckEditor({
   }
   const [busy, setBusy] = useState(false)
   /**
+   * A save is under way: from its first read, through the disclosure dialog,
+   * to its end. What it writes is fixed when it starts, and the screen is set
+   * to that once it is written, so an edit made meanwhile would vanish under
+   * «Đã lưu». A ref, because the edit can come before the next render; `locked`
+   * is the same thing for the controls.
+   */
+  const saving = useRef(false)
+  const locked = busy || pending !== null
+  /** Refuses an edit made during a save, and says why. */
+  const refusedWhileSaving = (): boolean => {
+    if (saving.current) message.warning(SAVE_BUSY)
+    return saving.current
+  }
+  /**
    * Whether the last load left this screen holding an incomplete picture of the
    * deck. `load` fetches with Promise.all, so any one failure -- likely enough
    * on a site tether -- leaves `cells` at [] behind the error Alert, and saving
@@ -331,31 +354,48 @@ export function DeckEditor({
   const [savedCells, setSavedCells] = useState<EditorCell[]>([])
   /** The set on screen and the saved set at once: after a read or a write. */
   const settleCells = (next: EditorCell[]) => {
+    settledRef.current += 1
     resetCells(next)
     setSavedCells(next)
   }
+  /** Counts `settleCells`: a read that began before the last one is out of date. */
+  const settledRef = useRef(0)
 
   /*
     Re-read when the layout's bays may have changed under the editor: another
     layout, or a new total / split / GS setting (the server re-split them). A
     new image alone keeps the bays on screen, unsaved edits included.
+
+    A save does this too (it moves the total of a Nhập tay layout), and the
+    admin draws on while the read is out: unsaved edits are never replaced by
+    it. Two reads can be out at once; only the last one asked for counts.
   */
+  const loadTurn = useRef(0)
+  const loadedLayout = useRef<string | null>(null)
+  const takeInRef = useRef<(read: EditorCell[], again: boolean) => void>(() => {})
   const load = useCallback(async () => {
+    loadTurn.current += 1
+    const turn = loadTurn.current
     try {
-      // The layout's bays only (`listLayoutCells`); works and states are the
-      // deck's, keyed by cell id, so another layout's never match a bay here.
-      const [c, works, states] = await Promise.all([
-        listLayoutCells(layout.id),
-        listDeckWorks(deck.id),
-        listDeckStates(deck.id),
-      ])
+      let settled: number
+      let answer: Awaited<ReturnType<typeof readBays>>
+      do {
+        // Read again when a save landed meanwhile: this answer may be older than it.
+        settled = settledRef.current
+        answer = await readBays(layout.id, deck.id)
+        if (turn !== loadTurn.current) return
+      } while (settled !== settledRef.current)
+      const [c, works, states] = answer
       const read = c.map(toEditorCell)
-      resetCells(read)
+      // The first read of a layout replaces whatever is there: that is no edit of its bays.
+      takeInRef.current(read, loadedLayout.current === layout.id)
+      loadedLayout.current = layout.id
       setSavedCells(read)
       setCellStages(recordedProgressByCode(c, works, states))
       setLoadFailed(false)
       setError(null)
     } catch (e) {
+      if (turn !== loadTurn.current) return
       setLoadFailed(true)
       setError((e as Error).message)
     }
@@ -384,6 +424,14 @@ export function DeckEditor({
 
   /** Bays on screen that are not saved yet. */
   const dirty = useMemo(() => JSON.stringify(cells) !== JSON.stringify(savedCells), [cells, savedCells])
+  // What a read does to the bays on screen, as of the latest render: the read outlives the one that asked for it.
+  useLayoutEffect(() => {
+    takeInRef.current = (read, again) => {
+      if (!again || (!dirty && !saving.current)) resetCells(read)
+      // The edits stay, on the new total. A save under way settles the screen itself.
+      else if (!saving.current) resetCells(reshare(cells, read))
+    }
+  })
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
@@ -441,7 +489,7 @@ export function DeckEditor({
    * longer contains, which is exactly what these deletes took away.
    */
   const deleteSelected = () => {
-    if (selected.length === 0) return
+    if (selected.length === 0 || refusedWhileSaving()) return
     if (lockedForGs(selected)) {
       fail(CELL_HAS_PROGRESS)
       return
@@ -452,6 +500,7 @@ export function DeckEditor({
 
   /** A bay's quantity typed into the box (R8-SAN-4), the rest re-shared. */
   const setCellQty = (code: string, value: number) => {
+    if (refusedWhileSaving()) return
     commitCells(reshare(cells.map((c) => (c.code === code
       // Typed is typed in every mode (`qty_manual`, as the server records it).
       ? { ...c, areaM2: toMilli(value) / 1000, qtyManual: true }
@@ -460,6 +509,7 @@ export function DeckEditor({
 
   /** «Nhập tay» on or off: on keeps the bay's quantity fixed, off gives it a share again. */
   const setCellManual = (code: string, manual: boolean) => {
+    if (refusedWhileSaving()) return
     commitCells(reshare(cells.map((c) => (c.code === code ? { ...c, qtyManual: manual } : c))))
   }
 
@@ -478,11 +528,7 @@ export function DeckEditor({
   /** The same for a shape drawn point by point; false leaves its points on the drawing. */
   const onShapeDraw = (points: Point[]): boolean => addDrawn(() => withDrawnShape(cells, points, reshare, asNew))
   const addDrawn = (added: () => EditorCell[]): boolean => {
-    // The read after a save would drop it.
-    if (busy) {
-      message.warning(SAVE_BUSY)
-      return false
-    }
+    if (refusedWhileSaving()) return false
     try {
       commitCells(added())
       setError(null)
@@ -512,11 +558,13 @@ export function DeckEditor({
    * that has nothing to do with them is in flight.
    */
   const detectGrid = async (options: BayOptions = {}) => {
-    if (!imageUrl) return
+    if (!imageUrl || refusedWhileSaving()) return
     setDetecting(true)
     setError(null)
     try {
       const bays = await detectBaysFromImage(imageUrl, options)
+      // Finished while a save was running: not taken, and said so.
+      if (refusedWhileSaving()) return
       commitCells(fromBays(nameBays(bays), reshare, asNew))
       setSelected([])
     } catch {
@@ -536,47 +584,63 @@ export function DeckEditor({
 
 
   /**
-   * `busy` is set here for the whole of beginEdit, not just apply(): it
-   * awaits two round trips (listLayoutCells + zoneImpactOf, inside reviewEdit)
-   * before either opening the confirmation dialog or applying directly, and
-   * nothing disabled the delete/merge buttons across that gap. A double-tap
-   * on a tablet fired two overlapping passes, and whichever one's `pending`
-   * write landed second is the proposal the admin actually confirmed --
-   * possibly not the one they read. Cleared in `finally` regardless of which
-   * branch reviewEdit took: if it opened `pending`, busy should already be
-   * back off by the time the dialog is on screen (its own confirmLoading is
-   * driven by apply(), not by this); if it went straight to apply(), apply()
-   * has already flipped busy off itself by the time this runs, so this is a
-   * harmless no-op there.
+   * Every save, from its first read to its end: `saving` shuts out edits and a
+   * second save all the way, `busy` marks the round trips. `review` says
+   * whether it left the disclosure dialog open; the save is then ended by the
+   * dialog, cancelled (`cancelSave`) or applied. A double-tap on a tablet used
+   * to fire two overlapping passes, and whichever one's `pending` landed second
+   * was the proposal confirmed -- possibly not the one that was read.
    */
+  const startSave = async (review: () => Promise<boolean>) => {
+    if (saving.current) return
+    saving.current = true
+    setBusy(true)
+    let asking = false
+    try {
+      asking = await review()
+    } finally {
+      saving.current = asking
+      setBusy(false)
+    }
+  }
+  const cancelSave = () => {
+    saving.current = false
+    setPending(null)
+  }
+  const saveMesh = (next: EditorCell[]) => startSave(() => reviewEdit('mesh', next))
+
+  // The save as of the latest render: a blurred field's draft is in its closure.
+  const latestSave = useRef(() => {})
+  useLayoutEffect(() => {
+    latestSave.current = () => void saveMesh(cells)
+  })
+  /** Cmd+S: leaves the field being typed in first, so its draft commits, then saves on the next tick. */
+  const requestSave = () => {
+    if (saving.current) return
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setTimeout(() => latestSave.current(), 0)
+  }
+
   const beginMerge = async () => {
+    if (!cells.some((c) => selected.includes(c.code)) || refusedWhileSaving()) return
     setError(null)
-    if (!cells.some((c) => selected.includes(c.code))) return
     if (lockedForGs(selected)) {
       fail(CELL_HAS_PROGRESS)
       return
     }
-
-    setBusy(true)
+    let merge
     try {
-      let merge
-      try {
-        merge = mergeSelection(cells, selected, asMerged)
-      } catch (e) {
-        fail(mergeErrorInVietnamese((e as Error).message))
-        return
-      }
-      // The survivor is named from the merged cell itself, not from next's last
-      // element: its identity is what the progress-loss warning turns on.
-      // Re-shared like any other edit: the bays left share the layout total.
-      await reviewEdit('merge', reshare(merge.next), {
-        // Spec 8.3: the survivor inherits every zone its sources belonged to.
-        inheritFrom: merge.inheritFrom,
-        survivor: merge.survivor,
-      })
-    } finally {
-      setBusy(false)
+      merge = mergeSelection(cells, selected, asMerged)
+    } catch (e) {
+      fail(mergeErrorInVietnamese((e as Error).message))
+      return
     }
+    // The survivor is named from the merged cell itself, not from next's last
+    // element: its identity is what the progress-loss warning turns on.
+    // Re-shared like any other edit: the bays left share the layout total.
+    const { next, inheritFrom, survivor } = merge
+    // Spec 8.3: the survivor inherits every zone its sources belonged to.
+    await startSave(() => reviewEdit('merge', reshare(next), { inheritFrom, survivor }))
   }
 
   /**
@@ -595,12 +659,14 @@ export function DeckEditor({
    * It is also where the two refusals live. Everything else here discloses and
    * lets the admin decide, because the admin knows things this screen does not;
    * these two are cases where no answer they could give makes the write correct.
+   *
+   * True when it left the dialog open.
    */
   const reviewEdit = async (
     kind: EditKind,
     next: EditorCell[],
     opts: { inheritFrom?: Record<string, string[]>; survivor?: string } = {},
-  ) => {
+  ): Promise<boolean> => {
     setError(null)
     const inheritFrom = opts.inheritFrom ?? {}
 
@@ -611,7 +677,7 @@ export function DeckEditor({
         'Không lưu được: lần tải dữ liệu gần nhất thất bại nên lưới ô trên màn hình có thể '
         + 'chưa đầy đủ. Đóng và mở lại sàn này để tải lại dữ liệu trước khi lưu.',
       )
-      return
+      return false
     }
     // Cells against a zero total: every ratio divides by the layout's total, so
     // this write cannot produce a correct number no matter what else is right.
@@ -619,14 +685,14 @@ export function DeckEditor({
     // set is a legitimate way out of this state.
     if (totalArea !== null && hasUndeclaredArea(totalArea, next)) {
       fail('Không lưu được: bản vẽ chưa có tổng khối lượng. Nhập tổng khối lượng ở «Sửa» bản vẽ trước khi lưu.')
-      return
+      return false
     }
     // Typed bays above the layout total, or GS bays above the ceiling: the
     // server refuses both (contract §3.6 steps 5 and 7), said here first.
     const refused = quantityError(next)
     if (refused) {
       fail(refused)
-      return
+      return false
     }
 
     try {
@@ -685,12 +751,13 @@ export function DeckEditor({
 
       if (impact.length > 0 || progressLoss.length > 0 || reshaped.length > 0 || wipes > 0) {
         setPending({ kind, cells: next, impact, inheritFrom, progressLoss, reshaped, wipes })
-        return
+        return true
       }
       await apply(next, inheritFrom)
     } catch (e) {
       fail(saveErrorInVietnamese((e as Error).message))
     }
+    return false
   }
 
   /**
@@ -725,9 +792,7 @@ export function DeckEditor({
       // saved this layout meanwhile (contract §7 risk 5: the loser re-saves
       // from fresh data), and the screen must show what the database holds.
       try {
-        const [fresh, works, states] = await Promise.all([
-          listLayoutCells(layout.id), listDeckWorks(deck.id), listDeckStates(deck.id),
-        ])
+        const [fresh, works, states] = await readBays(layout.id, deck.id)
         settleCells(fresh.map(toEditorCell))
         setCellStages(recordedProgressByCode(fresh, works, states))
       } catch {
@@ -736,6 +801,7 @@ export function DeckEditor({
         setLoadFailed(true)
       }
     } finally {
+      saving.current = false
       setBusy(false)
     }
   }
@@ -751,18 +817,17 @@ export function DeckEditor({
     // need confirming, and the dialog's own keyboard is not this screen's.
     onSave: () => {
       setShortcuts(false)
-      void reviewEdit('mesh', cells)
+      requestSave()
     },
     onClear: () => setSelected([]),
     onSelectAll: () => setSelected(cells.map((c) => c.code)),
-    onUndo: undo,
-    onRedo: redo,
-    // Guarded by `busy`, like the button it replaces.
+    onUndo: () => !refusedWhileSaving() && undo(),
+    onRedo: () => !refusedWhileSaving() && redo(),
     onMerge: () => void beginMerge(),
     onToggleDraw: () => draw.toggle('rect'),
     onToggleFreeDraw: () => draw.toggle('shape'),
     onDelete: deleteSelected,
-    busy,
+    busy: locked,
   })
 
   return (
@@ -806,8 +871,8 @@ export function DeckEditor({
                 verb="clear"
                 label="Xoá toàn bộ lưới ô"
                 danger
-                disabled={busy || cells.length === 0}
-                onClick={() => void reviewEdit('mesh', [])}
+                disabled={locked || cells.length === 0}
+                onClick={() => void saveMesh([])}
               />
             )}
             {editable && (
@@ -816,7 +881,7 @@ export function DeckEditor({
                 label="Lưu hình học ô"
                 type="primary"
                 loading={busy}
-                onClick={() => void reviewEdit('mesh', cells)}
+                onClick={() => void saveMesh(cells)}
               />
             )}
           </Space>
@@ -899,7 +964,7 @@ export function DeckEditor({
               label="Tự động dò ô từ bản vẽ"
               tooltip="Tự động dò ô từ bản vẽ và thay toàn bộ ô đang có."
               loading={detecting}
-              disabled={!imageUrl || shortcuts}
+              disabled={!imageUrl || shortcuts || locked}
               onClick={() => void detectGrid()}
             />
           )}
@@ -916,7 +981,7 @@ export function DeckEditor({
             type={shortcuts ? 'primary' : 'default'}
             onClick={() => setShortcuts((on) => !on)}
           />
-          <DrawTools draw={draw} disabled={!imageUrl} />
+          <DrawTools draw={draw} disabled={!imageUrl || locked} />
           {/* What the rectangle tool waits for; «Vẽ tự do» says its own beside its buttons. */}
           {draw.tool === 'rect' && (
             <span style={{ marginLeft: 'auto', ...type.caption, color: palette.textTertiary }}>
@@ -935,6 +1000,7 @@ export function DeckEditor({
               cell={selectedCell}
               typed={typedOnly || (selectedCell.qtyManual && !gs)}
               showToggle={!typedOnly && !gs}
+              locked={locked}
               onQty={(v) => setCellQty(selectedCell.code, v)}
               onToggle={(on) => setCellManual(selectedCell.code, on)}
             />
@@ -978,7 +1044,7 @@ export function DeckEditor({
       <MeshEditDialog
         pending={pending}
         busy={busy}
-        onCancel={() => setPending(null)}
+        onCancel={cancelSave}
         onConfirm={() => pending && void apply(pending.cells, pending.inheritFrom)}
       />
     </Space>
