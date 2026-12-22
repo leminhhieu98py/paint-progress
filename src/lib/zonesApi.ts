@@ -36,7 +36,7 @@ function normaliseColor(color: string | null | undefined, stages: Stage[]): stri
   if (!color) return null
   const conflict = zoneColorConflict(color, stages)
   if (conflict) {
-    throw new Error(`Màu này đang dùng cho lớp «${conflict.name}» ở Các bước thi công, chọn màu khác`)
+    throw new Error(`Màu này đang dùng cho bước «${conflict.name}» ở Các bước thi công, chọn màu khác`)
   }
   return color.toLowerCase()
 }

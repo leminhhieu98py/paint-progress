@@ -1,4 +1,5 @@
 import { App as AntApp } from 'antd'
+import { useState } from 'react'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -91,17 +92,28 @@ vi.mock('../../auth/AuthProvider', () => ({
 // T52's editor, as the GS opens it: which layout, which mode, and its two callbacks.
 vi.mock('../admin/DeckEditor', () => ({
   DeckEditor: ({ layout, mode, deck, onSaved, onDirtyChange }: {
-    layout: { id: string }
+    layout: { id: string; gsCeilingQty: number | null }
     mode?: string
     deck: { id: string; projectId: string }
     onSaved?: () => void
     onDirtyChange?: (dirty: boolean) => void
-  }) => (
-    <div data-testid="gs-deck-editor" data-layout={layout.id} data-mode={mode} data-deck={`${deck.projectId}/${deck.id}`}>
-      <button type="button" onClick={() => onDirtyChange?.(true)}>make dirty</button>
-      <button type="button" onClick={() => onSaved?.()}>saved</button>
-    </div>
-  ),
+  }) => {
+    // The unsaved bays live in the editor: a remount would lose them.
+    const [edits, setEdits] = useState(0)
+    return (
+      <div
+        data-testid="gs-deck-editor"
+        data-layout={layout.id}
+        data-mode={mode}
+        data-deck={`${deck.projectId}/${deck.id}`}
+        data-ceiling={layout.gsCeilingQty}
+        data-edits={edits}
+      >
+        <button type="button" onClick={() => { setEdits((n) => n + 1); onDirtyChange?.(true) }}>make dirty</button>
+        <button type="button" onClick={() => onSaved?.()}>saved</button>
+      </div>
+    )
+  },
 }))
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
@@ -365,6 +377,62 @@ describe('GsScreen on a deck with several drawings', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Close' }))
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Vẽ ô · Mặt dưới' })).toBeNull())
       expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull()
+    })
+
+    describe('while the admin changes the drawing', () => {
+      const dialog = () => screen.queryByRole('dialog', { name: 'Vẽ ô · Mặt dưới' })
+      const openEditor = async () => {
+        sessionStorage.setItem('pp:lastLayout:d1', 'L2')
+        renderScreen()
+        await userEvent.click(await screen.findByRole('button', { name: 'Vẽ ô' }))
+        return screen.findByTestId('gs-deck-editor')
+      }
+      const serverHas = (layouts: unknown[]) => loadGsProject.mockResolvedValue({
+        decks: [{ ...DECK, layouts }], isMember: true, name: 'BlockB1', layoutWeights: WEIGHTS,
+      })
+      const showTabAgain = () => act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+
+      it('hands the editor the new shared total after its own save', async () => {
+        const editor = await openEditor()
+        expect(editor).toHaveAttribute('data-ceiling', '2000')
+        serverHas([L1, { ...L2, gsCeilingQty: 3000 }])
+        await userEvent.click(screen.getByRole('button', { name: 'saved' }))
+        await waitFor(() => expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-ceiling', '3000'))
+      })
+
+      it('keeps the unsaved bays when the drawing is read again', async () => {
+        await openEditor()
+        await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
+        serverHas([L1, { ...L2, gsCeilingQty: 3000 }])
+        showTabAgain()
+        await waitFor(() => expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-ceiling', '3000'))
+        expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-edits', '1')
+      })
+
+      it('closes with a message when the drawing is deleted', async () => {
+        await openEditor()
+        await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
+        serverHas([L1])
+        showTabAgain()
+        expect(await screen.findByText('Bản vẽ «Mặt dưới» không còn trên sàn, đã đóng «Vẽ ô»')).toBeInTheDocument()
+        await waitFor(() => expect(dialog()).toBeNull())
+        expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull()
+      })
+
+      it('ignores a tap beside the dialog only while something is unsaved', async () => {
+        await openEditor()
+        const beside = () => document.querySelector('.ant-modal-wrap')!
+        await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
+        await userEvent.click(beside())
+        expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull()
+        expect(dialog()).toBeInTheDocument()
+      })
+
+      it('still closes on a tap beside it when nothing is unsaved', async () => {
+        await openEditor()
+        await userEvent.click(document.querySelector('.ant-modal-wrap')!)
+        await waitFor(() => expect(dialog()).toBeNull())
+      })
     })
 
     it('is not offered to an admin on the field screen', async () => {

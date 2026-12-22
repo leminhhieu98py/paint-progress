@@ -56,10 +56,10 @@ const dragRow = (from: number, to: number) => {
 
 /** What deleting a coat does, as both the STG-R4 rule and the delete dialog say it (CPY-05). */
 const STAGE_DELETE_EFFECT =
-  'Xoá một lớp đưa các ô đang ở lớp đó về “Chưa bắt đầu” và xoá zone, kế hoạch KPI của lớp, còn lịch sử cập nhật giữ nguyên.'
+  'Xoá một bước đưa các ô đang ở bước đó về “Chưa bắt đầu” và xoá zone, kế hoạch KPI của bước, còn lịch sử cập nhật giữ nguyên.'
 
 const saveConfig = async () => {
-  await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Lưu các bước thi công' }))
   const removal = screen.queryByRole('button', { name: 'Vẫn lưu' })
   await userEvent.click(removal ?? (await screen.findByRole('button', { name: 'Lưu' })))
 }
@@ -91,7 +91,7 @@ describe('StageConfigPanel', () => {
     // vi-VN formatting: comma decimal separator, matching the paperwork the
     // operators already read from. Once: the fact, which survives the panel
     // being collapsed, is the only sum; the chip beside Lưu is gone (M5).
-    await waitFor(() => expect(keyFactTexts()).toEqual(['2 lớp', 'tổng 1,00']))
+    await waitFor(() => expect(keyFactTexts()).toEqual(['2 bước', 'tổng 1,00']))
     expect(screen.getAllByText('1,00')).toHaveLength(1)
     expect(screen.queryByText('/ 1')).toBeNull()
     expect(screen.getAllByTestId('key-fact')[1]).not.toHaveStyle({ color: palette.warning })
@@ -104,7 +104,7 @@ describe('StageConfigPanel', () => {
     await userEvent.clear(weight)
     await userEvent.type(weight, '0,5')
 
-    const save = screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })
+    const save = screen.getByRole('button', { name: 'Lưu các bước thi công' })
     await waitFor(() => expect(save).toBeDisabled())
     expect(saveLayoutStages).not.toHaveBeenCalled()
   })
@@ -115,7 +115,7 @@ describe('StageConfigPanel', () => {
     await userEvent.clear(weight)
     await userEvent.type(weight, '0,4')
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeEnabled(),
+      expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeEnabled(),
     )
   })
 
@@ -142,7 +142,7 @@ describe('StageConfigPanel', () => {
     // crypto.randomUUID requires a secure context. Over plain http on a site
     // office's LAN IP it is simply not a function -- stubbing it away here is
     // what that insecure context looks like. Without the fallback this
-    // throws and "Thêm lớp" does nothing, with no explanation on screen.
+    // throws and "Thêm bước" does nothing, with no explanation on screen.
     const originalCrypto = globalThis.crypto
     vi.stubGlobal('crypto', {
       getRandomValues: originalCrypto.getRandomValues.bind(originalCrypto),
@@ -153,7 +153,7 @@ describe('StageConfigPanel', () => {
       renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
       await screen.findByDisplayValue('Blast + Coat 1')
 
-      await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Thêm bước' }))
       await saveConfig()
 
       await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
@@ -174,7 +174,7 @@ describe('StageConfigPanel', () => {
     saveLayoutStages.mockResolvedValue(undefined)
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bước' }))
     await saveConfig()
 
     await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
@@ -237,13 +237,13 @@ describe('StageConfigPanel', () => {
     const weight = screen.getByDisplayValue('0,5')
     await userEvent.clear(weight)
     await userEvent.type(weight, '0,8')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeEnabled())
 
     // Not saveConfig(): this test reads the dialog before answering it.
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu các bước thi công' }))
 
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Xoá lớp sơn khỏi cấu hình?')).toBeInTheDocument()
+    expect(within(dialog).getByText('Xoá bước khỏi cấu hình?')).toBeInTheDocument()
     expect(within(dialog).getByText('Coat 2')).toBeInTheDocument()
     // The survivors are not named, because nothing happens to them: Tháo giáo
     // keeps its row, its id and its cells' recorded progress even though its seq
@@ -257,11 +257,11 @@ describe('StageConfigPanel', () => {
     // name; the deletion trigger adds a back-to-not-started row per bay).
     // Each consequence its own item, in the rule's words (RUL-01, CPY-05).
     expect(consequenceItems(dialog)).toEqual([
-      'Các ô đang ở lớp đó về “Chưa bắt đầu”',
-      'Zone và kế hoạch KPI của lớp đó bị xoá',
+      'Các ô đang ở bước đó về “Chưa bắt đầu”',
+      'Zone và kế hoạch KPI của bước đó bị xoá',
       'Lịch sử cập nhật giữ nguyên',
     ])
-    expect(within(dialog).getByText('Các lớp sơn sau bị xoá vĩnh viễn khỏi cấu hình:')).toBeInTheDocument()
+    expect(within(dialog).getByText('Các bước dưới đây bị xoá vĩnh viễn khỏi cấu hình:')).toBeInTheDocument()
     // Not the aside about what renaming keeps (CPY-01).
     expect(within(dialog).queryByText(/Đổi tên, đổi trọng số/)).toBeNull()
     expect(saveLayoutStages).not.toHaveBeenCalled()
@@ -347,7 +347,7 @@ describe('StageConfigPanel', () => {
     await saveConfig()
     // Translated, not the raw domain wording: an admin cannot act on
     // "Stage weights must sum to 1, got 0.9000" in an otherwise Vietnamese UI.
-    expect(await screen.findByText(/Tổng trọng số các lớp phải bằng 1/)).toBeInTheDocument()
+    expect(await screen.findByText(/Tổng trọng số các bước phải bằng 1/)).toBeInTheDocument()
     expect(screen.queryByText(/must sum to 1/i)).toBeNull()
     // The Alert lives outside the modal: if the dialog were still open, the
     // error would be rendered behind its mask, so the admin would just see
@@ -375,7 +375,7 @@ describe('StageConfigPanel', () => {
 
     await saveConfig()
 
-    expect(await screen.findByText(/thứ tự các lớp bị trùng/)).toBeInTheDocument()
+    expect(await screen.findByText(/thứ tự bước bị trùng/)).toBeInTheDocument()
     expect(screen.queryByText(/duplicate key/i)).toBeNull()
     expect(screen.queryByText(/unique constraint/i)).toBeNull()
   })
@@ -440,8 +440,8 @@ describe('StageConfigPanel', () => {
   it('adds a stage at the end with the next seq', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 2')
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
-    expect(screen.getAllByLabelText('Tên lớp sơn')).toHaveLength(3)
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bước' }))
+    expect(screen.getAllByLabelText('Tên bước')).toHaveLength(3)
     // Cumulative progress reads stages by seq, so the new row must land at 3,
     // not stay at the placeholder 0 a dropped renumber() would leave it at.
     expect(screen.getByTestId('seq-2')).toHaveTextContent('3')
@@ -449,7 +449,7 @@ describe('StageConfigPanel', () => {
     // 0.6 + 0.4 + 0 is exactly 1 in IEEE754, not an approximation -- so Lưu
     // stays enabled. The row still needs a real weight assigned before the
     // project is usable, but that is a separate concern from this gate.
-    expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeEnabled()
   })
 
   it('clamps a typed weight to the five decimals the column can store', async () => {
@@ -511,7 +511,7 @@ describe('StageConfigPanel', () => {
     expect(screen.getAllByText('1,00')).toHaveLength(1)
     expect(screen.queryByText(/Tổng trọng số phải bằng/)).toBeNull()
 
-    expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeEnabled()
     await saveConfig()
 
     await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
@@ -529,7 +529,7 @@ describe('StageConfigPanel', () => {
     await userEvent.clear(weight)
     await userEvent.type(weight, '0,39998')
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeDisabled(),
+      expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeDisabled(),
     )
   })
 
@@ -576,7 +576,7 @@ describe('StageConfigPanel', () => {
     await screen.findByDisplayValue('Coat 2')
     dragRow(1, 0)
 
-    const names = screen.getAllByLabelText('Tên lớp sơn').map((i) => (i as HTMLInputElement).value)
+    const names = screen.getAllByLabelText('Tên bước').map((i) => (i as HTMLInputElement).value)
     expect(names).toEqual(['Coat 2', 'Blast + Coat 1'])
     // Cumulative progress reads stages by seq, so gaps or ties would corrupt it.
     const seqs = screen.getAllByText(/^[12]$/).filter((n) => n.closest('[data-testid="key-facts"]') === null)
@@ -596,15 +596,15 @@ describe('StageConfigPanel', () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 1')
 
-    const second = screen.getAllByLabelText('Tên lớp sơn')[1]
+    const second = screen.getAllByLabelText('Tên bước')[1]
     await userEvent.clear(second)
     await userEvent.type(second, 'coat 1 ')
 
-    expect(await screen.findByText('Hai lớp sơn đang trùng nhau')).toBeInTheDocument()
+    expect(await screen.findByText('Hai bước đang trùng nhau')).toBeInTheDocument()
     // The clash itself, not why it matters: STG-R2 states the rule (CPY-01).
     expect(screen.getByText(/^Trùng tên: .+\.$/)).toBeInTheDocument()
     expect(screen.queryByText(/GS nhận ra lớp sơn bằng màu/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeDisabled()
     expect(saveLayoutStages).not.toHaveBeenCalled()
   })
 
@@ -638,25 +638,25 @@ describe('StageConfigPanel with no coats declared yet', () => {
 
   it('says the deck has no coats, rather than showing an empty table', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
-    expect(await screen.findByText('Sàn này chưa có lớp sơn nào')).toBeInTheDocument()
+    expect(await screen.findByText('Sàn này chưa có bước nào')).toBeInTheDocument()
   })
 
   it('holds the save shut, because a deck with no coats reports 0% for ever', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
-    await screen.findByText('Sàn này chưa có lớp sơn nào')
-    expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeDisabled()
+    await screen.findByText('Sàn này chưa có bước nào')
+    expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeDisabled()
     // And it says what to do about it, once: the empty state carries the step,
     // and the caption under the weight bar no longer repeats it (CPY-01).
-    expect(screen.getByText('Thêm lớp, đặt màu và trọng số.')).toBeInTheDocument()
+    expect(screen.getByText('Thêm bước, đặt màu và trọng số.')).toBeInTheDocument()
     expect(screen.queryByText(/Thêm ít nhất một lớp sơn/)).toBeNull()
     expect(screen.queryByText(/Mỗi sàn khai báo lớp sơn/)).toBeNull()
   })
 
   it('opens the way in, so an empty deck is not a dead end', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
-    await screen.findByText('Sàn này chưa có lớp sơn nào')
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
-    expect(await screen.findByLabelText('Tên lớp sơn')).toBeInTheDocument()
+    await screen.findByText('Sàn này chưa có bước nào')
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bước' }))
+    expect(await screen.findByLabelText('Tên bước')).toBeInTheDocument()
   })
 })
 
@@ -691,7 +691,7 @@ describe('StageConfigPanel hex field', () => {
     // as broken -- but they are marked invalid and the save is locked.
     expect(hex).toHaveValue('#12')
     expect(hex).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeDisabled()
     expect(saveLayoutStages).not.toHaveBeenCalled()
   })
 
@@ -701,14 +701,14 @@ describe('StageConfigPanel hex field', () => {
     const hex = await screen.findByLabelText('Mã màu · Blast + Coat 1')
     await user.clear(hex)
     await user.type(hex, '#12')
-    expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeDisabled()
     await user.type(hex, '3abc')
-    expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeEnabled()
   })
 })
 
 describe('StageConfigPanel — explanatory copy (CPY-01)', () => {
-  it('explains the drag on the Thứ tự header while editing, not in a line beside Thêm lớp', async () => {
+  it('explains the drag on the Thứ tự header while editing, not in a line beside Thêm bước', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     const tip = screen.getByRole('img', { name: 'Kéo hàng để đổi thứ tự' })
@@ -725,7 +725,7 @@ describe('StageConfigPanel — explanatory copy (CPY-01)', () => {
   it('asks before an ordinary save with the list alone, no paragraph restating the scope', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu các bước thi công' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Cấu hình này chỉ áp cho sàn đang mở:')).toBeInTheDocument()
     expect(within(dialog).queryByText(/Mọi phần trăm tiến độ của sàn này tính lại/)).toBeNull()
@@ -743,10 +743,10 @@ describe('StageConfigPanel — explanatory copy (CPY-01)', () => {
     await screen.findByDisplayValue('Blast + Coat 1')
     await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
     expect(ruleTexts()).toEqual([
-      'Lưu được khi tổng trọng số các lớp bằng 1.',
-      'Lưu được khi không có hai lớp trùng tên hoặc trùng màu.',
+      'Lưu được khi tổng trọng số các bước bằng 1.',
+      'Lưu được khi không có hai bước trùng tên hoặc trùng màu.',
       'Cấu hình chỉ áp cho sàn đang mở.',
-      'Xoá một lớp đưa các ô đang ở lớp đó về “Chưa bắt đầu” và xoá zone, kế hoạch KPI của lớp, còn lịch sử cập nhật giữ nguyên.',
+      'Xoá một bước đưa các ô đang ở bước đó về “Chưa bắt đầu” và xoá zone, kế hoạch KPI của bước, còn lịch sử cập nhật giữ nguyên.',
     ])
     expectHelperText(ruleTexts())
   })
@@ -790,14 +790,14 @@ describe('StageConfigPanel weight bar', () => {
     expect(screen.getAllByText('0,70')).toHaveLength(1)
     expect(screen.getAllByTestId('key-fact')[1]).toHaveStyle({ color: palette.warning })
     // The validation hint, without the rationale after it (CPY-01).
-    expect(screen.getByText('Tổng trọng số các lớp phải bằng 1; hiện tại 0,70.')).toBeInTheDocument()
+    expect(screen.getByText('Tổng trọng số các bước phải bằng 1; hiện tại 0,70.')).toBeInTheDocument()
   })
 
   it('says nothing under a balanced bar: the summary already reads tổng 1,00 (CPY-01)', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     expect(screen.queryByText(/Dải lấp đầy khung/)).toBeNull()
-    expect(screen.queryByText(/Tổng trọng số các lớp phải bằng 1/)).toBeNull()
+    expect(screen.queryByText(/Tổng trọng số các bước phải bằng 1/)).toBeNull()
   })
 
   it('clamps a band to the track rather than letting it overflow', async () => {
@@ -869,7 +869,7 @@ describe('StageConfigPanel — alignment (UI-03)', () => {
   it('keeps the coat name left and centres the colour picker itself, not only the cell text', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const hex = await screen.findByLabelText('Mã màu · Blast + Coat 1')
-    expectLeft(screen.getByRole('columnheader', { name: 'Tên lớp' }))
+    expectLeft(screen.getByRole('columnheader', { name: 'Tên bước' }))
     // Thứ tự's name carries its (?) while editing, hence the prefix match.
     for (const label of [/^Thứ tự/, 'Màu', 'Trọng số']) {
       expect(screen.getByRole('columnheader', { name: label })).toHaveStyle({ textAlign: 'center' })
@@ -899,7 +899,7 @@ describe('StageConfigPanel: a draft belongs to the drawing it was loaded for (00
     rerender(<AntApp><StageConfigPanel workId="w1" layoutId="L2" /></AntApp>)
     await waitFor(() => expect(listLayoutStages).toHaveBeenLastCalledWith('w1', 'L2'))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu các bước thi công' }))
     expect(await screen.findByText(/thuộc bản vẽ khác/)).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(saveLayoutStages).not.toHaveBeenCalled()
@@ -910,7 +910,7 @@ describe('StageConfigPanel: a draft belongs to the drawing it was loaded for (00
     const { rerender } = renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await userEvent.type(await screen.findByDisplayValue('Coat 2'), ' mới')
     rerender(<AntApp><StageConfigPanel workId="w2" layoutId="L1" /></AntApp>)
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu các bước thi công' }))
     expect(await screen.findByText(/thuộc bản vẽ khác/)).toBeInTheDocument()
     expect(saveLayoutStages).not.toHaveBeenCalled()
   })
@@ -930,11 +930,11 @@ describe('StageConfigPanel: a draft belongs to the drawing it was loaded for (00
     // The read never lands: what is on the server is unknown, so a save could delete it all.
     listLayoutStages.mockReturnValue(new Promise(() => {}))
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
-    await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bước' }))
     const weight = screen.getByDisplayValue('0')
     await userEvent.clear(weight)
     await userEvent.type(weight, '1')
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu các bước thi công' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(saveLayoutStages).not.toHaveBeenCalled()
   })
@@ -990,9 +990,9 @@ describe('StageConfigPanel: one drawing of several (A3.2, 0065)', () => {
     expect(saveLayoutStages).not.toHaveBeenCalled()
 
     // The existing removal warning, about this drawing's own step.
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu các bước thi công' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Các lớp sơn sau bị xoá vĩnh viễn khỏi bản vẽ «Mặt trên»:')).toBeInTheDocument()
+    expect(within(dialog).getByText('Các bước dưới đây bị xoá vĩnh viễn khỏi bản vẽ «Mặt trên»:')).toBeInTheDocument()
     expect(within(dialog).getByText('B')).toBeInTheDocument()
     expect(within(dialog).queryByText('A')).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vẫn lưu' }))
@@ -1065,7 +1065,7 @@ describe('StageConfigPanel: one drawing of several (A3.2, 0065)', () => {
     expect(screen.getByText('chọn bản vẽ')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
     expect(ruleTexts()).toContain('Cấu hình chỉ áp cho bản vẽ đang chọn.')
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu các bước thi công' }))
     expect(within(await screen.findByRole('dialog')).getByText('Cấu hình này chỉ áp cho bản vẽ «Mặt trên»:')).toBeInTheDocument()
   })
 
@@ -1086,7 +1086,7 @@ describe('StageConfigPanel: the saved list changed while the panel was open (006
   /** Another admin's «Coat 3», with progress on it by now. */
   const WITH_THIRD = [step('s1', 1, 'Lót', '#fadb14', 0.5), step('s2', 2, 'Phủ', '#bfbfbf', 0.4), step('s3', 3, 'Coat 3', '#52c41a', 0.1)]
   const CHANGED = 'Danh sách bước đã thay đổi, tải lại rồi thử lại'
-  const pressSave = () => userEvent.click(screen.getByRole('button', { name: /Lưu cấu hình lớp sơn$/ }))
+  const pressSave = () => userEvent.click(screen.getByRole('button', { name: /Lưu các bước thi công$/ }))
 
   beforeEach(() => {
     listLayoutStages.mockResolvedValue(READ)
@@ -1113,7 +1113,7 @@ describe('StageConfigPanel: the saved list changed while the panel was open (006
 
     await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
     await waitFor(() => expect(screen.queryByDisplayValue('Lót 1')).toBeNull())
-    expect(screen.getAllByRole('textbox', { name: 'Tên lớp sơn' }).map((i) => (i as HTMLInputElement).value))
+    expect(screen.getAllByRole('textbox', { name: 'Tên bước' }).map((i) => (i as HTMLInputElement).value))
       .toEqual([...now].sort((a, b) => a.seq - b.seq).map((s) => s.name))
     expect(screen.queryByText(CHANGED)).toBeNull()
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)

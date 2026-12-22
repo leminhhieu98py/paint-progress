@@ -6,21 +6,21 @@ import { SectionCard } from './SectionCard'
 
 describe('SectionCard', () => {
   it('shows its title and body', () => {
-    render(<SectionCard title="Cấu hình lớp sơn">nội dung</SectionCard>)
-    expect(screen.getByRole('heading', { name: 'Cấu hình lớp sơn' })).toBeInTheDocument()
+    render(<SectionCard title="Các bước thi công">nội dung</SectionCard>)
+    expect(screen.getByRole('heading', { name: 'Các bước thi công' })).toBeInTheDocument()
     expect(screen.getByText('nội dung')).toBeInTheDocument()
   })
 
   it('shows the spec code and the facts beside the title, as KeyFacts pills (HLT-01)', () => {
     render(
-      <SectionCard code="A3.2" title="Cấu hình lớp sơn" facts={[{ value: 5, label: 'lớp' }, { prefix: 'tổng', value: '1,00' }]}>
+      <SectionCard code="A3.2" title="Các bước thi công" facts={[{ value: 5, label: 'bước' }, { prefix: 'tổng', value: '1,00' }]}>
         x
       </SectionCard>,
     )
     expect(screen.getByText('A3.2')).toBeInTheDocument()
-    expect(screen.getAllByTestId('key-fact').map((p) => p.textContent)).toEqual(['5 lớp', 'tổng 1,00'])
+    expect(screen.getAllByTestId('key-fact').map((p) => p.textContent)).toEqual(['5 bước', 'tổng 1,00'])
     // Right after the title, on the title's own row.
-    const heading = screen.getByRole('heading', { name: 'Cấu hình lớp sơn' })
+    const heading = screen.getByRole('heading', { name: 'Các bước thi công' })
     expect(heading.nextElementSibling).toBe(screen.getByTestId('key-facts'))
   })
 
@@ -47,18 +47,18 @@ describe('SectionCard', () => {
   })
 
   it('has no toggle at all when it is not collapsible', () => {
-    render(<SectionCard title="Cấu hình lớp sơn">x</SectionCard>)
-    expect(screen.queryByRole('button', { name: 'Cấu hình lớp sơn' })).not.toBeInTheDocument()
+    render(<SectionCard title="Các bước thi công">x</SectionCard>)
+    expect(screen.queryByRole('button', { name: 'Các bước thi công' })).not.toBeInTheDocument()
   })
 
   it('collapses and expands its body, and says which state it is in', async () => {
     const user = userEvent.setup()
     render(
-      <SectionCard collapsible title="Cấu hình lớp sơn">
+      <SectionCard collapsible title="Các bước thi công">
         nội dung
       </SectionCard>,
     )
-    const toggle = screen.getByRole('button', { name: 'Cấu hình lớp sơn' })
+    const toggle = screen.getByRole('button', { name: 'Các bước thi công' })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
 
     await user.click(toggle)
@@ -107,17 +107,17 @@ describe('SectionCard', () => {
 
   it('sets code, title and facts on the type scale (TYP-01, TYP-03)', () => {
     render(
-      <SectionCard code="A3.2" title="Cấu hình lớp sơn" facts={[{ value: 5, label: 'lớp' }]}>
+      <SectionCard code="A3.2" title="Các bước thi công" facts={[{ value: 5, label: 'bước' }]}>
         x
       </SectionCard>,
     )
     expect(screen.getByText('A3.2')).toHaveStyle({ fontSize: '11px', fontWeight: '600' })
-    expect(screen.getByRole('heading', { name: 'Cấu hình lớp sơn' })).toHaveStyle({
+    expect(screen.getByRole('heading', { name: 'Các bước thi công' })).toHaveStyle({
       fontSize: '15px',
       fontWeight: '600',
     })
     expect(screen.getByText('5')).toHaveStyle({ fontSize: '13px', fontWeight: '600' })
-    expect(screen.getByText('lớp')).toHaveStyle({ fontSize: '12px', fontWeight: '400' })
+    expect(screen.getByText('bước')).toHaveStyle({ fontSize: '12px', fontWeight: '400' })
     expect(screen.getByTestId('key-fact')).toHaveStyle({ color: palette.textSecondary })
   })
 })
@@ -142,8 +142,8 @@ describe('SectionCard — the collapsible header (COL-01)', () => {
     <SectionCard
       collapsible
       code="A3.2"
-      title="Cấu hình lớp sơn"
-      facts={[{ value: 2, label: 'lớp' }]}
+      title="Các bước thi công"
+      facts={[{ value: 2, label: 'bước' }]}
       extra={<><button type="button">Lưu</button><select aria-label="Công việc"><option>Sơn</option></select></>}
       {...props}
     >
@@ -153,7 +153,7 @@ describe('SectionCard — the collapsible header (COL-01)', () => {
 
   it('puts the chevron at the right end, so the header starts at the inset like any card', () => {
     render(card())
-    const toggle = screen.getByRole('button', { name: 'Cấu hình lớp sơn' })
+    const toggle = screen.getByRole('button', { name: 'Các bước thi công' })
     const header = toggle.parentElement as HTMLElement
     expect(header.firstElementChild).toHaveTextContent('A3.2')
     expect(header.lastElementChild).toBe(toggle)
@@ -161,7 +161,7 @@ describe('SectionCard — the collapsible header (COL-01)', () => {
 
   it('points the chevron right when closed and down when open', async () => {
     render(card())
-    const toggle = screen.getByRole('button', { name: 'Cấu hình lớp sơn' })
+    const toggle = screen.getByRole('button', { name: 'Các bước thi công' })
     expect(toggle.querySelector('.anticon-down')).not.toBeNull()
     await userEvent.click(toggle)
     expect(toggle.querySelector('.anticon-right')).not.toBeNull()
@@ -170,8 +170,8 @@ describe('SectionCard — the collapsible header (COL-01)', () => {
 
   it('toggles from anywhere on the header row: the title, a blank stretch', async () => {
     render(card())
-    const toggle = screen.getByRole('button', { name: 'Cấu hình lớp sơn' })
-    await userEvent.click(screen.getByRole('heading', { name: 'Cấu hình lớp sơn' }))
+    const toggle = screen.getByRole('button', { name: 'Các bước thi công' })
+    await userEvent.click(screen.getByRole('heading', { name: 'Các bước thi công' }))
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(toggle.parentElement as HTMLElement)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -179,7 +179,7 @@ describe('SectionCard — the collapsible header (COL-01)', () => {
 
   it('leaves the header\'s own controls and facts alone: they do not toggle', async () => {
     render(card())
-    const toggle = screen.getByRole('button', { name: 'Cấu hình lớp sơn' })
+    const toggle = screen.getByRole('button', { name: 'Các bước thi công' })
     await userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
     await userEvent.click(screen.getByRole('combobox', { name: 'Công việc' }))
     await userEvent.click(screen.getByTestId('key-fact'))
@@ -189,7 +189,7 @@ describe('SectionCard — the collapsible header (COL-01)', () => {
 
   it('is one button for the keyboard: aria-controls the body, Enter and Space toggle', async () => {
     render(card())
-    const toggle = screen.getByRole('button', { name: 'Cấu hình lớp sơn' })
+    const toggle = screen.getByRole('button', { name: 'Các bước thi công' })
     const body = document.getElementById(toggle.getAttribute('aria-controls') ?? '')
     expect(body).toHaveTextContent('nội dung')
     toggle.focus()

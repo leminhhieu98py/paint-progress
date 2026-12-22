@@ -214,7 +214,7 @@ describe('DeckProgressPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
     expect(ruleTexts()).toEqual([
       'Xoá zone chỉ xoá kế hoạch và giữ nguyên tiến độ đã ghi trên các ô.',
-      'Màu zone chọn trong bảng màu đã bỏ các màu lớp sơn của công việc trên sàn này.',
+      'Màu zone chọn trong bảng màu đã bỏ màu các bước của công việc trên sàn này.',
     ])
     expectHelperText(ruleTexts())
     expect(screen.queryByText(/A3\.2/)).not.toBeInTheDocument()
@@ -352,7 +352,7 @@ describe('DeckProgressPanel', () => {
     renderPanel()
     const ring = await screen.findByTestId('stage-ring')
     // On the (?) of the ring's centre label, not as a caption under it (CPY-01).
-    const tip = within(ring).getByRole('img', { name: 'Vòng tròn: diện tích đang dừng ở mỗi lớp, không cộng dồn' })
+    const tip = within(ring).getByRole('img', { name: 'Vòng tròn: diện tích đang dừng ở mỗi bước, không cộng dồn' })
     expect(tip.parentElement).toHaveTextContent(/^Tiến độ · Công việc chính$/)
     expect(within(ring).queryByText(/^Vòng tròn:/)).toBeNull()
   })
@@ -417,7 +417,7 @@ describe('DeckProgressPanel', () => {
     const rowOf = (ring: HTMLElement, name: string) =>
       within(ring).getByText(name).closest('[data-testid="stage-legend-row"]') as HTMLElement
     const sliceOf = (ring: HTMLElement, name: string) =>
-      within(within(ring).getByRole('group', { name: 'Diện tích đang dừng ở mỗi lớp' })).getByRole('img', { name })
+      within(within(ring).getByRole('group', { name: 'Diện tích đang dừng ở mỗi bước' })).getByRole('img', { name })
 
     it('lights up the slice of a hovered coat row, and highlights the row of a hovered slice', async () => {
       renderPanel()
@@ -456,10 +456,10 @@ describe('DeckProgressPanel', () => {
       // Name and percent on the first line, the area under them (RR-I1).
       expect(row).toHaveTextContent('Coat 2100,00%1.000,00 / 1.000,00 m²')
       expect(sliceOf(ring, 'Coat 2')).toHaveAccessibleDescription(
-        'Đang ở lớp này: 500,00 / 1.000,00 m² · 50,00% Cộng dồn: 1.000,00 / 1.000,00 m² · 100,00%',
+        'Đang ở bước này: 500,00 / 1.000,00 m² · 50,00% Cộng dồn: 1.000,00 / 1.000,00 m² · 100,00%',
       )
       expect(sliceOf(ring, 'Tháo giáo')).toHaveAccessibleDescription(
-        'Đang ở lớp này: 500,00 / 1.000,00 m² · 50,00% Cộng dồn: 500,00 / 1.000,00 m² · 50,00%',
+        'Đang ở bước này: 500,00 / 1.000,00 m² · 50,00% Cộng dồn: 500,00 / 1.000,00 m² · 50,00%',
       )
     })
 
@@ -486,8 +486,8 @@ describe('DeckProgressPanel', () => {
   it('explains cộng dồn on the card title\'s (?), not in a subtitle (CPY-01)', async () => {
     renderPanel()
     const title = await screen.findByRole('heading', { name: /Tiến độ theo công đoạn · cộng dồn/ })
-    expect(within(title).getByRole('img', { name: 'Ô đã ở lớp sau được tính cho cả các lớp trước.' })).toBeInTheDocument()
-    expect(screen.queryByText(/^Ô đã ở lớp sau/)).toBeNull()
+    expect(within(title).getByRole('img', { name: 'Ô đã ở bước sau được tính cho cả các bước trước.' })).toBeInTheDocument()
+    expect(screen.queryByText(/^Ô đã ở bước sau/)).toBeNull()
   })
 
   it('drops the section summaries that repeat their columns or name the report sheet (CPY-01)', async () => {
@@ -573,7 +573,7 @@ describe('DeckProgressPanel — colouring one coat', () => {
   it('colours a bay by its zone where the coat has a plan', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     // ZONE covers c1 only, on s3.
     await waitFor(() =>
       expect(screen.getByTestId('cell-R1C1')).toHaveAttribute('data-color', '#eb2f96'))
@@ -582,7 +582,7 @@ describe('DeckProgressPanel — colouring one coat', () => {
   it('falls back to the coat\'s own colour for a reached bay outside every zone', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Coat 2')
+    await pickLens('Bước đang xem', 'Coat 2')
     // ZONE is planned on Tháo giáo, so Coat 2 has no zones: both bays have
     // reached it and neither is in a zone for it. A zone-only rule would leave
     // them blank, which is most decks before the plan is drawn.
@@ -594,7 +594,7 @@ describe('DeckProgressPanel — colouring one coat', () => {
   it('leaves a bay that has not reached the coat white, with no hatch', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     // c1 is AT Tháo giáo and in its zone; c2 is at Coat 2 and has not got
     // there. Feedback Rv1: an unreached bay shows the bare drawing -- it used
     // to wear the coat's colour under a hatch, which read as "done, sort of".
@@ -614,7 +614,7 @@ describe('DeckProgressPanel — colouring one coat', () => {
     listDeckZones.mockResolvedValue([{ ...ZONE, cellIds: ['c1', 'c2'] }])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await waitFor(() =>
       expect(screen.getByTestId('cell-R1C2')).toHaveAttribute('data-outline', '#eb2f96'))
     expect(screen.getByTestId('cell-R1C2')).toHaveAttribute('data-color', '#eb2f96')
@@ -630,7 +630,7 @@ describe('DeckProgressPanel — colouring one coat', () => {
     listDeckZones.mockResolvedValue([{ ...ZONE, color: '#13c2c2' }])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await waitFor(() =>
       expect(screen.getByTestId('cell-R1C1')).toHaveAttribute('data-color', '#13c2c2'))
   })
@@ -648,7 +648,7 @@ describe('DeckProgressPanel — colouring one coat', () => {
     })
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await waitFor(() =>
       expect(screen.getByTestId('cell-R1C1')).toHaveAttribute('data-color', '#13c2c2'))
   })
@@ -680,7 +680,7 @@ describe('DeckProgressPanel — colouring one coat', () => {
   it('counts each zone against the coat being viewed', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
 
     const lens = await screen.findByTestId('lens-A')
     expect(within(lens).getByText('Khu A — Tháo giáo')).toBeInTheDocument()
@@ -782,7 +782,7 @@ describe('DeckProgressPanel — zones', () => {
     listDeckZones.mockResolvedValue([ZONE])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
     await userEvent.click(await screen.findByRole('radio', { name: 'Màu #13c2c2' }))
 
@@ -795,7 +795,7 @@ describe('DeckProgressPanel — zones', () => {
     listDeckZones.mockResolvedValue([ZONE])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     // The zone's row marker is a circle too (CLR-03, R3-D).
     const marker = await screen.findByTestId('zone-marker')
     expect(marker).toHaveStyle({ borderRadius: '50%' })
@@ -848,7 +848,7 @@ describe('DeckProgressPanel — zones', () => {
     listDeckZones.mockResolvedValue([ZONE])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
 
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
     // One RangePicker holds both ends (owner request): the finish is retyped,
@@ -873,7 +873,7 @@ describe('DeckProgressPanel — zones', () => {
       .mockResolvedValue([{ ...ZONE, finishDate: '2026-09-20' }])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
 
     const dialog = await screen.findByRole('dialog')
@@ -894,7 +894,7 @@ describe('DeckProgressPanel — zones', () => {
     listDeckZones.mockResolvedValue([ZONE])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByTestId('cell-R1C2'))
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
 
@@ -908,7 +908,7 @@ describe('DeckProgressPanel — zones', () => {
     listDeckZones.mockResolvedValue([{ ...ZONE, cellIds: ['c1', 'c2'] }])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByTestId('cell-R1C2'))
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
 
@@ -921,7 +921,7 @@ describe('DeckProgressPanel — zones', () => {
     listDeckZones.mockResolvedValue([ZONE])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
 
     const add = await screen.findByRole('button', { name: 'Thêm 0 ô đã chọn' })
@@ -962,7 +962,7 @@ describe('DeckProgressPanel — zones', () => {
     listDeckZones.mockResolvedValue([ZONE])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Ghi thực tế' }))
 
@@ -974,7 +974,7 @@ describe('DeckProgressPanel — zones', () => {
     listDeckZones.mockResolvedValue([ZONE])
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Xoá zone' }))
 
@@ -995,7 +995,7 @@ describe('DeckProgressPanel — zones', () => {
     setZoneActual.mockRejectedValue(new Error('không ghi được'))
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Ghi thực tế' }))
 
@@ -1023,7 +1023,7 @@ describe('DeckProgressPanel — read-only', () => {
   it('still lets the coat be changed, because looking changes nothing', async () => {
     renderPanel(false)
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     expect(await screen.findByText('Tiến độ · Tháo giáo')).toBeInTheDocument()
   })
 
@@ -1038,7 +1038,7 @@ describe('DeckProgressPanel — read-only', () => {
   it('shows a zone\'s plan as a readout, with nothing to press', async () => {
     renderPanel(false)
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
 
     const lens = await screen.findByTestId('lens-A')
     expect(within(lens).getByText('01/09 – 07/09')).toBeInTheDocument()
@@ -1048,7 +1048,7 @@ describe('DeckProgressPanel — read-only', () => {
   it('keeps every write available in edit mode', async () => {
     renderPanel(true)
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     expect(
       await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }),
     ).toBeInTheDocument()
@@ -1277,16 +1277,16 @@ describe('DeckProgressPanel — công việc', () => {
     renderPanel(false)
     await screen.findByTestId('lens-A')
     // Named by its card, apart from the deck page's other work selects (M7).
-    expect(screen.getByRole('combobox', { name: 'Công việc · Tiến độ theo lớp sơn' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Công việc · Tiến độ theo bước' })).toBeInTheDocument()
     expect(within(screen.getByTestId('lens-A')).getByText('Tiến độ · Blast + Coat 1')).toBeInTheDocument()
   })
 
   it('switching the work switches the coats on offer, and the lens with them', async () => {
     renderPanel(false)
     await screen.findByTestId('lens-A')
-    await pickLens('Công việc · Tiến độ theo lớp sơn', 'Tháo giáo')
+    await pickLens('Công việc · Tiến độ theo bước', 'Tháo giáo')
     expect(await within(screen.getByTestId('lens-A')).findByText('Tiến độ · Tháo giáo lửng')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('combobox', { name: 'Lớp sơn đang xem' }))
+    await userEvent.click(screen.getByRole('combobox', { name: 'Bước đang xem' }))
     expect(screen.queryByTitle('Coat 2')).toBeNull()
   })
 
@@ -1351,7 +1351,7 @@ describe('DeckProgressPanel — công việc', () => {
     loadDeckWorks.mockResolvedValue(ENTRY)
     renderPanel(false)
     await screen.findByTestId('lens-A')
-    expect(screen.queryByRole('combobox', { name: 'Công việc · Tiến độ theo lớp sơn' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Công việc · Tiến độ theo bước' })).toBeNull()
     expect(screen.getByText('Công việc: Công việc chính')).toBeInTheDocument()
   })
 
@@ -1359,7 +1359,7 @@ describe('DeckProgressPanel — công việc', () => {
     loadDeckWorks.mockResolvedValue({ ...ENTRY, works: [] })
     renderPanel(false)
     expect(await screen.findByText('Sàn này chưa thuộc công việc nào')).toBeInTheDocument()
-    expect(screen.getByText('Gán sàn vào một công việc ở mục Công việc, rồi cấu hình lớp sơn cho nó.')).toBeInTheDocument()
+    expect(screen.getByText('Gán sàn vào một công việc ở mục Công việc, rồi cấu hình các bước thi công cho nó.')).toBeInTheDocument()
   })
 })
 
@@ -1413,12 +1413,12 @@ describe('DeckProgressPanel — the all-stages layer (RV6-13)', () => {
   it('names the lens bar\'s controls by aria-label, with no visible label over them (FLT-01, M14)', async () => {
     loadDeckWorks.mockResolvedValue(TWO_WORKS)
     renderPanel(false)
-    const stage = await screen.findByRole('combobox', { name: 'Lớp sơn đang xem' })
+    const stage = await screen.findByRole('combobox', { name: 'Bước đang xem' })
     const bar = stage.closest('[role="search"]') as HTMLElement
-    expect(within(bar).getByRole('combobox', { name: 'Công việc · Tiến độ theo lớp sơn' })).toBeInTheDocument()
+    expect(within(bar).getByRole('combobox', { name: 'Công việc · Tiến độ theo bước' })).toBeInTheDocument()
     expect(within(bar).getByRole('textbox', { name: 'Ngày' })).toBeInTheDocument()
     expect(bar.querySelectorAll('label')).toHaveLength(0)
-    expect(within(bar).queryByText('Lớp sơn đang xem')).toBeNull()
+    expect(within(bar).queryByText('Bước đang xem')).toBeNull()
     expect(within(bar).queryByText('Ngày')).toBeNull()
   })
 
@@ -1427,7 +1427,7 @@ describe('DeckProgressPanel — the all-stages layer (RV6-13)', () => {
     // and the select picks a coat, not a layer.
     renderPanel()
     await screen.findByTestId('lens-A')
-    expect(screen.getByRole('combobox', { name: 'Lớp sơn đang xem' })).toHaveAttribute('id', 'lens-a-stage')
+    expect(screen.getByRole('combobox', { name: 'Bước đang xem' })).toHaveAttribute('id', 'lens-a-stage')
 
     await userEvent.click(screen.getByText('So sánh hai lớp'))
     const lensA = await screen.findByTestId('lens-A')
@@ -1444,7 +1444,7 @@ describe('DeckProgressPanel — the all-stages layer (RV6-13)', () => {
   it('colours every bay by the furthest coat it has reached, with no plan overlay', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tất cả công đoạn')
+    await pickLens('Bước đang xem', 'Tất cả công đoạn')
 
     // paintLensColors: c1 is at Tháo giáo, c2 at Coat 2. Zones belong to one
     // coat, so none of them is drawn here however the plan toggle sits.
@@ -1460,7 +1460,7 @@ describe('DeckProgressPanel — the all-stages layer (RV6-13)', () => {
   it('gives the layer one chip per coat, with the share of the deck that reached it', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tất cả công đoạn')
+    await pickLens('Bước đang xem', 'Tất cả công đoạn')
 
     const chips = await screen.findByTestId('lens-chips-A')
     // Cumulative, like every other reading here: both bays are past Coat 2,
@@ -1479,7 +1479,7 @@ describe('DeckProgressPanel — the all-stages layer (RV6-13)', () => {
   it('lists the zones of every coat, in coat order then zone order', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tất cả công đoạn')
+    await pickLens('Bước đang xem', 'Tất cả công đoạn')
 
     const lens = await screen.findByTestId('lens-A')
     expect(within(lens).getByText('Tiến độ từng zone · Tất cả công đoạn')).toBeInTheDocument()
@@ -1494,7 +1494,7 @@ describe('DeckProgressPanel — the all-stages layer (RV6-13)', () => {
     renderPanel()
     await screen.findByTestId('lens-A')
     await userEvent.click(screen.getByTestId('band-all'))
-    await pickLens('Lớp sơn đang xem', 'Tất cả công đoạn')
+    await pickLens('Bước đang xem', 'Tất cả công đoạn')
 
     // A zone row is one stage_id; there is no coat to write here.
     const make = await screen.findByRole('button', { name: /Gộp thành zone/ })
@@ -1520,7 +1520,7 @@ describe('DeckProgressPanel — hiding the plan (RV6-12)', () => {
     renderPanel()
     await screen.findByTestId('lens-A')
     expect(screen.getByRole('switch', { name: 'Hiện kế hoạch' })).toBeChecked()
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await waitFor(() =>
       expect(screen.getByTestId('cell-R1C2')).toHaveAttribute('data-outline', '#eb2f96'))
     expect(screen.getByTestId('canvas')).toHaveAttribute('data-labels', 'Khu A — Tháo giáo')
@@ -1529,7 +1529,7 @@ describe('DeckProgressPanel — hiding the plan (RV6-12)', () => {
   it('drops the tints, frames and labels when the plan is switched off', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(screen.getByRole('switch', { name: 'Hiện kế hoạch' }))
 
     // c1 reached Tháo giáo: the COAT's colour now, not its zone's magenta.
@@ -1562,7 +1562,7 @@ describe('DeckProgressPanel — renaming a zone (RV6-11)', () => {
   const openDates = async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await pickLens('Lớp sơn đang xem', 'Tháo giáo')
+    await pickLens('Bước đang xem', 'Tháo giáo')
     await userEvent.click(await screen.findByRole('button', { name: 'Mốc ngày của Khu A — Tháo giáo' }))
     return within(await screen.findByRole('dialog')).getByLabelText('Tên zone')
   }
@@ -1831,7 +1831,7 @@ describe('DeckProgressPanel — each layer\'s controls above its own drawing (RV
     expect(lens).not.toContainElement(document.getElementById('lens-a-stage'))
     expect(lens).not.toContainElement(screen.getByTestId('lens-a-date'))
     // ...and they are still on the panel, reachable by their labels.
-    expect(screen.getByRole('combobox', { name: 'Lớp sơn đang xem' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Bước đang xem' })).toBeInTheDocument()
   })
 
   it('puts each layer\'s stage select and date picker in its own pane when comparing', async () => {
@@ -1862,12 +1862,12 @@ describe('DeckProgressPanel — the lens bar applies as it changes (RV7-3)', () 
   it('has no Đặt lại and no Tìm on the single layer\'s bar, and changes the lens at once', async () => {
     renderPanel()
     const lens = await screen.findByTestId('lens-A')
-    const bar = barOf(screen.getByRole('combobox', { name: 'Lớp sơn đang xem' }))
+    const bar = barOf(screen.getByRole('combobox', { name: 'Bước đang xem' }))
     expect(bar).toContainElement(screen.getByTestId('lens-a-date'))
     expect(within(bar).queryByRole('button', { name: 'Đặt lại' })).toBeNull()
     expect(within(bar).queryByRole('button', { name: /Tìm/ })).toBeNull()
 
-    await userEvent.click(screen.getByRole('combobox', { name: 'Lớp sơn đang xem' }))
+    await userEvent.click(screen.getByRole('combobox', { name: 'Bước đang xem' }))
     await userEvent.click(await screen.findByTitle('Coat 2'))
     expect(await within(lens).findByText('Tiến độ · Coat 2')).toBeInTheDocument()
   })
@@ -1876,10 +1876,10 @@ describe('DeckProgressPanel — the lens bar applies as it changes (RV7-3)', () 
     loadDeckWorks.mockResolvedValue(TWO_WORKS)
     renderPanel(false)
     const lens = await screen.findByTestId('lens-A')
-    await userEvent.click(screen.getByRole('combobox', { name: 'Công việc · Tiến độ theo lớp sơn' }))
+    await userEvent.click(screen.getByRole('combobox', { name: 'Công việc · Tiến độ theo bước' }))
     await userEvent.click(await screen.findByTitle('Tháo giáo'))
     expect(await within(lens).findByText('Tiến độ · Tháo giáo lửng')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('combobox', { name: 'Lớp sơn đang xem' }))
+    await userEvent.click(screen.getByRole('combobox', { name: 'Bước đang xem' }))
     const coatOptions = () => Array.from(
       (document.getElementById('lens-a-stage_list') as HTMLElement).closest('.ant-select-dropdown')!
         .querySelectorAll('.ant-select-item-option'),
@@ -2195,15 +2195,22 @@ describe('DeckProgressPanel on a deck with several drawings', () => {
 
     it('lists the grouped names under «Tất cả» and colours each drawing by its own step', async () => {
       await openAll()
-      expect(await optionTitles('Lớp sơn đang xem')).toEqual(['Tất cả công đoạn', 'A', 'B', 'C'])
+      expect(await optionTitles('Bước đang xem')).toEqual(['Tất cả công đoạn', 'A', 'B', 'C'])
       await userEvent.keyboard('{Escape}')
       expect([colorOf(0, 'R1C1'), colorOf(0, 'R1C2')]).toEqual(['#fadb14', ''])
       expect([colorOf(1, 'R1C1'), colorOf(1, 'R1C2')]).toEqual(['#bfbfbf', '#bfbfbf'])
     })
 
+    it('says the zone palette leaves out the steps of the drawing, not of the deck', async () => {
+      await openAll()
+      await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
+      expect(ruleTexts()).toContain('Màu zone chọn trong bảng màu đã bỏ màu các bước của công việc trong bản vẽ này.')
+      expectHelperText(ruleTexts())
+    })
+
     it('says so where a drawing lacks the step, and measures it where it is', async () => {
       await openAll()
-      await pickLens('Lớp sơn đang xem', 'C')
+      await pickLens('Bước đang xem', 'C')
       expect(await screen.findByText('Bản vẽ này không có công đoạn «C»')).toBeInTheDocument()
       expect(canvases()).toHaveLength(1)
       // Seq 2 of its own list: R1C1 (800) is through C, R1C2 (200) is not.
@@ -2215,16 +2222,16 @@ describe('DeckProgressPanel on a deck with several drawings', () => {
 
     it('shows every bay in its own drawing\'s colour on the all-steps layer', async () => {
       await openAll()
-      await pickLens('Lớp sơn đang xem', 'Tất cả công đoạn')
+      await pickLens('Bước đang xem', 'Tất cả công đoạn')
       await waitFor(() => expect(colorOf(0, 'R1C1')).toBe('#eb2f96'))
       expect([colorOf(1, 'R1C1'), colorOf(1, 'R1C2')]).toEqual(['#13c2c2', '#bfbfbf'])
     })
 
     it('lists the picked drawing\'s own steps, and keeps the chosen one by name', async () => {
       await openBottom()
-      expect(await optionTitles('Lớp sơn đang xem')).toEqual(['Tất cả công đoạn', 'A', 'C'])
+      expect(await optionTitles('Bước đang xem')).toEqual(['Tất cả công đoạn', 'A', 'C'])
       await userEvent.keyboard('{Escape}')
-      await pickLens('Lớp sơn đang xem', 'C')
+      await pickLens('Bước đang xem', 'C')
       await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Bản vẽ' })).getByText('Tất cả'))
       expect(await screen.findByText('Bản vẽ này không có công đoạn «C»')).toBeInTheDocument()
     })
@@ -2237,7 +2244,7 @@ describe('DeckProgressPanel on a deck with several drawings', () => {
       })
       listDeckEvents.mockResolvedValue([past(1, 'R1C1', 'L1', 'A'), past(2, 'R1C1', 'L2', 'A '), past(3, 'R1C2', 'L2', 'C')])
       await openAll()
-      await pickLens('Lớp sơn đang xem', 'Tất cả công đoạn')
+      await pickLens('Bước đang xem', 'Tất cả công đoạn')
       const box = within(screen.getByTestId('lens-a-date')).getByRole('textbox')
       await userEvent.type(box, '03/09/2026')
       await userEvent.keyboard('{Enter}')

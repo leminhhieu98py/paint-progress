@@ -602,7 +602,7 @@ export function WorksScreen() {
         title="Lưu sàn tham gia?"
         description="Lưu các sàn tham gia sau:"
         // The decks that leave are rows too, and only then is their loss said (RUL-01).
-        consequences={matrixRemoved.length > 0 ? ['Sàn bị bỏ ra khỏi công việc mất lớp sơn và vị trí ô của công việc đó'] : undefined}
+        consequences={matrixRemoved.length > 0 ? ['Sàn bị bỏ ra khỏi công việc mất các bước và vị trí ô của công việc đó'] : undefined}
         items={[
           ...matrixOn.map((r) => ({ label: r.name, meta: `trọng số ${formatWeight(r.weight)}` })),
           ...matrixRemoved.map((r) => ({ label: r.name, meta: 'bỏ ra' })),
@@ -621,9 +621,9 @@ export function WorksScreen() {
         description="Mất vĩnh viễn theo công việc:"
         items={[
           { label: 'Sàn tham gia và trọng số sàn' },
-          { label: 'Lớp sơn của công việc này trên mọi sàn' },
+          { label: 'Các bước của công việc này trên mọi sàn' },
           { label: 'Vị trí và ghi chú của từng ô cho công việc này' },
-          { label: 'Zone lập trên các lớp đó' },
+          { label: 'Zone lập trên các bước đó' },
         ]}
         consequences={['Không khôi phục được', 'Lịch sử cập nhật vẫn giữ tên công việc này']}
         okText="Xóa công việc"

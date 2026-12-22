@@ -200,8 +200,8 @@ describe('buildReportWorkbook', () => {
     }))
     const plan = wb.getWorksheet('Plan')!
     expect(plan.getImages()).toHaveLength(2)
-    const first = rowWhere(plan, 1, 'Cellar Deck · Sơn · lớp cuối: Tháo giáo')
-    const second = rowWhere(plan, 1, 'Cellar Deck · Tháo giáo · lớp cuối: Tháo giáo lửng')
+    const first = rowWhere(plan, 1, 'Cellar Deck · Sơn · bước cuối: Tháo giáo')
+    const second = rowWhere(plan, 1, 'Cellar Deck · Tháo giáo · bước cuối: Tháo giáo lửng')
     expect(first).toBeGreaterThan(2)
     // The second title sits below the first picture: 900 x 0.5 = 450px, 23 rows.
     expect(second - first).toBeGreaterThanOrEqual(24)

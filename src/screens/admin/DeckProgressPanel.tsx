@@ -335,9 +335,10 @@ const ZONE_DELETE_EFFECT = 'Xoá zone chỉ xoá kế hoạch và giữ nguyên 
  * Helper text, one sentence each, checked against the code (RUL-01). The map
  * legend (LNS-R1) is not repeated here: the (?) beside each lens title gives it.
  */
-const PROGRESS_RULES = [
+const progressRules = (ofDrawing: boolean) => [
   { id: 'ZON-R5', text: ZONE_DELETE_EFFECT },
-  { id: 'ZON-R6', text: 'Màu zone chọn trong bảng màu đã bỏ các màu lớp sơn của công việc trên sàn này.' },
+  // The steps are the drawing's own (0065); with one drawing it is the deck.
+  { id: 'ZON-R6', text: `Màu zone chọn trong bảng màu đã bỏ màu các bước của công việc ${ofDrawing ? 'trong bản vẽ' : 'trên sàn'} này.` },
 ]
 
 /**
@@ -541,7 +542,7 @@ function buildRingSlices(scope: Scope, unit: string) {
         */
         detail: row
           ? [
-              `Đang ở lớp này: ${figures(sl.areaM2, value)}`,
+              `Đang ở bước này: ${figures(sl.areaM2, value)}`,
               `Cộng dồn: ${figures(row.cumulativeAreaM2, row.ratio)}`,
             ]
           : figures(sl.areaM2, value),
@@ -1445,7 +1446,7 @@ export function DeckProgressPanel({
     <Select
       id="lens-work"
       // Named by its card, apart from the deck page's other work selects (M7).
-      aria-label="Công việc · Tiến độ theo lớp sơn"
+      aria-label="Công việc · Tiến độ theo bước"
       {...searchSelectProps}
       style={{ minWidth: 170 }}
       value={value}
@@ -1473,7 +1474,7 @@ export function DeckProgressPanel({
         */}
         <Select
           id={`lens-${side}-stage`}
-          aria-label={splitView ? 'Công đoạn' : 'Lớp sơn đang xem'}
+          aria-label={splitView ? 'Công đoạn' : 'Bước đang xem'}
           {...searchSelectProps}
           style={{ minWidth: 190 }}
           value={stageValue(side)}
@@ -1561,8 +1562,8 @@ export function DeckProgressPanel({
     const legend = lens.view.kind === 'all'
       ? 'Mỗi ô tô theo màu công đoạn cao nhất đã đạt · ô chưa bắt đầu để trắng'
       : showPlan
-        ? 'Ô đã đạt lớp tô đặc · ô có kế hoạch chưa đạt tô nhạt, viền đứt · ô chưa đạt, chưa kế hoạch để trắng'
-        : 'Ô đã đạt lớp tô đặc theo màu công đoạn · ô chưa đạt để trắng'
+        ? 'Ô đã đạt bước này tô đặc · ô có kế hoạch chưa đạt tô nhạt, viền đứt · ô chưa đạt, chưa kế hoạch để trắng'
+        : 'Ô đã đạt bước này tô đặc theo màu của bước · ô chưa đạt để trắng'
     return (
       <div
         data-testid={`lens-${side}`}
@@ -1720,7 +1721,7 @@ export function DeckProgressPanel({
         <div style={{ padding: '0 10px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
           {lens.zones.length === 0 && (
             <div style={{ padding: '7px 9px', ...type.caption, color: palette.textTertiary }}>
-              Lớp sơn này chưa có zone nào được lên kế hoạch.
+              Bước này chưa có zone nào được lên kế hoạch.
             </div>
           )}
           {lens.zones.map((row) => {
@@ -1830,7 +1831,7 @@ export function DeckProgressPanel({
                 <div style={{ padding: `${space.md}px ${space.xl}px`, borderBottom: `1px solid ${palette.borderSplit}` }}>
                   <h3 style={{ margin: 0, ...type.cardTitle, letterSpacing: '-0.015em' }}>
                     Tiến độ theo công đoạn · cộng dồn
-                    <InfoTip text="Ô đã ở lớp sau được tính cho cả các lớp trước." />
+                    <InfoTip text="Ô đã ở bước sau được tính cho cả các bước trước." />
                   </h3>
                 </div>
                 <StageRing
@@ -1918,11 +1919,11 @@ export function DeckProgressPanel({
         panel's 700 lines did not all move for a wrapper. */}
     <SectionCard
       code="A3.4"
-      title="Tiến độ theo lớp sơn"
+      title="Tiến độ theo bước"
       facts={facts}
       collapsible
       bodyPadding={0}
-      footer={<RulesDisclosure rules={PROGRESS_RULES} />}
+      footer={<RulesDisclosure rules={progressRules(multi)} />}
       extra={
         entry && imageReady ? (
           <Space size={10}>
@@ -2011,7 +2012,7 @@ export function DeckProgressPanel({
           {deckWorks && deckWorks.works.length === 0 && hasDrawing && (
             <EmptyState
               title="Sàn này chưa thuộc công việc nào"
-              description="Gán sàn vào một công việc ở mục Công việc, rồi cấu hình lớp sơn cho nó."
+              description="Gán sàn vào một công việc ở mục Công việc, rồi cấu hình các bước thi công cho nó."
             />
           )}
 
@@ -2525,7 +2526,7 @@ function StageRing({
     >
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7 }}>
       <Donut
-        label="Diện tích đang dừng ở mỗi lớp"
+        label="Diện tích đang dừng ở mỗi bước"
         slices={slices}
         size={168}
         thickness={30}
@@ -2540,7 +2541,7 @@ function StageRing({
           >
             {`Tiến độ · ${workName}`}
           </span>
-          <InfoTip text="Vòng tròn: diện tích đang dừng ở mỗi lớp, không cộng dồn" />
+          <InfoTip text="Vòng tròn: diện tích đang dừng ở mỗi bước, không cộng dồn" />
         </span>
         {/* The largest step that fits the hole, down to bodyStrong (I-2). */}
         <span

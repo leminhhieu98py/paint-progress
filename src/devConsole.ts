@@ -99,6 +99,6 @@ export function installDevConsole(): void {
   ;(window as unknown as { paint: typeof api }).paint = api
   console.info(
     'paint.deck(deckId, mix, workName?) / paint.project(projectId, mix, workName?) / paint.stages(deckId)\n'
-    + "mix ví dụ: { 'Lót': 1, 'Phủ 1': 0.5 } — phần diện tích đạt ÍT NHẤT tới lớp đó. Không ghi gì vào dữ liệu.",
+    + "mix ví dụ: { 'Lót': 1, 'Phủ 1': 0.5 } — phần diện tích đạt ÍT NHẤT tới bước đó. Không ghi gì vào dữ liệu.",
   )
 }

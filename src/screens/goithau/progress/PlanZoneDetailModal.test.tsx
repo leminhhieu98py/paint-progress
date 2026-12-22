@@ -69,13 +69,13 @@ describe('PlanZoneDetailModal (R8-PROG-2)', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('gives the admin «Mở trong trình vẽ», «Cập nhật cả zone kế hoạch lên lớp này», «Xoá» and «Đóng»', async () => {
+  it('gives the admin «Mở trong trình vẽ», «Cập nhật cả zone kế hoạch lên bước này», «Xoá» and «Đóng»', async () => {
     renderModal(true)
     const dialog = within(await screen.findByRole('dialog'))
     expect(dialog.getAllByRole('button').map((b) => b.textContent).filter((t) => t !== '')).toEqual([
-      'Mở trong trình vẽ', 'Cập nhật cả zone kế hoạch lên lớp này', 'Xoá', 'Đóng',
+      'Mở trong trình vẽ', 'Cập nhật cả zone kế hoạch lên bước này', 'Xoá', 'Đóng',
     ])
-    await userEvent.click(dialog.getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên bước này' }))
     expect(onSetActual).toHaveBeenCalledWith(RP_PLAN_ZONES[0])
     await userEvent.click(dialog.getByRole('button', { name: 'Mở trong trình vẽ' }))
     expect(screen.getByTestId('at')).toHaveTextContent(`${GT_HREF}/pk-rp/cau-hinh/ban-ve/dr-1?che-do=ke-hoach`)

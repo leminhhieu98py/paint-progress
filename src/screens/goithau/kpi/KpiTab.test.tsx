@@ -195,13 +195,13 @@ describe('KpiTab (R8-KPI-1..4, GT-KPI-1..3, R3-ACTUAL)', () => {
     expect(keyFactTexts(card())[0]).toBe('kế hoạch đến hôm nay 24,50%')
   })
 
-  it('shows a leaf in m² through the main KPI series with m² · % facts, «Tất cả lớp» first, then one step', async () => {
+  it('shows a leaf in m² through the main KPI series with m² · % facts, «Tất cả bước» first, then one step', async () => {
     renderTab()
     await screen.findByTestId('kpi-chart')
     await choose('Phạm vi', '1.1.1 Structure')
     await waitFor(() => expect(chartName()).toBe('1.1.1 Structure'))
     expect(within(card()).getByRole('combobox', { name: 'Bước' })).toBeInTheDocument()
-    expect(await optionTitles('Bước')).toEqual(['Tất cả lớp', 'Lớp 1', 'Lớp 2', 'Lớp 3', 'Lớp 4', 'Final'])
+    expect(await optionTitles('Bước')).toEqual(['Tất cả bước', 'Lớp 1', 'Lớp 2', 'Lớp 3', 'Lớp 4', 'Final'])
     await userEvent.keyboard('{Escape}')
 
     const node = leafNodes(derivePackage(DAILY_RP).nodes).find((n) => n.item.id === 'it-struct')!
@@ -278,7 +278,7 @@ describe('KpiTab (R8-KPI-1..4, GT-KPI-1..3, R3-ACTUAL)', () => {
     expect(keyFactTexts(card())).toEqual(['kế hoạch đến hôm nay 0,00 m² · -', 'thực hiện 400,00 m² · -'])
   })
 
-  it('goes back to «Tất cả lớp» when another leaf is chosen and hides «Bước» for a group', async () => {
+  it('goes back to «Tất cả bước» when another leaf is chosen and hides «Bước» for a group', async () => {
     renderTab()
     await screen.findByTestId('kpi-chart')
     await choose('Phạm vi', '1.1.1 Structure')
@@ -286,7 +286,7 @@ describe('KpiTab (R8-KPI-1..4, GT-KPI-1..3, R3-ACTUAL)', () => {
     await waitFor(() => expect(chartName()).toBe('1.1.1 Structure - Lớp 1'))
     await choose('Phạm vi', '1.1.2 Truss Row')
     await waitFor(() => expect(chartName()).toBe('1.1.2 Truss Row'))
-    expect(screen.getByRole('combobox', { name: 'Bước' }).closest('.ant-select')?.textContent).toBe('Tất cả lớp')
+    expect(screen.getByRole('combobox', { name: 'Bước' }).closest('.ant-select')?.textContent).toBe('Tất cả bước')
     await choose('Phạm vi', 'Cả gói')
     await waitFor(() => expect(chartName()).toBe('Cả gói'))
     expect(screen.queryByRole('combobox', { name: 'Bước' })).toBeNull()

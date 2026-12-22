@@ -128,7 +128,7 @@ export function PlanZoneTable({
         <span style={{ display: 'inline-flex', gap: space.sm }}>
           {onEdit && <IconAction verb="edit" label="Sửa zone kế hoạch" onClick={() => onEdit(r.pz)} />}
           {onSetActual && (
-            <IconAction verb="setActual" label="Cập nhật cả zone kế hoạch lên lớp này" onClick={() => onSetActual(r.pz)} />
+            <IconAction verb="setActual" label="Cập nhật cả zone kế hoạch lên bước này" onClick={() => onSetActual(r.pz)} />
           )}
           {onDelete && (
             <IconAction

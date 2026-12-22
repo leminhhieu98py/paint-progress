@@ -307,7 +307,7 @@ describe('WorksScreen', () => {
     // The deck that goes is a row of its own, marked so.
     expect(within(dialog).getByText('Main Deck')).toBeInTheDocument()
     expect(within(dialog).getByText('bỏ ra')).toBeInTheDocument()
-    expect(consequenceItems(dialog)).toEqual(['Sàn bị bỏ ra khỏi công việc mất lớp sơn và vị trí ô của công việc đó'])
+    expect(consequenceItems(dialog)).toEqual(['Sàn bị bỏ ra khỏi công việc mất các bước và vị trí ô của công việc đó'])
   })
 
   it('knows after a save which decks are in the work, when the matrix stays open for the next save (I6)', async () => {
@@ -341,7 +341,7 @@ describe('WorksScreen', () => {
     await userEvent.click(within(matrix).getByRole('switch', { name: 'Main Deck tham gia' }))
     let dialog = await saveOnce()
     expect(within(dialog).getByText('bỏ ra')).toBeInTheDocument()
-    expect(consequenceItems(dialog)).toEqual(['Sàn bị bỏ ra khỏi công việc mất lớp sơn và vị trí ô của công việc đó'])
+    expect(consequenceItems(dialog)).toEqual(['Sàn bị bỏ ra khỏi công việc mất các bước và vị trí ô của công việc đó'])
     await confirm(dialog)
 
     // Saved again unchanged: nothing leaves a work it has already left.

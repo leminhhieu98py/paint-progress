@@ -869,8 +869,8 @@ describe('NhanLucScreen — Thêm nhân lực (NL-02)', () => {
     await pick('GS')
     await userEvent.type(within(dialog).getByLabelText('Họ tên'), 'Lê Trung Hiếu')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm' }))
-    expect(await within(dialog).findByText('Nhập tên đăng nhập')).toBeInTheDocument()
-    expect(errorsIn(dialog)).toEqual(['Nhập tên đăng nhập', 'Nhập mật khẩu', 'Chọn dự án'])
+    // Each field shows its message from a timer of its own: the first one on screen does not mean all three are.
+    await waitFor(() => expect(errorsIn(dialog)).toEqual(['Nhập tên đăng nhập', 'Nhập mật khẩu', 'Chọn dự án']))
     expect(createGsUser).not.toHaveBeenCalled()
   })
 

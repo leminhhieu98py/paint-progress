@@ -501,14 +501,14 @@ describe('GsScreen', () => {
 
     renderScreen()
 
-    expect(await screen.findByText('Không tải được lớp sơn của sàn')).toBeInTheDocument()
+    expect(await screen.findByText('Không tải được các bước của sàn')).toBeInTheDocument()
   })
 
   it('prints no figure and blames no admin when the stages cannot be read (I2)', async () => {
     listDeckWorks.mockRejectedValue(new Error('Failed to fetch'))
 
     renderScreen()
-    await screen.findByText('Không tải được lớp sơn của sàn')
+    await screen.findByText('Không tải được các bước của sàn')
 
     const progress = await screen.findByTestId('gs-deck-progress')
     await waitFor(() => expect(within(progress).queryByText('Đang tải tiến độ sàn')).toBeNull())
@@ -2365,7 +2365,7 @@ describe('GsScreen: Thông tin nhanh — Hôm nay (Feedback Rv5, item 7)', () =>
     listDeckWorks.mockRejectedValue(new Error('Failed to fetch'))
     listDeckEvents.mockResolvedValue([event()])
     renderScreen()
-    await screen.findByText('Không tải được lớp sơn của sàn')
+    await screen.findByText('Không tải được các bước của sàn')
     await waitFor(() => expect(card().getByText('Không tải được công đoạn.')).toBeInTheDocument())
     // 4 worked and 1 lost, today and all told.
     await waitFor(() => expect(card().getAllByText('4,00')).toHaveLength(2))
