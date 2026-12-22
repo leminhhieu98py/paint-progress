@@ -109,6 +109,7 @@ vi.mock('../../auth/AuthProvider', () => ({
 // One button per cell, exposing the colour the screen assigned it. Konva renders
 // to a canvas, which jsdom does not implement, so the real component cannot run
 // here; what it renders for real was established by driving it in Chrome.
+const canvasRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
     imageUrl, cells, cellColors, cellOpacities, outlineColors, zoneLabels,
@@ -123,7 +124,9 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
     panZoom?: boolean
     onCellClick?: (code: string, additive: boolean) => void
     onCellHover?: (code: string | null) => void
-  }) => (
+  }) => {
+    canvasRenders.count += 1
+    return (
     <div
       data-testid="canvas"
       data-image={imageUrl}
@@ -144,7 +147,8 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
         </button>
       ))}
     </div>
-  ),
+    )
+  },
 }))
 
 const STAGES = [
@@ -1589,6 +1593,91 @@ describe('GsScreen: recording a stage', () => {
     // deck load and the delete crossed.
     expect(screen.getByText('15,50%')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /^ô / })).toHaveLength(3)
+  })
+
+  describe('a burst of cell changes (an area split re-shares the whole drawing, 0066)', () => {
+    /** 300 bays over the deck's 1000 m², c1 and c2 among them at their steps. */
+    const SHARED = Array.from({ length: 300 }, (_, i) => ({
+      id: `c${i + 1}`, code: `S${i + 1}`, x: 0, y: 0, w: 0.01, h: 0.01, areaM2: 3, stageId: null, note: '',
+    }))
+
+    it('re-reads the deck once for 300 events, renders a bounded number of times and ends right', async () => {
+      renderScreen()
+      expect(await screen.findByText('15,50%')).toBeInTheDocument()
+      const reads = listDeckCells.mock.calls.length
+      const renders = canvasRenders.count
+      listDeckCells.mockResolvedValue(SHARED)
+
+      act(() => { for (const c of SHARED) liveHandlers?.onCellChange(c) })
+
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /^ô S/ })).toHaveLength(300), { timeout: 4000 })
+      expect(listDeckCells.mock.calls.length).toBe(reads + 1)
+      expect(canvasRenders.count - renders).toBeLessThan(15)
+      // Coat 1 on 6 of 1000 m², Coat 2 on 3: 0,25 × 0,006 + 0,15 × 0,003.
+      expect(screen.getByText('0,20%')).toBeInTheDocument()
+    })
+
+    it('keeps a stage saved while the re-read was on its way, whose answer is older', async () => {
+      const write = deferred()
+      setCellState.mockReturnValue(write.promise)
+      renderScreen()
+      expect(await screen.findByText('15,50%')).toBeInTheDocument()
+      await tapCellAndChoose('R2C1', 'Tháo giáo')
+      expect(await screen.findByText('25,50%')).toBeInTheDocument()
+
+      // The read starts before the save lands and answers after it, with the
+      // row as it was before.
+      let answer: (v: unknown) => void = () => {}
+      const before = listDeckStates.mock.calls.length
+      listDeckStates.mockReturnValue(new Promise((r) => { answer = r }))
+      act(() => {
+        for (let i = 0; i < 60; i += 1) liveHandlers?.onCellChange({ ...SHARED[i], id: `n${i}` })
+      })
+      await waitFor(() => expect(listDeckStates.mock.calls.length).toBe(before + 1), { timeout: 4000 })
+      await act(async () => { write.resolve() })
+      await act(async () => { answer(D1_STATES) })
+      expect(screen.getByText('25,50%')).toBeInTheDocument()
+    })
+
+    it('keeps another foreman\'s stage that arrived while the re-read was on its way', async () => {
+      renderScreen()
+      expect(await screen.findByText('15,50%')).toBeInTheDocument()
+      let answer: (v: unknown) => void = () => {}
+      const before = listDeckStates.mock.calls.length
+      listDeckStates.mockReturnValue(new Promise((r) => { answer = r }))
+      act(() => {
+        for (let i = 0; i < 60; i += 1) liveHandlers?.onCellChange({ ...SHARED[i], id: `n${i}` })
+      })
+      await waitFor(() => expect(listDeckStates.mock.calls.length).toBe(before + 1), { timeout: 4000 })
+      act(() => { liveHandlers?.onStateChange({ cellId: 'c3', workId: 'w1', stageId: 's5', note: '' }) })
+      await act(async () => { answer(D1_STATES) })
+      expect(screen.getByText('25,50%')).toBeInTheDocument()
+    })
+
+    it('is safe to leave with the buffer full', async () => {
+      const { unmount } = renderScreen()
+      await screen.findByText('15,50%')
+      const reads = listDeckCells.mock.calls.length
+      vi.useFakeTimers()
+      try {
+        for (const c of SHARED) liveHandlers?.onCellChange(c)
+        unmount()
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(listDeckCells.mock.calls.length).toBe(reads)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('puts none of it on the deck opened next', async () => {
+      renderScreen()
+      await screen.findByText('15,50%')
+      act(() => { for (const c of SHARED.slice(0, 20)) liveHandlers?.onCellChange(c) })
+      await pickDeck('Main Deck')
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /^ô / })).toHaveLength(1))
+      await act(async () => { await new Promise((r) => setTimeout(r, 120)) })
+      expect(screen.getAllByRole('button', { name: /^ô / })).toHaveLength(1)
+    })
   })
 
   it('shows a banner while the connection is down', async () => {

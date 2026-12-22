@@ -286,7 +286,7 @@ describe('GsScreen on a deck with several drawings', () => {
         id: 'c5', code: 'R2C1', x: 0, y: 0, w: 0.1, h: 0.1, areaM2: 0, stageId: null, note: '', layoutId: 'L2',
       })
     })
-    expect(within(canvases()[1]).getByRole('button', { name: 'ô R2C1' })).toBeInTheDocument()
+    expect(await within(canvases()[1]).findByRole('button', { name: 'ô R2C1' })).toBeInTheDocument()
     expect(within(canvases()[0]).queryByRole('button', { name: 'ô R2C1' })).toBeNull()
   })
 

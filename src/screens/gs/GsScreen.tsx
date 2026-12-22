@@ -39,6 +39,7 @@ import { layoutsTotal } from '../../lib/workModel'
 import { buildReportWorkbook, reportFileName, type DeckImages } from '../../lib/reportXlsx'
 import { buildProjectReport, deckReportImages, downloadWorkbook, planReportImages } from '../../lib/projectReport'
 import { CellStageModal } from './CellStageModal'
+import { applyCellChanges, createCellBuffer, type CellChanges } from './cellBuffer'
 import { fieldError, fieldType, palette, shadowCard, space } from '../../theme'
 import { CalendarOutlined, EllipsisOutlined, FileExcelOutlined, FolderOpenOutlined, LoadingOutlined } from '@ant-design/icons'
 import { EmptyState } from '../../components/EmptyState'
@@ -391,6 +392,16 @@ export function GsScreen() {
    *    write's optimistic value. `generation` is what discards a stale rollback.
    */
   const pendingWrites = useRef<Map<string, PendingWrite>>(new Map())
+  /**
+   * What this screen learnt about a (work, bay) and about a bay, and when, on
+   * one counter. A read answers with the deck as it was when it started, so
+   * anything learnt after that -- a save that landed, another foreman's event --
+   * is newer than the answer and stays.
+   */
+  const clock = useRef(0)
+  const stateAt = useRef<Map<string, number>>(new Map())
+  const cellAt = useRef<Map<string, { at: number; cell: Cell | null }>>(new Map())
+  const learnState = useCallback((key: string) => { stateAt.current.set(key, ++clock.current) }, [])
 
   /**
    * The deck whose cells and states have been read, and whether that read
@@ -401,34 +412,44 @@ export function GsScreen() {
    */
   const [deckRead, setDeckRead] = useState<{ deckId: string; ok: boolean } | null>(null)
 
-  const refetchDeck = useCallback(async (deckId: string) => {
+  /** Resolves to whether the answer landed on screen. */
+  const refetchDeck = useCallback(async (deckId: string): Promise<boolean> => {
+    const since = ++clock.current
     try {
       const [nextCells, nextStates] = await Promise.all([
         listDeckCells(deckId), listDeckStates(deckId),
       ])
-      if (wantedDeckId.current !== deckId) return
-      setGeometry(nextCells)
+      if (wantedDeckId.current !== deckId) return false
+      const late = [...cellAt.current].filter(([, { at }]) => at > since)
+      setGeometry(late.length === 0 ? nextCells
+        : applyCellChanges(nextCells, new Map(late.map(([id, { cell }]) => [id, cell]))))
       setDeckRead({ deckId, ok: true })
+      const kept = new Set([
+        ...pendingWrites.current.keys(),
+        ...[...stateAt.current].filter(([, at]) => at > since).map(([key]) => key),
+      ])
       setStates((prev) => {
-        if (pendingWrites.current.size === 0) return nextStates
-        // Keep the optimistic state for any (work, bay) still being written.
-        // Everything else comes from the server as normal.
+        if (kept.size === 0) return nextStates
+        // Keep the state of any (work, bay) still being written, or learnt
+        // since this read began. Everything else comes from the server as normal.
         const merged: Record<string, Record<string, CellStateView>> = {}
         for (const [workId, byCell] of Object.entries(nextStates)) merged[workId] = { ...byCell }
-        for (const key of pendingWrites.current.keys()) {
+        for (const key of kept) {
           const [workId, cellId] = key.split('/')
           const local = prev[workId]?.[cellId]
           if (local) (merged[workId] ??= {})[cellId] = local
         }
         return merged
       })
+      return true
     } catch {
       // Deliberately does NOT clear the cells. A re-read failing on a site
       // tether is the common case, and blanking the deck would take the drawing
       // and every number away from a foreman whose data is still valid. The
       // load effect owns the empty state; this only ever refreshes.
-      if (wantedDeckId.current !== deckId) return
+      if (wantedDeckId.current !== deckId) return false
       setDeckRead((prev) => (prev?.deckId === deckId && prev.ok ? prev : { deckId, ok: false }))
+      return false
     }
   }, [])
 
@@ -439,6 +460,8 @@ export function GsScreen() {
     // title and wrote (old bay, new deck) (I1).
     setGeometry([])
     setStates({})
+    stateAt.current.clear()
+    cellAt.current.clear()
     // And the read that named them: A -> B -> A must not print A's emptied
     // bays as 0,00% before A's re-read lands (R1). Loading, and taps gated.
     setDeckRead(null)
@@ -493,7 +516,7 @@ export function GsScreen() {
         setDecks((prev) => (JSON.stringify(prev) === JSON.stringify(project.decks) ? prev : project.decks))
         const weights = project.layoutWeights ?? []
         setLayoutWeightRows((prev) => (JSON.stringify(prev) === JSON.stringify(weights) ? prev : weights))
-        return withCells ? refetchDeck(deckId) : undefined
+        return withCells ? refetchDeck(deckId).then(() => {}) : undefined
       })
       // A failed re-read keeps the screen as it is; the next trigger asks again.
       .catch(() => {})
@@ -581,6 +604,24 @@ export function GsScreen() {
       // that has already missed an unknown number of writes.
       wasDisconnected.current = true
     }, REALTIME_CONNECT_TIMEOUT_MS)
+    const applyCells = (changes: CellChanges) => {
+      const at = ++clock.current
+      for (const [id, cell] of changes) cellAt.current.set(id, { at, cell })
+      setGeometry((prev) => applyCellChanges(prev, changes))
+      const gone = [...changes].flatMap(([id, cell]) => (cell === null ? [id] : []))
+      if (gone.length === 0) return
+      setStates((prev) => {
+        const next: Record<string, Record<string, CellStateView>> = {}
+        for (const [workId, byCell] of Object.entries(prev)) {
+          const rest = { ...byCell }
+          for (const id of gone) delete rest[id]
+          next[workId] = rest
+        }
+        return next
+      })
+    }
+    /** Bays, not states: one save on a drawing shared by area sends hundreds (0066). */
+    const cellBuffer = createCellBuffer({ apply: applyCells, reread: () => refetchDeck(activeDeckId) })
     const unsubscribe = subscribeDeckStates(activeDeckId, {
       onStateChange: (change) => {
         if (disposed) return
@@ -593,6 +634,7 @@ export function GsScreen() {
         // before its own write went out, so restoring that value would
         // contradict the database with no further event coming to correct it.
         pendingWrites.current.delete(stateKey(change.workId, change.cellId))
+        learnState(stateKey(change.workId, change.cellId))
         setStates((prev) => ({
           ...prev,
           [change.workId]: {
@@ -610,11 +652,7 @@ export function GsScreen() {
         // admin has just added to a deck a foreman is already looking at. Merged
         // by id, appended when unknown; its states, if any, are keyed by the
         // same id and simply apply.
-        setGeometry((prev) =>
-          prev.some((c) => c.id === next.id)
-            ? prev.map((c) => (c.id === next.id ? next : c))
-            : [...prev, next],
-        )
+        cellBuffer.push(next.id, next)
       },
       onCellDelete: (cellId) => {
         if (disposed) return
@@ -629,16 +667,7 @@ export function GsScreen() {
         for (const key of [...pendingWrites.current.keys()]) {
           if (key.endsWith(`/${cellId}`)) pendingWrites.current.delete(key)
         }
-        setGeometry((prev) => prev.filter((c) => c.id !== cellId))
-        setStates((prev) => {
-          const next: Record<string, Record<string, CellStateView>> = {}
-          for (const [workId, byCell] of Object.entries(prev)) {
-            const rest = { ...byCell }
-            delete rest[cellId]
-            next[workId] = rest
-          }
-          return next
-        })
+        cellBuffer.push(cellId, null)
       },
       onStatus: (status) => {
         if (disposed) return
@@ -674,6 +703,8 @@ export function GsScreen() {
     return () => {
       // Set BEFORE unsubscribe(), which is what fires the CLOSED this guards.
       disposed = true
+      // Bays still waiting are the deck's just left: the next one reads its own.
+      cellBuffer.dispose()
       if (connectWatchdog.current) {
         clearTimeout(connectWatchdog.current)
         connectWatchdog.current = null
@@ -696,7 +727,7 @@ export function GsScreen() {
       // the last known state is carried across instead.
       unsubscribe()
     }
-  }, [activeDeckId, refetchDeck, rereadModel])
+  }, [activeDeckId, refetchDeck, rereadModel, learnState])
 
   /**
    * Re-signed on every deck change rather than cached per deck: the URL is good
@@ -1345,6 +1376,7 @@ export function GsScreen() {
     setStates(put({ stageId, note }))
     void setCellState(cellId, workId, activeDeckId, stageId, note, effort)
       .then(() => {
+        learnState(key)
         // Thông tin nhanh — Hôm nay reads cell_events, which the optimistic
         // update above does not touch. Without this the block sits still while
         // the foreman records the very work it is reporting on.
