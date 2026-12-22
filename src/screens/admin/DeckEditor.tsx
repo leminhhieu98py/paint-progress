@@ -867,8 +867,13 @@ export function DeckEditor({
     }
   }
 
-  /** Saves the bays on screen, or `wipe`s them all. */
-  const saveMesh = (wipe = false) => startSave((now) => reviewEdit('mesh', wipe ? [] : now.cells, now.stages))
+  /**
+   * Saves the bays on screen, or `wipe`s them all. Shared again first: the
+   * total may have changed while the re-read of the bays is still out, and the
+   * server stores the shares it is sent.
+   */
+  const saveMesh = (wipe = false) =>
+    startSave((now) => reviewEdit('mesh', wipe ? [] : reshare(now.cells, now.saved), now.stages))
 
   // The save as of the latest render: a blurred field's draft is in its closure.
   const latestSave = useRef(() => {})

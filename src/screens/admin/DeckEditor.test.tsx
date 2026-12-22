@@ -2150,6 +2150,19 @@ describe('DeckEditor: no edit is lost to a save or a reload', () => {
       expect(codes()).toEqual(['R1C1', 'X1'])
     })
 
+    it.each(['even', 'area'] as const)('shares a save pressed before the re-read answers out of the new total (%s)', async (qtyMode) => {
+      const half = [{ ...CELLS[0], w: 0.2, h: 0.2, areaM2: 50, qtyManual: false }, { ...CELLS[1], w: 0.2, h: 0.2, areaM2: 50, qtyManual: false }]
+      listLayoutCells.mockReset().mockResolvedValueOnce(half).mockReturnValueOnce(deferred<typeof half>().promise)
+        .mockResolvedValue(half)
+      const view = renderInApp(deck, { qtyMode, totalQty: 100 })
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      view.rerender(at(200, { qtyMode }))
+      await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      expect(saveLayoutCells.mock.calls[0][1].map((c: { areaM2: number }) => c.areaM2)).toEqual([100, 100])
+    })
+
     it('still takes the database\'s set when nothing is unsaved', async () => {
       listLayoutCells.mockReset().mockResolvedValueOnce(CELLS).mockResolvedValue([CELLS[0]])
       const view = renderInApp(deck, { qtyMode: 'manual', totalQty: 200 })
