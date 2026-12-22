@@ -231,6 +231,14 @@ describe('summariseDeck', () => {
     expect(s.effectiveWeight).toBe(0)
   })
 
+  it('reads the uncounted work\'s % when the deck weighs nothing in the counted one', () => {
+    const s = summariseDeck('d1', [
+      inWork('A', { counts: true, weight: 0.6 }, d1ForA, 0), inWork('B', { counts: false }, d1ForB, 1),
+    ])
+    expect(s.progress).toBeCloseTo(1, 12)
+    expect(s.effectiveWeight).toBe(0)
+  })
+
   it('leaves the uncounted works out as soon as one counted work carries weight', () => {
     const s = summariseDeck('d1', [
       inWork('A', { counts: true, weight: 0.6 }, d1ForA, 0.5), inWork('B', { counts: false }, d1ForB, 1),

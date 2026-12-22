@@ -258,9 +258,10 @@ export function DecksScreen() {
   /**
    * Feedback Rv2, item 4: a deck in no counted work weighs nothing in P, and a
    * row whose share is 0,00% for ever is noise in the one table that says how
-   * the project is going, whatever the deck's own % reads (R9B-PCT). It is hidden here, not removed: the Sàn list above
-   * says what exists, the works table says what counts, and one line under
-   * this table says how many rows it is not showing.
+   * the project is going, whatever the deck's own % reads (R9B-PCT). It is
+   * hidden here, not removed: the Sàn list above says what exists, the works
+   * table says what counts, and one line under this table says how many rows
+   * it is not showing.
    *
    * Feedback Rv5, items 1 and 3: the ring and `Tổng dự án` follow the same
    * predicate. Rv2 left both alone on the reasoning that "the ring already
