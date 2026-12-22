@@ -567,6 +567,20 @@ describe('GsScreen: the work and what depends on it (R9B-WORK)', () => {
     expect(loadGsProject.mock.calls.length).toBeLessThanOrEqual(2)
   })
 
+  it.each(['answers', 'fails'])('keeps the newer steps when the first read of them %s late', async (how) => {
+    let end = () => {}
+    const old = rowsOf('d1').map((r) => ({ ...r, stages: [{ ...r.stages[0], weight: 0.4 }] }))
+    listDeckWorks.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      end = () => (how === 'fails' ? reject(new Error('offline')) : resolve(old))
+    }))
+    renderScreen()
+    await canvas()
+    await showTab()
+    await showsDeck('Cellar Deck · 25,00%')
+    await act(async () => { end() })
+    expect(cardFigure()).toContain('25,00%')
+  })
+
   it('reads a manual work\'s % again when the tab is shown', async () => {
     renderScreen()
     await canvas()

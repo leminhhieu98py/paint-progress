@@ -271,6 +271,23 @@ export function GsScreen() {
     }
   }, [projectId, seesEveryWork])
 
+  /** The deck whose answer is still wanted. See refetchDeck. */
+  const wantedDeckId = useRef<string | null>(null)
+
+  /**
+   * The step lists read, for `wantedDeckId`. Numbered, so a slow answer
+   * never puts an older list back over a newer one. Judged against the last
+   * read that LANDED: a newer one that failed must not cost the older answer.
+   */
+  const worksRead = useRef(0)
+  const worksLanded = useRef(0)
+  const takeWorks = useCallback((deckId: string, read: number, rows: DeckWork[]) => {
+    if (wantedDeckId.current !== deckId || read < worksLanded.current) return
+    worksLanded.current = read
+    setDeckWorks({ deckId, rows })
+    setStagesError(false)
+  }, [])
+
   /**
    * The open deck's works, each with its own coats here.
    *
@@ -288,14 +305,13 @@ export function GsScreen() {
     let cancelled = false
     setDeckWorks(null)
     setStagesError(false)
+    const read = ++worksRead.current
     listDeckWorks(activeDeckId)
-      .then((rows) => {
-        if (cancelled) return
-        setDeckWorks({ deckId: activeDeckId, rows })
-      })
-      .catch(() => { if (!cancelled) setStagesError(true) })
+      .then((rows) => { if (!cancelled) takeWorks(activeDeckId, read, rows) })
+      // Not over the steps a later read has brought meanwhile.
+      .catch(() => { if (!cancelled && worksLanded.current < read) setStagesError(true) })
     return () => { cancelled = true }
-  }, [activeDeckId])
+  }, [activeDeckId, takeWorks])
 
   const deck = decks.find((d) => d.id === activeDeckId) ?? null
   const workList = works ?? EMPTY_WORKS
@@ -374,8 +390,6 @@ export function GsScreen() {
       imageH: l.imageH,
     }))
   }, [deck, layouts, multi, pickedLayout, cells])
-  /** The deck whose answer is still wanted. See refetchDeck. */
-  const wantedDeckId = useRef<string | null>(null)
 
   /**
    * The one per-deck cell fetch, shared by the load effect below and by the
@@ -504,19 +518,6 @@ export function GsScreen() {
   useEffect(() => {
     knownLayoutIds.current = new Set((decks.find((d) => d.id === activeDeckId)?.layouts ?? []).map((l) => l.id))
   }, [decks, activeDeckId])
-  /**
-   * The step lists read again, for `wantedDeckId`. Numbered, so a slow answer
-   * never puts an older list back over a newer one. Judged against the last
-   * read that LANDED: a newer one that failed must not cost the older answer.
-   */
-  const worksRead = useRef(0)
-  const worksLanded = useRef(0)
-  const takeWorks = useCallback((deckId: string, read: number, rows: DeckWork[]) => {
-    if (wantedDeckId.current !== deckId || read < worksLanded.current) return
-    worksLanded.current = read
-    setDeckWorks({ deckId, rows })
-    setStagesError(false)
-  }, [])
   /** One model re-read at a time: a burst of new bays asks once. */
   const modelReread = useRef(false)
   /*
