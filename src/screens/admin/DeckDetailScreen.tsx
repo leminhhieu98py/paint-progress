@@ -162,6 +162,8 @@ export function DeckDetailScreen() {
   const [stageLayoutId, setStageLayoutId] = useState<string | null>(null)
   /** The (work, drawing) whose panel holds unsaved steps: a panel of another pair is a fresh one. */
   const [dirtyStages, setDirtyStages] = useState<string | null>(null)
+  /** Bumped to throw A3.2's unsaved steps away (a fresh panel reads the saved ones). */
+  const [stagesEpoch, setStagesEpoch] = useState(0)
   const fullOptions = useFullOptionsProps()
   const activeStageWork = works?.find((w) => w.work.id === stageWorkId)?.work.id ?? works?.[0]?.work.id
   /**
@@ -245,19 +247,25 @@ export function DeckDetailScreen() {
   /** Bumped to throw the editor's unsaved bays away (a fresh editor re-reads its layout). */
   const [editorEpoch, setEditorEpoch] = useState(0)
   /** What the admin asked for while the editor, or A3.2, held unsaved changes, held behind the confirmation. */
-  const [leaving, setLeaving] = useState<{ what: 'cells' | 'stages'; then: () => void } | null>(null)
-  /** At once when nothing is unsaved, else after «Bỏ thay đổi chưa lưu?» (the ManpowerEntryCard pattern). */
-  const confirmDrop = (then: () => void) => {
-    if (editorDirty) setLeaving({ what: 'cells', then })
+  const [leaving, setLeaving] = useState<{ cells: boolean; stages: 'layout' | 'work' | null; then: () => void } | null>(null)
+  /** At once when nothing it drops is unsaved, else after «Bỏ thay đổi chưa lưu?» (the ManpowerEntryCard pattern). */
+  const askDrop = (cells: boolean, stages: 'layout' | 'work' | null, then: () => void) => {
+    if (cells || stages !== null) setLeaving({ cells, stages, then })
     else then()
   }
+  /** For what replaces the editor's bays only. */
+  const confirmDrop = (then: () => void) => askDrop(editorDirty, null, then)
   const dropAndGo = () => {
     const next = leaving
     setLeaving(null)
-    if (next?.what === 'cells') {
+    if (next?.cells) {
       setEditorDirty(false)
       setEditorEpoch((e) => e + 1)
-    } else setDirtyStages(null)
+    }
+    if (next?.stages) {
+      setDirtyStages(null)
+      setStagesEpoch((e) => e + 1)
+    }
     next?.then()
   }
   useEffect(() => {
@@ -285,9 +293,11 @@ export function DeckDetailScreen() {
   const layouts = deck?.layouts ?? []
   const editorLayout = layouts.find((l) => l.id === editorLayoutId) ?? layouts[0] ?? null
   const stageLayout = layouts.find((l) => l.id === stageLayoutId) ?? layouts[0] ?? null
-  const stagesKey = `${activeStageWork}|${stageLayout?.id}`
+  const stagesKey = `${activeStageWork}|${stageLayout?.id}|${stagesEpoch}`
+  const stagesDirty = dirtyStages === stagesKey
   const onStagesDirty = (dirty: boolean) => {
-    setDirtyStages(dirty ? stagesKey : null)
+    // A save landing after its panel was left clears that panel's mark only.
+    setDirtyStages((marked) => (dirty ? stagesKey : marked === stagesKey ? null : marked))
     // Pinned while unsaved: «the first drawing» may become another one (a
     // reorder), and the draft must stay on the drawing it is of.
     if (dirty) {
@@ -295,11 +305,10 @@ export function DeckDetailScreen() {
       setStageLayoutId(stageLayout?.id ?? null)
     }
   }
-  /** `confirmDrop` for A3.2: another work or drawing starts a fresh panel. */
-  const confirmDropStages = (then: () => void) => {
-    if (dirtyStages === stagesKey) setLeaving({ what: 'stages', then })
-    else then()
-  }
+  /** `confirmDrop` for A3.2: another work or drawing starts a fresh panel. Names what is being changed. */
+  const confirmDropStages = (what: 'layout' | 'work', then: () => void) => askDrop(false, stagesDirty ? what : null, then)
+  /** `confirmDrop` for leaving Sửa or the page: the bays and the steps. */
+  const confirmDropAll = (then: () => void) => askDrop(editorDirty, stagesDirty ? 'layout' : null, then)
   /** R8-SAN-3: the deck's quantity is the sum of its layouts'. */
   // Until a GS layout's bays are read, the stored total (kept = Σ by 0064) stands.
   const deckQuantity = deck ? deckRowQuantity(deck, cellSums === NO_CELL_SUMS ? undefined : cellSums) : 0
@@ -344,7 +353,8 @@ export function DeckDetailScreen() {
       // `replace` so Back does not offer to create the deck a second time.
       if (creating) navigate(`../${id}`, { replace: true, relative: 'path' })
       else {
-        setEditing(false)
+        // Unsaved bays or steps keep Sửa open: Xem would drop the first and show the second as if saved.
+        if (!editorDirty && !stagesDirty) setEditing(false)
         reload()
         message.success('Đã lưu thông tin sàn')
       }
@@ -372,13 +382,13 @@ export function DeckDetailScreen() {
       navigate('..', { relative: 'path' })
       return
     }
-    confirmDrop(() => {
+    confirmDropAll(() => {
       setName(deck?.name ?? '')
       setCode(deck?.code ?? '')
       setEditing(false)
     })
   }
-  const leavePage = () => confirmDrop(() => navigate('..', { relative: 'path' }))
+  const leavePage = () => confirmDropAll(() => navigate('..', { relative: 'path' }))
 
   const identity = (
     /*
@@ -592,7 +602,7 @@ export function DeckDetailScreen() {
                   {...fullOptions}
                   style={{ width: WORK_SELECT_WIDTH }}
                   value={activeStageWork}
-                  onChange={(id: string) => confirmDropStages(() => {
+                  onChange={(id: string) => confirmDropStages('work', () => {
                     if (activeStageWork !== undefined) {
                       setSeenStageWorks((seen) => (seen.includes(activeStageWork) ? seen : [...seen, activeStageWork]))
                     }
@@ -611,7 +621,7 @@ export function DeckDetailScreen() {
                     {...fullOptions}
                     style={{ width: WORK_SELECT_WIDTH }}
                     value={stageLayout.id}
-                    onChange={(id: string) => confirmDropStages(() => setStageLayoutId(id))}
+                    onChange={(id: string) => confirmDropStages('layout', () => setStageLayoutId(id))}
                     options={layouts.map((l) => ({ label: l.name, value: l.id }))}
                   />
                 ),
@@ -696,9 +706,13 @@ export function DeckDetailScreen() {
         open={leaving !== null}
         tone="warn"
         title="Bỏ thay đổi chưa lưu?"
-        consequences={[leaving?.what === 'stages'
-          ? `Các bước vừa sửa của bản vẽ «${stageLayout?.name ?? ''}» chưa được lưu`
-          : `Các ô vừa sửa của bản vẽ «${editorLayout?.name ?? ''}» chưa được lưu`]}
+        consequences={[
+          ...(leaving?.cells ? [`Các ô vừa sửa của bản vẽ «${editorLayout?.name ?? ''}» chưa được lưu`] : []),
+          ...(leaving?.stages === 'layout' ? [`Các bước vừa sửa của bản vẽ «${stageLayout?.name ?? ''}» chưa được lưu`] : []),
+          ...(leaving?.stages === 'work'
+            ? [`Các bước vừa sửa của công việc «${works?.find((w) => w.work.id === activeStageWork)?.work.name ?? ''}» chưa được lưu`]
+            : []),
+        ]}
         okText="Bỏ thay đổi"
         onOk={dropAndGo}
         onCancel={() => setLeaving(null)}

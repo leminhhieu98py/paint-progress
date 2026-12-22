@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -72,6 +72,8 @@ vi.mock('./layouts/WeightsCard', () => ({
 // Stubbed for the same reason DeckEditor is: this file is about the deck's own
 // form, and the panel has its own test file. Left real it would pull decksApi's
 // stage exports through a mock that does not carry them.
+/** Per «sửa bước» pressed: that panel's save landing, however late. */
+const stageSaves = vi.hoisted(() => [] as (() => void)[])
 vi.mock('./StageConfigPanel', () => ({
   StageConfigPanel: ({ workId, layoutId, editable, workSelect, drawing, onDirtyChange }: {
     workId: string; layoutId: string; editable?: boolean; workSelect?: ReactNode; onDirtyChange?: (dirty: boolean) => void
@@ -81,7 +83,7 @@ vi.mock('./StageConfigPanel', () => ({
     return (
       <div data-testid={`stage-panel-${workId}`}>
         <span>{`stages ${workId} ${layoutId} ${editable ? 'sửa' : 'xem'}`}</span>
-        <button onClick={() => onDirtyChange?.(true)}>sửa bước</button>
+        <button onClick={() => { stageSaves.push(() => onDirtyChange?.(false)); onDirtyChange?.(true) }}>sửa bước</button>
         {workSelect}
         {drawing?.select}
         {drawing && <span>{`chép từ ${drawing.others.map((l) => l.name).join(',')}`}</span>}
@@ -149,6 +151,7 @@ const DECK = {
 }
 
 beforeEach(() => {
+  stageSaves.length = 0
   listDeckEvents.mockReset()
   listDeckEvents.mockResolvedValue([{ id: 1 }, { id: 2 }])
   for (const m of [getDeck, listDecks, createDeck, updateDeckIdentity, listWorkLayoutWeights, listDeckCells]) {
@@ -534,7 +537,8 @@ describe('DeckDetailScreen — công việc', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'sửa bước' }))
     await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
     expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument()
-    expect(screen.getByText('Các bước vừa sửa của bản vẽ «ban-ve.pdf» chưa được lưu')).toBeInTheDocument()
+    // The work is what changes, so the work is what it names.
+    expect(screen.getByText('Các bước vừa sửa của công việc «Sơn» chưa được lưu')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
     expect(screen.getByText('stages w1 L1 xem')).toBeInTheDocument()
 
@@ -580,6 +584,92 @@ describe('DeckDetailScreen — công việc', () => {
     await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
     await userEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }))
     expect(await screen.findByText('stages w1 L2 xem')).toBeInTheDocument()
+  })
+
+  describe('leaving with unsaved steps', () => {
+    const STEPS = 'Các bước vừa sửa của bản vẽ «Mặt trên» chưa được lưu'
+    const CELLS = 'Các ô vừa sửa của bản vẽ «Mặt trên» chưa được lưu'
+    const inDialog = async (name: string) => userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name }))
+    beforeEach(async () => {
+      getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+      renderAt('/decks/d1')
+      await screen.findByText('stages w1 L1 xem')
+      await userEvent.click(screen.getByText('Sửa'))
+      await screen.findByText('stages w1 L1 sửa')
+    })
+
+    it.each([['the back arrow', 'Quay lại'], ['the breadcrumb', 'Sàn']])('asks on %s', async (_n, name) => {
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await userEvent.click(screen.getByRole('button', { name }))
+      expect(await screen.findByText(STEPS)).toBeInTheDocument()
+      await inDialog('Huỷ')
+      expect(screen.queryByText('deck list')).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name }))
+      await inDialog('Bỏ thay đổi')
+      expect(await screen.findByText('deck list')).toBeInTheDocument()
+    })
+
+    it('asks on Huỷ and on Xem, then shows the saved steps in a fresh panel', async () => {
+      const mounted = mounts.stages
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+      expect(await screen.findByText(STEPS)).toBeInTheDocument()
+      await inDialog('Huỷ')
+      expect(screen.getByText('stages w1 L1 sửa')).toBeInTheDocument()
+      expect(mounts.stages).toBe(mounted)
+      await userEvent.click(screen.getByText('Xem'))
+      await inDialog('Bỏ thay đổi')
+      expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
+      expect(mounts.stages).toBe(mounted + 1)
+    })
+
+    it('names the bays too when both are unsaved, and asks once', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+      expect(await screen.findByText(STEPS)).toBeInTheDocument()
+      expect(screen.getByText(CELLS)).toBeInTheDocument()
+      await inDialog('Bỏ thay đổi')
+      expect(await screen.findByText('deck list')).toBeInTheDocument()
+    })
+
+    it('leaves the steps alone when only the bays are dropped', async () => {
+      const mounted = mounts.stages
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
+      await userEvent.click(screen.getByRole('button', { name: 'vẽ L2' }))
+      expect(await screen.findByText(CELLS)).toBeInTheDocument()
+      expect(screen.queryByText(STEPS)).toBeNull()
+      await inDialog('Bỏ thay đổi')
+      expect(await screen.findByText(/^editor MD L2/)).toBeInTheDocument()
+      expect(mounts.stages).toBe(mounted)
+      await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+      expect(await screen.findByText(STEPS)).toBeInTheDocument()
+    })
+
+    it.each([['steps', 'sửa bước'], ['bays', 'sửa ô']])('stays in Sửa when the deck\'s name is saved over unsaved %s', async (_n, edit) => {
+      await userEvent.click(screen.getByRole('button', { name: edit }))
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
+      expect(await screen.findByText('Đã lưu thông tin sàn')).toBeInTheDocument()
+      expect(screen.getByText('stages w1 L1 sửa')).toBeInTheDocument()
+      expect(screen.getByText(/^editor MD L1/)).toBeInTheDocument()
+    })
+
+    it('does not take a late save of another panel for this one\'s', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
+      await inDialog('Bỏ thay đổi')
+      await screen.findByText('stages w1 L2 sửa')
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      act(() => { stageSaves[0]() })
+      await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+      expect(await screen.findByText('Các bước vừa sửa của bản vẽ «Mặt dưới» chưa được lưu')).toBeInTheDocument()
+      // Its own save does clear it.
+      await inDialog('Huỷ')
+      act(() => { stageSaves[1]() })
+      await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+      expect(await screen.findByText('deck list')).toBeInTheDocument()
+    })
   })
 
   it('has no drawing to choose on a deck with one', async () => {
