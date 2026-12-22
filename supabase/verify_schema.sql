@@ -142,7 +142,8 @@
 --
 -- Check 26 is added by 0012, with its own fixtures ('VERIFY D') for the same
 -- reason.
---   26. deck_stages' (deck_id, seq) uniqueness is DEFERRABLE INITIALLY
+--   26. deck_stages' uniqueness of seq (per work and drawing since 0065:
+--       (work_id, layout_id, seq)) is DEFERRABLE INITIALLY
 --       DEFERRED, and a reorder -- two rows swapping seq inside one statement --
 --       is actually accepted. A stage's identity is its id (cells.stage_id and
 --       zones.stage_id point at rows), seq is only display order, and saveStages
@@ -242,7 +243,9 @@
 -- runs 1-41 because one earlier check emits two rows and some later ones
 -- several). Row 46 arrives with 0037/0043 and rows 47-51 with the Vật tư
 -- migrations 0043-0051 (3.0.0); each reports FAIL until its migration is
--- applied, so a project with 0001-0051 returns 51 rows. A row beginning with FAIL means
+-- applied, so a project with 0001-0051 returns 51 rows. Rows 52-63 arrive with
+-- 0053-0064 and rows 64-66 with 0065-0067: a passing run with 0001-0067
+-- returns 66 rows. A row beginning with FAIL means
 -- a regression in the trigger/FK/RLS behaviour set up across migrations
 -- 0001-0023; re-read those migrations' comments before changing this file.
 --
@@ -312,7 +315,7 @@ begin
 
   -- A third stage and second bay, both under (w1, d1), dedicated to the
   -- hard-delete durability check (check 7). seq = 2 so it does not collide
-  -- with s1's unique (work_id, deck_id, seq).
+  -- with s1's unique (work_id, layout_id, seq).
   insert into deck_stages (work_id, deck_id, seq, name, color, weight)
     values (w1, d1, 2, 'Doomed Stage', '#ff4d4f', 0) returning id into s3;
   insert into cells (deck_id, code, x, y, w, h, area_m2)
@@ -699,8 +702,9 @@ begin
   end;
 end $$;
 
--- Check 26 (migrations 0012 + 0018): (deck_id, seq) uniqueness is deferred, and a
--- reorder is accepted.
+-- Check 26 (migrations 0012 + 0018 + 0065): (work_id, layout_id, seq) uniqueness
+-- is deferred, and a reorder is accepted. Until 0065 is applied it reports FAIL:
+-- the constraint had deck_id where it now has layout_id.
 --
 -- Its own fixtures, so it can be appended without renumbering checks 1-25.
 --
@@ -716,7 +720,7 @@ end $$;
 -- verification run instead of returning a FAIL row. Forcing it early with SET
 -- CONSTRAINTS ALL IMMEDIATE inside a subtransaction would leave the constraint
 -- mode altered for whatever ran afterwards. The catalog half is what guards it:
--- contype = 'u' over exactly (deck_id, seq) is the constraint still being
+-- contype = 'u' over exactly those three columns is the constraint still being
 -- there, and `deferred` changes only WHEN it is checked, never whether.
 create or replace function _verify_stage_seq_deferrable() returns setof text language plpgsql as $$
 declare
@@ -731,13 +735,13 @@ begin
       into shape_ok
     from pg_constraint c
     where c.conrelid = 'public.deck_stages'::regclass
-      and c.conname = 'deck_stages_work_id_deck_id_seq_key'
+      and c.conname = 'deck_stages_work_id_layout_id_seq_key'
       -- attname is `name`, not `text`, and there is no name[] = text[] operator
       -- -- so the cast is load-bearing, not decoration.
       and (select array_agg(a.attname::text order by k.ord)
              from unnest(c.conkey) with ordinality as k(attnum, ord)
              join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum)
-          = array['work_id', 'deck_id', 'seq'];
+          = array['work_id', 'layout_id', 'seq'];
 
     insert into projects (name, code) values ('VERIFY D','VERIFYD') returning id into p;
     insert into decks (project_id, seq, name, code, total_area_m2)
@@ -764,7 +768,7 @@ begin
     delete from projects where id = p;
 
     return next format(
-      '%s stage seq uniqueness over (work_id, deck_id, seq) is deferred and a reorder is accepted: shape %s, swap %s (%s), after swap: %s',
+      '%s stage seq uniqueness over (work_id, layout_id, seq) is deferred and a reorder is accepted: shape %s, swap %s (%s), after swap: %s',
       case when coalesce(shape_ok, false) and swap_ok and seqs = '1=Coat 2, 2=Coat 1'
            then 'PASS' else 'FAIL' end,
       coalesce(shape_ok::text, 'constraint missing'), swap_ok, swap_err, coalesce(seqs, 'none'));
@@ -1616,8 +1620,10 @@ declare
     -- 0062, admin
     'gt_save_package_kpi_colors',
     -- 0062, admin, a contractor or a GS of the package
-    'gt_save_receipt_slip', 'gt_save_issue_slip'];
-  -- What authenticated may execute besides the 44 writes: the 0054 predicates.
+    'gt_save_receipt_slip', 'gt_save_issue_slip',
+    -- 0067, admin: what gt_delete_item takes with it (a read)
+    'gt_item_delete_impact'];
+  -- What authenticated may execute besides those 45: the 0054 predicates.
   read_names text[] := array['gt_today', 'gt_my_packages', 'gt_can_read', 'gt_is_progress_writer'];
 begin
   -- 52. 0053: the contractor's isolation. is_contractor() (active) and
@@ -1758,7 +1764,8 @@ begin
     bucket_ok, pol_names, pol_total, read_ok, write_ok);
 
   -- 56. 0054-0062: every gt_ function pins search_path and has one
-  -- overload; the 44 write functions are definers authenticated executes;
+  -- overload; the 44 write functions and gt_item_delete_impact are definers
+  -- authenticated executes;
   -- authenticated executes no other gt_ function than the 4 predicates
   -- (helpers stay revoked; trigger functions cannot be called directly and
   -- are not counted); anon executes none.
@@ -1783,8 +1790,8 @@ begin
    where pronamespace = 'public'::regnamespace and proname like 'gt\_%'
      and has_function_privilege('anon', oid, 'execute');
   return next format(
-    '%s 0054-0062 gt_ functions: unpinned: %s, overloaded: %s, write definers %s (need 44), authenticated executes %s of 48, beyond those: %s, anon executes %s (need 0)',
-    case when unpinned is null and overloads is null and rpcs = 44 and exec_ok = 48 and exec_extra is null
+    '%s 0054-0067 gt_ functions: unpinned: %s, overloaded: %s, definers %s (need 45), authenticated executes %s of 49, beyond those: %s, anon executes %s (need 0)',
+    case when unpinned is null and overloads is null and rpcs = 45 and exec_ok = 49 and exec_extra is null
               and anon_exec = 0
          then 'PASS' else 'FAIL' end,
     coalesce(unpinned, 'none'), coalesce(overloads, 'none'), rpcs, exec_ok, coalesce(exec_extra, 'none'),
@@ -2054,6 +2061,126 @@ begin
     rpcs, exec_ok, anon_exec, coalesce(overloads, 'none'), copy_ok);
 end $$;
 
+-- Checks 64-66 (migrations 0065-0067, release 5.1.0). Each reports FAIL until
+-- its migration is applied.
+--   64. 0065: a step belongs to a drawing. deck_stages.layout_id is not null
+--       with its cascading foreign key onto deck_layouts; deck_stages is
+--       read-only for clients; the five step triggers are enabled;
+--       save_layout_stages is a pinned definer for authenticated only, the
+--       two internal functions stay revoked. Data: no bay state, plan zone or
+--       KPI window at a step of another drawing, and no drawing without steps
+--       in a work where a sibling drawing has them.
+--   65. 0066: cells.poly, gt_zones.poly and deck_layouts.gs_area_split with
+--       their checks; the eight shape and share helpers are pinned invokers no
+--       client role executes; create_deck_layout and update_deck_layout take
+--       the area split as a defaulted last parameter. Data: every stored
+--       polygon is valid.
+--   66. 0067: gt_delete_item takes an optional confirm name and no
+--       one-argument overload is left; gt_item_delete_impact is a stable
+--       definer; gt_item_subtree stays revoked. (Pins and grants: row 56.)
+create or replace function _verify_rv9b() returns setof text language plpgsql as $$
+declare
+  col_ok boolean; fk_ok boolean; ro_ok boolean; trg int; save_ok boolean; internal int; foreign_steps int; gaps int;
+  cols int; checks int; helpers int; helper_rows int; sigs int; bad_shapes int;
+  del_ok boolean; imp_ok boolean; sub_ok boolean;
+  helper_names text[] := array['shape_error', 'shape_round', 'shape_area', 'shape_edges', 'shape_common_area',
+                               'shapes_overlap', 'shapes_first_overlap', 'layout_area_shares'];
+begin
+  -- 64.
+  col_ok := exists (select 1 from information_schema.columns
+                     where table_schema = 'public' and table_name = 'deck_stages' and column_name = 'layout_id'
+                       and is_nullable = 'NO');
+  fk_ok := exists (select 1 from pg_constraint
+                    where conrelid = 'public.deck_stages'::regclass and conname = 'deck_stages_layout_fkey'
+                      and contype = 'f' and confrelid = to_regclass('public.deck_layouts') and confdeltype = 'c');
+  ro_ok := not has_table_privilege('authenticated', 'public.deck_stages', 'insert, update, delete')
+           and not has_table_privilege('anon', 'public.deck_stages', 'insert, update, delete')
+           and has_table_privilege('authenticated', 'public.deck_stages', 'select');
+  select count(*) into trg from pg_trigger t join pg_class c on c.oid = t.tgrelid
+   where not t.tgisinternal and t.tgenabled = 'O' and c.relnamespace = 'public'::regnamespace
+     and (c.relname, t.tgname) in (('deck_stages', 'deck_stages_fill_layout'),
+                                   ('deck_stages', 'deck_stages_log_deletion'),
+                                   ('zones', 'zones_stage_layout'),
+                                   ('cell_states', 'cell_states_assert_consistent'),
+                                   ('stage_plans', 'stage_plans_assert_consistent'));
+  save_ok := (select count(*) = 1
+                     and bool_and(prosecdef and coalesce(proconfig @> array['search_path=public, pg_temp'], false)
+                                  and has_function_privilege('authenticated', oid, 'execute')
+                                  and not has_function_privilege('anon', oid, 'execute'))
+                from pg_proc
+               where pronamespace = 'public'::regnamespace and proname = 'save_layout_stages');
+  select count(*) into internal from pg_proc
+   where pronamespace = 'public'::regnamespace and proname in ('layout_stages_seed', 'assert_zone_stage_layout')
+     and proconfig @> array['search_path=public, pg_temp']
+     and not has_function_privilege('authenticated', oid, 'execute')
+     and not has_function_privilege('anon', oid, 'execute');
+  if col_ok then
+    select (select count(*) from cell_states cs
+              join cells c on c.id = cs.cell_id
+              join deck_stages s on s.id = cs.stage_id
+             where s.layout_id <> c.layout_id)
+           + (select count(*) from zones z join deck_stages s on s.id = z.stage_id where s.layout_id <> z.layout_id)
+           + (select count(*) from stage_plans sp join deck_stages s on s.id = sp.stage_id
+               where s.layout_id <> sp.layout_id)
+      into foreign_steps;
+    select count(*) into gaps
+    from (select distinct work_id, deck_id from deck_stages) w
+    join deck_layouts l on l.deck_id = w.deck_id
+    where not exists (select 1 from deck_stages s where s.work_id = w.work_id and s.layout_id = l.id);
+  end if;
+  return next format(
+    '%s 0065 steps per drawing: deck_stages.layout_id not null %s, cascading foreign key %s, read-only for clients %s, step triggers enabled %s (need 5), save_layout_stages for authenticated only %s, internal functions revoked %s (need 2), rows at a step of another drawing %s (need 0), drawings without steps beside one that has them %s (need 0)',
+    case when col_ok and fk_ok and ro_ok and trg = 5 and save_ok and internal = 2 and foreign_steps = 0 and gaps = 0
+         then 'PASS' else 'FAIL' end,
+    col_ok, fk_ok, ro_ok, trg, save_ok, internal, coalesce(foreign_steps::text, 'no layout_id'),
+    coalesce(gaps::text, 'no layout_id'));
+
+  -- 65.
+  select count(*) into cols from information_schema.columns
+   where table_schema = 'public'
+     and ((table_name in ('cells', 'gt_zones') and column_name = 'poly' and data_type = 'jsonb' and is_nullable = 'YES')
+       or (table_name = 'deck_layouts' and column_name = 'gs_area_split' and data_type = 'boolean'
+           and is_nullable = 'NO'));
+  select count(*) into checks from pg_constraint
+   where contype = 'c' and convalidated
+     and conname in ('cells_poly_check', 'gt_zones_poly_check', 'deck_layouts_gs_area_split_check');
+  select count(*) filter (where not prosecdef and proconfig @> array['search_path=public, pg_temp']
+                            and not has_function_privilege('authenticated', oid, 'execute')
+                            and not has_function_privilege('anon', oid, 'execute')),
+         count(*)
+    into helpers, helper_rows
+  from pg_proc where pronamespace = 'public'::regnamespace and proname = any (helper_names);
+  select count(*) into sigs from pg_proc
+   where pronamespace = 'public'::regnamespace
+     and ((proname = 'create_deck_layout' and pronargs = 7 and pronargdefaults = 5)
+       or (proname = 'update_deck_layout' and pronargs = 5 and pronargdefaults = 1));
+  if cols = 3 and to_regprocedure('public.shape_error(jsonb)') is not null then
+    select (select count(*) from cells c where c.poly is not null and shape_error(c.poly) is not null)
+           + (select count(*) from gt_zones z where z.poly is not null and shape_error(z.poly) is not null)
+      into bad_shapes;
+  end if;
+  return next format(
+    '%s 0066 shapes and GS area split: columns %s (need 3), checks %s (need 3), pinned revoked helpers %s of %s (need 8 of 8), create / update_deck_layout with the defaulted split %s (need 2), stored polygons that are not valid %s (need 0)',
+    case when cols = 3 and checks = 3 and helpers = 8 and helper_rows = 8 and sigs = 2 and bad_shapes = 0
+         then 'PASS' else 'FAIL' end,
+    cols, checks, helpers, helper_rows, sigs, coalesce(bad_shapes::text, 'no poly'));
+
+  -- 66.
+  del_ok := (select count(*) = 1 and bool_and(pronargs = 2 and pronargdefaults = 1 and prosecdef)
+               from pg_proc where pronamespace = 'public'::regnamespace and proname = 'gt_delete_item');
+  imp_ok := exists (select 1 from pg_proc
+                     where oid = to_regprocedure('public.gt_item_delete_impact(uuid)') and prosecdef
+                       and provolatile = 's');
+  sub_ok := exists (select 1 from pg_proc
+                     where oid = to_regprocedure('public.gt_item_subtree(uuid)') and not prosecdef
+                       and not has_function_privilege('authenticated', oid, 'execute')
+                       and not has_function_privilege('anon', oid, 'execute'));
+  return next format(
+    '%s 0067 delete a package item: gt_delete_item(id, optional name) alone %s, gt_item_delete_impact stable definer %s, gt_item_subtree revoked %s',
+    case when del_ok and imp_ok and sub_ok then 'PASS' else 'FAIL' end,
+    del_ok, imp_ok, sub_ok);
+end $$;
+
 -- A single top-level SELECT: `supabase db query -f` surfaces only the last
 -- result set a multi-statement file produces, so the checks are combined
 -- here with UNION ALL rather than issued as separate SELECTs.
@@ -2093,7 +2220,9 @@ select * from _verify_vattu()
 union all
 select * from _verify_goithau()
 union all
-select * from _verify_deck_layouts();
+select * from _verify_deck_layouts()
+union all
+select * from _verify_rv9b();
 
 drop function _verify_triggers();
 drop function _verify_rls();
@@ -2115,3 +2244,4 @@ drop function _verify_nhan_luc_names();
 drop function _verify_vattu();
 drop function _verify_goithau();
 drop function _verify_deck_layouts();
+drop function _verify_rv9b();
