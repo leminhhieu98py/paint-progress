@@ -142,7 +142,12 @@ export function groupStages(lists: LayoutStageList[]): Stage[] {
   return groupSteps(lists).map((g) => g.row)
 }
 
-/** Every `deck_stages` id that carries this step name on any of the deck's drawings, in drawing order. */
+/**
+ * Every `deck_stages` id that carries this step name on any of the deck's
+ * drawings, in drawing order. A drawing with two steps of one name gives both
+ * ids, and both of its grouped rows get the same answer: a name alone cannot
+ * tell them apart. `stepOnLayout` does, from a row.
+ */
 export function stageIdsNamed(entry: StepLists, name: string): string[] {
   const wanted = stageNameKey(name)
   const lists = entry.layoutStages ? [...entry.layoutStages.values()] : [entry.stages]

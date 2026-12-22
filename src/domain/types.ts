@@ -10,7 +10,7 @@ export interface Stage {
   /**
    * The drawing whose list this row belongs to (0065 `deck_stages.layout_id`).
    * Absent on a grouped deck-level row, whose `id` is only the first drawing's:
-   * go through `stageIdsNamed` before comparing it with a cell's `stageId`.
+   * go through `stepOnLayout` before comparing it with a cell's `stageId`.
    */
   layoutId?: string
 }
