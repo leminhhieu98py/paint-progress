@@ -198,8 +198,8 @@ export const GT_MSG = {
   planZoneTooMany: 'Tối đa 2000 zone một lần',
   zoneNotOfItem: (code: string) => `Zone ${code} không thuộc hạng mục này`,
   zoneInOtherPlanZone: (code: string, name: string) => `Zone ${code} đã thuộc zone kế hoạch «${name}» của bước này`,
-  /** Client info: «Cập nhật cả zone kế hoạch lên lớp này» with nothing below the step. */
-  planZoneAllReached: 'Các zone đã đạt lớp này',
+  /** Client info: «Cập nhật cả zone kế hoạch lên bước này» with nothing below the step. */
+  planZoneAllReached: 'Các zone đã đạt bước này',
   /** Client: a plan-zone draft without a step (AM3-8). */
   chooseStep: 'Chọn bước',
 

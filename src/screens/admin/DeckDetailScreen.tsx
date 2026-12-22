@@ -577,7 +577,7 @@ export function DeckDetailScreen() {
           <SectionCard code="A3.2" title="Các bước thi công">
             <EmptyState
               title="Sàn này chưa thuộc công việc nào"
-              description="Gán sàn vào một công việc trước, rồi quay lại đây cấu hình lớp sơn."
+              description="Gán sàn vào một công việc trước, rồi quay lại đây cấu hình các bước thi công."
             />
             <div style={{ textAlign: 'center', marginTop: 12 }}>
               <Link to={`${APP_BASE_PATH}/admin/works?project=${deck.projectId}`}>Mở Công việc</Link>

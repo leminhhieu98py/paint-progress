@@ -751,7 +751,7 @@ describe('GtZoneEditor «Kế hoạch» mode (GT-PLAN-3, CR3-21)', () => {
     expect(panel().getByText('Khu A')).toBeInTheDocument()
     expect(panel().queryByText('Bản vẽ')).toBeNull()
     expect(panel().getByRole('button', { name: 'Sửa zone kế hoạch' })).toBeInTheDocument()
-    expect(panel().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' })).toBeInTheDocument()
+    expect(panel().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên bước này' })).toBeInTheDocument()
     // No mesh tool in this mode.
     expect(screen.queryByRole('button', { name: 'Lưu zone' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Hiệu chỉnh zone' })).toBeNull()
@@ -846,7 +846,7 @@ describe('GtZoneEditor «Kế hoạch» mode (GT-PLAN-3, CR3-21)', () => {
     await userEvent.click(edit.getByRole('button', { name: 'Huỷ' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    await userEvent.click(panel().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' }))
+    await userEvent.click(panel().getByRole('button', { name: 'Cập nhật cả zone kế hoạch lên bước này' }))
     const raise = within(await screen.findByRole('dialog'))
     // Counted on the package read again as the dialog opened.
     await raise.findByRole('list', { name: 'Hệ quả' })

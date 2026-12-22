@@ -80,7 +80,7 @@ const m2AndShare = (m2: number, share: number | null) =>
 /**
  * One leaf (GT-KPI-3, R3-1): the main KPI screen's series in m² -- plan and
  * actual m² a day, cumulative curves -- over the leaf's planned steps, one or
- * all («Tất cả lớp», summed as the main screen sums its coats). Its axis is
+ * all («Tất cả bước», summed as the main screen sums its coats). Its axis is
  * the scope's (R8-KPI-3, kpiRangeForScope): those plans, stretched to the
  * last actual of the leaf (or of the chosen step) up to today -- a step
  * without a plan included, whose days carry the curves on. Facts (R8-KPI-2):
@@ -95,7 +95,7 @@ export function stepKpiView(input: {
   /** The leaf's actual by work date (`stepDayFigures`). */
   rows: ActualStageDay[]
   leafAreaM2: number
-  /** Null is «Tất cả lớp». */
+  /** Null is «Tất cả bước». */
   stepId: string | null
   today: DayKey
 }): KpiCardView {

@@ -5,7 +5,7 @@ import { PlanZoneTable } from '../progress/PlanZoneTable'
 /**
  * Beside the drawing in the editor's Kế hoạch mode (GT-PLAN-3): the chosen
  * item's plan zones on this drawing, with the admin's edit, «Cập nhật cả zone
- * kế hoạch lên lớp này» and delete.
+ * kế hoạch lên bước này» and delete.
  */
 export function PlanZonePanel({
   planZones, itemId, zones, steps, nodes, onEdit, onSetActual, onDelete,

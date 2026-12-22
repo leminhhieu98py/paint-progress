@@ -476,7 +476,7 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
       const dialog = within(await screen.findByRole('dialog'))
       expect(dialog.getByText('Zone kế hoạch · Khu A')).toBeInTheDocument()
       expect(dialog.getByText('S2, S3, S4')).toBeInTheDocument()
-      expect(dialog.queryByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' })).toBeNull()
+      expect(dialog.queryByRole('button', { name: 'Cập nhật cả zone kế hoạch lên bước này' })).toBeNull()
       expect(dialog.queryByRole('button', { name: 'Xoá' })).toBeNull()
       await userEvent.click(dialog.getByRole('button', { name: 'Đóng' }))
       await waitFor(() => expect(screen.queryByText('Zone kế hoạch · Khu A')).toBeNull())
@@ -489,7 +489,7 @@ describe('ProgressTab (contract §6.7, GT-UPD-1, GT-VIEW-2/3)', () => {
       renderTab()
       await userEvent.click(await screen.findByRole('button', { name: 'Hiện kế hoạch' }))
       await userEvent.click(list().getByRole('button', { name: /Khu A/ }))
-      await userEvent.click(await screen.findByRole('button', { name: 'Cập nhật cả zone kế hoạch lên lớp này' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Cập nhật cả zone kế hoạch lên bước này' }))
       // Counted on the package read again as the dialog opened.
       expect(await screen.findByText('2 zone · 200,00 m² lên Lớp 3')).toBeInTheDocument()
       expect(reload).toHaveBeenCalledTimes(1)

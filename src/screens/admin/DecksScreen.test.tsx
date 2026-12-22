@@ -798,7 +798,7 @@ describe('DecksScreen — duplicating a deck (Feedback Rv2, item 3)', () => {
   it('proposes a name and a code, says what is copied, and opens the copy', async () => {
     const dialog = await openDuplicate()
     expect(within(dialog).getByText('Nhân bản sàn «Main Deck»')).toBeInTheDocument()
-    expect(within(dialog).getByText('Sao chép các bản vẽ, khung và lưới ô nhưng không sao chép công việc, lớp sơn, tiến độ hay kế hoạch.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Sao chép các bản vẽ, khung và lưới ô nhưng không sao chép công việc, bước thi công, tiến độ hay kế hoạch.')).toBeInTheDocument()
     expect(within(dialog).getByLabelText('Tên sàn mới')).toHaveValue('Main Deck (bản sao)')
     expect(within(dialog).getByLabelText('Mã sàn mới')).toHaveValue('MD-2')
 

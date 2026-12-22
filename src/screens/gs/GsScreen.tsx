@@ -1984,7 +1984,7 @@ export function GsScreen() {
               <Alert
                 type="warning"
                 showIcon
-                message="Không tải được lớp sơn của sàn"
+                message="Không tải được các bước của sàn"
                 description="Tiến độ bên dưới chưa tính được. Thử lại sau khi có mạng."
               />
             )}

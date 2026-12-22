@@ -517,7 +517,7 @@ export function DecksScreen() {
               )),
             }}
             // ORD-01: a row is dragged to its place, the same native drag
-            // as Công việc and Cấu hình lớp sơn, saved on drop.
+            // as Công việc and Các bước thi công, saved on drop.
             onRow={(_row, index) => ({
               draggable: !reordering,
               onDragStart: () => { dragging.current = index ?? null },
@@ -824,7 +824,7 @@ export function DecksScreen() {
         ]}
       >
         <Typography.Paragraph type="secondary" style={{ ...type.caption, marginTop: 0 }}>
-          Sao chép các bản vẽ, khung và lưới ô nhưng không sao chép công việc, lớp sơn, tiến độ hay kế hoạch.
+          Sao chép các bản vẽ, khung và lưới ô nhưng không sao chép công việc, bước thi công, tiến độ hay kế hoạch.
         </Typography.Paragraph>
         <Form form={copyForm} layout="vertical" onFinish={(v) => void copyDeck(v)}>
           <Form.Item name="name" label="Tên sàn mới" rules={[{ required: true, message: 'Đặt tên sàn' }]}>

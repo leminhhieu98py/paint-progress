@@ -193,7 +193,7 @@ export function StageRollupCard({
         color: s.color,
         value,
         detail: [
-          `Đang ở lớp này: ${figures(s.areaM2, value)}`,
+          `Đang ở bước này: ${figures(s.areaM2, value)}`,
           `Cộng dồn: ${figures(sp?.cumulativeAreaM2 ?? 0, sp?.ratio ?? 0)}`,
         ],
       }
@@ -222,7 +222,7 @@ export function StageRollupCard({
             dividing up.
           */}
           <Donut
-            label="Diện tích đang dừng ở mỗi lớp"
+            label="Diện tích đang dừng ở mỗi bước"
             slices={ringSlices}
             size={GS_RING_SIZE}
             thickness={GS_RING_THICKNESS}

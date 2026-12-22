@@ -358,7 +358,7 @@ describe('StageRollupCard: the ring and its coat rows (CHT-02)', () => {
     // 100 m² stand at Blast + Coat 1; 800 m² have been through it.
     renderRollup()
     expect(JSON.parse(screen.getByTestId('slice-s1').getAttribute('data-detail') ?? 'null')).toEqual([
-      'Đang ở lớp này: 100,00 / 1.000,00 m² · 10,00%',
+      'Đang ở bước này: 100,00 / 1.000,00 m² · 10,00%',
       'Cộng dồn: 800,00 / 1.000,00 m² · 80,00%',
     ])
     const { area, percent } = figuresOf('Blast + Coat 1')

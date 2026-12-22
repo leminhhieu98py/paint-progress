@@ -34,19 +34,19 @@ import { CopyStagesModal } from './CopyStagesModal'
  * started event per bay, 0026). Bays past the coat keep their stage.
  */
 const STAGE_DELETE_EFFECT =
-  'Xoá một lớp đưa các ô đang ở lớp đó về “Chưa bắt đầu” và xoá zone, kế hoạch KPI của lớp, còn lịch sử cập nhật giữ nguyên.'
+  'Xoá một bước đưa các ô đang ở bước đó về “Chưa bắt đầu” và xoá zone, kế hoạch KPI của bước, còn lịch sử cập nhật giữ nguyên.'
 
 /** STAGE_DELETE_EFFECT's three consequences, as the delete dialog lists them. */
 const STAGE_DELETE_ITEMS = [
-  'Các ô đang ở lớp đó về “Chưa bắt đầu”',
-  'Zone và kế hoạch KPI của lớp đó bị xoá',
+  'Các ô đang ở bước đó về “Chưa bắt đầu”',
+  'Zone và kế hoạch KPI của bước đó bị xoá',
   'Lịch sử cập nhật giữ nguyên',
 ]
 
 /** Helper text, one sentence each, checked against the code (RUL-01). */
 const stageRules = (ofDrawing: boolean) => [
-  { id: 'STG-R1', text: 'Lưu được khi tổng trọng số các lớp bằng 1.' },
-  { id: 'STG-R2', text: 'Lưu được khi không có hai lớp trùng tên hoặc trùng màu.' },
+  { id: 'STG-R1', text: 'Lưu được khi tổng trọng số các bước bằng 1.' },
+  { id: 'STG-R2', text: 'Lưu được khi không có hai bước trùng tên hoặc trùng màu.' },
   { id: 'STG-R3', text: `Cấu hình chỉ áp cho ${ofDrawing ? 'bản vẽ đang chọn' : 'sàn đang mở'}.` },
   { id: 'STG-R4', text: STAGE_DELETE_EFFECT },
 ]
@@ -68,13 +68,13 @@ const stageRules = (ofDrawing: boolean) => [
  */
 function saveStagesErrorInVietnamese(message: string): string {
   if (message.includes('must sum to 1')) {
-    return 'Tổng trọng số các lớp phải bằng 1. Kiểm tra lại bảng trọng số trước khi lưu.'
+    return 'Tổng trọng số các bước phải bằng 1. Kiểm tra lại bảng trọng số trước khi lưu.'
   }
   if (message.includes('needs at least one stage')) {
-    return 'Sàn cần có ít nhất một lớp sơn.'
+    return 'Sàn cần có ít nhất một bước.'
   }
   if (message.includes('seq values must be unique') || message.includes('ids must be unique')) {
-    return 'Có lỗi dữ liệu khi lưu cấu hình lớp sơn. Tải lại trang rồi thử lại.'
+    return 'Có lỗi dữ liệu khi lưu các bước thi công. Tải lại trang rồi thử lại.'
   }
   // Postgres, not projectsApi: `duplicate key value violates unique constraint
   // "deck_stages_…_seq_key"`. The save checks seqs before it sends them, so
@@ -82,7 +82,7 @@ function saveStagesErrorInVietnamese(message: string): string {
   // constraint message in an otherwise Vietnamese-only Alert is a defect in its
   // own right, and this is the last line of defence.
   if (message.includes('duplicate key')) {
-    return 'Không lưu được cấu hình lớp sơn vì thứ tự các lớp bị trùng. Tải lại trang rồi thử lại.'
+    return 'Không lưu được các bước thi công vì thứ tự bước bị trùng. Tải lại trang rồi thử lại.'
   }
   return message
 }
@@ -314,7 +314,7 @@ export function StageConfigPanel({
         // which turns a new stage into an INSERT of a known row rather than a
         // match to be worked out afterwards. See lib/uuid.ts for why this is
         // not a bare crypto.randomUUID() call.
-        { id: randomUUID(), seq: 0, name: 'Lớp mới', color: '#8c8c8c', weight: 0 },
+        { id: randomUUID(), seq: 0, name: 'Bước mới', color: '#8c8c8c', weight: 0 },
       ]),
     )
   }
@@ -413,7 +413,7 @@ export function StageConfigPanel({
       onSaved?.()
       // Last, after the state transition and the parent's callback. A toast is
       // presentation; raising it mid-transition once left `onSaved` unreached.
-      message.success('Đã lưu cấu hình lớp sơn')
+      message.success('Đã lưu các bước thi công')
     } catch (e) {
       // Close the dialog before surfacing the error. The Alert lives outside the
       // modal, so leaving it open hides the message behind the mask -- the admin
@@ -431,7 +431,7 @@ export function StageConfigPanel({
       title="Các bước thi công"
       // The one sum on the card (M5): amber while it is not 1 (HLT-01).
       facts={[
-        { value: draft.length, label: 'lớp' },
+        { value: draft.length, label: 'bước' },
         { prefix: 'tổng', value: formatWeight(total), ...(balanced ? {} : { tone: 'warning' as const }) },
       ]}
       collapsible
@@ -454,7 +454,7 @@ export function StageConfigPanel({
             // An icon action (ACT-01); disabled, its tooltip says why.
             <IconAction
               verb="save"
-              label="Lưu cấu hình lớp sơn"
+              label="Lưu các bước thi công"
               tooltip={balanced && !hasClash && !hexPending
                 ? undefined
                 : 'Tổng trọng số phải bằng 1, không trùng tên/màu, và mã màu phải đủ 6 số'}
@@ -499,8 +499,8 @@ export function StageConfigPanel({
         locale={{
           emptyText: loadingEmpty(loading && draft.length === 0, (
             <EmptyState
-              title={`${drawing ? 'Bản vẽ' : 'Sàn'} này chưa có lớp sơn nào`}
-              description="Thêm lớp, đặt màu và trọng số."
+              title={`${drawing ? 'Bản vẽ' : 'Sàn'} này chưa có bước nào`}
+              description="Thêm bước, đặt màu và trọng số."
             />
           )),
         }}
@@ -544,7 +544,7 @@ export function StageConfigPanel({
             render: (v: number, _r, i) => <span data-testid={`seq-${i}`}>{v}</span>,
           },
           {
-            title: 'Tên lớp',
+            title: 'Tên bước',
             dataIndex: 'name',
             render: (v: string, _r, i) => (
               editable ? (
@@ -553,7 +553,7 @@ export function StageConfigPanel({
                 // this IS the field the name is typed into, so labelling it
                 // with the name would rename the control under the cursor.
                 // The row's own name cell gives a screen reader the context.
-                aria-label="Tên lớp sơn"
+                aria-label="Tên bước"
                 value={v}
                 // Only `busy` (an active write) locks this down, not `loading`.
                 // `loading` is also true for the background reconciliation
@@ -637,7 +637,7 @@ export function StageConfigPanel({
               <IconAction
                 verb="delete"
                 label="Xoá"
-                tooltip="Xoá lớp sơn"
+                tooltip="Xoá bước"
                 danger
                 disabled={busy || draft.length === 1}
                 onClick={() => removeStage(i)}
@@ -692,7 +692,7 @@ export function StageConfigPanel({
             and a balanced bar is its own answer (CPY-01). */}
         {draft.length > 0 && !balanced && (
           <div style={{ marginTop: 8, ...type.caption, color: palette.textTertiary }}>
-            {`Tổng trọng số các lớp phải bằng 1; hiện tại ${formatWeight(total)}.`}
+            {`Tổng trọng số các bước phải bằng 1; hiện tại ${formatWeight(total)}.`}
           </div>
         )}
       </div>
@@ -701,7 +701,7 @@ export function StageConfigPanel({
         <div style={{ padding: `0 ${space.xl}px` }}>
         <Alert
           type="error"
-          message="Hai lớp sơn đang trùng nhau"
+          message="Hai bước đang trùng nhau"
           description={[
             clashes.names.length > 0 ? `Trùng tên: ${clashes.names.join(', ')}.` : '',
             clashes.colors.length > 0 ? `Trùng màu: ${clashes.colors.join(', ')}.` : '',
@@ -720,7 +720,7 @@ export function StageConfigPanel({
           }}
         >
           <Button icon={<PlusOutlined aria-hidden />} disabled={busy} onClick={addStage}>
-            Thêm lớp
+            Thêm bước
           </Button>
         </div>
       )}
@@ -747,11 +747,11 @@ export function StageConfigPanel({
           tone={removed.length > 0 ? 'danger' : 'accent'}
           tag={removed.length > 0 ? 'Thao tác phá huỷ' : 'Xác nhận'}
           title={
-            removed.length > 0 ? 'Xoá lớp sơn khỏi cấu hình?' : 'Lưu cấu hình lớp sơn?'
+            removed.length > 0 ? 'Xoá bước khỏi cấu hình?' : 'Lưu các bước thi công?'
           }
           description={
             removed.length > 0
-              ? `Các lớp sơn sau bị xoá vĩnh viễn khỏi ${drawing ? `bản vẽ «${drawing.name}»` : 'cấu hình'}:`
+              ? `Các bước dưới đây bị xoá vĩnh viễn khỏi ${drawing ? `bản vẽ «${drawing.name}»` : 'cấu hình'}:`
               : `Cấu hình này chỉ áp cho ${drawing ? `bản vẽ «${drawing.name}»` : 'sàn đang mở'}:`
           }
           /*

@@ -46,7 +46,7 @@ export function planLinesOfZone(
 }
 
 /**
- * «Cập nhật cả zone kế hoạch lên lớp này» (GT-PLAN-5): the live members whose
+ * «Cập nhật cả zone kế hoạch lên bước này» (GT-PLAN-5): the live members whose
  * CURRENT step (by current seq; not started = 0) is below the plan zone's
  * step -- the only ones sent, so no zone is ever lowered. `skipped` = the
  * other live members.

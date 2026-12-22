@@ -53,7 +53,7 @@ export const ACTION_ICONS = {
   copyFromDeck: PictureOutlined, // Sao chép bản vẽ từ màn Sàn
   orderCodes: OrderedListOutlined, // Đặt mã theo thứ tự (Gói thầu zones)
   settings: SlidersOutlined, // Sửa thông số gói (Gói thầu 4.1.0)
-  setActual: VerticalAlignTopOutlined, // Cập nhật cả zone kế hoạch lên lớp này (Gói thầu 4.1.0)
+  setActual: VerticalAlignTopOutlined, // Cập nhật cả zone kế hoạch lên bước này (Gói thầu 4.1.0)
   upload: UploadOutlined, // Tải bản vẽ (Sàn layouts, 5.0.0)
   drawRect: BorderOutlined, // Vẽ ô / zone chữ nhật (mesh editors, 5.1.0)
   drawShape: GatewayOutlined, // Vẽ tự do

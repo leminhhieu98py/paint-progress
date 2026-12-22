@@ -70,7 +70,7 @@ export function PlanZoneDetailModal({ row, admin, onClose, onSetActual, onDelete
                 <Button onClick={() => navigate(`${GT_HREF}/${pz.packageId}/cau-hinh/ban-ve/${pz.drawingId}?che-do=ke-hoach`)}>
                   Mở trong trình vẽ
                 </Button>
-                <Button onClick={() => onSetActual(pz)}>Cập nhật cả zone kế hoạch lên lớp này</Button>
+                <Button onClick={() => onSetActual(pz)}>Cập nhật cả zone kế hoạch lên bước này</Button>
                 <Button
                   danger
                   onClick={() => {

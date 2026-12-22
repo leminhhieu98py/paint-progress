@@ -714,7 +714,7 @@ describe('DeckDetailScreen — công việc', () => {
     expect(await screen.findByText('Sàn này chưa thuộc công việc nào')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Công việc/ })).toHaveAttribute('href', expect.stringContaining('/admin/works?project=p1'))
     // The next step only; no summary that repeats the title beside it (CPY-01).
-    expect(screen.getByText('Gán sàn vào một công việc trước, rồi quay lại đây cấu hình lớp sơn.')).toBeInTheDocument()
+    expect(screen.getByText('Gán sàn vào một công việc trước, rồi quay lại đây cấu hình các bước thi công.')).toBeInTheDocument()
     expect(screen.queryByText('Sàn chưa thuộc công việc nào')).not.toBeInTheDocument()
   })
 
