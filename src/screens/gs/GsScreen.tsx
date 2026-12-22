@@ -178,7 +178,7 @@ export function GsScreen() {
    * The bays works the open deck is in, each with its coats here (0024). Null
    * while the read is in flight, so "no work" is never shown for "not yet".
    */
-  const [works, setWorks] = useState<DeckWork[] | null>(null)
+  const [deckWorks, setDeckWorks] = useState<{ deckId: string; rows: DeckWork[] } | null>(null)
   /** Every work of the project in seq order, manual and uncounted ones too, with its decks (R9B-WORK). */
   const [projectWorks, setProjectWorks] = useState<GsWork[]>([])
   /**
@@ -188,6 +188,8 @@ export function GsScreen() {
    */
   const [open, setOpen] = useState<OpenDeck>(NOTHING_OPEN)
   const activeDeckId = open.deckId
+  /** Only the open deck's: the last one's rows say nothing of it, not even for the render between the two. */
+  const works = deckWorks?.deckId === activeDeckId ? deckWorks.rows : null
   /** The bar's and the plan's selects read their options in full (FLT-04, M3). */
   const fullOptions = useFullOptionsProps()
   const [decks, setDecks] = useState<GsDeck[]>([])
@@ -280,16 +282,16 @@ export function GsScreen() {
    */
   useEffect(() => {
     if (!activeDeckId) {
-      setWorks(null)
+      setDeckWorks(null)
       return
     }
     let cancelled = false
-    setWorks(null)
+    setDeckWorks(null)
     setStagesError(false)
     listDeckWorks(activeDeckId)
       .then((rows) => {
         if (cancelled) return
-        setWorks(rows)
+        setDeckWorks({ deckId: activeDeckId, rows })
       })
       .catch(() => { if (!cancelled) setStagesError(true) })
     return () => { cancelled = true }
@@ -512,7 +514,7 @@ export function GsScreen() {
   const takeWorks = useCallback((deckId: string, read: number, rows: DeckWork[]) => {
     if (wantedDeckId.current !== deckId || read < worksLanded.current) return
     worksLanded.current = read
-    setWorks(rows)
+    setDeckWorks({ deckId, rows })
     setStagesError(false)
   }, [])
   /** One model re-read at a time: a burst of new bays asks once. */
@@ -527,21 +529,23 @@ export function GsScreen() {
     With no deck open, a manual work's %, or a work's first deck, is what is new.
     Only what changed is replaced: an unchanged list keeps its identity, and
     nothing downstream re-reads for it.
+    Resolves to whether the project was read and taken; false too when a read
+    was already under way.
   */
-  const rereadModel = useCallback((deckId: string | null, withCells = true) => {
-    if (!projectId || modelReread.current) return
+  const rereadModel = useCallback((deckId: string | null, withCells = true): Promise<boolean> => {
+    if (!projectId || modelReread.current) return Promise.resolve(false)
     modelReread.current = true
     const read = ++worksRead.current
     // A failed step read costs only the steps, which stay as they are.
-    Promise.all([loadGsProject(projectId, seesEveryWork), deckId === null ? null : listDeckWorks(deckId).catch(() => null)])
+    return Promise.all([loadGsProject(projectId, seesEveryWork), deckId === null ? null : listDeckWorks(deckId).catch(() => null)])
       .then(([project, rows]) => {
-        if (wantedProjectId.current !== projectId || wantedDeckId.current !== deckId) return
+        if (wantedProjectId.current !== projectId || wantedDeckId.current !== deckId) return false
         // Unless a drawing came or went: with the old steps its bays would be
         // offered another drawing's. Kept as it was; the next trigger asks again.
         const layoutIds = project.decks.find((d) => d.id === deckId)?.layouts?.map((l) => l.id) ?? []
         const sameLayouts = layoutIds.length === knownLayoutIds.current.size
           && layoutIds.every((id) => knownLayoutIds.current.has(id))
-        if (deckId !== null && !rows && !sameLayouts) return
+        if (deckId !== null && !rows && !sameLayouts) return false
         if (deckId !== null && rows) takeWorks(deckId, read, rows)
         // Taken away while it was open: a refusal, never an empty project.
         setNotMember(!project.isMember)
@@ -552,10 +556,10 @@ export function GsScreen() {
         // The deck stays open while it can be, under a work it is in now.
         setOpen((prev) => settleOpen(prev, projectId, project.works, project.decks))
         return withCells && deckId !== null && project.decks.some((d) => d.id === deckId)
-          ? refetchDeck(deckId).then(() => {}) : undefined
+          ? refetchDeck(deckId).then(() => true) : true
       })
       // A failed re-read keeps the screen as it is; the next trigger asks again.
-      .catch(() => {})
+      .catch(() => false)
       .finally(() => { modelReread.current = false })
   }, [projectId, seesEveryWork, refetchDeck, takeWorks])
 
@@ -563,7 +567,7 @@ export function GsScreen() {
    * The two reads disagree about the open deck's works: the admin moved it
    * since the project was read, and «Công việc» and «Sàn» would offer the old
    * places. Read again, once per answer: a disagreement that stays must not
-   * ask for ever.
+   * ask for ever. A read that failed or was skipped does not count as asked.
    */
   const askedPlaces = useRef<string | null>(null)
   useEffect(() => {
@@ -573,7 +577,9 @@ export function GsScreen() {
     const answer = `${activeDeckId}:${now}`
     if (now === known || askedPlaces.current === answer) return
     askedPlaces.current = answer
-    rereadModel(activeDeckId, false)
+    void rereadModel(activeDeckId, false).then((read) => {
+      if (!read && askedPlaces.current === answer) askedPlaces.current = null
+    })
   }, [activeDeckId, works, projectWorks, rereadModel])
 
   /**
@@ -603,7 +609,7 @@ export function GsScreen() {
   useEffect(() => {
     if (open.workId === null) return
     const onVisible = () => {
-      if (document.visibilityState === 'visible') rereadModel(activeDeckId)
+      if (document.visibilityState === 'visible') void rereadModel(activeDeckId)
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
@@ -699,7 +705,7 @@ export function GsScreen() {
       onCellChange: (next) => {
         if (disposed) return
         if (next.layoutId && knownLayoutIds.current.size > 0 && !knownLayoutIds.current.has(next.layoutId)) {
-          rereadModel(activeDeckId)
+          void rereadModel(activeDeckId)
         }
         // The mesh moved under the states: a bay reshaped by a merge, or one the
         // admin has just added to a deck a foreman is already looking at. Merged
@@ -741,7 +747,7 @@ export function GsScreen() {
           wasDisconnected.current = false
           void refetchDeck(activeDeckId)
           // The layouts and weights too (not on realtime); the bays are read just above.
-          rereadModel(activeDeckId, false)
+          void rereadModel(activeDeckId, false)
         }
         // And once more shortly after every SUBSCRIBED, reconnect or not: the
         // server registers the subscription some time AFTER reporting

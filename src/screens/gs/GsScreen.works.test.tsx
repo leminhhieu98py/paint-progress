@@ -505,12 +505,47 @@ describe('GsScreen: the work and what depends on it (R9B-WORK)', () => {
     await showsDeck('Cellar Deck · 25,00%')
     const reads = loadGsProject.mock.calls.length
     works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    let answer = () => {}
+    listDeckWorks.mockImplementationOnce((id: string) => new Promise((r) => { answer = () => r(rowsOf(id)) }))
     await chooseOption('Sàn', /^Main Deck/)
+    // Not before the deck's own works are here: the last deck's say nothing of it.
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(loadGsProject.mock.calls.length).toBe(reads)
+    await act(async () => { answer() })
     // Main Deck is no longer in Sơn: shown under the first work that has it.
     await showsDeck('Main Deck · 100,00%')
     await waitFor(() => expect(selected('Công việc')).toHaveTextContent('Bọc'))
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(loadGsProject.mock.calls.length).toBe(reads + 1)
+  })
+
+  it('reads no project again on a plain change of deck, between decks of different works', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    const [projects, rows] = [loadGsProject, listDeckWorks].map((m) => m.mock.calls.length)
+    // Cellar Deck is in Sơn alone; Main Deck in Giàn giáo and Bọc too.
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await showsDeck('Main Deck · 50,00%')
+    await pick('Sàn', 'Cellar Deck · 25,00%')
+    await showsDeck('Cellar Deck · 25,00%')
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(loadGsProject.mock.calls.length).toBe(projects)
+    expect(listDeckWorks.mock.calls.length).toBe(rows + 2)
+  })
+
+  it('asks again about a moved deck when the project could not be read', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    const reads = loadGsProject.mock.calls.length
+    works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    loadGsProject.mockRejectedValueOnce(new Error('offline'))
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await showsDeck('Main Deck · 100,00%')
+    expect(loadGsProject.mock.calls.length).toBe(reads + 1)
+    await pick('Sàn', 'Roof · 50,00%')
+    await showsDeck('Roof · 50,00%')
+    await pick('Sàn', 'Main Deck · 100,00%')
+    await waitFor(() => expect(loadGsProject.mock.calls.length).toBe(reads + 2))
   })
 
   it('does not ask for ever when the two reads keep disagreeing', async () => {
