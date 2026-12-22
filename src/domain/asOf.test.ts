@@ -182,3 +182,19 @@ describe('HISTORY_FROM_LABEL', () => {
     expect(HISTORY_FROM_LABEL).toBe('Lịch sử từ 24/08/2026')
   })
 })
+
+describe('cellStagesAsOf: names as they were typed before 0065', () => {
+  const NAMED: Stage[] = [{ id: 'x2', seq: 1, name: 'Lớp 1', color: '#fadb14', weight: 1 }]
+  const on = (toStageName: string, stages: Stage[]) =>
+    stageOf(cellStagesAsOf([CELLS[0]], [ev({ toStageName })], '2026-09-30', WORK, stages), 'R1C1')
+
+  it('finds the step past a trailing space, on either side', () => {
+    expect(on('Lớp 1 ', NAMED)).toBe('x2')
+    expect(on('Lớp 1', [{ ...NAMED[0], name: 'Lớp 1 ' }])).toBe('x2')
+  })
+
+  it('finds the step past NFD against NFC, on either side', () => {
+    expect(on('Lớp 1'.normalize('NFD'), NAMED)).toBe('x2')
+    expect(on('Lớp 1', [{ ...NAMED[0], name: 'Lớp 1'.normalize('NFD') }])).toBe('x2')
+  })
+})

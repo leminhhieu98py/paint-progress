@@ -142,13 +142,13 @@ describe('stageOrder', () => {
     const models: WorkModel[] = [
       {
         work: { id: 'w2', projectId: 'p', seq: 2, name: 'Tháo giáo', kind: 'bays', weight: 0.5, counts: true, manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²' },
-        decks: [{ deck: { id: 'd', code: 'D', name: 'D', totalAreaM2: 1, cells: [] }, weight: 1, stages: [stage('t', 1, 'Tháo')] }],
+        decks: [{ deck: { id: 'd', code: 'D', name: 'D', totalAreaM2: 1, cells: [] }, weight: 1, layoutStages: undefined, stages: [stage('t', 1, 'Tháo')] }],
       },
       {
         work: { id: 'w1', projectId: 'p', seq: 1, name: 'Sơn', kind: 'bays', weight: 0.5, counts: true, manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²' },
         decks: [
-          { deck: { id: 'd', code: 'D', name: 'D', totalAreaM2: 1, cells: [] }, weight: 0.5, stages: [stage('s2', 2, 'Lớp 2'), stage('s1', 1, 'Lớp 1')] },
-          { deck: { id: 'e', code: 'E', name: 'E', totalAreaM2: 1, cells: [] }, weight: 0.5, stages: [stage('s3', 1, 'Lớp 1'), stage('s4', 2, 'Lớp 3')] },
+          { deck: { id: 'd', code: 'D', name: 'D', totalAreaM2: 1, cells: [] }, weight: 0.5, layoutStages: undefined, stages: [stage('s2', 2, 'Lớp 2'), stage('s1', 1, 'Lớp 1')] },
+          { deck: { id: 'e', code: 'E', name: 'E', totalAreaM2: 1, cells: [] }, weight: 0.5, layoutStages: undefined, stages: [stage('s3', 1, 'Lớp 1'), stage('s4', 2, 'Lớp 3')] },
         ],
       },
     ]
@@ -273,5 +273,24 @@ describe('WASTE_REASONS', () => {
 
   it('records the code with the words, so the history keeps both', () => {
     expect(wasteReasonLabel(WASTE_REASONS[1])).toBe('2.1 Vật tư về trễ, về không đồng bộ')
+  })
+})
+
+describe('step names as they were typed before 0065', () => {
+  it.each([['a trailing space', 'Lớp 1 '], ['NFD', 'Lớp 1'.normalize('NFD')]])('is one step past %s', (_n, name) => {
+    const daily = dailyEffort([event({ effort: { workHours: 10 } }), event({ toStageName: name, effort: { workHours: 30 } })])
+    expect(daily).toMatchObject([{ stageName: 'Lớp 1', hours: 40, areaM2: 200 }])
+  })
+
+  it('ranks a step by its name however the list spells it', () => {
+    const stage = (id: string, seq: number, name: string) => ({ id, seq, name, color: '#000', weight: 0.5 })
+    const model: WorkModel = {
+      work: { id: 'w1', projectId: 'p', seq: 1, name: 'Sơn', kind: 'bays', weight: 1, counts: true, manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²' },
+      decks: [
+        { deck: { id: 'd', code: 'D', name: 'D', totalAreaM2: 1, cells: [] }, weight: 0.5, layoutStages: undefined, stages: [stage('s1', 1, 'Phủ '), stage('s2', 2, 'Lót')] },
+        { deck: { id: 'e', code: 'E', name: 'E', totalAreaM2: 1, cells: [] }, weight: 0.5, layoutStages: undefined, stages: [stage('s3', 1, 'Phủ'.normalize('NFD'))] },
+      ],
+    }
+    expect(stageOrder([model]).get('Sơn')).toEqual(['Phủ', 'Lót'])
   })
 })

@@ -49,7 +49,7 @@ export const ACTION_ICONS = {
   unlink: DisconnectOutlined, // Gỡ khỏi nhà thầu
   undoEvent: HistoryOutlined, // Hoàn tác (Gói thầu progress)
   addChild: SubnodeOutlined, // Thêm hạng mục con (Gói thầu)
-  copyConfig: SnippetsOutlined, // Sao chép cấu hình từ gói khác
+  copyConfig: SnippetsOutlined, // Sao chép cấu hình từ gói khác, Chép từ bản vẽ khác (steps, 0065)
   copyFromDeck: PictureOutlined, // Sao chép bản vẽ từ màn Sàn
   orderCodes: OrderedListOutlined, // Đặt mã theo thứ tự (Gói thầu zones)
   settings: SlidersOutlined, // Sửa thông số gói (Gói thầu 4.1.0)

@@ -1,7 +1,8 @@
 import { renderDeckDrawing, renderDeckPie, renderPlanDrawing } from '../canvas/deckSnapshot'
+import { stagesOfLayout, type StepLists } from '../domain/layoutStages'
 import { cellsOfLayout, layoutDenominator } from '../domain/layouts'
 import { planImagePairs, type PlanImagePair } from '../domain/report'
-import type { Cell, DeckLayout, Stage } from '../domain/types'
+import type { Cell, DeckLayout } from '../domain/types'
 import { getDrawingUrl } from './decksApi'
 import { listDeckEvents } from './progressApi'
 import { buildReportWorkbook, type DeckImages, type PlanImage } from './reportXlsx'
@@ -29,6 +30,9 @@ const drawingOf = (d: { imagePath: string | null; imageW: number | null; imageH:
 const singleDrawingOf = (source: DeckDrawingSource): DrawingRef | null =>
   drawingOf(source.layouts && source.layouts.length > 0 ? source.layouts[0] : source)
 
+/** A deck in no bays work. */
+const NO_STEPS: StepLists = { stages: [], layoutStages: undefined }
+
 /** A signed URL, or null: a drawing that cannot be fetched costs only its picture. */
 const urlOf = async (ref: DrawingRef | null): Promise<string | null> =>
   ref ? getDrawingUrl(ref.path).catch(() => null) : null
@@ -36,21 +40,21 @@ const urlOf = async (ref: DrawingRef | null): Promise<string | null> =>
 /**
  * The deck sheet's pictures. A deck of several drawings (R8-SAN-13): one
  * drawing and one pie per layout, in seq order, each of its own bays over its
- * own D_L and named for its title -- a code repeats across layouts, so one
+ * own D_L, in its own steps (0065), and named for its title -- a code repeats across layouts, so one
  * picture of every bay would colour the wrong ones. A deck of one drawing:
  * the deck pictures as in 4.1.0, off its layout's image (a deck created in
  * 5.0.0 has no legacy one). Never throws for a picture; null is "none".
  */
 export async function deckReportImages(
-  source: DeckDrawingSource, totalAreaM2: number, cells: Cell[], stages: Stage[],
+  source: DeckDrawingSource, totalAreaM2: number, cells: Cell[], steps: StepLists,
 ): Promise<DeckImages> {
   const layouts = [...(source.layouts ?? [])].sort((a, b) => a.seq - b.seq)
   if (layouts.length < 2) {
     const ref = singleDrawingOf(source)
     const url = await urlOf(ref)
     return {
-      drawingPng: url && ref ? await renderDeckDrawing(url, ref.w, ref.h, cells, stages) : null,
-      piePng: renderDeckPie(totalAreaM2, cells, stages),
+      drawingPng: url && ref ? await renderDeckDrawing(url, ref.w, ref.h, cells, steps.stages) : null,
+      piePng: renderDeckPie(totalAreaM2, cells, steps.stages),
       // The sheet sizes the picture from this. Excel stretches whatever box it
       // is given, and a fixed one squashed every deck that was not the shape
       // the box assumed.
@@ -60,6 +64,7 @@ export async function deckReportImages(
   const pictures: NonNullable<DeckImages['layouts']> = []
   for (const layout of layouts) {
     const own = cellsOfLayout({ cells, layouts }, layout.id)
+    const stages = stagesOfLayout(steps, layout.id)
     const ref = drawingOf(layout)
     const url = await urlOf(ref)
     pictures.push({
@@ -169,7 +174,7 @@ export async function buildProjectReport(input: {
   const images: Record<string, DeckImages> = {}
   for (const meta of model.decks) {
     const view = viewOf(meta.id)
-    images[meta.id] = await deckReportImages(meta, meta.totalAreaM2, view?.deck.cells ?? [], view?.stages ?? [])
+    images[meta.id] = await deckReportImages(meta, meta.totalAreaM2, view?.deck.cells ?? [], view ?? NO_STEPS)
   }
 
   // The Plan sheet's layouts (Feedback Rv2, item 10): one per (deck, work) with

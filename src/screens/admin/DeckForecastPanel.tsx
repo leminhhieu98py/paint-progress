@@ -84,7 +84,7 @@ export function DeckForecastPanel({
     ? deckWorks.works.map((w) => ({
       work: w.work,
       decks: [{
-        deck: { ...deckWorks.deck, cells: w.cells }, stages: w.stages, weight: w.weight,
+        deck: { ...deckWorks.deck, cells: w.cells }, stages: w.stages, layoutStages: w.layoutStages, weight: w.weight,
         ...(w.layoutWeights ? { layoutWeights: w.layoutWeights } : {}),
       }],
     }))
@@ -110,6 +110,7 @@ export function DeckForecastPanel({
     const progress = deckProgressOf({
       deck: { ...deckWorks.deck, cells: activeWork.cells },
       stages: activeWork.stages,
+      layoutStages: activeWork.layoutStages,
       weight: activeWork.weight,
       ...(activeWork.layoutWeights ? { layoutWeights: activeWork.layoutWeights } : {}),
     })

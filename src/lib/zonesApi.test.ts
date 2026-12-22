@@ -201,6 +201,20 @@ describe('setZoneActual', () => {
     )
   })
 
+  it('refuses a step of another drawing before writing: each drawing has its own steps (0065)', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{ ...stage, layout_id: 'L1' }] }))
+      .mockImplementationOnce(() => builder({ data: [{ cell_id: 'c1', zones: { layout_id: 'L2' } }] }))
+    await expect(setZoneActual('z1', 's5')).rejects.toThrow('Bước không thuộc bản vẽ của zone, tải lại trang rồi thử lại')
+    expect(from).toHaveBeenCalledTimes(2)
+  })
+
+  it('stamps a step of the zone\'s own drawing', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{ ...stage, layout_id: 'L2' }] }))
+      .mockImplementationOnce(() => builder({ data: [{ cell_id: 'c1', zones: { layout_id: 'L2' } }] }))
+      .mockImplementationOnce(() => builder({ data: [{ cell_id: 'c1' }] }))
+    expect(await setZoneActual('z1', 's5')).toBe(1)
+  })
+
   it('writes nothing when the zone has no cells', async () => {
     from.mockImplementationOnce(() => builder({ data: [stage] })).mockImplementationOnce(() => builder({ data: [] }))
     expect(await setZoneActual('z1', 's5')).toBe(0)
@@ -305,7 +319,7 @@ describe('zone colour (0027)', () => {
     // Item 6: a zone in Coat 4's colour reads as Coat 4 on the drawing. The
     // message names the stage so the admin knows which preset to avoid.
     await expect(createZone('d1', { ...DRAFT, color: '#1677FF' }, ['c1'], STAGES))
-      .rejects.toThrow('Màu này đang dùng cho lớp «Coat 4» ở Cấu hình lớp sơn, chọn màu khác')
+      .rejects.toThrow('Màu này đang dùng cho lớp «Coat 4» ở Các bước thi công, chọn màu khác')
     expect(from).not.toHaveBeenCalled()
   })
 

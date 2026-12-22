@@ -1,4 +1,5 @@
 import type { StageEfficiency } from './effort'
+import { stageNameKey } from './layoutStages'
 import type { DeckProgress, Stage, StageProgress } from './types'
 
 /**
@@ -92,14 +93,16 @@ export function deckForecast(input: {
   const stages: StageForecast[] = [...input.stages]
     .sort((a, b) => a.seq - b.seq)
     .map((stage) => {
-      const done = input.stageProgress.find((sp) => sp.stage.id === stage.id)?.cumulativeAreaM2 ?? 0
+      const progress = input.stageProgress.find((sp) => sp.stage.id === stage.id)
+      const done = progress?.cumulativeAreaM2 ?? 0
       // Never negative: a deck whose declared area is smaller than the area of
-      // its bays would otherwise report a coat with -40 m² still to do.
-      const remainingAreaM2 = Math.max(0, input.totalAreaM2 - done)
+      // its bays would otherwise report a coat with -40 m² still to do. Out of
+      // the drawings that HAVE the step, when only some do (0065).
+      const remainingAreaM2 = Math.max(0, (progress?.totalM2 ?? input.totalAreaM2) - done)
       // Matched on NAME, because that is what the events carry: a coat renamed
       // since the hours were recorded has no history under its new name, and
       // reads as "not measured yet" rather than borrowing another coat's rate.
-      const measured = input.efficiency.find((e) => e.stageName === stage.name)
+      const measured = input.efficiency.find((e) => stageNameKey(e.stageName) === stageNameKey(stage.name))
       const avgMhrPerM2 = measured?.avgMhrPerM2 ?? null
       const avgHoursPerDay = measured?.avgHoursPerDay ?? null
       const mhrNeeded = avgMhrPerM2 === null ? null : remainingAreaM2 * avgMhrPerM2

@@ -5,6 +5,7 @@ import {
 } from './report'
 import type { DeckEvent } from '../lib/progressApi'
 import { NOT_STARTED_STAGE } from './effort'
+import { groupStages } from './layoutStages'
 import { EMPTY_EFFORT, type Cell, type DeckLayout, type Work, type WorkModel } from './types'
 
 const STAGES = [
@@ -30,15 +31,15 @@ const work = (
 const SON: WorkModel = {
   work: work('w1', 1, 'Sơn', 'bays', 0.5),
   decks: [
-    { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 's3'), bay('c2', 'R1C2', 500, 's2')] }, stages: STAGES, weight: 0.5 },
-    { deck: { ...MD_META, cells: [bay('c9', 'R1C1', 250, 's1')] }, stages: STAGES, weight: 0.5 },
+    { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 's3'), bay('c2', 'R1C2', 500, 's2')] }, stages: STAGES, layoutStages: undefined, weight: 0.5 },
+    { deck: { ...MD_META, cells: [bay('c9', 'R1C1', 250, 's1')] }, stages: STAGES, layoutStages: undefined, weight: 0.5 },
   ],
 }
 /** Tháo giáo (W .3): CD only, 500 of 1000 at its one coat -> 50%. */
 const TG: WorkModel = {
   work: work('w2', 2, 'Tháo giáo', 'bays', 0.3),
   decks: [
-    { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 't1'), bay('c2', 'R1C2', 500, null)] }, stages: TG_STAGES, weight: 1 },
+    { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 't1'), bay('c2', 'R1C2', 500, null)] }, stages: TG_STAGES, layoutStages: undefined, weight: 1 },
   ],
 }
 /** Chứng từ (W .2): a manual figure, 50%. */
@@ -137,6 +138,7 @@ describe('buildOverview', () => {
     const helideck = {
       deck: { ...MD_META, cells: [bay('c9', 'R1C1', 250, 'h1')] },
       stages: [{ id: 'h1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 1 }],
+      layoutStages: undefined,
       weight: 0.5,
     }
     const [block] = buildOverview([{ ...SON, decks: [SON.decks[0], helideck] }]).blocks
@@ -530,7 +532,7 @@ describe('reports over a deck of several drawings', () => {
   }
   const LINH: WorkModel = {
     work: work('w9', 1, 'Sơn', 'bays', 1),
-    decks: [{ deck: HELI, stages: ONE_COAT, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
+    decks: [{ deck: HELI, stages: ONE_COAT, layoutStages: undefined, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
   }
   const HELI_INPUT: DeckReportInput = { deck: HELI, zones: [], events: [], areaSource: 'prorated' }
 
@@ -607,5 +609,111 @@ describe('reports over a deck of several drawings', () => {
     expect(buildPlanRows([planned], [LINH]).map((r) => [r.deckName, r.areaM2])).toEqual([
       ['Helideck · Mặt trên', 500], ['Helideck · Mặt dưới', 200],
     ])
+  })
+  describe('with a step list per drawing (0065)', () => {
+    const step = (id: string, seq: number, name: string, weight: number, color: string) => ({ id, seq, name, weight, color })
+    // A,B and A,C: neither a prefix of the other.
+    const top = [step('a1', 1, 'A', 0.6, '#111111'), step('b1', 2, 'B', 0.4, '#eb2f96')]
+    const bottom = [step('a2', 1, 'A', 0.5, '#333333'), step('c2', 2, 'C', 0.5, '#13c2c2')]
+    const lists = new Map([['L1', top], ['L2', bottom]])
+    const deck = {
+      ...HELI,
+      cells: [
+        on(bay('a1', 'R1C1', 500, 'b1'), 'L1'), on(bay('a2', 'R1C2', 500, 'a1'), 'L1'),
+        on(bay('b1', 'R1C1', 800, 'c2'), 'L2'), on(bay('b2', 'R1C2', 200, null), 'L2'),
+      ],
+    }
+    const model: WorkModel = {
+      work: LINH.work,
+      decks: [{
+        deck, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]), layoutStages: lists,
+        stages: groupStages([{ layoutId: 'L1', weight: 0.6, stages: top }, { layoutId: 'L2', weight: 0.4, stages: bottom }]),
+      }],
+    }
+
+    it('gives the Overview one column per step name, W_s over it, and the deck %', () => {
+      const [block] = buildOverview([model]).blocks
+      expect(block.stageNames).toEqual(['A', 'B', 'C'])
+      expect(block.weights.A).toBeCloseTo(0.56, 12)
+      expect(block.weights.B).toBeCloseTo(0.24, 12)
+      expect(block.weights.C).toBeCloseTo(0.2, 12)
+      expect(block.rows[0].stageAreaM2).toEqual({ A: 1800, B: 500, C: 800 })
+      const summed = block.stageNames.reduce((sum, n) => sum + block.weights[n] * block.rows[0].stageRatio[n], 0)
+      expect(summed).toBeCloseTo(block.rows[0].progress, 12)
+    })
+
+    it('counts a step in «Cộng» over the drawings that have it', () => {
+      const two = {
+        ...HELI,
+        totalAreaM2: 400,
+        layouts: HELI.layouts!.map((l, i) => ({ ...l, totalQty: i === 0 ? 100 : 300 })),
+        cells: [
+          on(bay('a1', 'R1C1', 50, 'b1'), 'L1'), on(bay('a2', 'R1C2', 50, null), 'L1'),
+          on(bay('b1', 'R1C1', 300, 'c2'), 'L2'),
+        ],
+      }
+      const weights = [{ layoutId: 'L1', weight: 0.25, stages: top }, { layoutId: 'L2', weight: 0.75, stages: bottom }]
+      const entry = {
+        deck: two, weight: 1, layoutWeights: new Map([['L1', 0.25], ['L2', 0.75]]), layoutStages: lists, stages: groupStages(weights),
+      }
+      const [alone] = buildOverview([{ work: LINH.work, decks: [entry] }]).blocks
+      expect(alone.rows[0].stageRatio).toMatchObject({ B: 0.5, C: 1 })
+      // «Cộng» divides m²: A 350 of 400, B 50 of 100, C 300 of 300.
+      expect(alone.subtotal.stageRatio).toEqual({ A: 0.875, B: 0.5, C: 1 })
+
+      // A deck without the step keeps its whole area in it, as in 5.0.0: B is
+      // 50 of 100 + 600, C 300 of 300 + 600.
+      const plain = {
+        deck: { ...CD_META, totalAreaM2: 600, cells: [bay('x1', 'R1C1', 600, null)] },
+        weight: 1, layoutStages: undefined, stages: [step('a9', 1, 'A', 1, '#111111')],
+      }
+      const [both] = buildOverview([{ work: LINH.work, decks: [entry, plain] }]).blocks
+      expect(both.subtotal.stageRatio.B).toBeCloseTo(50 / 700, 12)
+      expect(both.subtotal.stageRatio.C).toBeCloseTo(300 / 900, 12)
+      expect(both.subtotal.totalAreaM2).toBe(1000)
+    })
+
+    it('forecasts a step over the drawings that have it', () => {
+      const event: DeckEvent = {
+        id: 1, cellCode: 'R1C1', layoutId: 'L2', cellAreaM2: 800, workName: 'Sơn', toStageName: 'C',
+        at: '2026-09-01T03:00:00Z', byId: null, note: '', reportNote: null, reportHidden: false, deckName: 'Helideck',
+        effort: { ...EMPTY_EFFORT, workHours: 800 }, effortEditedAt: null, effortEditedByName: null,
+      }
+      const [row] = buildEffortSheetRows([{ ...HELI_INPUT, deck, events: [event] }], [model])
+      // C is on the 1.000 m² bottom drawing only: 200 left, not 1.200.
+      expect(row).toMatchObject({ stageName: 'C', remainingAreaM2: 200, mhrNeeded: 200 })
+    })
+
+    it('names a plan zone\'s step on any drawing', () => {
+      const zone = (id: string, stageId: string, layoutId: string, cellIds: string[]) => ({
+        id, name: id, stageId, color: null, startDate: '2026-09-01', finishDate: '2026-09-07', cellIds, layoutId,
+      })
+      const input = { ...HELI_INPUT, deck, zones: [zone('z1', 'b1', 'L1', ['a1']), zone('z2', 'c2', 'L2', ['b2'])] }
+      expect(buildPlanRows([input], [model]).map((r) => [r.workName, r.stageName])).toEqual([['Sơn', 'B'], ['Sơn', 'C']])
+      const pairs = planImagePairs([input], [model])
+      expect(pairs.map((p) => [p.layoutId, p.lastStage.id, p.stages, p.zones.map((z) => z.id)])).toEqual([
+        ['L1', 'b1', top, ['z1']], ['L2', 'c2', bottom, ['z2']],
+      ])
+      // One colour per zone over the deck, never a step's colour on any drawing.
+      expect(pairs[0].zoneColors).toBe(pairs[1].zoneColors)
+      expect(Object.values(pairs[0].zoneColors)).toEqual(['#fa8c16', '#2f54eb'])
+    })
+  })
+})
+
+describe('step names as they were typed before 0065', () => {
+  it.each([['a trailing space', 'Lót '], ['NFD', 'Lót'.normalize('NFD')]])('puts two decks\' step in one column past %s', (_n, name) => {
+    const own = (id: string, n: string) => [{ id, seq: 1, name: n, color: '#fadb14', weight: 1 }]
+    const model: WorkModel = {
+      ...SON,
+      decks: [
+        { deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 'x1')] }, stages: own('x1', name), layoutStages: undefined, weight: 0.5 },
+        { deck: { ...MD_META, cells: [bay('c9', 'R1C1', 250, 'x2')] }, stages: own('x2', 'Lót'), layoutStages: undefined, weight: 0.5 },
+      ],
+    }
+    const [block] = buildOverview([model]).blocks
+    expect(block.stageNames).toEqual(['Lót'])
+    expect(block.weights).toEqual({ Lót: 1 })
+    expect(block.rows.map((r) => r.stageAreaM2)).toEqual([{ Lót: 500 }, { Lót: 250 }])
   })
 })

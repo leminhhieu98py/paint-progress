@@ -56,7 +56,7 @@ export function DeckProgressCard({
 }: {
   /** See DeckFigureStatus. `progress` and `perWork` are read only when ready. */
   status?: DeckFigureStatus
-  /** P_d: the deck across its works, weighted by W·D (0024), or by D when it weighs nothing in P (R9B-PCT). */
+  /** P_wd: the deck in the work on screen (R9B-WORK). */
   progress: number
   totalAreaM2: number
   /** The active work's quantity and unit (RV6-35): `<label> sàn`, `<n> <unit>`. */
@@ -78,8 +78,8 @@ export function DeckProgressCard({
         title={(
           <>
             Tiến độ sàn
-            {/* What the figure aggregates, where the admin's deck page says it (round 4). */}
-            {several && <InfoTip text="Tổng hợp các công việc" />}
+            {/* Which of the rows below the figure is (R9B-WORK); the admin's deck page shows the works together. */}
+            {several && <InfoTip text="Tính trên công việc đang chọn" />}
           </>
         )}
       >

@@ -1,6 +1,7 @@
 import { cellsOfLayout, layoutDenominator } from '../domain/layouts'
+import { effectiveLayoutWeights, groupStages } from '../domain/layoutStages'
 import type {
-  Cell, Deck, DeckLayout, LayoutQtyMode, Stage, Work, WorkKind, WorkModel,
+  Cell, Deck, DeckLayout, LayoutQtyMode, Stage, Work, WorkDeckEntry, WorkKind, WorkModel,
 } from '../domain/types'
 import { DEFAULT_QUANTITY_LABEL, DEFAULT_UNIT } from '../domain/unit'
 
@@ -63,6 +64,8 @@ export interface StageRowIn {
   id: string
   work_id: string
   deck_id?: string
+  /** 0065: the drawing whose list the row is in. Absent on a row selected without it. */
+  layout_id?: string | null
   seq: number
   name: string
   color: string
@@ -186,7 +189,26 @@ export function mapStage(row: StageRowIn): Stage {
     name: row.name,
     color: row.color,
     weight: Number(row.weight),
+    ...(row.layout_id ? { layoutId: row.layout_id } : {}),
   }
+}
+
+/**
+ * One (work, deck)'s rows as the domain reads them (0065): on a deck with
+ * several drawings each drawing's own list, plus the deck rows grouped over
+ * them by w_L; with one drawing just its list. `layouts` are the deck's
+ * drawings in seq order; one without steps stays in the map, empty. Rows
+ * selected without `layout_id` are one list for the whole deck.
+ */
+export function resolveStages(
+  rows: StageRowIn[], layouts: { id: string; weight: number }[],
+): Pick<WorkDeckEntry, 'stages' | 'layoutStages'> {
+  const stages = rows.map(mapStage).sort((a, b) => a.seq - b.seq)
+  if (layouts.length <= 1 || !stages.some((s) => s.layoutId)) return { stages, layoutStages: undefined }
+  const lists = layouts.map((l) => ({
+    layoutId: l.id, weight: l.weight, stages: stages.filter((s) => s.layoutId === l.id),
+  }))
+  return { stages: groupStages(lists), layoutStages: new Map(lists.map((l) => [l.layoutId, l.stages])) }
 }
 
 export function mapLayout(row: LayoutRowIn): DeckLayout {
@@ -302,6 +324,7 @@ function projectDeck(row: DeckRowIn, states: Map<string, StateRowIn>, layouts?: 
  * any carries them in seq order and `totalAreaM2 = Σ D_L`; with
  * `layoutWeights` every (work, deck) that has rows carries them as
  * `layoutWeights` (none: the default shares). Without either, the 4.1.0 model.
+ * Steps are per drawing (`resolveStages`).
  */
 export function assembleProjectModel(input: {
   works: WorkRow[]
@@ -357,12 +380,16 @@ export function assembleProjectModel(input: {
         .map((wd) => {
           const deckRow = deckById.get(wd.deck_id)!
           const layoutWeights = weightsByPair.get(`${work.id}|${deckRow.id}`)
+          const layouts = layoutsByDeck.get(deckRow.id) ?? []
+          const deck = projectDeck(deckRow, states, layoutsByDeck.get(deckRow.id))
+          const shares = effectiveLayoutWeights(layouts, deck.cells, layoutWeights)
           return {
-            deck: projectDeck(deckRow, states, layoutsByDeck.get(deckRow.id)),
-            stages: (deckRow.deck_stages ?? [])
-              .filter((s) => s.work_id === work.id && (s.deck_id === undefined || s.deck_id === deckRow.id))
-              .map(mapStage)
-              .sort((a, b) => a.seq - b.seq),
+            deck,
+            ...resolveStages(
+              (deckRow.deck_stages ?? [])
+                .filter((s) => s.work_id === work.id && (s.deck_id === undefined || s.deck_id === deckRow.id)),
+              layouts.map((l) => ({ id: l.id, weight: shares.get(l.id) ?? 0 })),
+            ),
             weight: Number(wd.weight),
             deadline: wd.deadline ?? null,
             ...(layoutWeights ? { layoutWeights } : {}),

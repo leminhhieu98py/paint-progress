@@ -1,4 +1,5 @@
 import { effortDayKey } from './effort'
+import { stageNameKey } from './layoutStages'
 import type { DeckEvent } from './types'
 
 /**
@@ -27,8 +28,9 @@ export interface TodayStageArea {
 /**
  * Postgres text cannot hold a NUL byte, so it cannot appear in a work or stage
  * name and cannot collide -- unlike the space `dailyEffort` joins its key with.
+ * The stage compares as `stageNameKey`: an event keeps its name as it was typed.
  */
-const keyOf = (workName: string, stageName: string) => `${workName}\u0000${stageName}`
+const keyOf = (workName: string, stageName: string) => `${workName}\u0000${stageNameKey(stageName)}`
 
 export function todayAreaByStage(
   events: DeckEvent[],

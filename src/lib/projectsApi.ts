@@ -159,7 +159,7 @@ export async function listProjects(): Promise<ProjectRow[]> {
       + ' works(id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit,'
       + ' work_decks(deck_id, weight, work_layouts(layout_id, weight))),'
       + ' decks(id, seq, code, name, total_area_m2, image_path,'
-      + ' deck_stages(id, work_id, deck_id, seq, name, color, weight),'
+      + ' deck_stages(id, work_id, deck_id, layout_id, seq, name, color, weight),'
       + ` deck_layouts(${LAYOUT_COLUMNS}))`,
     )
     .order('name')

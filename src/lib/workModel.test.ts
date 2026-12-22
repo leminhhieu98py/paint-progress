@@ -193,6 +193,75 @@ describe('assembleProjectModel with layouts (5.0.0, contract §4.6)', () => {
   })
 })
 
+describe('assembleProjectModel with steps per drawing (0065, R9B-STEP)', () => {
+  const layout = (id: string, seq: number, qty: string) => ({
+    id, deck_id: 'd1', seq, name: id, total_qty: qty, qty_mode: 'manual', gs_edit: false,
+  })
+  const step = (id: string, layoutId: string, seq: number, name: string, weight: string, workId = 'wA') => ({
+    id, work_id: workId, deck_id: 'd1', layout_id: layoutId, seq, name, color: '#111111', weight,
+  })
+  const STEPS = [
+    step('c2', 'L2', 2, 'C', '0.5'), step('a2', 'L2', 1, 'A', '0.5'),
+    step('b1', 'L1', 2, 'B', '0.4'), step('a1', 'L1', 1, 'A', '0.6'),
+    step('other', 'L1', 1, 'Khác', '1', 'wB'),
+  ]
+  const input = {
+    works: [WORKS[1]],
+    workDecks: [{ work_id: 'wA', deck_id: 'd1', weight: '1' }],
+    decks: [{
+      id: 'd1', seq: 1, code: 'MD', name: 'Main', total_area_m2: '400',
+      cells: [
+        { id: 'k1', deck_id: 'd1', layout_id: 'L1', code: 'A1', area_m2: '100' },
+        { id: 'k2', deck_id: 'd1', layout_id: 'L2', code: 'A1', area_m2: '300' },
+      ],
+      deck_stages: STEPS,
+    }],
+    states: [
+      { cell_id: 'k1', work_id: 'wA', deck_id: 'd1', stage_id: 'a1' },
+      { cell_id: 'k2', work_id: 'wA', deck_id: 'd1', stage_id: 'c2' },
+    ],
+    layouts: [layout('L2', 2, '300'), layout('L1', 1, '100')],
+  }
+
+  it('gives each drawing its own list, in drawing order, and the deck its grouped rows', () => {
+    const entry = assembleProjectModel(input).models[0].decks[0]
+    expect([...entry.layoutStages!].map(([id, list]) => [id, list.map((s) => [s.id, s.layoutId])])).toEqual([
+      ['L1', [['a1', 'L1'], ['b1', 'L1']]], ['L2', [['a2', 'L2'], ['c2', 'L2']]],
+    ])
+    // Default shares 0,25 / 0,75: A 0,25 × 0,6 + 0,75 × 0,5.
+    expect(entry.stages.map((s) => [s.id, s.name])).toEqual([['a1', 'A'], ['b1', 'B'], ['c2', 'C']])
+    expect(entry.stages[0].weight).toBeCloseTo(0.525, 12)
+    expect(computeWorkProgress(assembleProjectModel(input).models[0]).progress).toBeCloseTo(0.25 * 0.6 + 0.75, 12)
+  })
+
+  it('groups by the work\'s own drawing weights when it has them', () => {
+    const entry = assembleProjectModel({ ...input, layoutWeights: [
+      { work_id: 'wA', deck_id: 'd1', layout_id: 'L1', weight: '0.9' },
+      { work_id: 'wA', deck_id: 'd1', layout_id: 'L2', weight: '0.1' },
+    ] }).models[0].decks[0]
+    expect(entry.stages[0].weight).toBeCloseTo(0.9 * 0.6 + 0.1 * 0.5, 12)
+  })
+
+  it('keeps a drawing without steps in the map, empty', () => {
+    const entry = assembleProjectModel({
+      ...input, decks: [{ ...input.decks[0], deck_stages: STEPS.filter((s) => s.layout_id === 'L1') }],
+    }).models[0].decks[0]
+    expect(entry.layoutStages?.get('L2')).toEqual([])
+  })
+
+  it('is the drawing\'s list itself, and no map, on a deck with one drawing', () => {
+    const entry = assembleProjectModel({
+      ...input, layouts: [layout('L1', 1, '100')],
+      decks: [{ ...input.decks[0], deck_stages: STEPS.filter((s) => s.layout_id === 'L1') }],
+    }).models[0].decks[0]
+    expect(entry.layoutStages).toBeUndefined()
+    expect(entry.stages).toEqual([
+      { id: 'a1', seq: 1, name: 'A', color: '#111111', weight: 0.6, layoutId: 'L1' },
+      { id: 'b1', seq: 2, name: 'B', color: '#111111', weight: 0.4, layoutId: 'L1' },
+    ])
+  })
+})
+
 describe('flattening the embedded layout rows', () => {
   it('reads deck_layouts off the deck rows and work_layouts off the work_decks rows', () => {
     expect(layoutRowsOf([

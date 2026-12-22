@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -26,7 +26,7 @@ vi.mock('../../lib/decksApi', () => ({
 // matters is whether they are on the page and which deck and layout they were
 // handed -- and the layout chooser the screen puts in their header.
 /** Mounts of the stubbed editor and progress panel: a write elsewhere must not remount the editor. */
-const mounts = vi.hoisted(() => ({ editor: 0, progress: 0 }))
+const mounts = vi.hoisted(() => ({ editor: 0, progress: 0, stages: 0 }))
 vi.mock('./DeckEditor', () => ({
   DeckEditor: ({ deck, layout, editable, quantityLabel, unit, layoutSelect, onDirtyChange, imageVersion }: {
     deck: { code: string }; layout: { id: string }; editable?: boolean; quantityLabel?: string; unit?: string | null
@@ -72,15 +72,24 @@ vi.mock('./layouts/WeightsCard', () => ({
 // Stubbed for the same reason DeckEditor is: this file is about the deck's own
 // form, and the panel has its own test file. Left real it would pull decksApi's
 // stage exports through a mock that does not carry them.
+/** Per «sửa bước» pressed: that panel's save landing, however late. */
+const stageSaves = vi.hoisted(() => [] as (() => void)[])
 vi.mock('./StageConfigPanel', () => ({
-  StageConfigPanel: ({ workId, deckId, editable, workSelect }: {
-    workId: string; deckId: string; editable?: boolean; workSelect?: ReactNode
-  }) => (
-    <div data-testid={`stage-panel-${workId}`}>
-      <span>{`stages ${workId} ${deckId} ${editable ? 'sửa' : 'xem'}`}</span>
-      {workSelect}
-    </div>
-  ),
+  StageConfigPanel: ({ workId, layoutId, editable, workSelect, drawing, onDirtyChange }: {
+    workId: string; layoutId: string; editable?: boolean; workSelect?: ReactNode; onDirtyChange?: (dirty: boolean) => void
+    drawing?: { name: string; select: ReactNode; others: { id: string; name: string }[] }
+  }) => {
+    useEffect(() => { mounts.stages += 1 }, [])
+    return (
+      <div data-testid={`stage-panel-${workId}`}>
+        <span>{`stages ${workId} ${layoutId} ${editable ? 'sửa' : 'xem'}`}</span>
+        <button onClick={() => { stageSaves.push(() => onDirtyChange?.(false)); onDirtyChange?.(true) }}>sửa bước</button>
+        {workSelect}
+        {drawing?.select}
+        {drawing && <span>{`chép từ ${drawing.others.map((l) => l.name).join(',')}`}</span>}
+      </div>
+    )
+  },
 }))
 // The works the deck is part of, which A3.2 chooses between since 0024.
 const listDeckWorks = vi.hoisted(() => vi.fn())
@@ -142,6 +151,7 @@ const DECK = {
 }
 
 beforeEach(() => {
+  stageSaves.length = 0
   listDeckEvents.mockReset()
   listDeckEvents.mockResolvedValue([{ id: 1 }, { id: 2 }])
   for (const m of [getDeck, listDecks, createDeck, updateDeckIdentity, listWorkLayoutWeights, listDeckCells]) {
@@ -198,7 +208,7 @@ describe('DeckDetailScreen', () => {
     // the writing: no file picker, and both panels told they are read-only.
     expect(screen.queryByLabelText('Tên sàn')).not.toBeInTheDocument()
     expect(screen.getByText(/^editor MD L1 xem/)).toBeInTheDocument()
-    expect(await screen.findByText('stages w1 d1 xem')).toBeInTheDocument()
+    expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
 
     // The Segmented's radio input carries pointer-events:none -- its visible
     // label is what a person clicks, so that is what the test clicks.
@@ -206,7 +216,7 @@ describe('DeckDetailScreen', () => {
 
     expect(await screen.findByLabelText('Tên sàn')).toBeInTheDocument()
     expect(screen.getByText(/^editor MD L1 sửa/)).toBeInTheDocument()
-    expect(await screen.findByText('stages w1 d1 sửa')).toBeInTheDocument()
+    expect(await screen.findByText('stages w1 L1 sửa')).toBeInTheDocument()
   })
 
   it('totals the deck as the sum of its drawings, and counts them (R8-SAN-3)', async () => {
@@ -479,9 +489,9 @@ describe('DeckDetailScreen', () => {
 describe('DeckDetailScreen — công việc', () => {
   it('shows one work\'s coats with nothing to choose', async () => {
     renderAt('/decks/d1')
-    expect(await screen.findByText('stages w1 d1 xem')).toBeInTheDocument()
+    expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
     expect(screen.queryByRole('tab')).toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'Công việc · Cấu hình lớp sơn' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Công việc · Các bước thi công' })).toBeNull()
   })
 
   it('puts each work\'s drawing weights beside its coats, only when the deck has several drawings (R8-SAN-2)', async () => {
@@ -489,38 +499,213 @@ describe('DeckDetailScreen — công việc', () => {
     listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
     renderAt('/decks/d1')
     expect(await screen.findByText('weights w1 d1 xem')).toBeVisible()
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
     expect(await screen.findByText('weights w2 d1 xem')).toBeVisible()
     expect(screen.getByText('weights w1 d1 xem')).not.toBeVisible()
   })
 
   it('shows no weights for a deck with one drawing: it holds 100 %', async () => {
     renderAt('/decks/d1')
-    await screen.findByText('stages w1 d1 xem')
+    await screen.findByText('stages w1 L1 xem')
     expect(screen.queryByText(/^weights/)).toBeNull()
   })
 
   it('chooses the work of the coat configuration from a searchable select when the deck is in several (FLT-07)', async () => {
     listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
     renderAt('/decks/d1')
-    expect(await screen.findByText('stages w1 d1 xem')).toBeInTheDocument()
+    expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
     // A select, not a row of tabs.
     expect(screen.queryByRole('tab')).toBeNull()
     // Named by its card, apart from the other cards' work selects, and inside
     // the card it switches (M7).
-    expect(within(screen.getByTestId('stage-panel-w1')).getByRole('combobox', { name: 'Công việc · Cấu hình lớp sơn' })).toBeInTheDocument()
+    expect(within(screen.getByTestId('stage-panel-w1')).getByRole('combobox', { name: 'Công việc · Các bước thi công' })).toBeInTheDocument()
     // Searchable, tones ignored (UI-02).
-    await userEvent.type(screen.getByRole('combobox', { name: 'Công việc · Cấu hình lớp sơn' }), 'thao')
-    expect(await optionTitles('Công việc · Cấu hình lớp sơn')).toEqual(['Tháo giáo'])
+    await userEvent.type(screen.getByRole('combobox', { name: 'Công việc · Các bước thi công' }), 'thao')
+    expect(await optionTitles('Công việc · Các bước thi công')).toEqual(['Tháo giáo'])
     await userEvent.keyboard('{Escape}')
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
-    expect(await screen.findByText('stages w2 d1 xem')).toBeVisible()
-    // The first work's panel stays mounted, hidden, so an unsaved draft
-    // survives switching back, as it did under the tabs.
-    expect(screen.getByText('stages w1 d1 xem')).not.toBeVisible()
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Sơn')
-    expect(screen.getByText('stages w1 d1 xem')).toBeVisible()
-    expect(screen.getByText('stages w2 d1 xem')).not.toBeVisible()
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
+    expect(await screen.findByText('stages w2 L1 xem')).toBeVisible()
+    // One panel at a time, a fresh one per (work, drawing) (0065).
+    expect(screen.queryByText('stages w1 L1 xem')).toBeNull()
+    await chooseOption('Công việc · Các bước thi công', 'Sơn')
+    expect(await screen.findByText('stages w1 L1 xem')).toBeVisible()
+  })
+
+  it('asks before the work select drops unsaved steps', async () => {
+    listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
+    renderAt('/decks/d1')
+    await userEvent.click(await screen.findByRole('button', { name: 'sửa bước' }))
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
+    expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument()
+    // The work is what changes, so the work is what it names.
+    expect(screen.getByText('Các bước vừa sửa của công việc «Sơn» chưa được lưu')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    expect(screen.getByText('stages w1 L1 xem')).toBeInTheDocument()
+
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
+    await userEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }))
+    expect(await screen.findByText('stages w2 L1 xem')).toBeInTheDocument()
+    // The new panel is clean, and so is the first one once it is back.
+    await chooseOption('Công việc · Các bước thi công', 'Sơn')
+    expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
+    expect(await screen.findByText('stages w2 L1 xem')).toBeInTheDocument()
+  })
+
+  it('edits one drawing\'s steps at a time, chosen beside the work (A3.2, 0065)', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 L1 xem')
+    const panel = screen.getByTestId('stage-panel-w1')
+    expect(within(panel).getByRole('combobox', { name: 'Công việc · Các bước thi công' })).toBeInTheDocument()
+    expect(within(panel).getByRole('combobox', { name: 'Bản vẽ · Các bước thi công' })).toBeInTheDocument()
+    // What the panel may copy from: every drawing but its own.
+    expect(within(panel).getByText('chép từ Mặt dưới')).toBeInTheDocument()
+
+    await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
+    expect(await screen.findByText('stages w1 L2 xem')).toBeInTheDocument()
+    expect(screen.getByText('chép từ Mặt trên')).toBeInTheDocument()
+    // The drawing stays chosen when the work changes.
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
+    expect(await screen.findByText('stages w2 L2 xem')).toBeInTheDocument()
+  })
+
+  it('asks before the drawing select drops unsaved steps', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 L1 xem')
+    await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+    await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
+    expect(await screen.findByText('Các bước vừa sửa của bản vẽ «Mặt trên» chưa được lưu')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    expect(screen.getByText('stages w1 L1 xem')).toBeInTheDocument()
+
+    await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
+    await userEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }))
+    expect(await screen.findByText('stages w1 L2 xem')).toBeInTheDocument()
+  })
+
+  describe('leaving with unsaved steps', () => {
+    const STEPS = 'Các bước vừa sửa của bản vẽ «Mặt trên» chưa được lưu'
+    const CELLS = 'Các ô vừa sửa của bản vẽ «Mặt trên» chưa được lưu'
+    const inDialog = async (name: string) => userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name }))
+    beforeEach(async () => {
+      getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+      renderAt('/decks/d1')
+      await screen.findByText('stages w1 L1 xem')
+      await userEvent.click(screen.getByText('Sửa'))
+      await screen.findByText('stages w1 L1 sửa')
+    })
+
+    it.each([['the back arrow', 'Quay lại'], ['the breadcrumb', 'Sàn']])('asks on %s', async (_n, name) => {
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await userEvent.click(screen.getByRole('button', { name }))
+      expect(await screen.findByText(STEPS)).toBeInTheDocument()
+      await inDialog('Huỷ')
+      expect(screen.queryByText('deck list')).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name }))
+      await inDialog('Bỏ thay đổi')
+      expect(await screen.findByText('deck list')).toBeInTheDocument()
+    })
+
+    it('asks on Huỷ and on Xem, then shows the saved steps in a fresh panel', async () => {
+      const mounted = mounts.stages
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+      expect(await screen.findByText(STEPS)).toBeInTheDocument()
+      await inDialog('Huỷ')
+      expect(screen.getByText('stages w1 L1 sửa')).toBeInTheDocument()
+      expect(mounts.stages).toBe(mounted)
+      await userEvent.click(screen.getByText('Xem'))
+      await inDialog('Bỏ thay đổi')
+      expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
+      expect(mounts.stages).toBe(mounted + 1)
+    })
+
+    it('names the bays too when both are unsaved, and asks once', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+      expect(await screen.findByText(STEPS)).toBeInTheDocument()
+      expect(screen.getByText(CELLS)).toBeInTheDocument()
+      await inDialog('Bỏ thay đổi')
+      expect(await screen.findByText('deck list')).toBeInTheDocument()
+    })
+
+    it('leaves the steps alone when only the bays are dropped', async () => {
+      const mounted = mounts.stages
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
+      await userEvent.click(screen.getByRole('button', { name: 'vẽ L2' }))
+      expect(await screen.findByText(CELLS)).toBeInTheDocument()
+      expect(screen.queryByText(STEPS)).toBeNull()
+      await inDialog('Bỏ thay đổi')
+      expect(await screen.findByText(/^editor MD L2/)).toBeInTheDocument()
+      expect(mounts.stages).toBe(mounted)
+      await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+      expect(await screen.findByText(STEPS)).toBeInTheDocument()
+    })
+
+    it.each([['steps', 'sửa bước'], ['bays', 'sửa ô']])('stays in Sửa when the deck\'s name is saved over unsaved %s', async (_n, edit) => {
+      await userEvent.click(screen.getByRole('button', { name: edit }))
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
+      expect(await screen.findByText('Đã lưu thông tin sàn')).toBeInTheDocument()
+      expect(screen.getByText('stages w1 L1 sửa')).toBeInTheDocument()
+      expect(screen.getByText(/^editor MD L1/)).toBeInTheDocument()
+    })
+
+    it('does not take a late save of another panel for this one\'s', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
+      await inDialog('Bỏ thay đổi')
+      await screen.findByText('stages w1 L2 sửa')
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      act(() => { stageSaves[0]() })
+      await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+      expect(await screen.findByText('Các bước vừa sửa của bản vẽ «Mặt dưới» chưa được lưu')).toBeInTheDocument()
+      // Its own save does clear it.
+      await inDialog('Huỷ')
+      act(() => { stageSaves[1]() })
+      await userEvent.click(screen.getByRole('button', { name: 'Quay lại' }))
+      expect(await screen.findByText('deck list')).toBeInTheDocument()
+    })
+  })
+
+  it('has no drawing to choose on a deck with one', async () => {
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 L1 xem')
+    expect(screen.queryByRole('combobox', { name: 'Bản vẽ · Các bước thi công' })).toBeNull()
+    expect(screen.queryByText(/^chép từ/)).toBeNull()
+  })
+
+  it.each([['one work', [WORK1]], ['several works', [WORK1, WORK2]]])(
+    'starts a fresh panel when the drawing holding unsaved steps is deleted (%s)', async (_n, ws) => {
+      // The draft of a deleted drawing must never become the next drawing's.
+      getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+      listDeckWorks.mockResolvedValue(ws.map((work) => ({ work, weight: 1, stages: [] })))
+      renderAt('/decks/d1')
+      await screen.findByText('stages w1 L1 xem')
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      const mounted = mounts.stages
+      getDeck.mockResolvedValue({ ...DECK, layouts: [{ ...BOTTOM, seq: 1 }] })
+      await userEvent.click(screen.getByRole('button', { name: 'đổi bản vẽ' }))
+      expect(await screen.findByText('stages w1 L2 xem')).toBeInTheDocument()
+      expect(mounts.stages).toBe(mounted + 1)
+    },
+  )
+
+  it('keeps unsaved steps on their own drawing when the drawings are reordered', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 L1 xem')
+    await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+    const mounted = mounts.stages
+    getDeck.mockResolvedValue({ ...DECK, layouts: [{ ...BOTTOM, seq: 1 }, { ...TOP, seq: 2 }] })
+    await userEvent.click(screen.getByRole('button', { name: 'đổi bản vẽ' }))
+    await screen.findByText('layouts Mặt dưới,Mặt trên xem')
+    expect(screen.getByText('stages w1 L1 xem')).toBeInTheDocument()
+    expect(mounts.stages).toBe(mounted)
   })
 
   it('points at the Công việc screen when the deck is in no work', async () => {

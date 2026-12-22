@@ -78,9 +78,10 @@ export function KpiDashboard({
   const series = useMemo(() => kpiSeries(scoped, todayKey), [scoped, todayKey])
   /**
    * Coats, not entries: a deck of several drawings plans a coat per layout
-   * (R8-SAN-8), and its rows sum into the one coat.
+   * (R8-SAN-8), each by a step row of its own (0065), and its rows sum into
+   * the one coat of that name.
    */
-  const coatCount = new Set(scoped.map((e) => `${e.deckId}|${e.plan.stageId}`)).size
+  const coatCount = new Set(scoped.map((e) => `${e.deckId}|${coatKey(e.plan.workName, e.plan.stageName)}`)).size
 
   const totalPlanned = scoped.reduce((sum, e) => sum + plannedAreaM2(e.plan, e.computedAreaM2), 0)
   // `?? 0`: a day after todayKey has no actual to report yet (RV6-09), and it

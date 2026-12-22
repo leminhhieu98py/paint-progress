@@ -10,6 +10,7 @@ import { chooseOption, openDropdown } from '../../test/select'
 import { setViewport } from '../../test/viewport'
 import { keyFactTexts } from '../../test/copy'
 import { FieldHeader } from './FieldHeader'
+import { withWorks } from '../../test/gsProject'
 import { GsScreen } from './GsScreen'
 
 const loadGsProject = vi.hoisted(() => vi.fn())
@@ -32,7 +33,9 @@ const renderDeckDrawing = vi.hoisted(() => vi.fn())
 const renderDeckPie = vi.hoisted(() => vi.fn())
 
 vi.mock('../../lib/gsApi', () => ({
-  loadGsProject: (projectId: string) => loadGsProject(projectId),
+  loadGsProject: async (projectId: string) => withWorks(
+    await loadGsProject(projectId), listDeckWorks.getMockImplementation(), [{ work: WORK, weight: 1, stages: STAGES, layoutStages: undefined }],
+  ),
   listDeckCells: (deckId: string) => listDeckCells(deckId),
   listDeckStates: (deckId: string) => listDeckStates(deckId),
   listDeckWorks: (deckId: string) => listDeckWorks(deckId),
@@ -109,6 +112,7 @@ vi.mock('../../auth/AuthProvider', () => ({
 // One button per cell, exposing the colour the screen assigned it. Konva renders
 // to a canvas, which jsdom does not implement, so the real component cannot run
 // here; what it renders for real was established by driving it in Chrome.
+const canvasRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
     imageUrl, cells, cellColors, cellOpacities, outlineColors, zoneLabels,
@@ -123,7 +127,9 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
     panZoom?: boolean
     onCellClick?: (code: string, additive: boolean) => void
     onCellHover?: (code: string | null) => void
-  }) => (
+  }) => {
+    canvasRenders.count += 1
+    return (
     <div
       data-testid="canvas"
       data-image={imageUrl}
@@ -144,7 +150,8 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
         </button>
       ))}
     </div>
-  ),
+    )
+  },
 }))
 
 const STAGES = [
@@ -158,7 +165,7 @@ const STAGES = [
 /** The one bays work both decks are in by default; a second one appears where a test needs it. */
 const WORK = {
   id: 'w1', projectId: 'p1', seq: 1, name: 'Sơn', kind: 'bays' as const, weight: 1, counts: true,
-  manualProgress: null, quantityLabel: 'Diện tích', unit: 'm²',
+  manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²',
 }
 const WORK2 = { ...WORK, id: 'w2', seq: 2, name: 'Tháo giáo' }
 const TG_STAGES = [{ id: 't1', seq: 1, name: 'Tháo giáo lửng', color: '#8B5CF6', weight: 1 }]
@@ -243,7 +250,11 @@ beforeEach(() => {
   loadGsProject.mockReset()
   listDeckCells.mockReset()
   listProjectIndex.mockReset()
-  listProjectIndex.mockResolvedValue({})
+  // Main Deck: read, and nothing painted. The open deck's option carries the live figure instead.
+  listProjectIndex.mockResolvedValue({
+    d1: [],
+    d2: [{ work: WORK, decks: [{ deck: { id: 'd2', code: 'MD', name: 'Main Deck', totalAreaM2: 500, cells: [] }, stages: STAGES, weight: 1 }] }],
+  })
   listDeckStates.mockReset()
   listDeckStates.mockImplementation((deckId: string) =>
     Promise.resolve(deckId === 'd1' ? D1_STATES : D2_STATES))
@@ -434,7 +445,7 @@ describe('GsScreen', () => {
   it('offers every deck in the Sàn picker and opens the first one', async () => {
     renderScreen()
 
-    expect(await deckOptionTitles()).toEqual(['Cellar Deck · 0,00%', 'Main Deck · 0,00%'])
+    expect(await deckOptionTitles()).toEqual(['Cellar Deck · 15,50%', 'Main Deck · 0,00%'])
     // The first deck's cells, not the second's: c3 exists only on d1.
     await waitFor(() => expect(screen.getByRole('button', { name: 'ô R2C1' })).toBeInTheDocument())
   })
@@ -666,7 +677,7 @@ describe('GsScreen', () => {
     expect(body).toHaveStyle({ gridTemplateColumns: 'minmax(0,1fr)' })
   })
 
-  it('scores each deck option against its own deck\'s coats, not the open deck\'s', async () => {
+  it('scores each deck option against its own deck\'s coats, the open deck by its bays on screen', async () => {
     // Every deck declares its own stage list with its own ids (spec §3.1).
     // Reading deck 2's bays against deck 1's stages counts every bay as not
     // started, and a deck well along reads 0,00% on the control the foreman
@@ -694,22 +705,22 @@ describe('GsScreen', () => {
     })
     renderScreen()
 
-    // d1 is Cellar Deck: 1000 m² declared, 1000 m² of bays at its OWN Coat 1.
     // d2 is Main Deck: 500 m² declared, 500 m² of bays at ITS own Coat 1, whose
-    // id shares nothing with d1's. Against one shared stage list one of the two
-    // reads 0,00%; against their own, both read 100,00%.
-    expect(await screen.findByText('Cellar Deck · 100,00%', { selector: '.ant-select-selection-item' }))
+    // id shares nothing with d1's: against d1's list it would read 0,00%.
+    // d1 is open, so it reads as «Tiến độ sàn» does (R9B-WORK), whatever the
+    // batched read said of it.
+    expect(await screen.findByText('Cellar Deck · 15,50%', { selector: '.ant-select-selection-item' }))
       .toBeInTheDocument()
-    expect(await deckOptionTitles()).toEqual(['Cellar Deck · 100,00%', 'Main Deck · 100,00%'])
+    expect(await deckOptionTitles()).toEqual(['Cellar Deck · 15,50%', 'Main Deck · 100,00%'])
   })
 
-  it('names each deck alone, the picker spinning, while the figures are on the way', async () => {
+  it('names every other deck alone, the picker spinning, while the figures are on the way', async () => {
     // A wrong figure on the control you are choosing by is worse than none --
     // and so is the missing mark "-" that reads as "this deck has no figure" when it
     // simply has not arrived yet.
     listProjectIndex.mockReturnValue(new Promise(() => {}))
     renderScreen()
-    expect(await deckOptionTitles()).toEqual(['Cellar Deck', 'Main Deck'])
+    expect(await deckOptionTitles()).toEqual(['Cellar Deck · 15,50%', 'Main Deck'])
     expect((await deckPicker()).closest('.ant-select')?.querySelector('.anticon-loading')).not.toBeNull()
   })
 
@@ -717,7 +728,7 @@ describe('GsScreen', () => {
     listProjectIndex.mockRejectedValue(new Error('Failed to fetch'))
     renderScreen()
     await waitFor(async () =>
-      expect(await deckOptionTitles()).toEqual(['Cellar Deck · -', 'Main Deck · -']))
+      expect(await deckOptionTitles()).toEqual(['Cellar Deck · 15,50%', 'Main Deck · -']))
     expect((await deckPicker()).closest('.ant-select')?.querySelector('.anticon-loading')).toBeNull()
   })
 
@@ -878,7 +889,7 @@ describe('GsScreen: the deck picker (GS-03)', () => {
   it('shows the open deck with its figure', async () => {
     renderScreen()
     await deckPicker()
-    expect(await screen.findByText('Cellar Deck · 0,00%', { selector: '.ant-select-selection-item' }))
+    expect(await screen.findByText('Cellar Deck · 15,50%', { selector: '.ant-select-selection-item' }))
       .toBeInTheDocument()
   })
 
@@ -909,7 +920,8 @@ describe('GsScreen: the deck picker (GS-03)', () => {
     expect(listDeckZones).toHaveBeenCalledWith('d2')
     await waitFor(() => expect(subscribedDecks).toEqual(['d1', 'd2']))
     expect(unsubscribe).toHaveBeenCalledWith('d1')
-    expect(await screen.findByText('Main Deck · 0,00%', { selector: '.ant-select-selection-item' }))
+    // Its one bay is at the last coat.
+    expect(await screen.findByText('Main Deck · 100,00%', { selector: '.ant-select-selection-item' }))
       .toBeInTheDocument()
   })
 
@@ -968,7 +980,7 @@ describe('GsScreen: the deck last opened in the project (GS-02)', () => {
     sessionStorage.setItem('pp:lastDeck:p1', 'd2')
     renderScreen()
     await waitFor(() => expect(openDeckImage()).toBe('https://signed/p1/d2.png'))
-    expect(screen.getByText('Main Deck · 0,00%', { selector: '.ant-select-selection-item' })).toBeInTheDocument()
+    expect(await screen.findByText('Main Deck · 100,00%', { selector: '.ant-select-selection-item' })).toBeInTheDocument()
     expect(listDeckCells).not.toHaveBeenCalledWith('d1')
   })
 
@@ -1591,6 +1603,91 @@ describe('GsScreen: recording a stage', () => {
     expect(screen.getAllByRole('button', { name: /^ô / })).toHaveLength(3)
   })
 
+  describe('a burst of cell changes (an area split re-shares the whole drawing, 0066)', () => {
+    /** 300 bays over the deck's 1000 m², c1 and c2 among them at their steps. */
+    const SHARED = Array.from({ length: 300 }, (_, i) => ({
+      id: `c${i + 1}`, code: `S${i + 1}`, x: 0, y: 0, w: 0.01, h: 0.01, areaM2: 3, stageId: null, note: '',
+    }))
+
+    it('re-reads the deck once for 300 events, renders a bounded number of times and ends right', async () => {
+      renderScreen()
+      expect(await screen.findByText('15,50%')).toBeInTheDocument()
+      const reads = listDeckCells.mock.calls.length
+      const renders = canvasRenders.count
+      listDeckCells.mockResolvedValue(SHARED)
+
+      act(() => { for (const c of SHARED) liveHandlers?.onCellChange(c) })
+
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /^ô S/ })).toHaveLength(300), { timeout: 4000 })
+      expect(listDeckCells.mock.calls.length).toBe(reads + 1)
+      expect(canvasRenders.count - renders).toBeLessThan(15)
+      // Coat 1 on 6 of 1000 m², Coat 2 on 3: 0,25 × 0,006 + 0,15 × 0,003.
+      expect(screen.getByText('0,20%')).toBeInTheDocument()
+    })
+
+    it('keeps a stage saved while the re-read was on its way, whose answer is older', async () => {
+      const write = deferred()
+      setCellState.mockReturnValue(write.promise)
+      renderScreen()
+      expect(await screen.findByText('15,50%')).toBeInTheDocument()
+      await tapCellAndChoose('R2C1', 'Tháo giáo')
+      expect(await screen.findByText('25,50%')).toBeInTheDocument()
+
+      // The read starts before the save lands and answers after it, with the
+      // row as it was before.
+      let answer: (v: unknown) => void = () => {}
+      const before = listDeckStates.mock.calls.length
+      listDeckStates.mockReturnValue(new Promise((r) => { answer = r }))
+      act(() => {
+        for (let i = 0; i < 60; i += 1) liveHandlers?.onCellChange({ ...SHARED[i], id: `n${i}` })
+      })
+      await waitFor(() => expect(listDeckStates.mock.calls.length).toBe(before + 1), { timeout: 4000 })
+      await act(async () => { write.resolve() })
+      await act(async () => { answer(D1_STATES) })
+      expect(screen.getByText('25,50%')).toBeInTheDocument()
+    })
+
+    it('keeps another foreman\'s stage that arrived while the re-read was on its way', async () => {
+      renderScreen()
+      expect(await screen.findByText('15,50%')).toBeInTheDocument()
+      let answer: (v: unknown) => void = () => {}
+      const before = listDeckStates.mock.calls.length
+      listDeckStates.mockReturnValue(new Promise((r) => { answer = r }))
+      act(() => {
+        for (let i = 0; i < 60; i += 1) liveHandlers?.onCellChange({ ...SHARED[i], id: `n${i}` })
+      })
+      await waitFor(() => expect(listDeckStates.mock.calls.length).toBe(before + 1), { timeout: 4000 })
+      act(() => { liveHandlers?.onStateChange({ cellId: 'c3', workId: 'w1', stageId: 's5', note: '' }) })
+      await act(async () => { answer(D1_STATES) })
+      expect(screen.getByText('25,50%')).toBeInTheDocument()
+    })
+
+    it('is safe to leave with the buffer full', async () => {
+      const { unmount } = renderScreen()
+      await screen.findByText('15,50%')
+      const reads = listDeckCells.mock.calls.length
+      vi.useFakeTimers()
+      try {
+        for (const c of SHARED) liveHandlers?.onCellChange(c)
+        unmount()
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(listDeckCells.mock.calls.length).toBe(reads)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('puts none of it on the deck opened next', async () => {
+      renderScreen()
+      await screen.findByText('15,50%')
+      act(() => { for (const c of SHARED.slice(0, 20)) liveHandlers?.onCellChange(c) })
+      await pickDeck('Main Deck')
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /^ô / })).toHaveLength(1))
+      await act(async () => { await new Promise((r) => setTimeout(r, 120)) })
+      expect(screen.getAllByRole('button', { name: /^ô / })).toHaveLength(1)
+    })
+  })
+
   it('shows a banner while the connection is down', async () => {
     renderScreen()
     await screen.findByRole('button', { name: 'ô R1C1' })
@@ -1810,7 +1907,7 @@ describe('GsScreen: one filter bar, the project first (GS-07)', () => {
     restoreViewport = () => {}
   })
 
-  it('holds Dự án, Sàn and the work switch in that order, in one bar', async () => {
+  it('holds Dự án, the work switch and Sàn in that order, in one bar (R9B-WORK)', async () => {
     restoreViewport = setViewport(1024)
     listDeckWorks.mockResolvedValue(TWO_WORKS)
     renderScreen()
@@ -1822,7 +1919,7 @@ describe('GsScreen: one filter bar, the project first (GS-07)', () => {
     const deck = within(bar).getByRole('combobox', { name: 'Sàn' })
     const work = within(bar).getByRole('combobox', { name: 'Công việc' })
     const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-    expect(follows(project, deck) && follows(deck, work)).toBe(true)
+    expect(follows(project, work) && follows(work, deck)).toBe(true)
     // A searchable select, not a segmented (FLT-03).
     expect(within(bar).queryByRole('radiogroup')).toBeNull()
   })
@@ -1869,31 +1966,9 @@ describe('GsScreen: one filter bar, the project first (GS-07)', () => {
     expect(within(bars()[0]).queryByTitle('Giàn giáo')).toBeNull()
   })
 
-  it('settles the work on each deck: a work hidden by one deck does not come back on the next (RV7-3)', async () => {
+  it('opens another project on its own work, and this one again on the one chosen here (R9B-WORK)', async () => {
     restoreViewport = setViewport(1024)
-    const GG = { ...WORK, id: 'w3', seq: 3, name: 'Giàn giáo' }
-    const D3 = { ...DECKS[1], id: 'd3', seq: 3, name: 'Helideck', code: 'HD' }
-    loadGsProject.mockResolvedValue({ decks: [...DECKS, D3], isMember: true, name: 'BlockB1_CPPTS' })
-    // A and C have Sơn and Tháo giáo; B has Sơn and Giàn giáo.
-    listDeckWorks.mockImplementation((deckId: string) => Promise.resolve(deckId === 'd2'
-      ? [{ work: WORK, weight: 1, stages: STAGES }, { work: GG, weight: 1, stages: TG_STAGES }]
-      : TWO_WORKS))
-    renderScreen()
-    await screen.findByRole('combobox', { name: 'Công việc' })
-    await chooseOption('Công việc', 'Tháo giáo', bars()[0])
-    await chooseOption('Sàn', /^Main Deck/, bars()[0])
-    await waitFor(() => expect(listDeckWorks).toHaveBeenCalledWith('d2'))
-    await waitFor(() => expect(within(bars()[0]).getByTitle('Sơn')).toBeInTheDocument())
-    await chooseOption('Sàn', /^Helideck/, bars()[0])
-    await waitFor(() => expect(listDeckWorks).toHaveBeenCalledWith('d3'))
-    // On the work B showed, not on the Tháo giáo picked two decks ago.
-    await waitFor(() => expect(within(bars()[0]).getByTitle('Sơn')).toBeInTheDocument())
-    expect(within(bars()[0]).queryByTitle('Tháo giáo')).toBeNull()
-  })
-
-  it('opens another project on its first work, and this one again on its first (RV7-3)', async () => {
-    restoreViewport = setViewport(1024)
-    const GG = { ...WORK, id: 'w3', seq: 3, name: 'Giàn giáo' }
+    const GG = { ...WORK, id: 'w3', seq: 1, name: 'Giàn giáo' }
     // Giàn B's one deck has Tháo giáo too, after its first work.
     loadGsProject.mockImplementation((projectId: string) => Promise.resolve(projectId === 'p2'
       ? { decks: [DECKS[1]], isMember: true, name: 'Đại Hùng' }
@@ -1919,21 +1994,8 @@ describe('GsScreen: one filter bar, the project first (GS-07)', () => {
     await waitFor(() => expect(within(bars()[0]).getByTitle('Giàn giáo')).toBeInTheDocument())
     await userEvent.click(screen.getByRole('link', { name: 'về p1' }))
     await waitFor(() => expect(loadGsProject).toHaveBeenLastCalledWith('p1'))
-    await waitFor(() => expect(within(bars()[0]).getByTitle('Sơn')).toBeInTheDocument())
-    expect(within(bars()[0]).queryByTitle('Tháo giáo')).toBeNull()
-  })
-
-  it('opens the new deck on its first work when it does not have the one applied (RV7-3)', async () => {
-    restoreViewport = setViewport(1024)
-    const GG = { ...WORK, id: 'w3', seq: 3, name: 'Giàn giáo' }
-    listDeckWorks.mockImplementation((deckId: string) => Promise.resolve(deckId === 'd2'
-      ? [{ work: GG, weight: 1, stages: TG_STAGES }, { work: WORK2, weight: 1, stages: TG_STAGES }]
-      : TWO_WORKS))
-    renderScreen()
-    await screen.findByRole('combobox', { name: 'Công việc' })
-    await pickDeck('Main Deck')
-    await waitFor(() => expect(listDeckCells).toHaveBeenCalledWith('d2'))
-    await waitFor(() => expect(within(bars()[0]).getByTitle('Giàn giáo')).toBeInTheDocument())
+    await waitFor(() => expect(within(bars()[0]).getByTitle('Tháo giáo')).toBeInTheDocument())
+    expect(within(bars()[0]).queryByTitle('Giàn giáo')).toBeNull()
   })
 
   it('applies the work at once from 768 px (RV7-3)', async () => {
@@ -2058,7 +2120,7 @@ describe('GsScreen: the phone\'s bar is one row, the rest in a sheet (FLT-04)', 
     expect(navigate).toHaveBeenCalledWith('/gs/p2')
   })
 
-  it('opens the deck picked in the row on its first work, as it always has (FLT-04)', async () => {
+  it('keeps the work when a deck is picked in the row, which lists that work\'s decks (R9B-WORK)', async () => {
     listDeckWorks.mockResolvedValue(TWO_WORKS)
     renderScreen()
     await screen.findByRole('button', { name: 'ô R1C1' })
@@ -2066,7 +2128,8 @@ describe('GsScreen: the phone\'s bar is one row, the rest in a sheet (FLT-04)', 
     expect(bar().querySelector('.ant-badge-count')).toHaveTextContent('1')
     await pickDeck('Main Deck')
     await waitFor(() => expect(listDeckCells).toHaveBeenCalledWith('d2'))
-    await waitFor(() => expect(bar().querySelector('.ant-badge-count[data-show="true"]')).toBeNull())
+    expect(bar().querySelector('.ant-badge-count')).toHaveTextContent('1')
+    expect(within(await openFilterSheet()).getByTitle('Tháo giáo')).toBeInTheDocument()
   })
 
   it('badges Bộ lọc while a work other than the first is applied (FLT-04)', async () => {
@@ -2141,12 +2204,13 @@ describe('GsScreen: công việc', () => {
     w2: { c1: { stageId: 't1', note: '' } },
   }
 
-  it('offers no work picker when the deck is in one work', async () => {
+  it('offers the work picker with one work too (R9B-WORK)', async () => {
     renderScreen()
     await screen.findByRole('button', { name: 'ô R1C1' })
     const sheet = await openFilterSheet()
     expect(within(sheet).getByRole('combobox', { name: 'Dự án' })).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: 'Công việc' })).toBeNull()
+    expect(within(sheet).getByRole('combobox', { name: 'Công việc' })).toBeInTheDocument()
+    expect(within(sheet).getByTitle('Sơn')).toBeInTheDocument()
   })
 
   it('colours the bays and the coat list by the chosen work', async () => {
@@ -2182,7 +2246,7 @@ describe('GsScreen: công việc', () => {
     expect(setCellState).toHaveBeenCalledWith('c2', 'w2', 'd1', 't1', '', FILLED)
   })
 
-  it('heads the card with the deck tổng hợp, then a row per work', async () => {
+  it('heads the card with the deck in the chosen work, then a row per work (R9B-WORK)', async () => {
     listDeckWorks.mockResolvedValue([
       { work: { ...WORK, weight: 0.6 }, weight: 1, stages: STAGES },
       { work: { ...WORK2, weight: 0.4 }, weight: 1, stages: TG_STAGES },
@@ -2191,13 +2255,15 @@ describe('GsScreen: công việc', () => {
     renderScreen()
 
     // Sơn: .25·.5 + .15·.2 = 15,50%. Tháo giáo: 300 of 1000 m² at its one coat
-    // = 30,00%. Tổng hợp with W .6/.4 and D 1/1: .6·.155 + .4·.3 = 21,30%.
+    // = 30,00%. Never the two together (21,30%).
     const card = await screen.findByTestId('gs-deck-progress')
-    await waitFor(() => expect(within(card).getByText('21,30%')).toBeInTheDocument())
-    // tổng hợp is the title's (?) now (round 4 via GS-10), not a caption.
-    expect(within(card).getByRole('img', { name: 'Tổng hợp các công việc' })).toBeInTheDocument()
-    expect(within(card).getByText('15,50%')).toBeInTheDocument()
+    await waitFor(() => expect(within(card).getAllByText('15,50%')).toHaveLength(2))
+    // Which row the figure is, on the title's (?) (round 4 via GS-10).
+    expect(within(card).getByRole('img', { name: 'Tính trên công việc đang chọn' })).toBeInTheDocument()
     expect(within(card).getByText('30,00%')).toBeInTheDocument()
+    await pickWork('Tháo giáo')
+    await waitFor(() => expect(within(card).getAllByText('30,00%')).toHaveLength(2))
+    expect(within(card).queryByText('21,30%')).toBeNull()
   })
 
   it('says so when the deck is in no work, and takes no tap', async () => {

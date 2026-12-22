@@ -1459,6 +1459,22 @@ describe('DeckEditor: one layout of a deck with many (5.0.0)', () => {
     expect(zoneImpactOf.mock.calls.flatMap(([, ids]) => ids as string[]).every((id) => id.startsWith('a'))).toBe(true)
   })
 
+  it('names the step a bay of the second drawing would lose, from that drawing\'s own list (0065)', async () => {
+    const step = (id: string, name: string) => ({ id, seq: 1, name, color: '#1677ff', weight: 1 })
+    listLayoutCells.mockResolvedValue([{ ...B_CELLS[0], stageId: 'c2' }])
+    listDeckStates.mockResolvedValue({ w1: { b1: { stageId: 'c2', note: '' } } })
+    listDeckWorks.mockResolvedValue([{
+      work: WORK, weight: 1, stages: [step('a1', 'A')],
+      layoutStages: new Map([['LA', [step('a1', 'A')]], ['LB', [step('c2', 'C')]]]),
+    }])
+    renderInApp(deck, { id: 'LB', name: 'Mặt dưới', totalQty: 1000 })
+    await selectAll()
+    press('Delete')
+    await saveDeck()
+    expect(await screen.findByText(/Sơn · C$/)).toBeInTheDocument()
+    expect(screen.queryByText(/không rõ/)).toBeNull()
+  })
+
   it('names its layout in the wipe confirmation, not the deck', async () => {
     listLayoutCells.mockImplementation(byLayout)
     renderInApp(deck, layoutA)

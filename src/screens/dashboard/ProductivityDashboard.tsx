@@ -15,6 +15,7 @@ import {
 } from '../../domain/effort'
 import { padDays } from '../../domain/daySeries'
 import { DAYS_NEEDED_TIP, deckForecast, deckQuantityOf, type DeckForecast } from '../../domain/forecast'
+import { stageNameKey } from '../../domain/layoutStages'
 import { deckProgressOf } from '../../domain/progress'
 import type { DeckEvent, WorkModel } from '../../domain/types'
 import { DEFAULT_UNIT, perUnit } from '../../domain/unit'
@@ -229,7 +230,9 @@ export function ProductivityDashboard({
       if (model.work.name !== workName) continue
       for (const entry of model.decks) {
         for (const stage of entry.stages) {
-          if (!colors.has(stage.name)) colors.set(stage.name, stage.color)
+          // As `stageOrder` and the effort rows name it.
+          const name = stageNameKey(stage.name)
+          if (!colors.has(name)) colors.set(name, stage.color)
         }
       }
     }

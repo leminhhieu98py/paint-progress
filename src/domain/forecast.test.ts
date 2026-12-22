@@ -178,3 +178,23 @@ describe('deckQuantityOf', () => {
     expect(deckQuantityOf({ totalAreaM2: 1000 }, { deckId: 'd', stages, progress: 0 })).toBe(1000)
   })
 })
+
+describe('deckForecast on a deck whose drawings differ in steps (0065)', () => {
+  it('measures what is left of a step over the drawings that have it', () => {
+    const own = [stage('a', 1, 'A'), stage('c', 2, 'C')]
+    const { stages: rows } = forecast({
+      totalAreaM2: 1500, stages: own, efficiency: [],
+      stageProgress: [
+        { stage: own[0], cumulativeAreaM2: 600, ratio: 0.4, totalM2: 1500 },
+        // C is on the 500 m² drawing only: 300 left there, not 1.300 of the deck.
+        { stage: own[1], cumulativeAreaM2: 200, ratio: 0.4, totalM2: 500 },
+      ],
+    })
+    expect(rows.map((r) => r.remainingAreaM2)).toEqual([900, 300])
+  })
+
+  it.each([['a trailing space', 'Lớp 1 '], ['NFD', 'Lớp 1'.normalize('NFD')]])('finds a rate past %s', (_n, name) => {
+    const typed = stages.map((s) => (s.id === 's1' ? { ...s, name } : s))
+    expect(forecast({ stages: typed }).stages[0].avgMhrPerM2).toBe(WORKBOOK[0].avgMhrPerM2)
+  })
+})

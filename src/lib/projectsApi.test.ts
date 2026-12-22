@@ -552,6 +552,7 @@ describe('layouts and paged bays in the project list (5.0.0, contract §4.6)', (
 
     const selected = String((projects.select as ReturnType<typeof vi.fn>).mock.calls[0][0])
     expect(selected).toContain('deck_layouts(')
+    expect(selected).toContain('deck_stages(id, work_id, deck_id, layout_id, seq, name, color, weight)')
     expect(selected).toContain('work_layouts(layout_id, weight)')
     expect(selected).not.toContain('cells(')
     expect(selected).not.toContain('cell_states(')

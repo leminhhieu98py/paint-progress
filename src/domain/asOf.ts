@@ -1,4 +1,5 @@
 import { effortDayKey } from './effort'
+import { stageNameKey } from './layoutStages'
 import type { Cell, DeckEvent, Stage } from './types'
 
 /**
@@ -43,6 +44,10 @@ export const HISTORY_FROM_LABEL = 'Lịch sử từ 24/08/2026'
  * the work no longer has (renamed since) is skipped rather than read as "not
  * started": the bay keeps the last coat that can still be drawn, which is the
  * lesser of the two wrong answers.
+ *
+ * On a deck of several drawings `cells` and `stages` are ONE drawing's (0065):
+ * the same name is another step row on each. Names compare as `stageNameKey`,
+ * since an event keeps its name as it was typed.
  */
 export function cellStagesAsOf(
   cells: Cell[],
@@ -51,7 +56,7 @@ export function cellStagesAsOf(
   workName: string,
   stages: Stage[],
 ): Cell[] {
-  const stageIdByName = new Map(stages.map((st) => [st.name, st.id]))
+  const stageIdByName = new Map(stages.map((st) => [stageNameKey(st.name), st.id]))
 
   // The last qualifying event per bay: per code, then per layout ('' for an
   // event that names none). Built by comparison rather than by trusting the
@@ -62,7 +67,7 @@ export function cellStagesAsOf(
   for (const evt of events) {
     // Null work: a row from before 0024. See HISTORY_FROM_DAY.
     if (evt.workName === null || evt.workName !== workName) continue
-    if (evt.toStageName !== null && !stageIdByName.has(evt.toStageName)) continue
+    if (evt.toStageName !== null && !stageIdByName.has(stageNameKey(evt.toStageName))) continue
     if (effortDayKey(evt.at) > dayKey) continue
     const byLayout = latest.get(evt.cellCode) ?? new Map<string, DeckEvent>()
     const layoutKey = evt.layoutId ?? ''
@@ -81,7 +86,7 @@ export function cellStagesAsOf(
       if (!evt || isLater(candidate, evt)) evt = candidate
     }
     const name = evt?.toStageName ?? null
-    return { ...cell, stageId: name === null ? null : stageIdByName.get(name) ?? null }
+    return { ...cell, stageId: name === null ? null : stageIdByName.get(stageNameKey(name)) ?? null }
   })
 }
 

@@ -2,6 +2,7 @@ import dayjs from 'dayjs'
 import { NOT_STARTED_STAGE, dailyEffort, stageEfficiency, stageOrder } from './effort'
 import { deckForecast, deckQuantityOf, type DeckForecast } from './forecast'
 import { zoneColorMap } from './lens'
+import { everyStep, stageNameKey, stagesOfLayout } from './layoutStages'
 import { cellsOfLayout, layoutCodeLabel, layoutDenominator } from './layouts'
 import { computeProjectProgress, computeWorkProgress, deckProgressOf } from './progress'
 import type { Cell, Deck, DeckEvent, DeckLayout, Stage, StageProgress, Work, WorkModel, Zone } from './types'
@@ -110,7 +111,7 @@ export interface PlanRow {
 /**
  * The stage columns one block carries, in work order.
  *
- * A union across the decks, keyed by NAME. A coat list belongs to a (work, deck),
+ * A union across the decks, keyed by NAME (`stageNameKey`). A coat list belongs to a (work, deck),
  * so two decks of one work can carry different coat systems -- but the block
  * keeps one row per deck, because that is the shape the client already reads.
  * Keying on id would give two near-duplicate columns for what is plainly the
@@ -123,8 +124,9 @@ export function reportStageColumns(entries: { stages: Stage[] }[]): string[] {
   const firstSeq = new Map<string, number>()
   for (const entry of entries) {
     for (const stage of entry.stages) {
-      const seen = firstSeq.get(stage.name)
-      if (seen === undefined || stage.seq < seen) firstSeq.set(stage.name, stage.seq)
+      const name = stageNameKey(stage.name)
+      const seen = firstSeq.get(name)
+      if (seen === undefined || stage.seq < seen) firstSeq.set(name, stage.seq)
     }
   }
   return [...firstSeq.entries()]
@@ -157,21 +159,26 @@ export function buildOverview(models: WorkModel[]): Overview {
       const weights: Record<string, number> = {}
       for (const name of stageNames) {
         for (const entry of model.decks) {
-          const stage = entry.stages.find((s) => s.name === name)
+          const stage = entry.stages.find((s) => stageNameKey(s.name) === name)
           if (stage) { weights[name] = stage.weight; break }
         }
       }
 
+      /** Per deck, what each of its steps is counted over: the drawings that have it (0065). */
+      const stageTotals: Record<string, number>[] = []
       const rows: OverviewRow[] = model.decks.map((entry) => {
         // The work's layout weights (R8-SAN-6): the deck row's % is weighted,
         // its m² summed across the layouts.
         const progress = deckProgressOf(entry)
         const stageAreaM2: Record<string, number> = {}
         const stageRatio: Record<string, number> = {}
+        const totals: Record<string, number> = {}
         for (const sp of progress.stages) {
-          stageAreaM2[sp.stage.name] = sp.cumulativeAreaM2
-          stageRatio[sp.stage.name] = sp.ratio
+          stageAreaM2[stageNameKey(sp.stage.name)] = sp.cumulativeAreaM2
+          stageRatio[stageNameKey(sp.stage.name)] = sp.ratio
+          totals[stageNameKey(sp.stage.name)] = sp.totalM2 ?? entry.deck.totalAreaM2
         }
+        stageTotals.push(totals)
         return {
           code: entry.deck.code,
           name: entry.deck.name,
@@ -187,7 +194,8 @@ export function buildOverview(models: WorkModel[]): Overview {
 
       // The subtotal's per-stage areas are plain sums across the block's decks:
       // an area is an area, whatever spec produced it. Its ratios divide by the
-      // block's total declared area.
+      // block's total declared area, less the drawings that lack the step on a
+      // deck that has it (0065).
       const totalArea = model.decks.reduce((sum, e) => sum + e.deck.totalAreaM2, 0)
       const stageAreaM2: Record<string, number> = {}
       for (const row of rows) {
@@ -197,7 +205,8 @@ export function buildOverview(models: WorkModel[]): Overview {
       }
       const stageRatio: Record<string, number> = {}
       for (const [name, area] of Object.entries(stageAreaM2)) {
-        stageRatio[name] = totalArea === 0 ? 0 : area / totalArea
+        const total = model.decks.reduce((sum, e, i) => sum + (stageTotals[i][name] ?? e.deck.totalAreaM2), 0)
+        stageRatio[name] = total === 0 ? 0 : area / total
       }
       const work = computeWorkProgress(model)
 
@@ -252,7 +261,7 @@ export function buildPlanRows(decks: DeckReportInput[], models: WorkModel[]): Pl
   const coats = new Map<string, { workName: string; stageName: string }>()
   for (const model of models) {
     for (const entry of model.decks) {
-      for (const stage of entry.stages) {
+      for (const stage of everyStep(entry)) {
         coats.set(stage.id, { workName: model.work.name, stageName: stage.name })
       }
     }
@@ -393,7 +402,7 @@ export function buildEffortSheetRows(decks: DeckReportInput[], models: WorkModel
       // consumers for the same reason, so the sheet and the screen agree
       // (RV5-32).
       if (stage.stageName === NOT_STARTED_STAGE) continue
-      const ahead = forecasts.get(stage.workName)?.stages.find((s) => s.stageName === stage.stageName)
+      const ahead = forecasts.get(stage.workName)?.stages.find((s) => stageNameKey(s.stageName) === stageNameKey(stage.stageName))
       rows.push({
         deckName: entry.deck.name,
         ...stage,
@@ -446,22 +455,24 @@ export function planImagePairs(decks: DeckReportInput[], models: WorkModel[]): P
       if (model.work.kind !== 'bays') continue
       const entry = model.decks.find((d) => d.deck.id === input.deck.id)
       if (!entry || entry.stages.length === 0) continue
-      const stageIds = new Set(entry.stages.map((st) => st.id))
+      // The zones of every drawing: each is planned on its own drawing's step.
+      const steps = everyStep(entry)
+      const stageIds = new Set(steps.map((st) => st.id))
       const zones = input.zones.filter((z) => stageIds.has(z.stageId))
       if (zones.length === 0) continue
-      const lastStage = entry.stages.reduce((a, b) => (b.seq > a.seq ? b : a))
+      const lastOf = (stages: Stage[]) => stages.reduce((a, b) => (b.seq > a.seq ? b : a))
       const base = {
         deckId: input.deck.id,
         workId: model.work.id,
         deckName: input.deck.name,
         workName: model.work.name,
-        lastStage,
-        stages: entry.stages,
       }
       const layouts = [...(input.deck.layouts ?? [])].sort((a, b) => a.seq - b.seq)
       if (layouts.length < 2) {
         pairs.push({
           ...base,
+          lastStage: lastOf(entry.stages),
+          stages: entry.stages,
           cells: entry.deck.cells,
           zones,
           zoneColors: zoneColorMap(zones, entry.stages.map((st) => st.color)),
@@ -470,12 +481,15 @@ export function planImagePairs(decks: DeckReportInput[], models: WorkModel[]): P
       }
       // One picture per layout with a plan (R8-SAN-13). The zone colours are
       // the deck's, so a zone keeps its colour whichever picture it is on.
-      const zoneColors = zoneColorMap(zones, entry.stages.map((st) => st.color))
+      const zoneColors = zoneColorMap(zones, steps.map((st) => st.color))
       for (const layout of layouts) {
         const own = zones.filter((z) => z.layoutId === layout.id)
-        if (own.length === 0) continue
+        const stages = stagesOfLayout(entry, layout.id)
+        if (own.length === 0 || stages.length === 0) continue
         pairs.push({
           ...base,
+          lastStage: lastOf(stages),
+          stages,
           layoutId: layout.id,
           layoutName: layout.name,
           cells: cellsOfLayout(entry.deck, layout.id),
