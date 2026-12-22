@@ -13,6 +13,8 @@ export interface MeshShortcutHandlers {
   onRedo: () => boolean
   onMerge: () => void
   onToggleDraw: () => void
+  /** «Vẽ tự do»; its own keys while a shape is being drawn are the canvas's (`usePointTool`). */
+  onToggleFreeDraw: () => void
   onDelete: () => void
   /**
    * A save or merge round trip is in flight. M is ignored meanwhile: merging
@@ -74,6 +76,8 @@ export function useMeshShortcuts(enabled: boolean, h: MeshShortcutHandlers): voi
         // The mode the admin spends longest in, and the one they leave and
         // come back to most: draw a missing bay, look, draw another.
         h.onToggleDraw()
+      } else if (!mod && key === 'p') {
+        h.onToggleFreeDraw()
       } else if (key === 'delete' || key === 'backspace') {
         h.onDelete()
       } else {

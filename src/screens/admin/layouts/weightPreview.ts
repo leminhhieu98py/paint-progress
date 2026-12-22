@@ -1,6 +1,6 @@
 import type { ConsequenceItem } from '../../../components/ConsequenceModal'
 import {
-  rescaleWeightsOnAdd, rescaleWeightsOnDelete, type LayoutQty, type LayoutWeight,
+  rescaleWeightsOnAdd, rescaleWeightsOnDelete, sharesCeiling, type LayoutQty, type LayoutWeight,
 } from '../../../domain/layouts'
 import type { DeckLayout, WorkLayout } from '../../../domain/types'
 import { MISSING, formatPercent } from '../../../lib/format'
@@ -34,13 +34,20 @@ const round3 = (x: number): number => Math.round(x * 1000) / 1000
 /**
  * q_L, the quantity a default weight share is taken of (R8-RUL-2, as
  * `defaultLayoutQty`): the admin total; for a layout the GS draws, the sum of
- * its bays, or its ceiling while it has none.
+ * its bays, or its ceiling while it has none or its bays share it.
  */
 export function layoutQtyOf(layout: DeckLayout, cellSums: LayoutCellSums): number {
   if (!layout.gsEdit) return layout.totalQty
+  if (sharesCeiling(layout)) return layout.gsCeilingQty ?? 0
   const sums = cellSums.get(layout.id)
   if (!sums || sums.count === 0) return layout.gsCeilingQty ?? 0
   return sums.qty
+}
+
+/** A layout's denominator (`layoutDenominator`) from the sums of its bays. */
+export function denominatorOf(layout: DeckLayout, cellSums?: LayoutCellSums): number {
+  if (!layout.gsEdit) return layout.totalQty
+  return sharesCeiling(layout) ? (layout.gsCeilingQty ?? 0) : (cellSums?.get(layout.id)?.qty ?? 0)
 }
 
 /**
@@ -54,8 +61,8 @@ export function deckRowQuantity(
 ): number {
   const layouts = row.layouts ?? []
   if (layouts.length === 0) return row.totalAreaM2
-  if (layouts.some((l) => l.gsEdit) && !cellSums) return row.totalAreaM2
-  return round3(layouts.reduce((sum, l) => sum + (l.gsEdit ? (cellSums?.get(l.id)?.qty ?? 0) : l.totalQty), 0))
+  if (layouts.some((l) => l.gsEdit && !sharesCeiling(l)) && !cellSums) return row.totalAreaM2
+  return round3(layouts.reduce((sum, l) => sum + denominatorOf(l, cellSums), 0))
 }
 
 interface PreviewInput {

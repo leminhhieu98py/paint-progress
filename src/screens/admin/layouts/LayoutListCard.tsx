@@ -6,7 +6,8 @@ import { ConsequenceModal } from '../../../components/ConsequenceModal'
 import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
-import { splitLayoutQuantities, LAYOUT_MSG } from '../../../domain/layouts'
+import { LAYOUT_MSG, sharesCeiling, splitLayoutQuantities } from '../../../domain/layouts'
+import { polyOf } from '../../../domain/shape'
 import type { DeckLayout, WorkLayout } from '../../../domain/types'
 import {
   createLayout, deleteLayout, layoutImpact, listLayoutCells, reorderLayouts, saveLayoutCells,
@@ -23,15 +24,8 @@ import {
   QTY_MODE_LABEL, QTY_MODE_TONE, WEIGHTS_CHANGE_TITLE, drawingLabelOf, effectiveQtyMode,
 } from './layoutCopy'
 import {
-  previewAddWeights, previewDeleteWeights, weightPreviewItems, type LayoutCellSums,
+  denominatorOf, previewAddWeights, previewDeleteWeights, weightPreviewItems, type LayoutCellSums,
 } from './weightPreview'
-
-/**
- * A layout's denominator as the list prints it (R8-SAN-4/5): the admin total,
- * or for a layout the GS draws the sum of its bays.
- */
-const denominatorOf = (layout: DeckLayout, cellSums: LayoutCellSums): number =>
-  (layout.gsEdit ? (cellSums.get(layout.id)?.qty ?? 0) : layout.totalQty)
 
 /**
  * «Bản vẽ» (R8-SAN-1, contract §5.3): the deck's drawings in seq order, each
@@ -107,6 +101,7 @@ export function LayoutListCard({
       if (!orig) {
         await createLayout({
           deckId: deck.id, name: v.name, totalQty: v.totalQty, qtyMode: v.qtyMode, gsEdit: v.gsEdit, gsCeilingQty: v.gsCeilingQty,
+          gsAreaSplit: v.gsAreaSplit,
         })
         message.success(`Đã thêm bản vẽ «${v.name}»`)
       } else {
@@ -118,13 +113,16 @@ export function LayoutListCard({
         if (resplit) {
           const stored = await listLayoutCells(orig.id)
           const out = splitLayoutQuantities(v.qtyMode, v.totalQty, stored.map((c) => ({
-            code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, areaM2: c.areaM2, qtyManual: c.qtyManual,
+            code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, ...polyOf(c), areaM2: c.areaM2, qtyManual: c.qtyManual,
           })))
           if (out.error) throw new Error(out.error)
           split = out.cells
         }
-        if (v.name !== orig.name || v.gsEdit !== orig.gsEdit || v.gsCeilingQty !== orig.gsCeilingQty) {
-          await updateLayout({ layoutId: orig.id, name: v.name, gsEdit: v.gsEdit, gsCeilingQty: v.gsCeilingQty })
+        if (v.name !== orig.name || v.gsEdit !== orig.gsEdit || v.gsCeilingQty !== orig.gsCeilingQty
+          || v.gsAreaSplit !== sharesCeiling(orig)) {
+          await updateLayout({
+            layoutId: orig.id, name: v.name, gsEdit: v.gsEdit, gsCeilingQty: v.gsCeilingQty, gsAreaSplit: v.gsAreaSplit,
+          })
         }
         if (split) await saveLayoutCells(orig.id, split, { totalQty: v.totalQty, qtyMode: v.qtyMode })
         message.success(`Đã lưu bản vẽ «${v.name}»`)
@@ -369,7 +367,8 @@ export function LayoutListCard({
           onSubmit={(v) => {
             const orig = editing.layout
             // Bays re-split or retyped server-side: the editor's unsaved bays of it would go.
-            const rewritesBays = orig !== null && (v.gsEdit !== orig.gsEdit
+            const rewritesBays = orig !== null && (v.gsEdit !== orig.gsEdit || v.gsAreaSplit !== sharesCeiling(orig)
+              || (v.gsAreaSplit && v.gsCeilingQty !== orig.gsCeilingQty)
               || (!orig.gsEdit && !v.gsEdit && (v.totalQty !== orig.totalQty || v.qtyMode !== orig.qtyMode)))
             if (orig && rewritesBays) confirmDrop(orig.id, () => void saveLayout(v))
             else void saveLayout(v)

@@ -17,6 +17,12 @@ describe('zoneToMeshCell / zoneToCell', () => {
     expect(zoneToMeshCell(s2)).toEqual({ code: 'S2', x: 0.1, y: 0, w: 0.1, h: 0.1, areaM2: 200 })
   })
 
+  it('carries the corners of a zone drawn free', () => {
+    const poly: [number, number][] = [[0.1, 0], [0.2, 0], [0.1, 0.1]]
+    expect(zoneToMeshCell({ ...s2, poly }).poly).toEqual(poly)
+    expect(zoneToCell({ ...s2, poly }).poly).toEqual(poly)
+  })
+
   it('takes the stage and note from the state; none when there is no state', () => {
     const state = RP_STATES.find((s) => s.zoneId === 'z-s2')
     expect(zoneToCell(s2, state)).toEqual({

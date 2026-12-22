@@ -24,9 +24,10 @@ export interface PendingEdit<T extends MeshCell = MeshCell> {
    * survives with it, but whose area moves by more than
    * CELL_RESHAPE_THRESHOLD -- so the stage's "completed" area quietly
    * grows or shrinks onto a different extent than whoever ticked it signed
-   * off on.
+   * off on -- or which now covers other ground at the same quantity
+   * (`quantity` false).
    */
-  reshaped: { code: string; stageName: string; fromAreaM2: number; toAreaM2: number }[]
+  reshaped: { code: string; stageName: string; fromAreaM2: number; toAreaM2: number; quantity: boolean }[]
   /**
    * How many persisted cells this edit removes when it leaves the deck with no
    * cells at all. Zero unless the result set is empty.
@@ -73,7 +74,9 @@ export function MeshEditDialog({
     ...impact.map((z) => ({ label: `${z.zoneName}: ${z.cellCodes.join(', ')}`, meta: 'rời zone' })),
     ...progressLoss.map((p) => ({ label: `${p.code} — ${p.stageName}`, meta: 'mất tiến độ' })),
     ...reshaped.map((r) => ({
-      label: `${r.code} — ${r.stageName}: ${formatAreaM2(r.fromAreaM2)} → ${formatAreaM2(r.toAreaM2)} m²`,
+      label: r.quantity
+        ? `${r.code} — ${r.stageName}: ${formatAreaM2(r.fromAreaM2)} → ${formatAreaM2(r.toAreaM2)} m²`
+        : `${r.code} — ${r.stageName}: đổi chỗ hoặc đổi hình`,
       meta: 'giữ tiến độ',
     })),
   ]
@@ -85,7 +88,8 @@ export function MeshEditDialog({
     ...(wipes > 0 ? [`Xoá cả ${wipes} ô hiện có của bản vẽ`] : []),
     ...(impact.length > 0 ? ['Ô rời zone ra khỏi zone của nó'] : []),
     ...(progressLoss.length > 0 ? ['Ô mất tiến độ bị xoá tiến độ đã ghi'] : []),
-    ...(reshaped.length > 0 ? ['Ô giữ tiến độ đổi diện tích cùng phần trăm hoàn thành'] : []),
+    ...(reshaped.some((r) => r.quantity) ? ['Ô giữ tiến độ đổi diện tích cùng phần trăm hoàn thành'] : []),
+    ...(reshaped.some((r) => !r.quantity) ? ['Tiến độ đã ghi được tính cho chỗ mới của ô'] : []),
   ]
 
   return (

@@ -10,6 +10,7 @@ const handlers = (over: Partial<MeshShortcutHandlers> = {}) => ({
   onRedo: vi.fn(() => true),
   onMerge: vi.fn(),
   onToggleDraw: vi.fn(),
+  onToggleFreeDraw: vi.fn(),
   onDelete: vi.fn(),
   ...over,
 })
@@ -43,6 +44,8 @@ describe('useMeshShortcuts', () => {
     expect(h.onMerge).toHaveBeenCalledTimes(1)
     expect(press('i')).toBe(false)
     expect(h.onToggleDraw).toHaveBeenCalledTimes(1)
+    expect(press('p')).toBe(false)
+    expect(h.onToggleFreeDraw).toHaveBeenCalledTimes(1)
     expect(press('Delete')).toBe(false)
     expect(press('Backspace')).toBe(false)
     expect(h.onDelete).toHaveBeenCalledTimes(2)
@@ -57,6 +60,9 @@ describe('useMeshShortcuts', () => {
     // M and I are bare keys: with a modifier they are the browser's.
     expect(press('m', { metaKey: true })).toBe(true)
     expect(press('i', { ctrlKey: true })).toBe(true)
+    // Print stays the browser's.
+    expect(press('p', { metaKey: true })).toBe(true)
+    expect(h.onToggleFreeDraw).not.toHaveBeenCalled()
     expect(h.onMerge).not.toHaveBeenCalled()
     expect(h.onToggleDraw).not.toHaveBeenCalled()
   })

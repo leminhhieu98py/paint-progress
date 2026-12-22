@@ -29,6 +29,14 @@ describe('layoutDenominator (contract §2.3 D_L, CR5-4)', () => {
     expect(layoutDenominator(gs, [cell('a', 10, { layoutId: 'L1' }), cell('b', 20.5, { layoutId: 'L1' })])).toBe(30.5)
   })
 
+  it('is the ceiling for a GS layout that shares by area, with cells or without (R9B-SHAPE, 0066 layout_denominator)', () => {
+    const split = layout({ gsEdit: true, gsAreaSplit: true, gsCeilingQty: 5000, totalQty: 0 })
+    expect(layoutDenominator(split, [])).toBe(5000)
+    expect(layoutDenominator(split, [cell('a', 10, { layoutId: 'L1' })])).toBe(5000)
+    // The flag means nothing on a layout the admin draws.
+    expect(layoutDenominator({ ...split, gsEdit: false, totalQty: 70 }, [])).toBe(70)
+  })
+
   it('leaves out cells that name another layout', () => {
     const gs = layout({ gsEdit: true, gsCeilingQty: 5000 })
     expect(layoutDenominator(gs, [cell('a', 10, { layoutId: 'L1' }), cell('b', 99, { layoutId: 'L2' })])).toBe(10)
@@ -85,6 +93,12 @@ describe('splitLayoutQuantities (contract §4.5)', () => {
     expect(cells.map((x) => [x.code, x.areaM2])).toEqual([['A', 60], ['B', 30], ['C', 10]])
   })
 
+  it('splits by the area of the shape, not of its box (R9B-SHAPE)', () => {
+    const l = { ...c('L', 0.4, 0.4), poly: [[0.1, 0.1], [0.5, 0.1], [0.5, 0.3], [0.3, 0.3], [0.3, 0.5], [0.1, 0.5]] as [number, number][] }
+    // 0,12 of the drawing against 0,04.
+    expect(splitLayoutQuantities('area', 100, [l, c('B', 0.2, 0.2)]).cells.map((x) => x.areaM2)).toEqual([75, 25])
+  })
+
   it('keeps every other field of the cells it is given', () => {
     const { cells } = splitLayoutQuantities('even', 10, [{ ...c('A', 0.1, 0.1), id: 'x1', extra: true }])
     expect(cells[0]).toMatchObject({ id: 'x1', extra: true, code: 'A', areaM2: 10 })
@@ -109,6 +123,31 @@ describe('splitLayoutQuantities (contract §4.5)', () => {
     const { cells, error } = splitLayoutQuantities('area', 100, [c('A', 0.1, 0.1), c('B', 0.1, 0.1, true, 1234.5)])
     expect(error).toBe('Tổng khối lượng nhập tay (1.234,5) vượt tổng khối lượng bản vẽ (100)')
     expect(cells.map((x) => x.areaM2)).toEqual([0, 1234.5])
+  })
+
+  it('puts the residue of a tie on the lowest code, wherever it stands in the list', () => {
+    const { cells } = splitLayoutQuantities('area', 100, [c('X2', 0.1, 0.1), c('R1C2', 0.1, 0.1), c('R1C10', 0.1, 0.1)])
+    // Byte order, as collate "C": R1C10 before R1C2.
+    expect(cells.map((x) => [x.code, x.areaM2])).toEqual([['X2', 33.333], ['R1C2', 33.333], ['R1C10', 33.334]])
+    const even = splitLayoutQuantities('even', 100, [c('b', 0.1, 0.1), c('a', 0.2, 0.1), c('B', 0.3, 0.1)]).cells
+    expect(even.map((x) => x.areaM2)).toEqual([33.333, 33.333, 33.334])
+  })
+
+  /** What 0066 `layout_area_shares` gives for the same input, worked by hand. */
+  it('gives the digits of layout_area_shares: exact halves up, on the coordinates as they are stored', () => {
+    // 0,001 over two halves: 0,0005 rounds up for both, the residue −0,001 lands on the first.
+    expect(splitLayoutQuantities('area', 0.001, [c('A', 0.1, 0.1), c('B', 0.1, 0.1)]).cells.map((x) => x.areaM2)).toEqual([0, 0.001])
+    // Widths a drag leaves at 0,30000000000000004 and 0,29999999999999993 are both stored as 0,3: a tie.
+    const tied = [c('A', 0.29999999999999993, 0.1), c('B', 0.30000000000000004, 0.1), c('C', 0.3, 0.1)]
+    expect(splitLayoutQuantities('area', 100, tied).cells.map((x) => x.areaM2)).toEqual([33.334, 33.333, 33.333])
+  })
+
+  it('rounds down when rounding up would leave the largest share below zero, as the server does', () => {
+    // 0,002 over four: 0,0005 each rounds up to 0,004 in all; the first would be 0,001 − 0,002 < 0.
+    const four = ['A', 'B', 'C', 'D'].map((code) => c(code, 0.1, 0.1))
+    for (const mode of ['area', 'even'] as const) {
+      expect(splitLayoutQuantities(mode, 0.002, four).cells.map((x) => x.areaM2)).toEqual([0.002, 0, 0, 0])
+    }
   })
 
   it('gives nothing to split when every cell is manual', () => {

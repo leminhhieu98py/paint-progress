@@ -4,6 +4,7 @@ import type {
   GtPackage, GtPackageStatus, GtPaintSystem, GtPctEvent, GtPlan, GtReceipt, GtRole, GtRoleKind, GtShift, GtStamped,
   GtStep, GtStockRow, GtZone, GtZoneEvent, GtZoneState,
 } from '../../domain/goithau/types'
+import { polyOfRow } from '../../domain/shape'
 import { readAll } from '../pipingApi/shared'
 import { supabase } from '../supabase'
 import { textOrNull } from '../vattuApi/shared'
@@ -132,7 +133,7 @@ export function drawingFromRow(r: Record<string, unknown>): GtDrawing {
   }
 }
 
-export const ZONE_COLUMNS = 'id, package_id, drawing_id, item_id, code, x, y, w, h, area_m2, area_manual'
+export const ZONE_COLUMNS = 'id, package_id, drawing_id, item_id, code, x, y, w, h, poly, area_m2, area_manual'
 
 export function zoneFromRow(r: Record<string, unknown>): GtZone {
   return {
@@ -145,6 +146,7 @@ export function zoneFromRow(r: Record<string, unknown>): GtZone {
     y: num(r.y),
     w: num(r.w),
     h: num(r.h),
+    ...polyOfRow(r.poly),
     areaM2: num(r.area_m2),
     areaManual: Boolean(r.area_manual),
   }

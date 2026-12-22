@@ -15,6 +15,9 @@ export interface Stage {
   layoutId?: string
 }
 
+/** A point of the drawing, x then y, normalised 0..1. */
+export type Point = readonly [number, number]
+
 export interface Cell {
   id: string
   code: string
@@ -23,6 +26,8 @@ export interface Cell {
   y: number
   w: number
   h: number
+  /** The corners of a bay drawn free (0066); x, y, w, h are then its bounding box. Null or absent: a rectangle. */
+  poly?: Point[] | null
   areaM2: number
   /** null means not started. */
   stageId: string | null
@@ -61,12 +66,14 @@ export interface DeckLayout {
   imageH: number | null
   drawingName: string | null
   drawingPage: number | null
-  /** The admin's total; the denominator unless `gsEdit` (then Σ cell qty, `layoutDenominator`). */
+  /** The admin's total; the denominator unless `gsEdit` (`layoutDenominator`). */
   totalQty: number
   qtyMode: LayoutQtyMode
   /** The GS draws the bays of this layout (R8-SAN-5). */
   gsEdit: boolean
   gsCeilingQty: number | null
+  /** With `gsEdit`: the bays share the ceiling by drawn area instead of being typed (0066). Absent reads false. */
+  gsAreaSplit?: boolean
 }
 
 /** One (work, layout) weight (0063 `work_layouts`): across a (work, deck)'s layouts they sum to 1. */
@@ -250,6 +257,8 @@ export interface MeshCell {
   y: number
   w: number
   h: number
+  /** As `Cell.poly`. */
+  poly?: Point[] | null
   areaM2: number
 }
 

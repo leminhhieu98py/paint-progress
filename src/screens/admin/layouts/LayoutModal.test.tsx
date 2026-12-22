@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeckLayout } from '../../../domain/types'
 import { renderApp } from '../../../test/renderApp'
-import { chooseOption } from '../../../test/select'
+import { chooseOption, optionTitles } from '../../../test/select'
 import { LayoutModal } from './LayoutModal'
 
 const LAYOUT: DeckLayout = {
@@ -51,5 +51,66 @@ describe('LayoutModal', () => {
   it('does not repeat the note when editing a «Nhập tay» layout', () => {
     renderModal({ ...LAYOUT, qtyMode: 'manual' })
     expect(screen.queryByText(/Tỷ trọng mặc định 0 %/)).toBeNull()
+  })
+
+  describe('«Theo diện tích vẽ» for a layout the GS draws (R9B-SHAPE)', () => {
+    const GS: DeckLayout = { ...LAYOUT, gsEdit: true, gsCeilingQty: 800, qtyMode: 'manual', totalQty: 0 }
+    const MOVES = 'Mỗi lần thêm ô, khối lượng và % các ô đã vẽ thay đổi cho tới khi vẽ xong'
+    const FREES = 'Khối lượng đã nhập tay của các ô sẽ được chia lại theo diện tích'
+    const RESHARES = 'Khối lượng các ô được chia lại theo tổng và cách chia mới'
+    const save = () => userEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+    const total = () => screen.getByLabelText('Tổng khối lượng')
+
+    it('starts typed, and offers typed or by area, never «Chia đều»', async () => {
+      renderModal(GS)
+      expect(screen.queryByText(MOVES)).toBeNull()
+      expect(await optionTitles('Cách chia khối lượng')).toEqual(['Theo diện tích vẽ', 'Nhập tay'])
+    })
+
+    it('switched on over typed quantities: warns twice, calls the ceiling «Tổng khối lượng», and hands the flag back', async () => {
+      renderModal(GS)
+      await chooseOption('Cách chia khối lượng', 'Theo diện tích vẽ')
+      expect(screen.getByText(MOVES)).toBeInTheDocument()
+      expect(screen.getByText(FREES)).toBeInTheDocument()
+      expect(screen.queryByText(RESHARES)).toBeNull()
+      expect(screen.queryByLabelText('Khối lượng trần')).toBeNull()
+      expect(total()).not.toBeDisabled()
+      expect(total()).toHaveValue('800')
+      await save()
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+        gsEdit: true, gsAreaSplit: true, gsCeilingQty: 800, qtyMode: 'manual',
+      })))
+    })
+
+    it('switched on over a layout shared by area: its typed bays stay typed, the rest are shared again', async () => {
+      renderModal(LAYOUT)
+      await userEvent.click(screen.getByRole('switch', { name: 'Cho Giám sát tự vẽ ô' }))
+      await chooseOption('Cách chia khối lượng', 'Theo diện tích vẽ')
+      expect(screen.queryByText(FREES)).toBeNull()
+      expect(screen.getByText(RESHARES)).toBeInTheDocument()
+      await save()
+      expect(await screen.findByText('Nhập tổng khối lượng để chia theo diện tích vẽ')).toBeInTheDocument()
+      expect(onSubmit).not.toHaveBeenCalled()
+    })
+
+    it('already on: says the bays are shared again only when the total changes', async () => {
+      renderModal({ ...GS, gsAreaSplit: true })
+      expect(screen.getByText(MOVES)).toBeInTheDocument()
+      expect(screen.queryByText(FREES)).toBeNull()
+      expect(screen.queryByText(RESHARES)).toBeNull()
+      await userEvent.clear(total())
+      await userEvent.type(total(), '900')
+      expect(screen.getByText(RESHARES)).toBeInTheDocument()
+    })
+
+    it('GS drawing turned off in this mode: stays «Theo diện tích vẽ» with the same total', async () => {
+      renderModal({ ...GS, gsAreaSplit: true })
+      await userEvent.click(screen.getByRole('switch', { name: 'Cho Giám sát tự vẽ ô' }))
+      expect(screen.getByText('Bản vẽ chuyển sang Theo diện tích vẽ, tổng khối lượng giữ nguyên')).toBeInTheDocument()
+      expect(screen.queryByText(/chuyển sang Nhập tay/)).toBeNull()
+      expect(screen.queryByText(MOVES)).toBeNull()
+      await save()
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ gsEdit: false, gsAreaSplit: false })))
+    })
   })
 })

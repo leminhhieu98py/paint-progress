@@ -3,6 +3,7 @@ import { buildStageSlices } from '../domain/pieSlices'
 import { formatPlanRange } from '../domain/plan'
 import { stageSeqOf } from '../domain/progress'
 import type { Cell, Stage, Zone } from '../domain/types'
+import { tracePoly } from './shapePath'
 
 /**
  * Pictures of a deck for the report, taken without mounting anything.
@@ -65,6 +66,17 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   })
 }
 
+/** Fills one bay's shape in the current style, on a drawing of `width` × `height`. */
+function fillCell(ctx: CanvasRenderingContext2D, cell: Cell, width: number, height: number): void {
+  if (!cell.poly) {
+    ctx.fillRect(cell.x * width, cell.y * height, cell.w * width, cell.h * height)
+    return
+  }
+  ctx.beginPath()
+  tracePoly(ctx, cell.poly, width, height)
+  ctx.fill()
+}
+
 /**
  * The deck's drawing with every bay filled by the coat it has reached.
  *
@@ -101,12 +113,7 @@ export async function renderDeckDrawing(
     const color = colors[cell.code]
     if (!color) continue
     ctx.fillStyle = color
-    ctx.fillRect(
-      cell.x * canvas.width,
-      cell.y * canvas.height,
-      cell.w * canvas.width,
-      cell.h * canvas.height,
-    )
+    fillCell(ctx, cell, canvas.width, canvas.height)
   }
   ctx.globalAlpha = 1
 
@@ -241,15 +248,12 @@ export async function renderPlanDrawing(
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.drawImage(img, 0, 0, DRAWING_WIDTH, drawingH)
 
-  const rectOf = (cell: Cell) =>
-    [cell.x * DRAWING_WIDTH, cell.y * drawingH, cell.w * DRAWING_WIDTH, cell.h * drawingH] as const
-
   // Done with the work: at or past its last coat, cumulative like every other
   // progress reading here.
   ctx.globalAlpha = STAGE_FILL_OPACITY
   ctx.fillStyle = lastStage.color
   for (const cell of cells) {
-    if (stageSeqOf(stages, cell.stageId) >= lastStage.seq) ctx.fillRect(...rectOf(cell))
+    if (stageSeqOf(stages, cell.stageId) >= lastStage.seq) fillCell(ctx, cell, DRAWING_WIDTH, drawingH)
   }
 
   const zoned = zoneLensColors(zones, cells, zoneColors)
@@ -258,16 +262,30 @@ export async function renderPlanDrawing(
     const color = zoned[cell.code]
     if (!color) continue
     ctx.fillStyle = color
-    ctx.fillRect(...rectOf(cell))
+    fillCell(ctx, cell, DRAWING_WIDTH, drawingH)
   }
   ctx.globalAlpha = 1
-  ctx.lineWidth = 3
+  const frame = 3
   for (const cell of cells) {
     const color = zoned[cell.code]
     if (!color) continue
     ctx.strokeStyle = color
-    const [x, y, w, h] = rectOf(cell)
-    ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3)
+    if (cell.poly) {
+      // Twice the width, the outer half cut off: a frame inside the shape, as a rectangle's is.
+      ctx.save()
+      ctx.beginPath()
+      tracePoly(ctx, cell.poly, DRAWING_WIDTH, drawingH)
+      ctx.clip()
+      ctx.lineWidth = frame * 2
+      ctx.stroke()
+      ctx.restore()
+      continue
+    }
+    ctx.lineWidth = frame
+    ctx.strokeRect(
+      cell.x * DRAWING_WIDTH + frame / 2, cell.y * drawingH + frame / 2,
+      cell.w * DRAWING_WIDTH - frame, cell.h * drawingH - frame,
+    )
   }
 
   // The key: one row per zone, then the done colour.

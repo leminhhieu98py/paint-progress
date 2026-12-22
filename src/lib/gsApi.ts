@@ -1,4 +1,5 @@
 import { REALTIME_SUBSCRIBE_STATES } from '@supabase/supabase-js'
+import { polyOfRow } from '../domain/shape'
 import {
   EMPTY_EFFORT, type Cell, type DeckLayout, type Effort, type Stage, type Work, type WorkLayout, type WorkModel,
 } from '../domain/types'
@@ -107,6 +108,7 @@ function mapCellRow(row: Record<string, unknown>): Cell {
     y: Number(row.y),
     w: Number(row.w),
     h: Number(row.h),
+    ...polyOfRow(row.poly),
     areaM2: Number(row.area_m2),
     stageId: (row.stage_id as string | null) ?? null,
     note: (row.note as string | null) ?? '',
@@ -246,7 +248,7 @@ export async function loadGsProject(projectId: string, seesEveryWork = false): P
 export async function listDeckCells(deckId: string): Promise<Cell[]> {
   const rows = await readAll<Record<string, unknown>>((a, b) => supabase
     .from('cells')
-    .select('id, code, x, y, w, h, area_m2, layout_id, qty_manual')
+    .select('id, code, x, y, w, h, poly, area_m2, layout_id, qty_manual')
     .eq('deck_id', deckId)
     .order('code')
     .order('id')

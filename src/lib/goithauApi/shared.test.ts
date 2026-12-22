@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   NO_PERMISSION, chunk, directHoursFromRow, issueFromRow, itemFromRow, manpowerDayFromRow, materialFromRow,
   PACKAGE_COLUMNS, PCT_EVENT_COLUMNS, ZONE_EVENT_COLUMNS, packageFromRow, paintSystemFromRow, pctEventFromRow, planFromRow,
-  receiptFromRow, roleFromRow, stampsOf, stockFromRow, textOrNull, toError, zoneEventFromRow, zoneFromRow,
+  ZONE_COLUMNS, receiptFromRow, roleFromRow, stampsOf, stockFromRow, textOrNull, toError, zoneEventFromRow, zoneFromRow,
 } from './shared'
 
 vi.mock('../supabase', () => ({ supabase: {} }))
@@ -37,6 +37,10 @@ describe('shared helpers', () => {
     expect(zoneFromRow({
       id: 'z', package_id: 'p', drawing_id: 'd', item_id: null, code: 'Z1', x: '0.1', y: '0.2', w: '0.3', h: '0.4', area_m2: '12.50', area_manual: false,
     })).toEqual({ id: 'z', packageId: 'p', drawingId: 'd', itemId: null, code: 'Z1', x: 0.1, y: 0.2, w: 0.3, h: 0.4, areaM2: 12.5, areaManual: false })
+    const poly = [[0.1, 0.2], [0.4, 0.2], [0.1, 0.6]]
+    expect(zoneFromRow({ id: 'z', code: 'Z1', poly }).poly).toEqual(poly)
+    expect(zoneFromRow({ id: 'z', code: 'Z1', poly: null }).poly).toBeNull()
+    expect(ZONE_COLUMNS.split(', ')).toContain('poly')
     expect(zoneEventFromRow({
       id: '17', package_id: 'p', zone_id: 'z', zone_code: 'Z1', item_id: 'i', batch_id: 'b', from_step_id: null, to_step_id: 's',
       from_step_name: null, to_step_name: 'Lớp 1', from_seq: 0, to_seq: 1, area_m2: '12.50', work_date: '2026-12-10', note: '',

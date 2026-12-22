@@ -59,7 +59,7 @@ const STATE_SELECT = 'cell_id, work_id, deck_id, stage_id, note, updated_at, upd
 const WEIGHTS_EMBED = 'work_layouts(layout_id, weight)'
 
 /** The bay columns every loader reads: geometry, quantity, layout (0063). */
-export const CELL_SELECT = 'id, deck_id, layout_id, code, x, y, w, h, area_m2, qty_manual'
+export const CELL_SELECT = 'id, deck_id, layout_id, code, x, y, w, h, poly, area_m2, qty_manual'
 /** Rows per page of a bay read (PostgREST's db-max-rows). */
 export const CELL_PAGE = 1000
 /** Deck ids per `.in()` filter, so a project-wide read keeps its URL short. */

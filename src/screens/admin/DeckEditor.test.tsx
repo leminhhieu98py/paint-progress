@@ -1,6 +1,6 @@
 import { App as AntApp } from 'antd'
 import type { ComponentProps } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DeckEditor } from './DeckEditor'
@@ -50,18 +50,32 @@ vi.mock('../../lib/gsApi', () => ({
 // One button per cell so a test can select a SUBSET, which "Chọn tất cả"
 // cannot: a merge of some-but-not-all cells is the only shape in which the
 // survivor's identity can be got wrong.
+/** What the canvas was last given for drawing, beyond what the buttons below reach. */
+const canvas = vi.hoisted(() => ({
+  onShapeDraw: undefined as undefined | ((points: [number, number][]) => boolean),
+  snapEdges: undefined as undefined | boolean,
+  onPointsPending: undefined as undefined | ((pending: boolean) => void),
+}))
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
     cells, selectedCodes, onCellClick, cellColors, onCellDraw, onSelectDraw, imageUrl, imageW, imageH,
+    onShapeDraw, snapEdges, onPointsPending,
   }: {
     imageUrl: string; imageW: number; imageH: number
     cells: { code: string; x: number; w: number }[]
     selectedCodes: string[]
     onCellClick?: (code: string, additive: boolean) => void
     cellColors?: Record<string, string>
-    onCellDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
+    onCellDraw?: (rect: { x: number; y: number; w: number; h: number }, snap: boolean) => void
+    onShapeDraw?: (points: [number, number][]) => boolean
+    snapEdges?: boolean
+    onPointsPending?: (pending: boolean) => void
     onSelectDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
-  }) => (
+  }) => {
+    canvas.onShapeDraw = onShapeDraw
+    canvas.snapEdges = snapEdges
+    canvas.onPointsPending = onPointsPending
+    return (
     <div data-testid="canvas">
       {/* The picture it was handed: the URL and the size. */}
       <div data-testid="image">{`${imageUrl} ${imageW}x${imageH}`}</div>
@@ -70,10 +84,10 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
       {/* Whether the canvas was put in draw-a-bay mode is observable only as
           these two, for the same reason the crop buttons exist. */}
       {onCellDraw && (
-        <button onClick={() => onCellDraw({ x: 0.6, y: 0.6, w: 0.2, h: 0.2 })}>vẽ ô vào chỗ trống</button>
+        <button onClick={() => onCellDraw({ x: 0.6, y: 0.6, w: 0.2, h: 0.2 }, snapEdges !== false)}>vẽ ô vào chỗ trống</button>
       )}
       {onCellDraw && (
-        <button onClick={() => onCellDraw({ x: 0.05, y: 0.05, w: 0.2, h: 0.2 })}>vẽ ô đè lên ô cũ</button>
+        <button onClick={() => onCellDraw({ x: 0.05, y: 0.05, w: 0.2, h: 0.2 }, snapEdges !== false)}>vẽ ô đè lên ô cũ</button>
       )}
       {/* The Shift-band, which the canvas only offers while the shortcuts are on. */}
       {onSelectDraw && (
@@ -99,7 +113,8 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
         </button>
       ))}
     </div>
-  ),
+    )
+  },
 }))
 vi.mock('../../lib/pdfToPng', () => ({
   pdfPageCount: vi.fn(), renderPdfPage: vi.fn(), imageFileToPng: vi.fn(), PDF_RENDER_WIDTH: 2000,
@@ -332,6 +347,19 @@ describe('DeckEditor', () => {
   })
 
 
+
+  it('sends the corners of a bay drawn free back with the set', async () => {
+    const poly = [[0, 0], [0.5, 0], [0, 1]]
+    listLayoutCells.mockResolvedValue([
+      { id: 'c1', code: 'X1', x: 0, y: 0, w: 0.5, h: 1, poly, areaM2: 232 },
+    ])
+    saveLayoutCells.mockResolvedValue(undefined)
+    renderInApp({ ...deck, totalAreaM2: 232 })
+    await screen.findByTestId('canvas')
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([expect.objectContaining({ code: 'X1', poly })])
+  })
 
   it('gates the mesh save behind the warning when it would drop a ticked cell', async () => {
     // A regenerated mesh reuses R1C1, R1C2, ... so its codes collide with
@@ -671,6 +699,25 @@ describe('DeckEditor', () => {
     expect(saveLayoutCells.mock.calls[0][1]).toEqual([
       { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 400, qtyManual: false },
     ])
+  })
+
+  it('discloses a ticked bay deleted and drawn again elsewhere under its code, at the same quantity', async () => {
+    listLayoutCells.mockResolvedValue([
+      { id: 'c1', code: 'X1', x: 0, y: 0.6, w: 0.2, h: 0.2, areaM2: 25, qtyManual: true, stageId: 'coat3' },
+    ])
+    stagesOfTheWork.mockResolvedValue([{ id: 'coat3', seq: 3, name: 'Coat 3', color: '#52c41a', weight: 0.35 }])
+    renderInApp(deck, { qtyMode: 'manual' })
+    await selectAll()
+    press('Delete')
+    press('i')
+    await userEvent.click(screen.getByRole('button', { name: 'vẽ ô vào chỗ trống' }))
+    await userEvent.click(screen.getByRole('button', { name: 'chọn X1' }))
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Khối lượng ô' }), '{Backspace}25{Enter}')
+    await saveDeck()
+    expect(await screen.findByText(listItem('X1 — Sơn · Coat 3: đổi chỗ hoặc đổi hình'))).toBeInTheDocument()
+    expect(screen.getByText('Tiến độ đã ghi được tính cho chỗ mới của ô')).toBeInTheDocument()
+    expect(screen.queryByText('Ô giữ tiến độ đổi diện tích cùng phần trăm hoàn thành')).toBeNull()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
   })
 
   it('does not raise the dialog for a reshape that stays within the divergence threshold', async () => {
@@ -1061,6 +1108,19 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     expect(listLayoutCells).toHaveBeenCalledTimes(3)
   })
 
+  it('names both bays of an overlap the server refuses, and what to do about it', async () => {
+    // Stored before 0066 checked: two bays on one ground. Merging one of them moves it, and the save is refused.
+    listLayoutCells.mockResolvedValue([
+      { id: 'a', code: 'R1C1', x: 0, y: 0, w: 0.25, h: 1, areaM2: 100, stageId: null },
+      { id: 'b', code: 'R1C2', x: 0.25, y: 0, w: 0.25, h: 1, areaM2: 100, stageId: null },
+    ])
+    saveLayoutCells.mockRejectedValue(new Error('Ô R1C1 chồng lên ô P9'))
+    renderInApp(deck)
+    await selectAll()
+    press('m')
+    expect(await screen.findAllByText('Ô R1C1 chồng lên ô P9. Xoá hoặc vẽ lại một trong hai ô rồi lưu.')).not.toHaveLength(0)
+  })
+
   it('surfaces an infrastructure error unchanged rather than swallowing it', async () => {
     // The fallback in the translator is the original message, so a failure it
     // has never heard of still reaches the admin instead of vanishing.
@@ -1228,11 +1288,139 @@ describe('mergeErrorInVietnamese', () => {
       press('i')
       await userEvent.click(screen.getByRole('button', { name: 'vẽ ô đè lên ô cũ' }))
 
-      await waitFor(() => expect(toastText()).toContain('đã có ô'))
+      await waitFor(() => expect(toastText()).toContain('Hình vẽ chồng lên ô R1C1. Chỉ vẽ được vào chỗ còn trống.'))
       expect(screen.getByTestId('canvas')).toHaveTextContent('R1C1')
       expect(keyFactTexts()).toEqual(['1 ô đã dựng'])
     })
 
+  })
+
+  describe('«Vẽ tự do» (R9B-SHAPE)', () => {
+    const ONE_CELL = [{ id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.5, h: 0.5, areaM2: 100, stageId: null }]
+    const TRIANGLE: [number, number][] = [[0.6, 0.6], [0.8, 0.6], [0.8, 0.9]]
+    /** Hands the screen a finished shape, as the canvas does; what it answers is whether it was taken. */
+    const drawShape = (points: [number, number][]) => {
+      let taken: boolean | undefined
+      act(() => { taken = canvas.onShapeDraw!(points) })
+      return taken
+    }
+    const tool = (name: string) => screen.getByRole('button', { name })
+
+    beforeEach(() => {
+      sessionStorage.clear()
+      listLayoutCells.mockResolvedValue(ONE_CELL)
+      saveLayoutCells.mockResolvedValue({ inserted: 1, updated: 1, deleted: 0 })
+    })
+
+    it('stands beside «Vẽ ô chữ nhật», one of the two at a time, by button or by key', async () => {
+      renderInApp(deck)
+      await screen.findByTestId('canvas')
+      expect(canvas.onShapeDraw).toBeUndefined()
+      await userEvent.click(tool('Vẽ tự do'))
+      expect(tool('Vẽ tự do')).toHaveAttribute('aria-pressed', 'true')
+      expect(canvas.onShapeDraw).toBeDefined()
+      await userEvent.click(tool('Vẽ ô chữ nhật'))
+      expect(tool('Vẽ tự do')).toHaveAttribute('aria-pressed', 'false')
+      expect(canvas.onShapeDraw).toBeUndefined()
+      expect(tool('vẽ ô vào chỗ trống')).toBeInTheDocument()
+      await userEvent.click(tool('Vẽ ô chữ nhật'))
+      expect(screen.queryByRole('button', { name: 'vẽ ô vào chỗ trống' })).toBeNull()
+      await arm()
+      press('p')
+      expect(canvas.onShapeDraw).toBeDefined()
+      press('i')
+      expect(canvas.onShapeDraw).toBeUndefined()
+      press('p')
+      press('p')
+      expect(canvas.onShapeDraw).toBeUndefined()
+    })
+
+    it.each(['admin', 'gs'] as const)('adds the shape as X1, its share by its own area; undo takes it back (%s)', async (mode) => {
+      renderInApp({ ...deck, totalAreaM2: 280 }, mode === 'gs'
+        ? { gsEdit: true, gsAreaSplit: true, gsCeilingQty: 280 } : {}, { mode })
+      await arm()
+      press('p')
+      expect(drawShape(TRIANGLE)).toBe(true)
+      expect(await screen.findByTestId('canvas')).toHaveTextContent('R1C1,X1')
+      await userEvent.click(tool('Lưu hình học ô'))
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      // A quarter of the drawing against 0,03 of it, not the 0,06 of its box.
+      expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+        expect.objectContaining({ code: 'R1C1', areaM2: 250 }),
+        expect.objectContaining({ code: 'X1', areaM2: 30, poly: TRIANGLE, x: 0.6, y: 0.6 }),
+      ])
+    })
+
+    it('takes the shape back with one undo', async () => {
+      renderInApp(deck)
+      await arm()
+      press('p')
+      drawShape(TRIANGLE)
+      press('z', { metaKey: true })
+      await waitFor(() => expect(keyFactTexts()).toEqual(['1 ô đã dựng']))
+    })
+
+    it.each([
+      ['Hình vẽ chồng lên ô R1C1. Chỉ vẽ được vào chỗ còn trống.', [[0.4, 0.4], [0.8, 0.4], [0.8, 0.9]]],
+      ['Cần ít nhất ba điểm để khép hình.', [[0.6, 0.6], [0.8, 0.6]]],
+      ['Hình vẽ tự cắt chính nó. Bỏ điểm cuối rồi vẽ lại.', [[0.6, 0.6], [0.9, 0.9], [0.9, 0.6], [0.6, 0.8]]],
+      ['Ô vừa vẽ quá nhỏ. Vẽ lại lớn hơn.', [[0.6, 0.6], [0.601, 0.6], [0.601, 0.601]]],
+      ['Hình vẽ có quá nhiều điểm: tối đa 40.', Array.from({ length: 41 }, (_, i) => [
+        0.75 + 0.2 * Math.cos((i * 2 * Math.PI) / 41), 0.75 + 0.2 * Math.sin((i * 2 * Math.PI) / 41)])],
+    ])('refuses with «%s», and says so to the canvas so the points stay', async (text, points) => {
+      renderInApp(deck)
+      await arm()
+      press('p')
+      expect(drawShape(points as [number, number][])).toBe(false)
+      await waitFor(() => expect(toastText()).toContain(text))
+      expect(keyFactTexts()).toEqual(['1 ô đã dựng'])
+    })
+
+    it('«Hút cạnh» starts on, reaches both tools, and is remembered for the tab', async () => {
+      listLayoutCells.mockResolvedValue([{ ...ONE_CELL[0], w: 0.592 }])
+      const view = renderInApp(deck)
+      await screen.findByTestId('canvas')
+      expect(tool('Hút cạnh')).toHaveAttribute('aria-pressed', 'true')
+      expect(canvas.snapEdges).toBe(true)
+      await userEvent.click(tool('Hút cạnh'))
+      expect(canvas.snapEdges).toBe(false)
+      await userEvent.click(tool('Vẽ ô chữ nhật'))
+      await userEvent.click(tool('vẽ ô vào chỗ trống'))
+      // Drawn at 0,6, a hair from the bay that ends at 0,592: left where it was drawn.
+      expect(screen.getByTestId('cell-geometry')).toHaveTextContent('X1:0.6+0.2')
+      view.unmount()
+      renderInApp(deck)
+      await screen.findByTestId('canvas')
+      expect(tool('Hút cạnh')).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    it('takes no shape while a save is running, and says why', async () => {
+      saveLayoutCells.mockReturnValue(new Promise(() => {}))
+      renderInApp(deck)
+      await arm()
+      press('p')
+      press('s', { metaKey: true })
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalled())
+      expect(drawShape(TRIANGLE)).toBe(false)
+      await waitFor(() => expect(toastText()).toContain('Đang lưu'))
+    })
+
+    it('says a merge takes rectangles only', async () => {
+      listLayoutCells.mockResolvedValue([
+        ...ONE_CELL, { id: 'x', code: 'X1', x: 0.5, y: 0, w: 0.2, h: 0.2, poly: [[0.5, 0], [0.7, 0], [0.5, 0.2]], areaM2: 5, stageId: null },
+      ])
+      renderInApp(deck)
+      await selectAll()
+      press('m')
+      await waitFor(() => expect(toastText()).toContain('Chỉ gộp được các ô hình chữ nhật'))
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+    })
+
+    it('offers no drawing tool to a viewer', async () => {
+      renderInApp(deck, {}, { editable: false })
+      await screen.findByTestId('canvas')
+      expect(screen.queryByRole('button', { name: 'Vẽ tự do' })).toBeNull()
+    })
   })
 
   describe('keyboard shortcuts', () => {
@@ -1727,6 +1915,280 @@ describe('DeckEditor: one layout of a deck with many (5.0.0)', () => {
       expect(saveLayoutCells).not.toHaveBeenCalled()
     })
   })
+})
+
+describe('DeckEditor: a GS drawing that shares its ceiling by area (R9B-SHAPE «GS area split»)', () => {
+  const split = { id: 'LA', name: 'Mặt trên', gsEdit: true, gsAreaSplit: true, gsCeilingQty: 1000, totalQty: 0, qtyMode: 'manual' as const }
+  const bay = (code: string, x: number, areaM2: number, over: object = {}) =>
+    ({ id: code, layoutId: 'LA', code, x, y: 0, w: 0.25, h: 0.4, areaM2, qtyManual: false, stageId: null, ...over })
+  const COAT = { id: 'coat1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 1 }
+  const sent = () => (saveLayoutCells.mock.calls[0][1] as { code: string; areaM2: number; qtyManual: boolean }[])
+    .map((c) => [c.code, c.areaM2, c.qtyManual])
+
+  beforeEach(() => {
+    saveLayoutCells.mockResolvedValue({ inserted: 1, updated: 1, deleted: 0 })
+    stagesOfTheWork.mockResolvedValue([COAT])
+  })
+
+  it('GS adds a bay beside bays with progress: saved at once, quantities shared again, Σ = the ceiling (Review Focus 5)', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 500, { stageId: 'coat1' }), bay('X2', 0.25, 500)])
+    renderInApp(deck, split, { mode: 'gs' })
+    await arm()
+    press('i')
+    await userEvent.click(screen.getByRole('button', { name: 'vẽ ô vào chỗ trống' }))
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    // 0,1 · 0,1 · 0,04 of the drawing, the residue on X1. Its share moved, its ground did not: nothing is asked.
+    expect(sent()).toEqual([['X1', 416.666, false], ['X2', 416.667, false], ['X3', 166.667, false]])
+    expect(screen.queryByRole('button', { name: 'Vẫn lưu' })).toBeNull()
+  })
+
+  it('GS sees a bay\'s quantity and cannot type it', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 300, { qtyManual: true }), bay('X2', 0.25, 700)])
+    renderInApp(deck, split, { mode: 'gs' })
+    await screen.findByTestId('canvas')
+    for (const code of ['X1', 'X2']) {
+      await userEvent.click(screen.getByRole('button', { name: `chọn ${code}` }))
+      expect(screen.getByRole('spinbutton', { name: 'Khối lượng ô' })).toBeDisabled()
+      expect(screen.queryByRole('switch', { name: 'Nhập tay' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: `chọn ${code}` }))
+    }
+  })
+
+  it('GS merges: the merged bay is what the server keeps for its code, the stored typed quantity', async () => {
+    // R1C1 was typed by the admin at 300: save_layout_cells reads flag and quantity from its stored row.
+    listLayoutCells.mockResolvedValue([bay('R1C1', 0, 300, { qtyManual: true }), bay('R1C2', 0.25, 350), bay('R1C3', 0.5, 350)])
+    renderInApp(deck, split, { mode: 'gs' })
+    await arm()
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+    press('m')
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(sent()).toEqual([['R1C3', 700, false], ['R1C1', 300, true]])
+  })
+
+  it('admin types a bay: it keeps its quantity, the others share the rest', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 333.334), bay('X2', 0.25, 333.333), bay('X3', 0.5, 333.333)])
+    renderInApp(deck, split)
+    await screen.findByTestId('canvas')
+    await userEvent.click(screen.getByRole('button', { name: 'chọn X2' }))
+    await userEvent.click(screen.getByRole('switch', { name: 'Nhập tay' }))
+    const box = screen.getByRole('spinbutton', { name: 'Khối lượng ô' })
+    await userEvent.clear(box)
+    await userEvent.type(box, '100{Enter}')
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(sent()).toEqual([['X1', 450, false], ['X2', 100, true], ['X3', 450, false]])
+  })
+
+  it('refuses typed bays above the total, in the server\'s words', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 1200, { qtyManual: true }), bay('X2', 0.25, 0)])
+    renderInApp(deck, split)
+    await screen.findByTestId('canvas')
+    await saveDeck()
+    expect(await screen.findAllByText('Tổng khối lượng nhập tay (1.200) vượt tổng khối lượng bản vẽ (1.000)')).not.toHaveLength(0)
+    expect(saveLayoutCells).not.toHaveBeenCalled()
+  })
+
+  it('re-reads its bays when the mode is switched or the shared total changes, not for a plain ceiling', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 1000)])
+    const view = renderInApp(deck, { ...split, gsAreaSplit: false })
+    const show = (over: Partial<DeckLayout>) => view.rerender(
+      <AntApp><input aria-label="ô nhập bên cạnh" /><DeckEditor deck={deck} layout={layoutOf(deck, { ...split, ...over })} /></AntApp>,
+    )
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(1))
+    show({ gsAreaSplit: false, gsCeilingQty: 1100 })
+    await screen.findByTestId('canvas')
+    expect(listLayoutCells).toHaveBeenCalledTimes(1)
+    show({ gsCeilingQty: 1100 })
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+    show({ gsCeilingQty: 1200 })
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(3))
+  })
+})
+
+/** A promise the test settles itself. */
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  let reject!: (e: Error) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+describe('DeckEditor: no edit is lost to a save or a reload', () => {
+  const CELLS = [
+    { id: 'c1', code: 'R1C1', x: 0, y: 0, w: 0.25, h: 0.5, areaM2: 100, qtyManual: true, stageId: null },
+    { id: 'c2', code: 'R1C2', x: 0.25, y: 0, w: 0.25, h: 0.5, areaM2: 100, qtyManual: true, stageId: null },
+  ]
+  const TRIANGLE: [number, number][] = [[0.6, 0.6], [0.8, 0.6], [0.8, 0.9]]
+  const BUSY = 'Đang lưu ô, thử lại sau khi lưu xong'
+  const drawShape = () => {
+    let taken: boolean | undefined
+    act(() => { taken = canvas.onShapeDraw!(TRIANGLE) })
+    return taken
+  }
+  const codes = () => screen.getByTestId('cell-geometry').textContent!.split(' ').map((c) => c.split(':')[0])
+  const isGs = (mode: string) => (mode === 'gs' ? { gsEdit: true, gsCeilingQty: 1000 } : { qtyMode: 'manual' as const })
+  const saveButton = () => screen.getByRole('button', { name: /Lưu hình học ô/ })
+  /** Opens the editor, draws a shape, then starts a save whose first read is left hanging. */
+  const saveHanging = async (mode: 'admin' | 'gs' = 'admin') => {
+    const read = deferred<typeof CELLS>()
+    listLayoutCells.mockReset().mockResolvedValueOnce(CELLS).mockReturnValueOnce(read.promise).mockResolvedValue(CELLS)
+    const view = renderInApp(deck, isGs(mode), { mode })
+    await arm()
+    await userEvent.click(await screen.findByRole('button', { name: 'chọn R1C2' }))
+    press('p')
+    await userEvent.click(saveButton())
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+    return { read, view }
+  }
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    saveLayoutCells.mockResolvedValue({ inserted: 0, updated: 2, deleted: 0 })
+  })
+
+  it.each(['admin', 'gs'] as const)('refuses every edit from the moment a save starts reading, and says why (%s)', async (mode) => {
+    const { read } = await saveHanging(mode)
+    expect(drawShape()).toBe(false)
+    press('Delete')
+    press('m')
+    press('z', { metaKey: true })
+    expect(codes()).toEqual(['R1C1', 'R1C2'])
+    expect(toastText()).toContain(BUSY)
+    expect(screen.getByRole('spinbutton', { name: 'Khối lượng ô' })).toBeDisabled()
+    // A second press starts no second save.
+    press('s', { metaKey: true })
+    await act(async () => read.resolve(CELLS))
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/Đã lưu hình học ô · 2 ô/)).toBeInTheDocument()
+    await waitFor(() => expect(drawShape()).toBe(true))
+    expect(codes()).toEqual(['R1C1', 'R1C2', 'X1'])
+  })
+
+  it('takes edits again after the first read fails', async () => {
+    const { read } = await saveHanging()
+    await act(async () => read.reject(new Error('read failed')))
+    await waitFor(() => expect(toastText()).toContain('read failed'))
+    expect(drawShape()).toBe(true)
+    expect(saveLayoutCells).not.toHaveBeenCalled()
+  })
+
+  it('stays shut while the disclosure is open, and opens again when it is cancelled', async () => {
+    zoneImpactOf.mockResolvedValue([{ zoneId: 'z1', zoneName: 'Zone 1', cellCodes: ['R9C9'] }])
+    const { read } = await saveHanging()
+    await act(async () => read.resolve(CELLS))
+    const cancel = await screen.findByRole('button', { name: 'Huỷ' })
+    expect(drawShape()).toBe(false)
+    await userEvent.click(cancel)
+    expect(drawShape()).toBe(true)
+    expect(saveLayoutCells).not.toHaveBeenCalled()
+    zoneImpactOf.mockResolvedValue([])
+  })
+
+  it('drops a detection that finishes during a save, and says so', async () => {
+    const bays = deferred<object[]>()
+    detectBaysFromImage.mockReturnValue(bays.promise)
+    const read = deferred<typeof CELLS>()
+    listLayoutCells.mockReset().mockResolvedValueOnce(CELLS).mockReturnValueOnce(read.promise).mockResolvedValue(CELLS)
+    renderInApp(deck, isGs('admin'))
+    await screen.findByRole('button', { name: 'chọn R1C1' })
+    await userEvent.click(screen.getByRole('button', { name: 'Tự động dò ô từ bản vẽ' }))
+    await userEvent.click(saveButton())
+    await act(async () => bays.resolve([{ x: 0, y: 0, w: 1, h: 1 }]))
+    await waitFor(() => expect(toastText()).toContain(BUSY))
+    expect(codes()).toEqual(['R1C1', 'R1C2'])
+    read.resolve(CELLS)
+  })
+
+  it('saves a quantity still being typed when Cmd+S is pressed in its box', async () => {
+    listLayoutCells.mockReset().mockResolvedValue(CELLS)
+    renderInApp(deck, isGs('admin'))
+    await arm()
+    await userEvent.click(await screen.findByRole('button', { name: 'chọn R1C2' }))
+    const box = screen.getByRole('spinbutton', { name: 'Khối lượng ô' })
+    await userEvent.clear(box)
+    await userEvent.type(box, '70')
+    fireEvent.keyDown(box, { key: 's', metaKey: true })
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ code: 'R1C1', areaM2: 100 }), expect.objectContaining({ code: 'R1C2', areaM2: 70 }),
+    ])
+  })
+
+  describe('a reload', () => {
+    const at = (total: number, over: Partial<DeckLayout> = {}) => (
+      <AntApp><input aria-label="ô nhập bên cạnh" />
+        <DeckEditor deck={deck} layout={layoutOf(deck, { qtyMode: 'manual', totalQty: total, ...over })} />
+      </AntApp>
+    )
+
+    it('keeps the edits made since the save that caused it', async () => {
+      const reload = deferred<typeof CELLS>()
+      listLayoutCells.mockReset().mockResolvedValueOnce(CELLS).mockReturnValueOnce(reload.promise)
+      const view = renderInApp(deck, { qtyMode: 'manual', totalQty: 200 })
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      view.rerender(at(250))
+      await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+      expect(drawShape()).toBe(true)
+      await act(async () => reload.resolve(CELLS))
+      expect(codes()).toEqual(['R1C1', 'R1C2', 'X1'])
+    })
+
+    it('shares the kept edits out of the new total', async () => {
+      const cells = [{ ...CELLS[0], qtyManual: false }]
+      listLayoutCells.mockReset().mockResolvedValue(cells)
+      const view = renderInApp(deck, { qtyMode: 'even', totalQty: 100 })
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      drawShape()
+      view.rerender(at(300, { qtyMode: 'even' }))
+      await waitFor(() => expect(screen.getByText('300,00')).toBeInTheDocument())
+      expect(codes()).toEqual(['R1C1', 'X1'])
+    })
+
+    it('still takes the database\'s set when nothing is unsaved', async () => {
+      listLayoutCells.mockReset().mockResolvedValueOnce(CELLS).mockResolvedValue([CELLS[0]])
+      const view = renderInApp(deck, { qtyMode: 'manual', totalQty: 200 })
+      await screen.findByRole('button', { name: 'chọn R1C2' })
+      view.rerender(at(100))
+      await waitFor(() => expect(codes()).toEqual(['R1C1']))
+    })
+
+    it('that was read before a save does not put the old set back after it', async () => {
+      const stale = deferred<typeof CELLS>()
+      const X1 = { id: 'x', code: 'X1', x: 0.6, y: 0.6, w: 0.2, h: 0.3, poly: TRIANGLE, areaM2: 0, qtyManual: true, stageId: null }
+      listLayoutCells.mockReset().mockResolvedValueOnce(CELLS).mockReturnValueOnce(stale.promise)
+        .mockResolvedValueOnce(CELLS).mockResolvedValue([...CELLS, X1])
+      const view = renderInApp(deck, { qtyMode: 'manual', totalQty: 200 })
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      view.rerender(at(250))
+      await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+      drawShape()
+      await userEvent.click(saveButton())
+      await screen.findByText(/Đã lưu hình học ô · 3 ô/)
+      await act(async () => stale.resolve(CELLS))
+      await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(4))
+      expect(codes()).toEqual(['R1C1', 'R1C2', 'X1'])
+    })
+  })
+
+  it.each([['gs', true], ['admin', false]] as const)(
+    'counts points not closed yet as unsaved for the GS, whose dialog a tap beside it closes (%s)', async (mode, asks) => {
+      const onDirtyChange = vi.fn()
+      listLayoutCells.mockReset().mockResolvedValue(CELLS)
+      renderInApp(deck, isGs(mode), { mode, onDirtyChange })
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      act(() => canvas.onPointsPending?.(true))
+      expect(onDirtyChange).toHaveBeenLastCalledWith(asks)
+      act(() => canvas.onPointsPending?.(false))
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+    })
 })
 
 describe('DeckEditor: the quantity and unit of the deck\'s works (RV6-36)', () => {

@@ -19,10 +19,17 @@ describe('saveZones (GT-DRW-5, CR-9)', () => {
     expect(rpc).toHaveBeenCalledWith('gt_save_zones', {
       p_drawing: 'd1',
       p_zones: [
-        { id: 'z1', code: 'Z1', x: 0.1, y: 0.2, w: 0.3, h: 0.4, area_m2: 12.5, area_manual: true, item_id: 'i1' },
-        { id: null, code: 'Z2', x: 0, y: 0, w: 0.1, h: 0.1, area_m2: 0, area_manual: false, item_id: null },
+        { id: 'z1', code: 'Z1', x: 0.1, y: 0.2, w: 0.3, h: 0.4, poly: null, area_m2: 12.5, area_manual: true, item_id: 'i1' },
+        { id: null, code: 'Z2', x: 0, y: 0, w: 0.1, h: 0.1, poly: null, area_m2: 0, area_manual: false, item_id: null },
       ],
     })
+  })
+
+  it('sends the corners of a zone drawn free', async () => {
+    rpc.mockResolvedValue({ data: { inserted: 0, updated: 1, deleted: 0 }, error: null })
+    const poly: [number, number][] = [[0.1, 0.2], [0.4, 0.2], [0.1, 0.6]]
+    await saveZones('d1', [{ ...zones[0], poly }])
+    expect(rpc.mock.calls[0][1].p_zones[0].poly).toEqual(poly)
   })
 
   it('passes the progress guard through and maps a code race and an RLS refusal', async () => {

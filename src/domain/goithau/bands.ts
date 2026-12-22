@@ -1,6 +1,6 @@
 import type { GtItem, GtItemPct, GtStep, GtZone, GtZoneState } from './types'
 
-/** One coloured strip of a zone, `fraction` of its width (DrawingCanvas `cellBands`). */
+/** One coloured strip of a zone, `fraction` of its area (DrawingCanvas `cellBands`). */
 export interface Band {
   color: string
   fraction: number

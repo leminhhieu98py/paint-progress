@@ -573,6 +573,9 @@ describe('reports over a deck of several drawings', () => {
   it('captions no layout the GS draws, and gives a deck of one drawing no layout block', () => {
     const gs = { ...HELI, layouts: [layout('L1', 1, 'Mặt trên', { gsEdit: true }), layout('L2', 2, 'Mặt dưới')] }
     expect(buildLayoutBlocks({ ...HELI_INPUT, deck: gs }, [LINH]).map((b) => b.prorated)).toEqual([false, true])
+    // A GS layout that shares by area is pro-rated, whatever mode is stored beside the flag.
+    const split = { ...gs, layouts: gs.layouts.map((l) => ({ ...l, qtyMode: 'manual' as const, gsEdit: true, gsAreaSplit: true, gsCeilingQty: 900 })) }
+    expect(buildLayoutBlocks({ ...HELI_INPUT, deck: split }, [LINH]).map((b) => [b.prorated, b.totalQty])).toEqual([[true, 900], [true, 900]])
     const single = { ...CD, deck: { ...CD.deck, layouts: [layout('L0', 1, 'Bản vẽ 1')] } }
     expect(buildLayoutBlocks(single, MODELS)).toEqual([])
     expect(buildLayoutBlocks(CD, MODELS)).toEqual([])

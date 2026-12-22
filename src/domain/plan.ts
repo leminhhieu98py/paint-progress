@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { labelBox, type Shape } from './shape'
 import type { Stage, Zone } from './types'
 
 /**
@@ -48,21 +49,25 @@ export interface ZoneLabel {
 
 export function zoneLabelBoxes(
   zones: Zone[],
-  cells: { id: string; x: number; y: number; w: number; h: number }[],
+  cells: ({ id: string } & Shape)[],
 ): ZoneLabel[] {
   const byId = new Map(cells.map((c) => [c.id, c]))
   const labels: ZoneLabel[] = []
   for (const zone of zones) {
     const mine = zone.cellIds.map((id) => byId.get(id)).filter((c) => c !== undefined)
     if (mine.length === 0) continue
+    const named = { id: zone.id, name: zone.name, range: formatPlanRange(zone.startDate, zone.finishDate) }
+    // One bay drawn free: the middle of its box may be outside it.
+    if (mine.length === 1 && mine[0].poly) {
+      labels.push({ ...named, ...labelBox(mine[0]) })
+      continue
+    }
     const left = Math.min(...mine.map((c) => c.x))
     const top = Math.min(...mine.map((c) => c.y))
     const right = Math.max(...mine.map((c) => c.x + c.w))
     const bottom = Math.max(...mine.map((c) => c.y + c.h))
     labels.push({
-      id: zone.id,
-      name: zone.name,
-      range: formatPlanRange(zone.startDate, zone.finishDate),
+      ...named,
       x: left,
       y: top,
       w: right - left,
