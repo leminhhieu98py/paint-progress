@@ -195,20 +195,34 @@ export function DeckDetailScreen() {
    */
   const [imageVersion, setImageVersion] = useState(0)
 
+  /** The name and code last read or saved. A field that differs was typed and is not saved. */
+  const stored = useRef<{ name: string; code: string } | null>(null)
+  /** Reads of the deck, numbered: one asked before the last that landed, or before a saved name, is dropped. */
+  const deckRead = useRef(0)
+  const deckLanded = useRef(0)
   /**
    * Reads the deck (with its layouts). `quiet` -- every reload after a write
    * -- keeps the page on screen: the cell editor stays mounted with any bays
-   * the admin has not saved yet, and only the panels above are re-read.
+   * the admin has not saved yet, and only the panels above are re-read. A name
+   * or code typed and not saved stays too; another deck opens on its own.
    */
   const load = useCallback(async (quiet = false) => {
     if (creating || !deckId) return
-    if (!quiet) setLoading(true)
+    if (!quiet) {
+      setLoading(true)
+      stored.current = null
+    }
+    const read = ++deckRead.current
     try {
       const row = await getDeck(deckId)
+      if (read <= deckLanded.current) return
+      deckLanded.current = read
       setDeck(row)
       if (row) {
-        setName(row.name)
-        setCode(row.code)
+        const last = stored.current
+        setName((typed) => (last === null || typed === last.name ? row.name : typed))
+        setCode((typed) => (last === null || typed === last.code ? row.code : typed))
+        stored.current = { name: row.name, code: row.code }
       }
       setError(null)
     } catch (e) {
@@ -220,7 +234,7 @@ export function DeckDetailScreen() {
   const reload = useCallback(() => {
     setPanelsVersion((v) => v + 1)
     reloadEvents()
-    return load(true)
+    void load(true)
   }, [load, reloadEvents])
 
   useEffect(() => {
@@ -347,6 +361,8 @@ export function DeckDetailScreen() {
         id = await createDeck({ projectId: ownerProject, seq: siblings.length + 1, name, code })
       } else if (id) {
         await updateDeckIdentity(id, name, code)
+        stored.current = { name, code }
+        deckLanded.current = deckRead.current
       }
       if (!id) throw new Error('Không lưu được sàn.')
 
@@ -358,10 +374,8 @@ export function DeckDetailScreen() {
       else {
         // Unsaved bays or steps keep Sửa open: Xem would drop the first and show the second as if saved.
         if (!unsaved.current) setEditing(false)
-        const read = reload()
+        reload()
         message.success('Đã lưu thông tin sàn')
-        // Locked until then: the row read sets both fields, over whatever was typed meanwhile.
-        await read
       }
     } catch (e) {
       setError((e as Error).message)
@@ -388,8 +402,8 @@ export function DeckDetailScreen() {
       return
     }
     confirmDropAll(() => {
-      setName(deck?.name ?? '')
-      setCode(deck?.code ?? '')
+      setName(stored.current?.name ?? '')
+      setCode(stored.current?.code ?? '')
       setEditing(false)
     })
   }
