@@ -520,6 +520,8 @@ export function GsScreen() {
   }, [decks, activeDeckId])
   /** One model re-read at a time: a burst of new bays asks once. */
   const modelReread = useRef(false)
+  /** Bumped when a re-read ends on another deck than it was for: that deck's own ask was skipped. */
+  const [placesCheck, setPlacesCheck] = useState(0)
   /*
     Also on a realtime reconnect and when the tab is shown again: the layouts
     and their weights are not published on realtime (0063), nor are the steps
@@ -561,7 +563,11 @@ export function GsScreen() {
       })
       // A failed re-read keeps the screen as it is; the next trigger asks again.
       .catch(() => false)
-      .finally(() => { modelReread.current = false })
+      .finally(() => {
+        modelReread.current = false
+        // Only then, never on a failure alone: that would ask for ever.
+        if (wantedDeckId.current !== deckId) setPlacesCheck((n) => n + 1)
+      })
   }, [projectId, seesEveryWork, refetchDeck, takeWorks])
 
   /**
@@ -581,7 +587,7 @@ export function GsScreen() {
     void rereadModel(activeDeckId, false).then((read) => {
       if (!read && askedPlaces.current === answer) askedPlaces.current = null
     })
-  }, [activeDeckId, works, projectWorks, rereadModel])
+  }, [activeDeckId, works, projectWorks, rereadModel, placesCheck])
 
   /**
    * A bay at a step this screen has not read: the admin added it while the

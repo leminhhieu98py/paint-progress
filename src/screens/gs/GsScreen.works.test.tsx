@@ -567,6 +567,38 @@ describe('GsScreen: the work and what depends on it (R9B-WORK)', () => {
     expect(loadGsProject.mock.calls.length).toBeLessThanOrEqual(2)
   })
 
+  it('settles a deck opened while a re-read for another deck was under way', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    let answer = () => {}
+    loadGsProject.mockImplementationOnce(() => new Promise((r) => { answer = () => r(project()) }))
+    await showTab()
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await waitFor(() => expect(cardFigure()).toContain('100,00%'))
+    const reads = loadGsProject.mock.calls.length
+    await act(async () => { answer() })
+    await waitFor(() => expect(selected('Công việc')).toHaveTextContent('Bọc'))
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
+    expect(loadGsProject.mock.calls.length).toBe(reads + 1)
+  })
+
+  it('asks once more, not for ever, when that second read fails too', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    let fail = () => {}
+    loadGsProject.mockImplementationOnce(() => new Promise((_r, reject) => { fail = () => reject(new Error('offline')) }))
+    await showTab()
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await waitFor(() => expect(cardFigure()).toContain('100,00%'))
+    const reads = loadGsProject.mock.calls.length
+    loadGsProject.mockRejectedValue(new Error('offline'))
+    await act(async () => { fail() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
+    expect(loadGsProject.mock.calls.length).toBe(reads + 1)
+  })
+
   it.each(['answers', 'fails'])('keeps the newer steps when the first read of them %s late', async (how) => {
     let end = () => {}
     const old = rowsOf('d1').map((r) => ({ ...r, stages: [{ ...r.stages[0], weight: 0.4 }] }))
