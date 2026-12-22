@@ -392,10 +392,17 @@ export function DeckEditor({
   const sharedFor = useRef(shareOf)
   /** The same for the save under way: its dialog may stay open while the total changes. */
   const savingFor = useRef(shareOf)
+  /** `shareOf` as of the latest render: a save under way runs in the render it was pressed in. */
+  const latestShareOf = useRef(shareOf)
+  /** The bays on screen are shares of the current total again. The steps back hold the old ones: dropped. */
+  const markShared = () => {
+    if (sharedFor.current !== shareOf) clearHistory()
+    sharedFor.current = shareOf
+  }
   /** The set on screen and the saved set at once: after a read or a write. */
   const settleCells = (next: EditorCell[]) => {
     settledRef.current += 1
-    sharedFor.current = shareOf
+    markShared()
     resetCells(next)
     setSavedCells(next)
   }
@@ -467,8 +474,9 @@ export function DeckEditor({
   const dirty = useMemo(() => JSON.stringify(cells) !== JSON.stringify(savedCells), [cells, savedCells])
   // What a read does to the bays on screen, as of the latest render: the read outlives the one that asked for it.
   useLayoutEffect(() => {
+    latestShareOf.current = shareOf
     takeInRef.current = (read, again) => {
-      if (!saving.current) sharedFor.current = shareOf
+      if (!saving.current) markShared()
       if (!again || (!dirty && !saving.current)) resetCells(read)
       // The edits stay, on the new total. A save under way settles the screen itself.
       else if (!saving.current) resetCells(reshare(cells, read))
@@ -660,7 +668,7 @@ export function DeckEditor({
       const [c, works, states] = await readBays(layout.id, deck.id)
       const saved = c.map(toEditorCell)
       const now = { cells: dirty ? reshare(cells, saved) : saved, saved, stages: recordedProgressByCode(c, works, states) }
-      sharedFor.current = shareOf
+      markShared()
       resetCells(now.cells)
       setSavedCells(saved)
       setCellStages(now.stages)
@@ -838,7 +846,7 @@ export function DeckEditor({
       cancelSave()
       return
     }
-    if (savingFor.current !== shareOf) {
+    if (savingFor.current !== latestShareOf.current) {
       fail(TOTAL_CHANGED)
       cancelSave()
       return

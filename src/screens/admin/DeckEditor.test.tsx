@@ -2183,6 +2183,39 @@ describe('DeckEditor: no edit is lost to a save or a reload', () => {
       expect(saveLayoutCells.mock.calls[0][1].map((c: { areaM2: number }) => c.areaM2)).toEqual([300])
     })
 
+    it('does not write what was worked out before a total that changed during the save', async () => {
+      const half = (areaM2: number) => [{ ...CELLS[0], w: 0.2, h: 0.2, areaM2, qtyManual: false }]
+      const zones = deferred<object[]>()
+      zoneImpactOf.mockReturnValueOnce(zones.promise)
+      listLayoutCells.mockReset().mockResolvedValue(half(100))
+      const view = renderInApp(deck, { qtyMode: 'area', totalQty: 100 })
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(zoneImpactOf).toHaveBeenCalled())
+      view.rerender(at(300, { qtyMode: 'area' }))
+      await act(async () => zones.resolve([]))
+      await waitFor(() => expect(toastText()).toMatch(/vừa thay đổi nên chưa lưu/))
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+      await waitFor(() => expect(saveButton()).toBeEnabled())
+    })
+
+    it('brings back no shares of the old total with redo', async () => {
+      const bay = (areaM2: number) => [{ ...CELLS[0], w: 0.2, h: 0.2, areaM2, qtyManual: false }]
+      listLayoutCells.mockReset().mockResolvedValueOnce(bay(100)).mockResolvedValue(bay(300))
+      const view = renderInApp(deck, { qtyMode: 'even', totalQty: 100 })
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      drawShape()
+      press('z', { metaKey: true })
+      expect(codes()).toEqual(['R1C1'])
+      view.rerender(at(300, { qtyMode: 'even' }))
+      await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(screen.getByText('300,00')).toBeInTheDocument())
+      press('z', { metaKey: true, shiftKey: true })
+      expect(codes()).toEqual(['R1C1'])
+    })
+
     // Bays drawn before the drawings had shares (0063) need not add up to the total: a save alone does not move them.
     it('leaves the stored quantities alone when nothing changed', async () => {
       const old = [{ ...CELLS[0], w: 0.2, h: 0.2, areaM2: 48, qtyManual: false }, { ...CELLS[1], w: 0.2, h: 0.2, areaM2: 48, qtyManual: false }]
