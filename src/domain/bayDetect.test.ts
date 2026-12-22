@@ -516,6 +516,48 @@ describe('nameBays', () => {
     expect(bays).toHaveLength(5)
   })
 
+  it('picks up a platform that only touches the deck through a smaller landing', () => {
+    // Largest first, the platform is tried while the landing that joins it to the deck is not a bay yet.
+    const width = 1000
+    const rgb = whiteImage(width, 600)
+    for (let c = 0; c <= 6; c++) beam(rgb, width, 'v', 100 + 90 * c, 100, 500)
+    for (let r = 0; r <= 4; r++) beam(rgb, width, 'h', 100 + 100 * r, 100, 640)
+    beam(rgb, width, 'h', 270, 640, 700)
+    beam(rgb, width, 'h', 320, 640, 700)
+    beam(rgb, width, 'v', 700, 220, 370)
+    beam(rgb, width, 'v', 840, 220, 370)
+    beam(rgb, width, 'h', 220, 700, 842)
+    beam(rgb, width, 'h', 370, 700, 842)
+
+    const bays = detectBays(rgb, width, 600, WHOLE, { ...OPTIONS, minRunFraction: 0.04, minAreaFraction: 0.001 })
+
+    expect(bays.filter((b) => b.x * width > 690)).toHaveLength(1)
+    expect(bays).toHaveLength(26)
+  })
+
+  it('without a grid, cuts an L-shaped area back for the closed room in its notch', () => {
+    const rgb = deck(200, 200, [20, 20, 180, 180])
+    // The room: the bottom right 60 x 60 of the deck, a seventh of the L's box.
+    beam(rgb, 200, 'v', 120, 120, 180)
+    beam(rgb, 200, 'h', 120, 120, 180)
+
+    // No line spans enough of the deck to be a centreline: the closed areas are the bays.
+    const bays = detectBays(rgb, 200, 200, WHOLE, { ...OPTIONS, minCentrelineCover: 1.1 })
+
+    expect(bays).toHaveLength(2)
+    expect(bays.some((b) => b.x * 200 > 119 && b.y * 200 > 119)).toBe(true)
+  })
+
+  it('without a grid, does not halve an area for a small box in the middle of it', () => {
+    const rgb = deck(200, 200, [20, 20, 180, 180])
+    for (const at of [90, 112]) {
+      beam(rgb, 200, 'v', at, 90, 114)
+      beam(rgb, 200, 'h', at, 90, 114)
+    }
+    const bays = detectBays(rgb, 200, 200, WHOLE, { ...OPTIONS, minCentrelineCover: 1.1 })
+    expect(asPixels(bays, 200, 200)).toEqual(['155x155@23,23'])
+  })
+
   it('does not hand back a closed box that is not attached to the deck', () => {
     // The title block is a closed rectangle too, and so is every detail frame on
     // the sheet. What separates a pedestal from them is that a pedestal touches

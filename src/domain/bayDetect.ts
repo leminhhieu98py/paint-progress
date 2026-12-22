@@ -790,8 +790,35 @@ export function trimmedRegion(region: Bay, bays: readonly Bay[], minArea: number
   }
 }
 
-/** Largest first: a small region inside a larger one's box is the one to give way. */
+/** Largest first: where two boxes overlap, the smaller one is the one trimmed. */
 const bySize = (regions: readonly Bay[]): Bay[] => [...regions].sort((a, b) => b.w * b.h - a.w * a.h)
+
+/**
+ * How much of its box an area must keep to be cut back for a closed room
+ * standing in it. A notch cuts less: a region fills `minFill` (0.8) of its
+ * box, so a corner notch reaches at most 45% into it. Costing more, the box
+ * is a detail in the middle of a bay, and the bay is worth more.
+ */
+const NOTCH_KEEP = 0.5
+
+/**
+ * The regions as bays that share no ground, for a drawing with no grid to
+ * read. An L-shaped area is reported by its box, which covers the room in its
+ * notch whole: the area is then cut back, so that the room is not lost.
+ */
+function regionsApart(regions: readonly Bay[], minArea: number): Bay[] {
+  let apart: Bay[] = []
+  for (const region of bySize(regions)) {
+    const kept = trimmedRegion(region, apart, minArea)
+    if (kept) {
+      apart.push(kept)
+      continue
+    }
+    const cut = apart.map((bay) => trimmedRegion(bay, [region], Math.max(minArea, NOTCH_KEEP * bay.w * bay.h)))
+    if (cut.every((bay) => bay !== null)) apart = [...cut, region]
+  }
+  return apart.sort((a, b) => (a.y - b.y) || (a.x - b.x))
+}
 
 export function detectBays(
   rgb: Uint8Array,
@@ -826,14 +853,7 @@ export function detectBays(
   const xs = closeAtDeckEdge(centrelines(ink, width, deck, false, opts.minCentrelineCover, gap), box.x0, box.x1)
   const ys = closeAtDeckEdge(centrelines(ink, width, deck, true, opts.minCentrelineCover, gap), box.y0, box.y1)
   const minArea = opts.minAreaFraction * region.w * region.h
-  if (xs.length < 2 || ys.length < 2) {
-    const apart: Bay[] = []
-    for (const closed of bySize(regions)) {
-      const kept = trimmedRegion(closed, apart, minArea)
-      if (kept) apart.push(kept)
-    }
-    return apart.sort((a, b) => (a.y - b.y) || (a.x - b.x))
-  }
+  if (xs.length < 2 || ys.length < 2) return regionsApart(regions, minArea)
 
   // Whole rows and columns, not single cells. The grid spans whatever the deck's
   // extent turned out to be, and a box left loose drags that extent past the
@@ -996,10 +1016,10 @@ export function detectBays(
     ) >= opts.minRegionEdges
   }
 
-  for (const region of bySize(regions)) {
-    if (!boxed(region)) continue
+  /** The bay `region` adds beside the ones found so far, or null. */
+  const rescued = (region: Bay): Bay | null => {
     const area = region.w * region.h
-    if (bays.reduce((sum, bay) => sum + overlap(bay, region), 0) >= opts.maxRegionCovered * area) continue
+    if (bays.reduce((sum, bay) => sum + overlap(bay, region), 0) >= opts.maxRegionCovered * area) return null
     // Touching counts, not just overlapping: a region stops at the beam's inner
     // face and a bay's edge is that beam's centreline, so the two are always
     // half a beam apart and never actually overlap. `pad` is that half-beam.
@@ -1009,8 +1029,19 @@ export function detectBays(
     const touches = bays.some((bay) =>
       Math.min(bay.x + bay.w, near.x + near.w) >= Math.max(bay.x, near.x)
       && Math.min(bay.y + bay.h, near.y + near.h) >= Math.max(bay.y, near.y))
-    const kept = touches ? trimmedRegion(region, bays, minArea) : null
-    if (kept) bays.push(kept)
+    return touches ? trimmedRegion(region, bays, minArea) : null
+  }
+
+  // Until a pass adds nothing: a platform may touch the deck only through a
+  // landing smaller than itself, which is not a bay yet on the first pass.
+  let waiting = bySize(regions).filter(boxed)
+  for (let before = -1; before !== bays.length;) {
+    before = bays.length
+    waiting = waiting.filter((region) => {
+      const kept = rescued(region)
+      if (kept) bays.push(kept)
+      return !kept
+    })
   }
   return bays
 }
