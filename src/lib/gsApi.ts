@@ -180,7 +180,8 @@ export async function loadGsProject(projectId: string, seesEveryWork = false): P
   if (worksResult.error) throw new Error(worksResult.error.message)
 
   const works: GsWork[] = ((worksResult.data ?? []) as unknown as (WorkRow & { work_decks?: { deck_id: string }[] })[])
-    .map((row) => ({ ...mapWork(row), deckIds: (row.work_decks ?? []).map((d) => d.deck_id) }))
+    // A bays work switched to «Nhập tay» keeps its rows; it holds no deck, as in assembleProjectModel.
+    .map((row) => ({ ...mapWork(row), deckIds: row.kind === 'bays' ? (row.work_decks ?? []).map((d) => d.deck_id) : [] }))
   const covered = new Set(works.flatMap((w) => w.deckIds))
 
   const projectRow = ((membershipResult.data ?? []) as {
