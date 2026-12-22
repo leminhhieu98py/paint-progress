@@ -82,7 +82,7 @@ describe('StageConfigPanel', () => {
 
   it('keeps the name field usable on a narrow screen: the table scrolls inside the card', async () => {
     const { unmount } = renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
-    for (const field of await screen.findAllByRole('textbox', { name: 'Tên lớp sơn' })) {
+    for (const field of await screen.findAllByRole('textbox', { name: 'Tên bước' })) {
       expect(field).toHaveStyle({ minWidth: '160px' })
     }
     const scroller = () => document.querySelector<HTMLElement>('.ant-table-content')
@@ -1144,7 +1144,7 @@ describe('StageConfigPanel: the saved list changed while the panel was open (006
     let answer = () => {}
     listLayoutStages.mockReturnValue(new Promise((r) => { answer = () => r(WITH_THIRD) }))
     await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
-    for (const field of screen.getAllByRole('textbox', { name: 'Tên lớp sơn' })) expect(field).toBeDisabled()
+    for (const field of screen.getAllByRole('textbox', { name: 'Tên bước' })) expect(field).toBeDisabled()
     await act(async () => { answer() })
     expect(await screen.findByDisplayValue('Coat 3')).toBeEnabled()
   })
@@ -1167,7 +1167,7 @@ describe('StageConfigPanel: the saved list changed while the panel was open (006
     expect(listLayoutStages.mock.calls.length).toBe(reads + 1)
     await act(async () => { ends[0].fail() })
     expect(await screen.findByText('offline')).toBeInTheDocument()
-    for (const field of screen.getAllByRole('textbox', { name: 'Tên lớp sơn' })) expect(field).toBeEnabled()
+    for (const field of screen.getAllByRole('textbox', { name: 'Tên bước' })) expect(field).toBeEnabled()
   })
 
   it('refuses a change made while the dialog was open', async () => {
