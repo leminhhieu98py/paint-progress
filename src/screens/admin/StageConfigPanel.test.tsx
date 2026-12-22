@@ -80,6 +80,22 @@ describe('StageConfigPanel', () => {
     expect(screen.getByDisplayValue('Coat 2')).toBeInTheDocument()
   })
 
+  it('keeps the name field usable on a narrow screen: the table scrolls inside the card', async () => {
+    const { unmount } = renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    for (const field of await screen.findAllByRole('textbox', { name: 'Tên lớp sơn' })) {
+      expect(field).toHaveStyle({ minWidth: '160px' })
+    }
+    const scroller = () => document.querySelector<HTMLElement>('.ant-table-content')
+    expect(scroller()).toHaveStyle({ overflowX: 'auto' })
+    // Deleting stays in reach while the rest scrolls, as in the drawings table.
+    expect(screen.getByRole('columnheader', { name: 'Thao tác' })).toHaveClass('ant-table-cell-fix-right')
+    unmount()
+    // Xem has no field to squeeze: a long name wraps.
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" editable={false} />)
+    await screen.findByTestId('seq-0')
+    expect(scroller()?.style.overflowX).toBe('')
+  })
+
   it('shows the running weight total', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     // Wait for the real stages to load first: before they do, `total` is 0 and
