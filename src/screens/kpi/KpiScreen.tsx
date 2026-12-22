@@ -10,6 +10,7 @@ import { effortDayKey } from '../../domain/effort'
 import {
   actualByDay, layoutPlanScope, remainingAreaOn, type ActualStageDay, type DeckPlanScope,
 } from '../../domain/kpi'
+import { stagesOfLayout } from '../../domain/layoutStages'
 import type { DeckEvent, WorkModel } from '../../domain/types'
 import {
   clearStagePlanArea, listStagePlans, saveStagePlan, type StoredStagePlan,
@@ -104,15 +105,16 @@ function coatsOf(models: WorkModel[], events: DeckEvent[]): Coat[] {
         events: events.filter((ev) => ev.deckName === entry.deck.name),
       }
       // A deck of several drawings is planned per (coat, layout) (R8-SAN-8):
-      // each layout its own scope, the deck figure the sum of its rows. One
+      // each layout its own scope over its own step list (0065), the deck
+      // figure the sum of its rows. One
       // drawing: the deck itself, as in 4.1.0.
       const layouts = [...(entry.deck.layouts ?? [])].sort((a, b) => a.seq - b.seq)
       const parts = layouts.length > 1
-        ? layouts.map((l) => ({ layoutId: l.id, layoutName: l.name, scope: layoutPlanScope(deckScope, l.id) }))
+        ? layouts.map((l) => ({ layoutId: l.id, layoutName: l.name, scope: layoutPlanScope(deckScope, l.id, stagesOfLayout(entry, l.id)) }))
         : [{ layoutId: layouts[0]?.id ?? null, layoutName: null, scope: deckScope }]
       for (const part of parts) {
         const actual = actualByDay(part.scope)
-        for (const stage of [...entry.stages].sort((a, b) => a.seq - b.seq)) {
+        for (const stage of [...part.scope.stages].sort((a, b) => a.seq - b.seq)) {
           coats.push({
             key: part.layoutName === null ? stage.id : `${stage.id}|${part.layoutId}`,
             stageId: stage.id,

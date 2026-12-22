@@ -16,8 +16,12 @@ import { setViewport } from '../../test/viewport'
 // jsdom gives Recharts no size; the numbers the charts plot are covered in
 // domain/effort.test.ts, and the wrappers are what this file checks for.
 vi.mock('./charts', () => ({
-  EfficiencyLineChart: ({ data, stages }: { data: { day: string }[]; stages: { name: string }[] }) => (
-    <div data-testid="efficiency-chart" data-days={data.map((d) => d.day).join(',')}>
+  EfficiencyLineChart: ({ data, stages }: { data: { day: string }[]; stages: { name: string; color: string }[] }) => (
+    <div
+      data-testid="efficiency-chart"
+      data-days={data.map((d) => d.day).join(',')}
+      data-colors={stages.map((s) => s.color).join(',')}
+    >
       {stages.map((s) => s.name).join(',')}
     </div>
   ),
@@ -627,5 +631,17 @@ describe('ProductivityDashboard — measured tables (M6)', () => {
     const fragmentErrors = error.mock.calls.filter((args) => args.some((a) => String(a).includes('React.Fragment')))
     error.mockRestore()
     expect(fragmentErrors).toEqual([])
+  })
+})
+
+describe('ProductivityDashboard: steps by name (0065)', () => {
+  it('draws one line per step however its name was typed, in the step\'s colour', () => {
+    const typed = MODELS.map((m) => ({
+      ...m,
+      decks: m.decks.map((d) => ({ ...d, stages: d.stages.map((s) => (s.id === 's1' ? { ...s, name: 'Lớp 1 '.normalize('NFD') } : s)) })),
+    }))
+    render(<Harness events={EVENTS} models={typed} decks={DECKS} />)
+    expect(screen.getByTestId('efficiency-chart')).toHaveTextContent(/^Lớp 1,Lớp 2$/)
+    expect(screen.getByTestId('efficiency-chart')).toHaveAttribute('data-colors', '#111111,#222222')
   })
 })

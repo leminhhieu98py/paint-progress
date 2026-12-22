@@ -329,3 +329,19 @@ describe('KpiDashboard: a deck of several drawings (R8-SAN-8)', () => {
     expect(chart()).toHaveTextContent('2026-09-01:150/100 2026-09-02:150/0')
   })
 })
+
+describe('KpiDashboard: a deck of several drawings (0065)', () => {
+  it('counts and filters a step by name: each drawing carries its own row of it', async () => {
+    const own = (stageId: string, stageName: string): KpiEntry => ({
+      ...ENTRIES[0],
+      plan: { ...ENTRIES[0].plan, stageId, stageName, plannedAreaM2: 100 },
+      actual: [],
+    })
+    render(<Harness entries={[own('a1', 'A'), own('a2', 'A '), own('b1', 'B')]} todayKey={TODAY} />)
+    expect(keyFactTexts()).toContain('2 công đoạn')
+    await pick('Công đoạn', 'A')
+    // Both drawings' A: 50 + 50 a day.
+    await waitFor(() => expect(screen.getByTestId('kpi-chart')).toHaveTextContent('2026-09-01:100/'))
+    expect(keyFactTexts()).toContain('1 công đoạn')
+  })
+})

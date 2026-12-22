@@ -2,6 +2,7 @@ import { App as AntApp } from 'antd'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { groupStages } from '../../domain/layoutStages'
 import { EMPTY_EFFORT, type Cell, type DeckEvent, type Stage, type WorkModel } from '../../domain/types'
 import type { StoredStagePlan } from '../../lib/kpiApi'
 import { pageSubtitle } from '../../test/copy'
@@ -825,5 +826,41 @@ describe('KpiScreen: a deck of several drawings plans per (coat, layout) (R8-SAN
     }))
     await userEvent.click(screen.getByRole('button', { name: 'xoá ghi đè' }))
     await waitFor(() => expect(clearStagePlanArea).toHaveBeenCalledWith('s1', 'L1'))
+  })
+  it('plans each drawing\'s own steps, each at its own seq, and never one a drawing lacks (0065)', async () => {
+    // A,B and A,C: neither a prefix of the other; the grouped C is seq 3, drawing 2's is seq 2.
+    const top = [{ ...STAGES[0], id: 'a1', name: 'A' }, { ...STAGES[1], id: 'b1', name: 'B' }]
+    const bottom = [{ ...STAGES[0], id: 'a2', name: 'A' }, { ...STAGES[1], id: 'c2', name: 'C' }]
+    const entry = TWO_MODEL.models[0].decks[0]
+    loadProjectModel.mockResolvedValue({
+      ...TWO_MODEL,
+      models: [{
+        ...TWO_MODEL.models[0],
+        decks: [{
+          ...entry,
+          deck: {
+            ...entry.deck,
+            cells: [
+              bay('a1', 'R1C1', 'L1', 500, 'b1'), bay('a2', 'R1C2', 'L1', 500, null),
+              bay('b1', 'R1C1', 'L2', 300, 'c2'), bay('b2', 'R1C2', 'L2', 300, 'a2'),
+            ],
+          },
+          stages: groupStages([{ layoutId: 'L1', weight: 0.5, stages: top }, { layoutId: 'L2', weight: 0.5, stages: bottom }]),
+          layoutStages: new Map([['L1', top], ['L2', bottom]]),
+        }],
+      }],
+    })
+    listStagePlans.mockResolvedValue([])
+    const moved = (id: number, layoutId: string, cellCode: string, toStageName: string) =>
+      ev({ id, deckName: 'Sàn B', cellCode, layoutId, toStageName, at: '2026-09-02T03:00:00Z' })
+    listProjectEvents.mockResolvedValue([
+      moved(1, 'L1', 'R1C1', 'B'), moved(2, 'L2', 'R1C1', 'C'), moved(3, 'L2', 'R1C2', 'A'),
+    ])
+    renderAdmin()
+    const table = await screen.findByTestId('plan-table')
+    expect(table).toHaveAttribute('data-keys', 'a1|L1,b1|L1,a2|L2,c2|L2')
+    expect(table).toHaveTextContent('Sàn B · Mặt trên · B(trống)=500')
+    expect(table).toHaveTextContent('Sàn B · Mặt dưới · A(trống)=0')
+    expect(table).toHaveTextContent('Sàn B · Mặt dưới · C(trống)=300')
   })
 })

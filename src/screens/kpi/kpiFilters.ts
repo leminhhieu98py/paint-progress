@@ -1,3 +1,5 @@
+import { stageNameKey } from '../../domain/layoutStages'
+
 /**
  * What the KPI filter bar narrows the chart to (FLT-01). The screen holds it,
  * so the project select and these controls sit in one bar under the title.
@@ -13,7 +15,8 @@ export interface KpiFilters {
 
 export const DEFAULT_KPI_FILTERS: KpiFilters = { deckId: ALL, coat: ALL }
 
-export const coatKey = (workName: string, stageName: string) => `${workName}\u0000${stageName}`
+/** A step by name: the drawings of a deck, and the decks, each carry their own row of it. */
+export const coatKey = (workName: string, stageName: string) => `${workName}\u0000${stageNameKey(stageName)}`
 
 /** One planned coat, as the Công đoạn options need it. */
 export interface PlannedCoat {

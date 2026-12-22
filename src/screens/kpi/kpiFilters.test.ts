@@ -22,3 +22,10 @@ describe('kpiSummary (FLT-04)', () => {
     expect(kpiSummary(undefined, { deckId: 'gone', coat: ALL }, DECKS, COATS)).toBe('Tất cả sàn · Tất cả công đoạn')
   })
 })
+
+describe('coatKey', () => {
+  it('is one key for a name typed with a trailing space or in NFD (0065)', () => {
+    expect(coatKey('Sơn', 'Lớp 1 ')).toBe(coatKey('Sơn', 'Lớp 1'))
+    expect(coatKey('Sơn', 'Lớp 1'.normalize('NFD'))).toBe(coatKey('Sơn', 'Lớp 1'))
+  })
+})
