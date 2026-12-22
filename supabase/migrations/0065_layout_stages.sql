@@ -445,9 +445,9 @@ $$;
 --   bays go back to not started, one event each, and their zones and plans go
 --   (cascades). Names trimmed + NFC, but a stored name that differs from the
 --   sent one only by that keeps its bytes: the history is matched by exact
---   name. Two names equal but for case and outer spaces are refused, the
---   panel's rule (duplicateStageFields). Weights rounded to the stored 5
---   decimals, summing to 1 within 0.00001. Every other drawing of the deck
+--   name. Two names equal but for case, outer spaces and Unicode form are
+--   refused, the panel's rule (duplicateStageFields). Weights rounded to the
+--   stored 5 decimals, summing to 1 within 0.00001. Every other drawing of the deck
 --   with no step at all in this work gets a copy of the stored list (new
 --   ids); a drawing with steps is never touched, nor is another work.
 create or replace function save_layout_stages(p_work uuid, p_layout uuid, p_stages jsonb)
@@ -510,11 +510,10 @@ begin
     if v_name is null or v_name = '' then
       raise exception 'Nhập tên bước';
     end if;
-    -- As sent, not NFC: never stricter than the panel.
-    if lower(btrim(v_e ->> 'name')) = any (v_keys) then
+    if lower(v_name) = any (v_keys) then
       raise exception 'Tên bước «%» bị trùng', v_name;
     end if;
-    v_keys := array_append(v_keys, lower(btrim(v_e ->> 'name')));
+    v_keys := array_append(v_keys, lower(v_name));
     v_color := case when jsonb_typeof(v_e -> 'color') = 'string' then v_e ->> 'color' end;
     if v_color is null or v_color !~ '^#[0-9A-Fa-f]{6}$' then
       raise exception 'Màu của bước «%» không hợp lệ', v_name;
@@ -942,6 +941,10 @@ begin
                     jsonb_build_object('id', b2, 'seq', 1, 'name', 'X', 'color', '#111111', 'weight', 0.5),
                     jsonb_build_object('id', b3, 'seq', 2, 'name', ' x ', 'color', '#222222', 'weight', 0.5))), 'P0001',
       'Tên bước «x» bị trùng',
+      '1', format('select save_layout_stages(%L, %L, %L::jsonb)', w1, lb, jsonb_build_array(
+                    jsonb_build_object('id', b2, 'seq', 1, 'name', 'Lớp 2', 'color', '#111111', 'weight', 0.5),
+                    jsonb_build_object('id', b3, 'seq', 2, 'name', normalize('lớp 2', NFD), 'color', '#222222',
+                                       'weight', 0.5))), 'P0001', 'Tên bước «lớp 2» bị trùng',
       '1', format('select save_layout_stages(%L, %L, %L::jsonb)', w1, lb, replace(one, '#111111', 'red')), 'P0001',
       'Màu của bước «X» không hợp lệ',
       '1', format('select save_layout_stages(%L, %L, %L::jsonb)', w1, lb, replace(one, '"weight": 1', '"weight": 1.5')),
