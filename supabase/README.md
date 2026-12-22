@@ -83,9 +83,12 @@ rows 57–58 check `0057` and `0059`, so a project with only `0053`–`0056`
 reports those four rows as `FAIL`. Since `0061`–`0064` (5.0.0) row 17
 expects the `cells_fill_layout` trigger, row 23 the five drawings storage
 policies, rows 56 and 57 count the new functions and view columns, and rows
-59–63 check `0061`, `0062`, `0063` (schema, storage) and `0064`: 63 rows in
-a passing run, and a project with only `0057`–`0060` reports rows 17, 23,
-56, 57 and 59–63 as `FAIL`.
+59–63 check `0061`, `0062`, `0063` (schema, storage) and `0064`; a project
+with only `0057`–`0060` reports rows 17, 23, 56, 57 and 59–63 as `FAIL`.
+Since `0065`–`0067` (5.1.0) row 26 expects the steps' unique key per drawing,
+row 56 counts `gt_item_delete_impact` too, and rows 64–66 check `0065`,
+`0066` and `0067`: 66 rows in a passing run, and a project with only
+`0061`–`0064` reports rows 26, 56 and 64–66 as `FAIL`.
 
 The `0019` note check reports `FAIL` until that migration is applied, and the
 three note tests in `tests/rls.integration.test.ts` are `it.skip`ped for the
@@ -360,6 +363,11 @@ It is skipped, not failed, when unconfigured. Required run order, once:
    trusted until this script reports all-`PASS`.
 3. Copy `.env.test.local.example` to `.env.test.local` and fill in the
    Supabase URL/anon key and the two passwords chosen above.
+
+Bays and steps are read-only tables for every client (`0063`, `0065`), so the
+suite writes them through `save_layout_cells` and `save_layout_stages`, and
+needs `0001`–`0067`; the SQL fixture runs as `postgres` and writes `cells`
+directly.
 
 Set `RLS_TESTS_REQUIRED=1` to make the suite fail loudly instead of
 silently skipping when `.env.test.local` is absent.
@@ -675,7 +683,7 @@ pushed again.
 and the 11 writers, the defaulted parameters), row 61 (`0063` schema: RLS, grants, `layout_id` not null, the unique
 `(layout_id, code)`, the 9 triggers, every deck with a drawing, every weight sum 1, every `total_area_m2` in step),
 row 62 (`0063` storage) and row 63 (`0064`: the 11 functions pinned, executable by `authenticated` only, one overload
-each). A passing run returns 63 rows, all `PASS`.
+each). A passing run with only `0001`–`0064` returned 63 rows, all `PASS`.
 
 Lesson from dev: the first `db push` of `0063` failed at its first statement («LOCK TABLE can only be used in
 transaction blocks») and applied nothing. `db push` runs a file as one extended-protocol transaction without a
@@ -684,6 +692,75 @@ in `begin … rollback`, which IS a transaction block, so they could not catch i
 `lock_timeout` with `set_config('lock_timeout', '10s', true)` and take the deck lock inside `do` blocks, where both
 hold until commit. A `begin … rollback` dry run remains useful for everything else, but cannot prove a file
 `db push` will accept.
+
+Release 5.1.0 (spec `2026-12-22-rv9b-feedback`: steps per drawing, free cell shapes, GS area split, deleting a Gói
+thầu item) is three migrations, `0065`–`0067`, not yet applied to production. Deploy order: `0065` → `0066` → `0067`
+→ the 5.1.0 app at once after; no Edge Function changes. Apply all three off-shift, in one `db push`. Every file ends
+in a self-verifying `do $$ ... $$` block with rolled-back probes that impersonate callers, and sets `lock_timeout`
+to 10 s first.
+
+- `0065_layout_stages.sql` — `deck_stages.layout_id`: each drawing of a deck has its own steps per work, unique by
+  `(work_id, layout_id, seq)`. The deck's first drawing keeps its step rows and ids; every other drawing gets copies,
+  and its bay states, plan zones and KPI windows move to them. A proof block fails the migration unless every row
+  still stands at a step of the same position and name. Triggers keep a bay, a zone and a KPI window on a step of
+  their own drawing. `deck_stages` becomes read-only for clients; steps are saved with the new `save_layout_stages`
+  (one drawing at a time; the deck's drawings without steps in that work get a copy; names are compared trimmed,
+  NFC and without case). A new drawing starts with the steps of the deck's first drawing that has some.
+- `0066_free_shapes.sql` — `cells.poly` and `gt_zones.poly` (3 to 40 points, null = the rectangle) and
+  `deck_layouts.gs_area_split` (a GS drawing whose bays share the ceiling by drawn area). `save_layout_cells` and
+  `gt_save_zones` check the shapes and refuse a new or reshaped one that overlaps another; overlaps already stored
+  stay savable. `create_deck_layout` and `update_deck_layout` gain `p_gs_area_split` (defaulted); the three copy
+  functions carry the shapes.
+- `0067_goithau_delete_item.sql` — `gt_delete_item` gains `p_confirm_name` (default null): with the item's name the
+  admin deletes an item together with its progress, manpower, overtime and issues; without it such an item is
+  refused as before. `gt_item_delete_impact` returns what a delete takes. The counts stay in `gt_audit_log`, on the
+  row of the deleted item (`new_row -> 'impact'`); the deleted rows cannot be restored from the app.
+
+Before the push, on production (read-only; needs `0063`):
+
+```sql
+select
+  (select count(*) from deck_stages s where s.name <> btrim(normalize(s.name, NFC))) as step_names_not_normal,
+  (select count(*) from zones z join deck_stages s on s.id = z.stage_id
+    where s.deck_id <> z.deck_id) as zones_at_a_step_of_another_deck;
+```
+
+The second count must be 0: otherwise the proof of `0065` stops the push and nothing is applied, so repair those
+zones first. The first is for information: such names are kept as stored.
+
+After the push, the drawings without steps in a work where another drawing of the deck has some (must be 0; row 64
+of `verify_schema.sql` counts them too):
+
+```sql
+select count(*) as drawings_without_steps
+from (select distinct work_id, deck_id from deck_stages) w
+join deck_layouts l on l.deck_id = w.deck_id
+where not exists (select 1 from deck_stages s where s.work_id = w.work_id and s.layout_id = l.id);
+```
+
+What a 5.0.0 tab left open does until it reloads. **Tell every GS to reload the page once the app is out**, and the
+admins too:
+
+| Where | What the open tab shows |
+|---|---|
+| A deck with one drawing | Works as before, except saving its steps (below). |
+| A deck with several drawings | Each step appears once per drawing, the % is wrong, and every bay moved to a copied step is drawn as not started. The stored progress is right. |
+| A GS tap on a bay of the second or a later drawing | Refused with «Không lưu được tiến độ. Kiểm tra kết nối rồi thử lại.»: the screen drops the server's «tải lại trang» text, so it reads like a network fault. Nothing is saved. |
+| Saving steps (admin) | Refused at its first write (42501); nothing is deleted. |
+| Saving bays or zones | Works on a drawing of rectangles. Refused with «Tải lại trang rồi lưu lại» where a 5.1.0 page has drawn a free shape or switched the area split on, and on a new overlap. |
+| Deleting a Gói thầu item | As before: refused when it has data. |
+
+Locks, each held until its migration commits: `0065` takes `decks`, `works`, `work_decks`, `deck_layouts`, `cells`,
+`cell_states`, `zones` and `stage_plans` in SHARE ROW EXCLUSIVE (reads go on, writes wait) and `deck_stages` in ACCESS
+EXCLUSIVE; `0066` takes `deck_layouts`, `cells` and `gt_zones` in ACCESS EXCLUSIVE (reads wait too). Both take them
+all at once or not at all, retry for about 20 s, then abort with «the … tables stayed busy for 20 s, nothing was
+changed»: push again when it is quieter. `0067` alters no table. `cell_states` is published for realtime, so open GS
+screens receive one UPDATE per state moved to a copied step; decks with one drawing send none.
+
+`verify_schema.sql` re-checks all three: row 26 (the unique key, still deferred), row 56 (45 `gt_` definers, 49
+functions that `authenticated` executes), row 64 (`0065`: column, foreign key, grants, five triggers, functions, no
+row at a step of another drawing, no drawing left without steps), row 65 (`0066`: columns, checks, helpers,
+defaulted parameters, every stored polygon valid) and row 66 (`0067`). A passing run returns 66 rows, all `PASS`.
 
 ## Vật tư alert email (`vt-digest`)
 
