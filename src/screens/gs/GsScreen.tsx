@@ -1606,13 +1606,17 @@ export function GsScreen() {
   const unassigned = decksOfWork(NO_WORK, projectWorks, decks).length > 0
   /** Any work but the one a fresh tab opens on counts on the phone's Bộ lọc badge (FLT-04). */
   const workIsDefault = shownWorkId === (defaultWorkId(projectWorks) ?? (unassigned ? NO_WORK : null))
+  const workOptions = [
+    ...projectWorks.map((w) => ({ label: w.name, value: w.id })),
+    ...(unassigned || shownWorkId === NO_WORK ? [{ label: NO_WORK_LABEL, value: NO_WORK }] : []),
+  ]
   /*
     GSW-R1, R9B-WORK: the work the drawing is showing, always on screen, with
     every work of the project. Everything below -- the decks, colours, cards,
     plan, the bay modal -- follows it. Named by its aria-label, no label on
     screen (FLT-01); a searchable select, as on every screen (FLT-03).
   */
-  const workSelect = (block: boolean) => open.workId !== null && (
+  const workSelect = (block: boolean) => (
     <Select
       aria-label="Công việc"
       {...searchSelectProps}
@@ -1620,10 +1624,10 @@ export function GsScreen() {
       style={{ width: block ? '100%' : WORK_SELECT_WIDTH, maxWidth: '100%' }}
       value={shownWorkId ?? undefined}
       onChange={chooseWork}
-      options={[
-        ...projectWorks.map((w) => ({ label: w.name, value: w.id })),
-        ...(unassigned || shownWorkId === NO_WORK ? [{ label: NO_WORK_LABEL, value: NO_WORK }] : []),
-      ]}
+      // A project without works keeps the control in its place, with nothing to choose.
+      disabled={workOptions.length === 0}
+      placeholder="Chưa có công việc"
+      options={workOptions}
     />
   )
   /** The chosen work when it has no deck: manual, or not given any yet. */

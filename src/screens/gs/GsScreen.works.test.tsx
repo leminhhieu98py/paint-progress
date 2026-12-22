@@ -406,6 +406,17 @@ describe.each([['a desk', 1280], ['a phone', 390]])('GsScreen: choosing the work
     expect(sessionStorage.getItem(lastWorkKey('p1'))).toBe(NO_WORK)
   })
 
+  it('keeps the select, with nothing to choose, in a project without works', async () => {
+    works = []
+    deckIds = []
+    renderScreen()
+    await screen.findByText('Sàn này chưa có bản vẽ')
+    await inFilters(async () => {
+      expect(screen.getByRole('combobox', { name: 'Công việc' })).toBeDisabled()
+      expect(selected('Công việc')).toHaveTextContent('Chưa có công việc')
+    })
+  })
+
   it('opens a project whose decks are all in no work', async () => {
     works = []
     deckIds = ['d4']
