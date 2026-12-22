@@ -685,7 +685,7 @@ export async function buildReportWorkbook(input: ReportInput): Promise<Blob> {
   const definition = effort.addRow({
     deck: `Hiệu suất TB là trung bình cộng của hiệu suất từng ngày (Mhr trong ngày / ${sheetUnit ?? 'số lượng'} trong ngày), `
       + 'theo cách tính trong bảng của Linh. Chỉ tính các lần cập nhật có ghi giờ công. '
-      + 'Số ngày của sàn là ngày lớn nhất trong các công đoạn, không phải tổng: các bước thi công song song.',
+      + 'Số ngày của sàn là ngày lớn nhất trong các công đoạn, không phải tổng: các công đoạn thi công song song.',
   })
   definition.getCell(1).font = GREY_FONT
   for (const row of buildEffortSheetRows(input.decks, input.works)) {

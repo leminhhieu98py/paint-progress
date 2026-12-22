@@ -1298,7 +1298,7 @@ export function GsScreen() {
   }, [])
   const { message } = App.useApp()
   useEffect(() => {
-    if (lostDrawing) message.warning(`Bản vẽ «${lostDrawing.name}» không còn trên sàn, đã đóng «Vẽ ô»`)
+    if (lostDrawing) message.warning(`Không còn mở được bản vẽ «${lostDrawing.name}», đã đóng «Vẽ ô»`)
   }, [lostDrawing, message])
   /**
    * Which of the three shapes this screen is in.
@@ -2214,6 +2214,8 @@ export function GsScreen() {
                 // The drawing's total and split too (not on realtime): the save was shared by the server's.
                 rereadModel(activeDeckId, false)
               }}
+              // The admin took the drawing back: read again, so the dialog says so.
+              onRefused={() => activeDeckId && void rereadModel(activeDeckId, false)}
               onDirtyChange={setDrawDirty}
             />
           </Suspense>

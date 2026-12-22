@@ -6,15 +6,16 @@ decks. Replaces an Excel workbook and emailed PDF drawings.
 Two surfaces on one database:
 
 - **Admin**, on a laptop. Projects, decks, the drawing and the bay mesh traced
-  over it, each deck's paint coats and their weights, zone plans with dates, GS
-  accounts, and the XLSX report.
+  over it, each drawing's work steps and their weights, zone plans with dates,
+  GS accounts, and the XLSX report.
 - **GS**, on a tablet in the field. Open a deck, tap a bay, record the coat it
   has reached, leave a note. Meant to work one-handed in gloves.
 
-Every percentage divides by the deck's declared area, and a deck's figure is
-the weighted sum of each coat's share. That number is what the customer is
-billed against, so it is computed one way, in one place
-(`src/domain/progress.ts`), and checked against the source workbook.
+Every percentage divides by the drawing's quantity, a drawing's figure is the
+weighted sum of each of its steps' share, and a deck's is the weighted sum of
+its drawings'. That number is what the customer is billed against, so it is
+computed one way, in one place (`src/domain/progress.ts`), and checked against
+the source workbook.
 
 ## Running it
 

@@ -619,7 +619,7 @@ describe('StageConfigPanel', () => {
     expect(await screen.findByText('Hai bước đang trùng nhau')).toBeInTheDocument()
     // The clash itself, not why it matters: STG-R2 states the rule (CPY-01).
     expect(screen.getByText(/^Trùng tên: .+\.$/)).toBeInTheDocument()
-    expect(screen.queryByText(/GS nhận ra lớp sơn bằng màu/)).toBeNull()
+    expect(screen.queryByText(/GS nhận ra .* bằng màu/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Lưu các bước thi công' })).toBeDisabled()
     expect(saveLayoutStages).not.toHaveBeenCalled()
   })
@@ -664,8 +664,8 @@ describe('StageConfigPanel with no coats declared yet', () => {
     // And it says what to do about it, once: the empty state carries the step,
     // and the caption under the weight bar no longer repeats it (CPY-01).
     expect(screen.getByText('Thêm bước, đặt màu và trọng số.')).toBeInTheDocument()
-    expect(screen.queryByText(/Thêm ít nhất một lớp sơn/)).toBeNull()
-    expect(screen.queryByText(/Mỗi sàn khai báo lớp sơn/)).toBeNull()
+    expect(screen.queryByText(/Thêm ít nhất một/)).toBeNull()
+    expect(screen.queryByText(/Mỗi (sàn|bản vẽ) khai báo/)).toBeNull()
   })
 
   it('opens the way in, so an empty deck is not a dead end', async () => {

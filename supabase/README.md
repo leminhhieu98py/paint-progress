@@ -612,7 +612,7 @@ on every table but the three manpower ones.
   `0058`.
 
 Release 5.0.0 (spec `2026-12-17-rv8-goithau-san`: Gói thầu Rv8 and Sàn with many drawings) is four migrations,
-`0061`–`0064`, not yet applied to production. They must reach production before the app. Deploy order: `0061` →
+`0061`–`0064`, live in production since the 5.0.0 release. They had to reach it before the app. Deploy order: `0061` →
 `0062` → `0063` → `0064` → the 5.0.0 app; no Edge Function changes. Apply `0063` off-shift (below). Every file carries
 the same deploy paragraph in its header, ends in a self-verifying `do $$ ... $$` block with rolled-back probes that
 impersonate callers through the JWT claims, and sets `lock_timeout` to 10 s first, so a busy table fails the
@@ -751,6 +751,7 @@ admins too:
 | A GS tap on a bay of the second or a later drawing | Refused with «Không lưu được tiến độ. Kiểm tra kết nối rồi thử lại.»: the screen drops the server's «tải lại trang» text, so it reads like a network fault. Nothing is saved. |
 | Saving steps (admin) | Refused at its first write (42501); nothing is deleted. |
 | Saving bays or zones | Works on a drawing of rectangles. Refused with «Tải lại trang rồi lưu lại» where a 5.1.0 page has drawn a free shape or switched the area split on, and on a new overlap. |
+| Saving a plan zone or a KPI window on the second or a later drawing | Refused when its step is the first drawing's («Bước không thuộc bản vẽ của zone / của kế hoạch, tải lại trang rồi thử lại»). Nothing is saved. |
 | Deleting a Gói thầu item | As before: refused when it has data. |
 
 Locks, each held until its migration commits: `0065` takes `decks`, `works`, `work_decks`, `deck_layouts`, `cells`,

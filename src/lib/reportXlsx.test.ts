@@ -471,6 +471,8 @@ describe('effort on the report (Feedback Rv2, item 11)', () => {
       'm² còn lại', 'Mhr còn cần', 'Số ngày cần',
     ])
     expect(String(sheet.getRow(2).getCell(1).value)).toMatch(/trung bình cộng của hiệu suất từng ngày/)
+    // One noun, the column's own.
+    expect(String(sheet.getRow(2).getCell(1).value)).toMatch(/các công đoạn, không phải tổng: các công đoạn thi công song song/)
     const row = sheet.getRow(3)
     expect(row.getCell(1).value).toBe('Cellar Deck')
     expect(row.getCell(2).value).toBe('Sơn')

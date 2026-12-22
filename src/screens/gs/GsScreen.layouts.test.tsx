@@ -91,11 +91,12 @@ vi.mock('../../auth/AuthProvider', () => ({
 }))
 // T52's editor, as the GS opens it: which layout, which mode, and its two callbacks.
 vi.mock('../admin/DeckEditor', () => ({
-  DeckEditor: ({ layout, mode, deck, onSaved, onDirtyChange }: {
-    layout: { id: string; gsCeilingQty: number | null }
+  DeckEditor: ({ layout, mode, deck, onSaved, onRefused, onDirtyChange }: {
+    layout: { id: string; gsEdit: boolean; gsCeilingQty: number | null }
     mode?: string
     deck: { id: string; projectId: string }
     onSaved?: () => void
+    onRefused?: () => void
     onDirtyChange?: (dirty: boolean) => void
   }) => {
     // The unsaved bays live in the editor: a remount would lose them.
@@ -107,10 +108,12 @@ vi.mock('../admin/DeckEditor', () => ({
         data-mode={mode}
         data-deck={`${deck.projectId}/${deck.id}`}
         data-ceiling={layout.gsCeilingQty}
+        data-gs-edit={layout.gsEdit}
         data-edits={edits}
       >
         <button type="button" onClick={() => { setEdits((n) => n + 1); onDirtyChange?.(true) }}>make dirty</button>
         <button type="button" onClick={() => onSaved?.()}>saved</button>
+        <button type="button" onClick={() => onRefused?.()}>refused</button>
       </div>
     )
   },
@@ -414,9 +417,26 @@ describe('GsScreen on a deck with several drawings', () => {
         await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
         serverHas([L1])
         showTabAgain()
-        expect(await screen.findByText('Bản vẽ «Mặt dưới» không còn trên sàn, đã đóng «Vẽ ô»')).toBeInTheDocument()
+        expect(await screen.findByText('Không còn mở được bản vẽ «Mặt dưới», đã đóng «Vẽ ô»')).toBeInTheDocument()
         await waitFor(() => expect(dialog()).toBeNull())
         expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull()
+      })
+
+      it('closes with the same message when the deck is gone for this GS', async () => {
+        await openEditor()
+        loadGsProject.mockResolvedValue({ decks: [], isMember: true, name: 'BlockB1', layoutWeights: [] })
+        showTabAgain()
+        expect(await screen.findByText('Không còn mở được bản vẽ «Mặt dưới», đã đóng «Vẽ ô»')).toBeInTheDocument()
+        await waitFor(() => expect(dialog()).toBeNull())
+      })
+
+      it('stays open with the bays when the GS may no longer draw it, and passes that on', async () => {
+        await openEditor()
+        await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
+        serverHas([L1, { ...L2, gsEdit: false }])
+        await userEvent.click(screen.getByRole('button', { name: 'refused' }))
+        await waitFor(() => expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-gs-edit', 'false'))
+        expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-edits', '1')
       })
 
       it('ignores a tap beside the dialog only while something is unsaved', async () => {

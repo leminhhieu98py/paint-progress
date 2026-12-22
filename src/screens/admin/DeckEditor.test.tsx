@@ -2178,6 +2178,162 @@ describe('DeckEditor: no edit is lost to a save or a reload', () => {
     })
   })
 
+  describe('a re-read that fails after a good one', () => {
+    const EVEN = [{ ...CELLS[0], qtyManual: false }]
+    const at = (total: number, over: Partial<DeckLayout> = {}) => (
+      <AntApp><DeckEditor deck={deck} layout={layoutOf(deck, { qtyMode: 'even', totalQty: total, ...over })} /></AntApp>
+    )
+    const STALE = /Chưa đọc lại được dữ liệu mới nhất của bản vẽ/
+    const sent = () => saveLayoutCells.mock.calls[0][1].map((c: { code: string; areaM2: number }) => [c.code, c.areaM2])
+    /** A shape drawn on a layout of 100, whose total then becomes 300 while the read of it fails. */
+    const drawnThenLost = async ({ shape = true } = {}) => {
+      listLayoutCells.mockReset().mockResolvedValueOnce(EVEN).mockRejectedValueOnce(new Error('Failed to fetch'))
+        .mockResolvedValue(EVEN)
+      const view = render(at(100))
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      if (shape) drawShape()
+      view.rerender(at(300))
+      expect(await screen.findByText(STALE)).toBeInTheDocument()
+      return view
+    }
+
+    it('keeps the bays, and the next save reads again before it writes', async () => {
+      await drawnThenLost()
+      expect(codes()).toEqual(['R1C1', 'X1'])
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      // On the total read now, not on the 100 the shape was drawn under.
+      expect(sent()).toEqual([['R1C1', 150], ['X1', 150]])
+      expect(codes()).toEqual(['R1C1', 'X1'])
+      await waitFor(() => expect(screen.queryByText(STALE)).toBeNull())
+    })
+
+    it('writes nothing while the read keeps failing, and still does not lock', async () => {
+      await drawnThenLost()
+      listLayoutCells.mockRejectedValueOnce(new Error('Failed to fetch'))
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(toastText()).toMatch(STALE))
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+      expect(codes()).toEqual(['R1C1', 'X1'])
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      expect(sent()).toEqual([['R1C1', 150], ['X1', 150]])
+    })
+
+    it('saves the set read now, not the old one on screen, when nothing was edited', async () => {
+      await drawnThenLost({ shape: false })
+      listLayoutCells.mockReset().mockResolvedValue([{ ...EVEN[0], code: 'N1', areaM2: 300 }])
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      expect(sent()).toEqual([['N1', 300]])
+    })
+
+    it('merges on what was read now: progress recorded meanwhile is disclosed', async () => {
+      const two = CELLS.map((c) => ({ ...c, qtyManual: false }))
+      listLayoutCells.mockReset().mockResolvedValueOnce(two).mockRejectedValueOnce(new Error('Failed to fetch'))
+        .mockResolvedValue([two[0], { ...two[1], stageId: 'coat1' }])
+      stagesOfTheWork.mockResolvedValue([{ id: 'coat1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 1 }])
+      const view = render(at(100))
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      view.rerender(at(300))
+      await screen.findByText(STALE)
+      await selectAll()
+      press('m')
+      expect(await screen.findByRole('button', { name: 'Huỷ' })).toBeInTheDocument()
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+    })
+
+    it('does not write what an open disclosure holds: it was worked out before', async () => {
+      zoneImpactOf.mockResolvedValue([{ zoneId: 'z1', zoneName: 'Zone 1', cellCodes: ['R9C9'] }])
+      listLayoutCells.mockReset().mockResolvedValueOnce(EVEN).mockResolvedValueOnce(EVEN)
+        .mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue(EVEN)
+      const view = render(at(100))
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      drawShape()
+      await userEvent.click(saveButton())
+      const confirm = await screen.findByRole('button', { name: 'Vẫn lưu' })
+      view.rerender(at(300))
+      await screen.findByText(STALE)
+      await userEvent.click(confirm)
+      await waitFor(() => expect(toastText()).toMatch(STALE))
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+      expect(codes()).toEqual(['R1C1', 'X1'])
+      zoneImpactOf.mockResolvedValue([])
+      await waitFor(() => expect(saveButton()).toBeEnabled())
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    })
+
+    it('is no lock after a refused save either', async () => {
+      listLayoutCells.mockReset().mockResolvedValueOnce(EVEN).mockResolvedValueOnce(EVEN)
+        .mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue(EVEN)
+      saveLayoutCells.mockRejectedValueOnce(new Error('Failed to fetch'))
+      render(at(100))
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      drawShape()
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(3))
+      expect(codes()).toEqual(['R1C1', 'X1'])
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(2))
+      expect(await screen.findByText(/Đã lưu hình học ô · 2 ô/)).toBeInTheDocument()
+    })
+  })
+
+  describe('the admin switches «Cho Giám sát tự vẽ ô» off under the GS\'s dialog', () => {
+    const OFF = /Admin đã tắt «Cho Giám sát tự vẽ ô»/
+    const at = (gsEdit: boolean) => (
+      <AntApp>
+        <DeckEditor deck={deck} mode="gs" layout={layoutOf(deck, { gsEdit, gsCeilingQty: 1000, qtyMode: 'manual' })} />
+      </AntApp>
+    )
+
+    it('says so and saves nothing, keeps what is drawn, and saves again once it is back on', async () => {
+      listLayoutCells.mockReset().mockResolvedValue(CELLS)
+      const view = render(at(true))
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      drawShape()
+      expect(screen.queryByText(OFF)).toBeNull()
+      view.rerender(at(false))
+      expect(await screen.findByText(OFF)).toBeInTheDocument()
+      await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+      expect(saveButton()).toBeDisabled()
+      press('s', { metaKey: true })
+      await waitFor(() => expect(toastText()).toMatch(OFF))
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+      expect(codes()).toEqual(['R1C1', 'R1C2', 'X1'])
+      view.rerender(at(true))
+      await waitFor(() => expect(saveButton()).toBeEnabled())
+      // The toast of the refused key press may still be there; the notice is not.
+      await waitFor(() => expect(document.querySelector('.ant-alert')).toBeNull())
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      expect(saveLayoutCells.mock.calls[0][1]).toHaveLength(3)
+    })
+
+    it('keeps what is drawn when the save is what finds out, and tells the screen', async () => {
+      const onRefused = vi.fn()
+      listLayoutCells.mockReset().mockResolvedValue(CELLS)
+      saveLayoutCells.mockRejectedValueOnce(new Error('Bạn không có quyền vẽ ô trên bản vẽ này'))
+      renderInApp(deck, isGs('gs'), { mode: 'gs', onRefused })
+      await arm()
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      press('p')
+      drawShape()
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(onRefused).toHaveBeenCalledTimes(1))
+      expect(codes()).toEqual(['R1C1', 'R1C2', 'X1'])
+    })
+  })
+
   it.each([['gs', true], ['admin', false]] as const)(
     'counts points not closed yet as unsaved for the GS, whose dialog a tap beside it closes (%s)', async (mode, asks) => {
       const onDirtyChange = vi.fn()
