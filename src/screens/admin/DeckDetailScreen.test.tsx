@@ -73,8 +73,9 @@ vi.mock('./layouts/WeightsCard', () => ({
 // form, and the panel has its own test file. Left real it would pull decksApi's
 // stage exports through a mock that does not carry them.
 vi.mock('./StageConfigPanel', () => ({
-  StageConfigPanel: ({ workId, layoutId, editable, workSelect, onDirtyChange }: {
+  StageConfigPanel: ({ workId, layoutId, editable, workSelect, drawing, onDirtyChange }: {
     workId: string; layoutId: string; editable?: boolean; workSelect?: ReactNode; onDirtyChange?: (dirty: boolean) => void
+    drawing?: { name: string; select: ReactNode; others: { id: string; name: string }[] }
   }) => {
     useEffect(() => { mounts.stages += 1 }, [])
     return (
@@ -82,6 +83,8 @@ vi.mock('./StageConfigPanel', () => ({
         <span>{`stages ${workId} ${layoutId} ${editable ? 'sửa' : 'xem'}`}</span>
         <button onClick={() => onDirtyChange?.(true)}>sửa bước</button>
         {workSelect}
+        {drawing?.select}
+        {drawing && <span>{`chép từ ${drawing.others.map((l) => l.name).join(',')}`}</span>}
       </div>
     )
   },
@@ -485,7 +488,7 @@ describe('DeckDetailScreen — công việc', () => {
     renderAt('/decks/d1')
     expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
     expect(screen.queryByRole('tab')).toBeNull()
-    expect(screen.queryByRole('combobox', { name: 'Công việc · Cấu hình lớp sơn' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Công việc · Các bước thi công' })).toBeNull()
   })
 
   it('puts each work\'s drawing weights beside its coats, only when the deck has several drawings (R8-SAN-2)', async () => {
@@ -493,7 +496,7 @@ describe('DeckDetailScreen — công việc', () => {
     listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
     renderAt('/decks/d1')
     expect(await screen.findByText('weights w1 d1 xem')).toBeVisible()
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
     expect(await screen.findByText('weights w2 d1 xem')).toBeVisible()
     expect(screen.getByText('weights w1 d1 xem')).not.toBeVisible()
   })
@@ -512,16 +515,16 @@ describe('DeckDetailScreen — công việc', () => {
     expect(screen.queryByRole('tab')).toBeNull()
     // Named by its card, apart from the other cards' work selects, and inside
     // the card it switches (M7).
-    expect(within(screen.getByTestId('stage-panel-w1')).getByRole('combobox', { name: 'Công việc · Cấu hình lớp sơn' })).toBeInTheDocument()
+    expect(within(screen.getByTestId('stage-panel-w1')).getByRole('combobox', { name: 'Công việc · Các bước thi công' })).toBeInTheDocument()
     // Searchable, tones ignored (UI-02).
-    await userEvent.type(screen.getByRole('combobox', { name: 'Công việc · Cấu hình lớp sơn' }), 'thao')
-    expect(await optionTitles('Công việc · Cấu hình lớp sơn')).toEqual(['Tháo giáo'])
+    await userEvent.type(screen.getByRole('combobox', { name: 'Công việc · Các bước thi công' }), 'thao')
+    expect(await optionTitles('Công việc · Các bước thi công')).toEqual(['Tháo giáo'])
     await userEvent.keyboard('{Escape}')
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
     expect(await screen.findByText('stages w2 L1 xem')).toBeVisible()
     // One panel at a time, a fresh one per (work, drawing) (0065).
     expect(screen.queryByText('stages w1 L1 xem')).toBeNull()
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Sơn')
+    await chooseOption('Công việc · Các bước thi công', 'Sơn')
     expect(await screen.findByText('stages w1 L1 xem')).toBeVisible()
   })
 
@@ -529,20 +532,61 @@ describe('DeckDetailScreen — công việc', () => {
     listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
     renderAt('/decks/d1')
     await userEvent.click(await screen.findByRole('button', { name: 'sửa bước' }))
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
     expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument()
     expect(screen.getByText('Các bước vừa sửa của bản vẽ «ban-ve.pdf» chưa được lưu')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
     expect(screen.getByText('stages w1 L1 xem')).toBeInTheDocument()
 
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
     await userEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }))
     expect(await screen.findByText('stages w2 L1 xem')).toBeInTheDocument()
     // The new panel is clean, and so is the first one once it is back.
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Sơn')
+    await chooseOption('Công việc · Các bước thi công', 'Sơn')
     expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
-    await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
     expect(await screen.findByText('stages w2 L1 xem')).toBeInTheDocument()
+  })
+
+  it('edits one drawing\'s steps at a time, chosen beside the work (A3.2, 0065)', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 L1 xem')
+    const panel = screen.getByTestId('stage-panel-w1')
+    expect(within(panel).getByRole('combobox', { name: 'Công việc · Các bước thi công' })).toBeInTheDocument()
+    expect(within(panel).getByRole('combobox', { name: 'Bản vẽ · Các bước thi công' })).toBeInTheDocument()
+    // What the panel may copy from: every drawing but its own.
+    expect(within(panel).getByText('chép từ Mặt dưới')).toBeInTheDocument()
+
+    await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
+    expect(await screen.findByText('stages w1 L2 xem')).toBeInTheDocument()
+    expect(screen.getByText('chép từ Mặt trên')).toBeInTheDocument()
+    // The drawing stays chosen when the work changes.
+    await chooseOption('Công việc · Các bước thi công', 'Tháo giáo')
+    expect(await screen.findByText('stages w2 L2 xem')).toBeInTheDocument()
+  })
+
+  it('asks before the drawing select drops unsaved steps', async () => {
+    getDeck.mockResolvedValue({ ...DECK, layouts: [TOP, BOTTOM] })
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 L1 xem')
+    await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+    await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
+    expect(await screen.findByText('Các bước vừa sửa của bản vẽ «Mặt trên» chưa được lưu')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    expect(screen.getByText('stages w1 L1 xem')).toBeInTheDocument()
+
+    await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
+    await userEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }))
+    expect(await screen.findByText('stages w1 L2 xem')).toBeInTheDocument()
+  })
+
+  it('has no drawing to choose on a deck with one', async () => {
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 L1 xem')
+    expect(screen.queryByRole('combobox', { name: 'Bản vẽ · Các bước thi công' })).toBeNull()
+    expect(screen.queryByText(/^chép từ/)).toBeNull()
   })
 
   it.each([['one work', [WORK1]], ['several works', [WORK1, WORK2]]])(

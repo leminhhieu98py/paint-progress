@@ -1,6 +1,7 @@
 import { HolderOutlined, PlusOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Input, InputNumber, Space, Table } from 'antd'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { draftFromLayout } from '../../domain/layoutStages'
 import { duplicateStageFields } from '../../domain/stageFlow'
 import type { Stage } from '../../domain/types'
 import { formatWeight } from '../../lib/format'
@@ -20,6 +21,7 @@ import { SectionCard } from '../../components/SectionCard'
 import { loadingEmpty } from '../../components/tableEmpty'
 import { viNumberInputProps } from '../../components/viNumberInput'
 import { palette, space, type, visuallyHidden } from '../../theme'
+import { CopyStagesModal } from './CopyStagesModal'
 
 /**
  * What deleting a coat does, as the rule says it (the delete dialog lists the
@@ -42,10 +44,10 @@ const STAGE_DELETE_ITEMS = [
 ]
 
 /** Helper text, one sentence each, checked against the code (RUL-01). */
-const STAGE_RULES = [
+const stageRules = (ofDrawing: boolean) => [
   { id: 'STG-R1', text: 'Lưu được khi tổng trọng số các lớp bằng 1.' },
   { id: 'STG-R2', text: 'Lưu được khi không có hai lớp trùng tên hoặc trùng màu.' },
-  { id: 'STG-R3', text: 'Cấu hình chỉ áp cho sàn đang mở.' },
+  { id: 'STG-R3', text: `Cấu hình chỉ áp cho ${ofDrawing ? 'bản vẽ đang chọn' : 'sàn đang mở'}.` },
   { id: 'STG-R4', text: STAGE_DELETE_EFFECT },
 ]
 
@@ -97,6 +99,7 @@ export function StageConfigPanel({
   onSaved,
   onDirtyChange,
   workSelect,
+  drawing,
 }: {
   /** The work whose coats these are: a coat list belongs to a (work, drawing) since 0065. */
   workId: string
@@ -124,6 +127,8 @@ export function StageConfigPanel({
   onDirtyChange?: (dirty: boolean) => void
   /** The deck screen's choice of work, for a deck in several: in this card's header (M7). */
   workSelect?: ReactNode
+  /** On a deck with several drawings only (0065): the one edited here, its select, and those its steps can be copied from. */
+  drawing?: { name: string; select: ReactNode; others: { id: string; name: string }[] }
 }) {
   /**
    * The rows being edited, each carrying the id it is identified by.
@@ -150,6 +155,7 @@ export function StageConfigPanel({
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /**
    * What the admin has typed into a hex field, keyed by stage id, for as long
@@ -310,6 +316,18 @@ export function StageConfigPanel({
     setDraft((prev) => renumber(prev.filter((_s, i) => i !== index)))
   }
 
+  /**
+   * Another drawing's steps as this one's draft. Matched against what is SAVED
+   * here, not the draft: a step removed or renamed since still finds its row,
+   * and the save's warning names whatever the copy leaves out.
+   */
+  const copyFrom = (stages: Stage[]) => {
+    markDirty(true)
+    setHexDraft({})
+    setDraft(renumber(draftFromLayout(persisted, stages, randomUUID)))
+    setCopying(false)
+  }
+
   const askSave = () => {
     if (refusal !== null) setError(refusal)
     else setConfirming(true)
@@ -331,7 +349,10 @@ export function StageConfigPanel({
       // saved. Clearing `dirty` here lets that refresh write -- unless the
       // admin edits again before it resolves, which flips `dirty` back on
       // and makes `refresh` skip the write instead of clobbering the edit.
+      // `persisted` moves with it: what a later save removes, and what a copy
+      // keeps, is judged against this list even if that read never lands.
       markDirty(false)
+      setPersisted(draft)
       // Deliberately not awaited: the write already succeeded, so the save
       // itself is done and the row should stop being locked down. The
       // reconciliation fetch continues in the background under its own
@@ -359,7 +380,7 @@ export function StageConfigPanel({
   return (
     <SectionCard
       code="A3.2"
-      title="Cấu hình lớp sơn"
+      title="Các bước thi công"
       // The one sum on the card (M5): amber while it is not 1 (HLT-01).
       facts={[
         { value: draft.length, label: 'lớp' },
@@ -367,10 +388,20 @@ export function StageConfigPanel({
       ]}
       collapsible
       bodyPadding={0}
-      footer={<RulesDisclosure rules={STAGE_RULES} />}
+      footer={<RulesDisclosure rules={stageRules(drawing !== undefined)} />}
       extra={
         <Space size={12}>
           {workSelect}
+          {drawing?.select}
+          {editable && drawing && (
+            <IconAction
+              verb="copyConfig"
+              label="Chép từ bản vẽ khác"
+              // Until this drawing's own steps are read, none of them could keep its row.
+              disabled={busy || refusal !== null}
+              onClick={() => setCopying(true)}
+            />
+          )}
           {editable && (
             // An icon action (ACT-01); disabled, its tooltip says why.
             <IconAction
@@ -399,7 +430,7 @@ export function StageConfigPanel({
         // By id, not seq: seq is renumbered under the rows on every reorder and
         // removal, so keying React's reconciliation on it makes a row's identity
         // change out from under it -- the same mistake at the UI level that
-        // keying the upsert on seq was at the database level.
+        // keying the save on seq was at the database level.
         rowKey="id"
         size="small"
         // Only the very first fetch (before any row exists to show or edit)
@@ -414,7 +445,7 @@ export function StageConfigPanel({
         locale={{
           emptyText: loadingEmpty(loading && draft.length === 0, (
             <EmptyState
-              title="Sàn này chưa có lớp sơn nào"
+              title={`${drawing ? 'Bản vẽ' : 'Sàn'} này chưa có lớp sơn nào`}
               description="Thêm lớp, đặt màu và trọng số."
             />
           )),
@@ -648,6 +679,14 @@ export function StageConfigPanel({
        * ever fires there) to unmount. The cost is losing the open/close
        * animation on this one dialog, which is negligible against a save
        * confirmation whose closed state needs to be trustworthy. */}
+      {copying && drawing && (
+        <CopyStagesModal
+          workId={workId}
+          sources={drawing.others}
+          onClose={() => setCopying(false)}
+          onRead={copyFrom}
+        />
+      )}
       {confirming && (
         <ConsequenceModal
           open
@@ -658,8 +697,8 @@ export function StageConfigPanel({
           }
           description={
             removed.length > 0
-              ? 'Các lớp sơn sau bị xoá vĩnh viễn khỏi cấu hình:'
-              : `Cấu hình này chỉ áp cho sàn đang mở:`
+              ? `Các lớp sơn sau bị xoá vĩnh viễn khỏi ${drawing ? `bản vẽ «${drawing.name}»` : 'cấu hình'}:`
+              : `Cấu hình này chỉ áp cho ${drawing ? `bản vẽ «${drawing.name}»` : 'sàn đang mở'}:`
           }
           /*
             On a removal: the stages being deleted, by the name the DATABASE

@@ -564,7 +564,7 @@ export function DeckDetailScreen() {
           only on a deck with several; one drawing holds 100 %.
         */}
         {deck && works !== null && works.length === 0 && (
-          <SectionCard code="A3.2" title="Cấu hình lớp sơn">
+          <SectionCard code="A3.2" title="Các bước thi công">
             <EmptyState
               title="Sàn này chưa thuộc công việc nào"
               description="Gán sàn vào một công việc trước, rồi quay lại đây cấu hình lớp sơn."
@@ -587,7 +587,7 @@ export function DeckDetailScreen() {
               // In the card's header, named by the card (M7).
               workSelect={works.length > 1 && (
                 <Select
-                  aria-label="Công việc · Cấu hình lớp sơn"
+                  aria-label="Công việc · Các bước thi công"
                   {...searchSelectProps}
                   {...fullOptions}
                   style={{ width: WORK_SELECT_WIDTH }}
@@ -601,6 +601,21 @@ export function DeckDetailScreen() {
                   options={works.map((x) => ({ label: x.work.name, value: x.work.id }))}
                 />
               )}
+              drawing={layouts.length > 1 ? {
+                name: stageLayout.name,
+                others: layouts.filter((l) => l.id !== stageLayout.id).map((l) => ({ id: l.id, name: l.name })),
+                select: (
+                  <Select
+                    aria-label="Bản vẽ · Các bước thi công"
+                    {...searchSelectProps}
+                    {...fullOptions}
+                    style={{ width: WORK_SELECT_WIDTH }}
+                    value={stageLayout.id}
+                    onChange={(id: string) => confirmDropStages(() => setStageLayoutId(id))}
+                    options={layouts.map((l) => ({ label: l.name, value: l.id }))}
+                  />
+                ),
+              } : undefined}
             />
             {layouts.length > 1 && works
               .filter((w) => w.work.id === activeStageWork || seenStageWorks.includes(w.work.id))

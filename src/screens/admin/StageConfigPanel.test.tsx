@@ -7,6 +7,7 @@ import { StageConfigPanel } from './StageConfigPanel'
 import { expectLeft } from '../../test/alignment'
 import { expectOneHeight } from '../../test/controls'
 import { consequenceItems, expectHelperText, keyFactTexts, ruleTexts } from '../../test/copy'
+import { chooseOption } from '../../test/select'
 import { palette } from '../../theme'
 
 const listLayoutStages = vi.hoisted(() => vi.fn())
@@ -754,7 +755,7 @@ describe('StageConfigPanel: the work select in its header (M7)', () => {
   it('puts a work select handed to it in its own header, beside the sum', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" workSelect={<button type="button">chọn công việc</button>} />)
     await screen.findByDisplayValue('Blast + Coat 1')
-    const header = screen.getByRole('heading', { name: 'Cấu hình lớp sơn' }).parentElement as HTMLElement
+    const header = screen.getByRole('heading', { name: 'Các bước thi công' }).parentElement as HTMLElement
     expect(within(header).getByRole('button', { name: 'chọn công việc' })).toBeInTheDocument()
   })
 })
@@ -947,5 +948,126 @@ describe('StageConfigPanel: a draft belongs to the drawing it was loaded for (00
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
     await saveConfig()
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
+  })
+})
+
+describe('StageConfigPanel: one drawing of several (A3.2, 0065)', () => {
+  const step = (id: string, seq: number, name: string, color: string, weight: number) => ({ id, seq, name, color, weight })
+  const LISTS: Record<string, unknown[]> = {
+    L1: [step('a1', 1, 'A', '#fadb14', 0.6), step('b1', 2, 'B', '#bfbfbf', 0.4)],
+    L2: [step('a2', 1, 'A', '#1677ff', 0.7), step('c2', 2, 'C', '#722ed1', 0.3)],
+    L3: [],
+  }
+  const drawing = {
+    name: 'Mặt trên',
+    select: <span>chọn bản vẽ</span>,
+    others: [{ id: 'L2', name: 'Mặt dưới' }, { id: 'L3', name: 'Lan can' }],
+  }
+  const COPY = 'Chép từ bản vẽ khác'
+  const copyFrom = async (name: string) => {
+    await userEvent.click(screen.getByRole('button', { name: COPY }))
+    await chooseOption('Bản vẽ nguồn', name)
+    await userEvent.click(screen.getByRole('button', { name: 'Chép' }))
+  }
+
+  beforeEach(() => {
+    listLayoutStages.mockImplementation((_w: string, l: string) => Promise.resolve(LISTS[l]))
+    saveLayoutStages.mockResolvedValue(undefined)
+  })
+
+  it('loads the other drawing\'s steps as a draft: a step of the same name keeps its row', async () => {
+    const onDirtyChange = vi.fn()
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" drawing={drawing} onDirtyChange={onDirtyChange} />)
+    await screen.findByDisplayValue('B')
+    await copyFrom('Mặt dưới')
+
+    expect(await screen.findByDisplayValue('C')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('B')).toBeNull()
+    expect(listLayoutStages).toHaveBeenCalledWith('w1', 'L2')
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+    // A draft: nothing is written before Lưu.
+    expect(saveLayoutStages).not.toHaveBeenCalled()
+
+    // The existing removal warning, about this drawing's own step.
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Các lớp sơn sau bị xoá vĩnh viễn khỏi bản vẽ «Mặt trên»:')).toBeInTheDocument()
+    expect(within(dialog).getByText('B')).toBeInTheDocument()
+    expect(within(dialog).queryByText('A')).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vẫn lưu' }))
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
+    const [work, layout, stages] = saveLayoutStages.mock.calls[0] as [string, string, { id: string; name: string }[]]
+    expect([work, layout]).toEqual(['w1', 'L1'])
+    expect(stages).toMatchObject([
+      { id: 'a1', seq: 1, name: 'A', color: '#1677ff', weight: 0.7 },
+      { seq: 2, name: 'C', color: '#722ed1', weight: 0.3 },
+    ])
+    // A step new to this drawing is a new row, never the other drawing's.
+    expect(['a1', 'b1', 'a2', 'c2']).not.toContain(stages[1].id)
+  })
+
+  it('keeps the row of a step whose removal is not saved yet', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" drawing={drawing} />)
+    await screen.findByDisplayValue('B')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Xoá' })[0])
+    expect(screen.queryByDisplayValue('A')).toBeNull()
+    await copyFrom('Mặt dưới')
+    await screen.findByDisplayValue('C')
+    await saveConfig()
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalled())
+    expect((saveLayoutStages.mock.calls[0][2] as { id: string }[])[0].id).toBe('a1')
+  })
+
+  it('says so when the chosen drawing has no step, or cannot be read, and changes nothing', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" drawing={drawing} />)
+    await screen.findByDisplayValue('B')
+    await copyFrom('Lan can')
+    expect(await screen.findByText('Bản vẽ «Lan can» chưa có bước nào')).toBeInTheDocument()
+
+    listLayoutStages.mockRejectedValue(new Error('mất mạng'))
+    await chooseOption('Bản vẽ nguồn', 'Mặt dưới')
+    // antd leaves the spinner's name on the button under jsdom.
+    await userEvent.click(screen.getByRole('button', { name: /Chép$/ }))
+    expect(await screen.findByText('mất mạng')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('B')).toBeInTheDocument()
+  })
+
+  it('matches against the list just saved while its re-read is still on the way', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" drawing={drawing} />)
+    await userEvent.type(await screen.findByDisplayValue('B'), '2')
+    await userEvent.clear(screen.getByDisplayValue('B2'))
+    await userEvent.type(screen.getByDisplayValue(''), 'C')
+    listLayoutStages.mockImplementation((_w: string, l: string) => (
+      l === 'L1' ? new Promise(() => {}) : Promise.resolve(LISTS[l])
+    ))
+    await saveConfig()
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // «B» is «C» in the database now, on the same row: the copy must keep it.
+    await copyFrom('Mặt dưới')
+    await screen.findByDisplayValue('0,7')
+    await saveConfig()
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(2))
+    expect((saveLayoutStages.mock.calls[1][2] as { id: string }[]).map((s) => s.id)).toEqual(['a1', 'b1'])
+  })
+
+  it('speaks of the drawing, not the deck, and carries its select', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" drawing={drawing} />)
+    await screen.findByDisplayValue('B')
+    expect(screen.getByText('chọn bản vẽ')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
+    expect(ruleTexts()).toContain('Cấu hình chỉ áp cho bản vẽ đang chọn.')
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    expect(within(await screen.findByRole('dialog')).getByText('Cấu hình này chỉ áp cho bản vẽ «Mặt trên»:')).toBeInTheDocument()
+  })
+
+  it('offers no copy in Xem, nor on a deck with one drawing', async () => {
+    const { unmount } = renderApp(<StageConfigPanel workId="w1" layoutId="L1" drawing={drawing} editable={false} />)
+    await screen.findByText('B')
+    expect(screen.queryByRole('button', { name: COPY })).toBeNull()
+    unmount()
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await screen.findByDisplayValue('B')
+    expect(screen.queryByRole('button', { name: COPY })).toBeNull()
   })
 })
