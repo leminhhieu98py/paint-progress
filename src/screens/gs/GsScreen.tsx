@@ -30,7 +30,7 @@ import { MISSING, formatAreaM2, formatPercent } from '../../lib/format'
 import {
   listCoworkerNames, listDeckCells, listDeckStates, listDeckWorks, listProjectIndex,
   loadGsProject, loadGsProjectIdentity, setCellState, subscribeDeckStates,
-  type CellStateView, type DeckWork, type GsDeck, type GsRealtimeStatus,
+  type CellStateView, type DeckWork, type GsDeck, type GsRealtimeStatus, type GsWork,
 } from '../../lib/gsApi'
 import { listDeckZones } from '../../lib/zonesApi'
 import { listEmployees } from '../../lib/employeesApi'
@@ -53,7 +53,7 @@ import { FIELD_TAB_BAR_SPACE, useFieldDrawWidth, useFieldPhone } from './fieldSe
 import { FilterBar } from '../../components/FilterBar'
 import { FilterSheet } from '../../components/FilterSheet'
 import { rememberProjectName } from './fieldProjects'
-import { openingDeckId, rememberDeck } from './lastDeck'
+import { NO_WORK, decksOfWork, defaultWorkId, openWork, openingOf, rememberOpen, settleOpen, type OpenDeck } from './lastWork'
 import { ALL_LAYOUTS, openingLayout, rememberLayout } from './lastLayout'
 import { LayoutPicker } from './LayoutPicker'
 import { LayoutStats } from './LayoutStats'
@@ -126,6 +126,9 @@ interface LayoutView {
 
 const NO_STEPS: Pick<WorkDeckEntry, 'stages' | 'layoutStages'> = { stages: [], layoutStages: undefined }
 const EMPTY_WORKS: DeckWork[] = []
+const NOTHING_OPEN: OpenDeck = { workId: null, deckId: null }
+/** The choice after the works, for the decks in none of them (R9B-WORK). */
+const NO_WORK_LABEL = 'Chưa thuộc công việc'
 const EMPTY_EVENTS: DeckEvent[] = []
 
 /** The mesh with one work's states laid over it: what every lens reads. */
@@ -176,20 +179,20 @@ export function GsScreen() {
    * while the read is in flight, so "no work" is never shown for "not yet".
    */
   const [works, setWorks] = useState<DeckWork[] | null>(null)
+  /** Every work of the project in seq order, manual and uncounted ones too, with its decks (R9B-WORK). */
+  const [projectWorks, setProjectWorks] = useState<GsWork[]>([])
   /**
-   * The work the drawing, the cards and the bay modal are scoped to; null is
-   * the deck's first. Kept across a deck switch from the bar when the new
-   * deck has it, else settled to that deck's first once its works arrive, so
-   * a work hidden by one deck never comes back on the next (RV7-3). Another
-   * project starts on its first.
+   * The work chosen and the deck open in it: one state, so no render sees a
+   * deck under a work it is not in. The drawing, the cards and the bay modal
+   * are scoped to the work; every per-deck read follows the deck.
    */
-  const [activeWorkId, setActiveWorkId] = useState<string | null>(null)
+  const [open, setOpen] = useState<OpenDeck>(NOTHING_OPEN)
+  const activeDeckId = open.deckId
   /** The bar's and the plan's selects read their options in full (FLT-04, M3). */
   const fullOptions = useFullOptionsProps()
   const [decks, setDecks] = useState<GsDeck[]>([])
   /** Every (work, deck)'s layout weights this session may read (0063); `layoutWeightMap` picks one. */
   const [layoutWeightRows, setLayoutWeightRows] = useState<WorkLayout[]>([])
-  const [activeDeckId, setActiveDeckId] = useState<string | null>(null)
   /** The deck's mesh, geometry only. Where each bay stands is in `states`. */
   const [geometry, setGeometry] = useState<Cell[]>([])
   /** states[workId][cellId]; a bay with no entry for a work is not started there. */
@@ -222,8 +225,13 @@ export function GsScreen() {
    * refusal can say so, rather than rendering as missing data (see GsProject).
    */
   const [notMember, setNotMember] = useState(false)
+  /** The project whose answer is still wanted, for a re-read with no deck open. */
+  const wantedProjectId = useRef<string | null>(null)
+  /** A viewer reads every work (0034), which tells a deck in no work from one hidden from this account. */
+  const seesEveryWork = authRole !== undefined && authRole !== 'gs'
 
   useEffect(() => {
+    wantedProjectId.current = projectId ?? null
     if (!projectId) return
     let cancelled = false
     setLoading(true)
@@ -237,7 +245,7 @@ export function GsScreen() {
         if (!cancelled) setAuthorNames(names)
       })
       .catch(() => {})
-    loadGsProject(projectId)
+    loadGsProject(projectId, seesEveryWork)
       .then((project) => {
         if (cancelled) return
         setNotMember(!project.isMember)
@@ -245,9 +253,9 @@ export function GsScreen() {
         if (project.name) rememberProjectName(projectId, project.name)
         setDecks(project.decks)
         setLayoutWeightRows(project.layoutWeights ?? [])
-        // The deck last opened in this project, else the first (GS-02), on its first work.
-        setActiveDeckId(openingDeckId(projectId, project.decks))
-        setActiveWorkId(null)
+        setProjectWorks(project.works)
+        // The work and the deck last chosen here (GS-02, R9B-WORK), else the first work that counts.
+        setOpen(openingOf(projectId, project.works, project.decks))
       })
       .catch(() => {
         if (cancelled) return
@@ -259,7 +267,7 @@ export function GsScreen() {
     return () => {
       cancelled = true
     }
-  }, [projectId])
+  }, [projectId, seesEveryWork])
 
   /**
    * The open deck's works, each with its own coats here.
@@ -282,7 +290,6 @@ export function GsScreen() {
       .then((rows) => {
         if (cancelled) return
         setWorks(rows)
-        setActiveWorkId((id) => (id === null || rows.some((w) => w.work.id === id) ? id : rows[0]?.work.id ?? null))
       })
       .catch(() => { if (!cancelled) setStagesError(true) })
     return () => { cancelled = true }
@@ -290,8 +297,17 @@ export function GsScreen() {
 
   const deck = decks.find((d) => d.id === activeDeckId) ?? null
   const workList = works ?? EMPTY_WORKS
-  /** The chosen work, or the first until the foreman chooses (GSW-R1). */
-  const activeWork = workList.find((w) => w.work.id === activeWorkId) ?? workList[0] ?? null
+  /**
+   * The chosen work as the open deck has it. The deck's own rows are the newer
+   * read: when they lack the chosen work, the deck is shown under one it is in
+   * until the project is read again (below).
+   */
+  const activeWork = useMemo(() => {
+    const fallback = defaultWorkId(workList.map((w) => w.work))
+    return workList.find((w) => w.work.id === open.workId) ?? workList.find((w) => w.work.id === fallback) ?? null
+  }, [workList, open.workId])
+  /** What the «Công việc» select shows, and whose decks «Sàn» lists. */
+  const shownWorkId = activeWork && projectWorks.some((w) => w.id === activeWork.work.id) ? activeWork.work.id : open.workId
   /** The active work's steps: the deck's rows, and each drawing's own list (0065). */
   const steps = activeWork ?? NO_STEPS
   const stages = steps.stages
@@ -504,33 +520,57 @@ export function GsScreen() {
     admin has since changed. The steps land with the layouts: a layout whose
     steps are not here yet would offer its bays another layout's.
     `withCells` re-reads the bays too, after the model, so both match.
+    With no deck open, a manual work's %, or a work's first deck, is what is new.
     Only what changed is replaced: an unchanged list keeps its identity, and
     nothing downstream re-reads for it.
   */
-  const rereadModel = useCallback((deckId: string, withCells = true) => {
+  const rereadModel = useCallback((deckId: string | null, withCells = true) => {
     if (!projectId || modelReread.current) return
     modelReread.current = true
     const read = ++worksRead.current
     // A failed step read costs only the steps, which stay as they are.
-    Promise.all([loadGsProject(projectId), listDeckWorks(deckId).catch(() => null)])
+    Promise.all([loadGsProject(projectId, seesEveryWork), deckId === null ? null : listDeckWorks(deckId).catch(() => null)])
       .then(([project, rows]) => {
-        if (wantedDeckId.current !== deckId) return
+        if (wantedProjectId.current !== projectId || wantedDeckId.current !== deckId) return
         // Unless a drawing came or went: with the old steps its bays would be
         // offered another drawing's. Kept as it was; the next trigger asks again.
         const layoutIds = project.decks.find((d) => d.id === deckId)?.layouts?.map((l) => l.id) ?? []
         const sameLayouts = layoutIds.length === knownLayoutIds.current.size
           && layoutIds.every((id) => knownLayoutIds.current.has(id))
-        if (!rows && !sameLayouts) return
-        if (rows) takeWorks(deckId, read, rows)
+        if (deckId !== null && !rows && !sameLayouts) return
+        if (deckId !== null && rows) takeWorks(deckId, read, rows)
+        // Taken away while it was open: a refusal, never an empty project.
+        setNotMember(!project.isMember)
         setDecks((prev) => (JSON.stringify(prev) === JSON.stringify(project.decks) ? prev : project.decks))
         const weights = project.layoutWeights ?? []
         setLayoutWeightRows((prev) => (JSON.stringify(prev) === JSON.stringify(weights) ? prev : weights))
-        return withCells ? refetchDeck(deckId).then(() => {}) : undefined
+        setProjectWorks((prev) => (JSON.stringify(prev) === JSON.stringify(project.works) ? prev : project.works))
+        // The deck stays open while it can be, under a work it is in now.
+        setOpen((prev) => settleOpen(prev, projectId, project.works, project.decks))
+        return withCells && deckId !== null && project.decks.some((d) => d.id === deckId)
+          ? refetchDeck(deckId).then(() => {}) : undefined
       })
       // A failed re-read keeps the screen as it is; the next trigger asks again.
       .catch(() => {})
       .finally(() => { modelReread.current = false })
-  }, [projectId, refetchDeck, takeWorks])
+  }, [projectId, seesEveryWork, refetchDeck, takeWorks])
+
+  /**
+   * The two reads disagree about the open deck's works: the admin moved it
+   * since the project was read, and «Công việc» and «Sàn» would offer the old
+   * places. Read again, once per answer: a disagreement that stays must not
+   * ask for ever.
+   */
+  const askedPlaces = useRef<string | null>(null)
+  useEffect(() => {
+    if (!activeDeckId || works === null) return
+    const now = works.map((w) => w.work.id).sort().join()
+    const known = projectWorks.filter((w) => w.deckIds.includes(activeDeckId)).map((w) => w.id).sort().join()
+    const answer = `${activeDeckId}:${now}`
+    if (now === known || askedPlaces.current === answer) return
+    askedPlaces.current = answer
+    rereadModel(activeDeckId, false)
+  }, [activeDeckId, works, projectWorks, rereadModel])
 
   /**
    * A bay at a step this screen has not read: the admin added it while the
@@ -557,13 +597,13 @@ export function GsScreen() {
 
   /** The tab shown again (a tablet woken, another app left): the model and the bays, once. */
   useEffect(() => {
-    if (!activeDeckId) return
+    if (open.workId === null) return
     const onVisible = () => {
       if (document.visibilityState === 'visible') rereadModel(activeDeckId)
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [activeDeckId, rereadModel])
+  }, [open.workId, activeDeckId, rereadModel])
 
   const [realtimeStatus, setRealtimeStatus] = useState<GsRealtimeStatus>('subscribed')
   /**
@@ -822,9 +862,9 @@ export function GsScreen() {
   }, [multi, views, pickedLayout, steps, stages, deckProgress, cells, deckTotal])
 
   /**
-   * The deck across ALL its works (GSW-R3): P_wd per work and the tổng hợp the
-   * card leads with. Built locally from the same mesh and states the drawing
-   * uses, so the headline moves with a tap as fast as the colours do.
+   * The deck's % in each of its works (GSW-R3), for the card's rows under the
+   * chosen work's. Built locally from the same mesh and states the drawing
+   * uses, so they move with a tap as fast as the colours do.
    */
   const deckModels = useMemo<WorkModel[]>(() => (deck
     ? workList.map((w) => ({
@@ -964,7 +1004,8 @@ export function GsScreen() {
   const [exporting, setExporting] = useState(false)
   const [zones, setZones] = useState<Zone[]>([])
   /**
-   * prog(D) per deck, for the deck picker.
+   * Each deck's % in each of its works, for the deck picker, with the project
+   * it was read for.
    *
    * Empty until the batched read lands. Meanwhile the option is the deck's
    * name alone, the picker spinning, and after a failed read the missing mark
@@ -972,7 +1013,7 @@ export function GsScreen() {
    * is choosing by is worse than no figure, and "-" while it loads reads as
    * "no figure" when there simply is not one yet.
    */
-  const [deckPercents, setDeckPercents] = useState<Record<string, number>>({})
+  const [deckPercents, setDeckPercents] = useState<{ projectId: string; decks: Record<string, Record<string, number>> } | null>(null)
   /** The project whose read failed, so the next project's load is not taken for a failure. */
   const [deckPercentsFailedFor, setDeckPercentsFailedFor] = useState<string | null>(null)
   const deckPercentsFailed = projectId !== undefined && deckPercentsFailedFor === projectId
@@ -985,11 +1026,14 @@ export function GsScreen() {
       .then((index) => {
         if (cancelled) return
         // Each deck's own works and coats, never the open deck's: the option
-        // carries P_d, the deck across its works (GSW-R3). A deck in no work
-        // reads 0, which is what it contributes.
-        setDeckPercents(Object.fromEntries(
-          decks.map((d) => [d.id, summariseDeck(d.id, index[d.id] ?? []).progress]),
-        ))
+        // carries the deck's % in the chosen work (R9B-WORK), and one batch
+        // holds every work's, so choosing another reads nothing.
+        setDeckPercents({
+          projectId,
+          decks: Object.fromEntries(decks.map((d) => [
+            d.id, Object.fromEntries(summariseDeck(d.id, index[d.id] ?? []).perWork.map((row) => [row.work.id, row.progress])),
+          ])),
+        })
         setDeckPercentsFailedFor(null)
       })
       .catch(() => {
@@ -1174,7 +1218,12 @@ export function GsScreen() {
       range: formatPlanRange(z.startDate, z.finishDate),
     }))
 
-  const [selectedCell, setSelectedCell] = useState<Cell | null>(null)
+  /**
+   * The bay tapped, with the deck and the work it was tapped in: a re-read may
+   * change either under the open dialog, whose steps and bay then mean nothing.
+   */
+  const [tapped, setTapped] = useState<{ cell: Cell; deckId: string; workId: string } | null>(null)
+  const selectedCell = tapped && tapped.deckId === activeDeckId && tapped.workId === activeWork?.work.id ? tapped.cell : null
   /** The tapped bay as the dialog names it: «<layout> · <code>» on a deck with several drawings (R8-SAN-7). */
   const selectedCodeText = selectedCell && multi
     ? layoutCodeLabel(layouts.find((l) => l.id === selectedCell.layoutId)?.name ?? '', selectedCell.code, true)
@@ -1183,7 +1232,8 @@ export function GsScreen() {
    * GS cell drawing (R8-SAN-5): the layout open in T52's editor, whether it
    * holds bays not saved yet, and the confirm before dropping them.
    */
-  const [drawLayout, setDrawLayout] = useState<DeckLayout | null>(null)
+  const [drawing, setDrawLayout] = useState<DeckLayout | null>(null)
+  const drawLayout = drawing?.deckId === activeDeckId ? drawing : null
   const [drawDirty, setDrawDirty] = useState(false)
   const [leavingDraw, setLeavingDraw] = useState(false)
   const drawWide = useFieldDrawWidth()
@@ -1485,65 +1535,98 @@ export function GsScreen() {
 
   const noWorks = works !== null && workList.length === 0 && !stagesError
 
-  /** Opens a deck: every per-deck read follows `activeDeckId`. */
-  const chooseDeck = (id: string) => {
-    setActiveDeckId(id)
-    // Remembered on the choice, never on the load: a project's
-    // first render must not write the previous project's deck
-    // under its key.
-    if (projectId) rememberDeck(projectId, id)
+  /**
+   * What the foreman chose. Remembered on the choice, never on the load: a
+   * project's first render must not write the previous project's deck under its
+   * key.
+   */
+  const choose = (next: OpenDeck) => {
+    setOpen(next)
+    // A dialog a re-read closed must not come back with its deck or work.
+    setTapped(null)
+    closeDraw()
+    if (projectId) rememberOpen(projectId, next)
   }
-  /** A deck's figure still on the way, and its read has not failed. */
-  const deckPercentsLoading = !deckPercentsFailed && decks.some((d) => deckPercents[d.id] === undefined)
+  /** Opens a deck of the work on screen: every per-deck read follows `activeDeckId`. */
+  const chooseDeck = (id: string) => choose({ workId: shownWorkId, deckId: id })
+  /** Another work keeps the open deck when it has it, else opens the last or the first of its own (R9B-WORK). */
+  const chooseWork = (id: string) => {
+    if (projectId) choose(openWork(projectId, id, projectWorks, decks, activeDeckId))
+  }
+  /** The decks «Sàn» lists: the shown work's, and the open one whatever the last read said. */
+  const shownDecks = decksOfWork(shownWorkId, projectWorks, decks)
+  const listedDecks = deck && !shownDecks.includes(deck) ? [deck, ...shownDecks] : shownDecks
+  /**
+   * A deck's % in the shown work: null when it cannot be known, undefined while
+   * it is on the way. The open deck's is the figure «Tiến độ sàn» prints, from
+   * the same bays, so the two never differ (R9B-WORK).
+   */
+  const deckPercentOf = (id: string): number | null | undefined => {
+    if (id === activeDeckId && progressStatus !== 'loading') {
+      return progressStatus === 'ready' ? deckProgress?.progress ?? 0 : null
+    }
+    if (deckPercentsFailed) return null
+    if (deckPercents === null || deckPercents.projectId !== projectId) return undefined
+    // In no work there is nothing to be ahead of: 0, as its card says.
+    return shownWorkId === NO_WORK ? 0 : deckPercents.decks[id]?.[shownWorkId ?? ''] ?? null
+  }
   /** GS-03's deck picker (see the bar below), full width in the phone's row and sheet (FLT-04). */
-  const deckSelect = (block: boolean, value: string | null, onChange: (id: string) => void) => decks.length > 0 && (
+  const deckSelect = (block: boolean) => open.workId !== null && (
     <Select
       aria-label="Sàn"
       {...searchSelectProps}
       {...fullOptions}
-      value={value ?? undefined}
-      onChange={onChange}
-      loading={deckPercentsLoading}
+      value={activeDeckId ?? undefined}
+      onChange={chooseDeck}
+      // A work without a deck keeps the control in its place, with nothing to choose.
+      disabled={listedDecks.length === 0}
+      placeholder="Chưa có sàn"
+      loading={listedDecks.some((d) => deckPercentOf(d.id) === undefined)}
       style={{ width: block ? '100%' : 320, maxWidth: '100%' }}
-      options={decks.map((d) => ({
-        value: d.id,
-        label: deckPercents[d.id] !== undefined ? `${d.name} · ${formatPercent(deckPercents[d.id])}`
-          : deckPercentsFailed ? `${d.name} · ${MISSING}` : d.name,
-        searchKey: d.name,
-      }))}
+      options={listedDecks.map((d) => {
+        const percent = deckPercentOf(d.id)
+        return {
+          value: d.id,
+          label: percent === undefined ? d.name : `${d.name} · ${percent === null ? MISSING : formatPercent(percent)}`,
+          searchKey: d.name,
+        }
+      })}
     />
   )
-  /** The work the page opens on is the first; another one counts on the phone's Bộ lọc badge (FLT-04). */
-  const workIsDefault = activeWork === null || activeWork.work.id === workList[0]?.work.id
+  const unassigned = decksOfWork(NO_WORK, projectWorks, decks).length > 0
+  /** Any work but the one a fresh tab opens on counts on the phone's Bộ lọc badge (FLT-04). */
+  const workIsDefault = shownWorkId === (defaultWorkId(projectWorks) ?? (unassigned ? NO_WORK : null))
   /*
-    GSW-R1: the work the drawing is showing. Hidden with one work, since a
-    control with one position is a label pretending to be a choice.
-    Everything below -- colours, cards, plan, the bay modal -- follows it.
-    Named by its aria-label, no label on screen (FLT-01); a searchable
-    select, as on every screen (FLT-03).
+    GSW-R1, R9B-WORK: the work the drawing is showing, always on screen, with
+    every work of the project. Everything below -- the decks, colours, cards,
+    plan, the bay modal -- follows it. Named by its aria-label, no label on
+    screen (FLT-01); a searchable select, as on every screen (FLT-03).
   */
-  const workSelect = (block: boolean, value: string | undefined, onChange: (id: string) => void) => workList.length > 1 && (
+  const workSelect = (block: boolean) => open.workId !== null && (
     <Select
       aria-label="Công việc"
       {...searchSelectProps}
       {...fullOptions}
       style={{ width: block ? '100%' : WORK_SELECT_WIDTH, maxWidth: '100%' }}
-      value={value}
-      onChange={onChange}
-      options={workList.map((w) => ({ label: w.work.name, value: w.work.id }))}
+      value={shownWorkId ?? undefined}
+      onChange={chooseWork}
+      options={[
+        ...projectWorks.map((w) => ({ label: w.name, value: w.id })),
+        ...(unassigned || shownWorkId === NO_WORK ? [{ label: NO_WORK_LABEL, value: NO_WORK }] : []),
+      ]}
     />
   )
+  /** The chosen work when it has no deck: manual, or not given any yet. */
+  const decklessWork = activeDeckId === null ? projectWorks.find((w) => w.id === open.workId) ?? null : null
   /*
-    The inline bar (768 px and wider): Dự án, Sàn, and the work when the deck
-    is in several, each applied as it changes (RV7-3). Dự án opens the other
-    project's page. A deck switch keeps the work when the new deck has it,
-    else opens on its first.
+    The inline bar (768 px and wider): Dự án, the work and its decks, each
+    applied as it changes (RV7-3). Dự án opens the other project's page.
   */
   const barControls = (
     <>
       {projectId && <FieldProjectSelect projectId={projectId} />}
-      {projectId && deckSelect(false, activeDeckId, chooseDeck)}
-      {projectId && workSelect(false, activeWork?.work.id, setActiveWorkId)}
+      {workSelect(false)}
+      {deckSelect(false)}
     </>
   )
   /*
@@ -1553,7 +1636,7 @@ export function GsScreen() {
   const sheetControls = (
     <>
       {projectId && <FieldProjectSelect projectId={projectId} width="100%" />}
-      {activeWork && workSelect(true, activeWork.work.id, setActiveWorkId)}
+      {workSelect(true)}
     </>
   )
 
@@ -1652,9 +1735,10 @@ export function GsScreen() {
                 // Nor before this deck's own read has landed: a bay can
                 // arrive ahead of it over realtime, with its states not
                 // read yet, and a tap would record over them (I1).
-                if (deckRead?.deckId !== activeDeckId) return
+                if (activeDeckId === null || deckRead?.deckId !== activeDeckId) return
                 // This card's own bay: codes repeat across layouts (R8-SAN-7).
-                setSelectedCell(viewCells.find((c) => c.code === code) ?? null)
+                const cell = viewCells.find((c) => c.code === code)
+                setTapped(cell ? { cell, deckId: activeDeckId, workId: activeWork.work.id } : null)
               }}
             />
             {/*
@@ -1726,7 +1810,7 @@ export function GsScreen() {
         at arm's length in sun -- which is exactly the condition that produces
         the dropped socket in the first place.
       */}
-      {realtimeStatus === 'disconnected' && (
+      {realtimeStatus === 'disconnected' && activeDeckId !== null && (
         <div
           role="alert"
           style={{
@@ -1771,7 +1855,7 @@ export function GsScreen() {
       >
         {/*
           GS-07: the page's one filter bar, first and across both columns:
-          Dự án · Sàn · the work, each applied as it changes (RV7-3); on a
+          Dự án · the work · Sàn, each applied as it changes (RV7-3); on a
           phone the work and Dự án move into a sheet (FLT-04).
 
           GS-03: the deck, chosen by name. Name AND percentage on every
@@ -1802,11 +1886,7 @@ export function GsScreen() {
             <div style={{ flex: '1 1 auto', minWidth: 0 }}>
               {phone ? (
                 <FilterSheet
-                  // The phone's Sàn opens the deck on its first work, as it always has.
-                  inline={deckSelect(true, activeDeckId, (id) => {
-                    setActiveWorkId(null)
-                    chooseDeck(id)
-                  })}
+                  inline={deckSelect(true)}
                   count={workIsDefault ? 0 : 1}
                 >
                   {sheetControls}
@@ -1835,7 +1915,7 @@ export function GsScreen() {
                         key: 'deck',
                         icon: exporting ? <LoadingOutlined aria-hidden /> : <FileExcelOutlined aria-hidden />,
                         label: 'Report',
-                        disabled: exporting,
+                        disabled: exporting || !deck,
                         onClick: () => { void exportDeck() },
                       },
                       {
@@ -1866,7 +1946,7 @@ export function GsScreen() {
                     (C3). The aria-label keeps that name while the spinner,
                     which names itself "loading", shows.
                   */}
-                  <Button aria-label="Report" loading={exporting} onClick={() => { void exportDeck() }}>
+                  <Button aria-label="Report" loading={exporting} disabled={!deck} onClick={() => { void exportDeck() }}>
                     Report
                   </Button>
                   {/*
@@ -1931,105 +2011,126 @@ export function GsScreen() {
           </div>
         )}
 
-        <div style={multi ? { minWidth: 0, display: 'flex', flexDirection: 'column', gap: wide ? space.lg : space.md } : { minWidth: 0 }}>
-          {(views.length > 0 ? views : [null]).map((view, index) => renderDrawingCard(view, index))}
-        </div>
-
-        {/*
-          Stacked on a laptop, side by side on a tablet, stacked again on a
-          phone -- the rail follows the width it is given rather than the
-          breakpoint it was born in.
-        */}
-        <div
-          data-testid="gs-chart-region"
-          style={
-            wide
-              ? { display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }
-              : {
-                display: 'grid',
-                gridTemplateColumns: phone ? 'minmax(0,1fr)' : 'repeat(auto-fit,minmax(300px,1fr))',
-                gap: space.md,
-              }
-          }
-        >
-          <DeckProgressCard
-            status={progressStatus}
-            progress={deckSummary?.progress ?? 0}
-            totalAreaM2={deckTotal}
-            quantityLabel={quantityLabel}
-            unit={unit}
-            perWork={deckSummary?.perWork.map((row) => ({
-              id: row.work.id, name: row.work.name, progress: row.progress,
-            }))}
-            footer={progressStatus === 'ready' && stats ? (
-              // R8-SAN-9: the drawing(s) on screen, then the deck, for the work on screen.
-              <LayoutStats
-                layouts={views.flatMap((v) => {
-                  const row = v.layout ? stats.layouts.find((l) => l.layoutId === v.layout!.id) : undefined
-                  return row && v.layout ? [{ id: row.layoutId, name: v.layout.name, total: row.total, done: row.done, pct: row.pct }] : []
-                })}
-                deck={stats.deck}
-                unit={unit}
-              />
-            ) : undefined}
-          />
-          {progressStatus === 'ready' && rollups.filter((r) => r.cells.length > 0).map((r) => (
-            <StageRollupCard
-              key={r.key}
-              title={r.title}
-              stages={r.stages}
-              stageProgress={r.stageProgress}
-              cells={r.cells}
-              totalAreaM2={r.total}
-              unit={unit}
-            />
-          ))}
-          {/*
-            Under the coat rollup, which is where Linh's arrow points (Feedback
-            Rv5, item 7). Ungated, unlike the rollup above: RV5-17 wants the
-            coats listed at 0,00 m² rather than the block disappearing, and a
-            deck whose drawing has not been uploaded yet still has coats.
-          */}
-          <DeckTodayCard
-            status={todayStatus}
-            totalsStatus={todayTotalsStatus}
-            todayKey={todayKey}
-            rows={todayStages}
-            totals={todayTotals}
-            emptyText={stagesError ? 'Không tải được công đoạn.'
-              : noWorks ? 'Sàn này chưa được gán công việc nào.' : undefined}
-          />
-          {/*
-            The plan's key, in the rail under Thông tin nhanh (RV7-8, Linh):
-            fixed over the drawing's corner, it hid the bays beneath it. Beside
-            the drawing on a laptop, under it on a narrower screen.
-          */}
-          {showPlan && legendZones.length > 0 && (
-            <SectionCard title={`Kế hoạch · ${planStageObj?.name ?? ''}`}>
-              <div data-testid="gs-zone-legend" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                {legendZones.map((z) => (
-                  <div key={z.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    <span
-                      aria-hidden
-                      style={{ width: 15, height: 15, flex: 'none', borderRadius: '50%', background: planColors[z.id] }}
-                    />
-                    <span style={{ ...fieldType.body, minWidth: 0, overflowWrap: 'anywhere' }}>{z.name}</span>
-                    <span
-                      style={{
-                        marginLeft: 'auto',
-                        ...fieldType.caption,
-                        color: palette.textSecondary,
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {formatPlanRange(z.startDate, z.finishDate)}
-                    </span>
-                  </div>
-                ))}
-              </div>
+        {/* A manual work, or one no deck was given: what it is and how far, in place of a drawing (R9B-WORK). */}
+        {decklessWork ? (
+          <div data-testid="gs-work-empty" style={{ gridColumn: '1 / -1', minWidth: 0 }}>
+            <SectionCard title={decklessWork.name}>
+              {decklessWork.kind === 'manual' ? (
+                <EmptyState
+                  title={`Công việc «${decklessWork.name}» là loại Nhập tay, không có bản vẽ`}
+                  description={`Tiến độ công việc: ${formatPercent(decklessWork.manualProgress)}`}
+                />
+              ) : (
+                <EmptyState
+                  title={`Công việc «${decklessWork.name}» chưa có sàn`}
+                  description="Nhờ quản trị viên gán sàn vào công việc này ở mục Công việc."
+                />
+              )}
             </SectionCard>
-          )}
-        </div>
+          </div>
+        ) : (
+          <>
+            <div style={multi ? { minWidth: 0, display: 'flex', flexDirection: 'column', gap: wide ? space.lg : space.md } : { minWidth: 0 }}>
+              {(views.length > 0 ? views : [null]).map((view, index) => renderDrawingCard(view, index))}
+            </div>
+
+            {/*
+              Stacked on a laptop, side by side on a tablet, stacked again on a
+              phone -- the rail follows the width it is given rather than the
+              breakpoint it was born in.
+            */}
+            <div
+              data-testid="gs-chart-region"
+              style={
+                wide
+                  ? { display: 'flex', flexDirection: 'column', gap: space.lg, minWidth: 0 }
+                  : {
+                    display: 'grid',
+                    gridTemplateColumns: phone ? 'minmax(0,1fr)' : 'repeat(auto-fit,minmax(300px,1fr))',
+                    gap: space.md,
+                  }
+              }
+            >
+              <DeckProgressCard
+                status={progressStatus}
+                progress={deckProgress?.progress ?? 0}
+                totalAreaM2={deckTotal}
+                quantityLabel={quantityLabel}
+                unit={unit}
+                perWork={deckSummary?.perWork.map((row) => ({
+                  id: row.work.id, name: row.work.name, progress: row.progress,
+                }))}
+                footer={progressStatus === 'ready' && stats ? (
+                  // R8-SAN-9: the drawing(s) on screen, then the deck, for the work on screen.
+                  <LayoutStats
+                    layouts={views.flatMap((v) => {
+                      const row = v.layout ? stats.layouts.find((l) => l.layoutId === v.layout!.id) : undefined
+                      return row && v.layout ? [{ id: row.layoutId, name: v.layout.name, total: row.total, done: row.done, pct: row.pct }] : []
+                    })}
+                    deck={stats.deck}
+                    unit={unit}
+                  />
+                ) : undefined}
+              />
+              {progressStatus === 'ready' && rollups.filter((r) => r.cells.length > 0).map((r) => (
+                <StageRollupCard
+                  key={r.key}
+                  title={r.title}
+                  stages={r.stages}
+                  stageProgress={r.stageProgress}
+                  cells={r.cells}
+                  totalAreaM2={r.total}
+                  unit={unit}
+                />
+              ))}
+              {/*
+                Under the coat rollup, which is where Linh's arrow points (Feedback
+                Rv5, item 7). Ungated, unlike the rollup above: RV5-17 wants the
+                coats listed at 0,00 m² rather than the block disappearing, and a
+                deck whose drawing has not been uploaded yet still has coats.
+              */}
+              <DeckTodayCard
+                status={todayStatus}
+                totalsStatus={todayTotalsStatus}
+                todayKey={todayKey}
+                rows={todayStages}
+                totals={todayTotals}
+                emptyText={stagesError ? 'Không tải được công đoạn.'
+                  : noWorks ? 'Sàn này chưa được gán công việc nào.' : undefined}
+              />
+              {/*
+                The plan's key, in the rail under Thông tin nhanh (RV7-8, Linh):
+                fixed over the drawing's corner, it hid the bays beneath it. Beside
+                the drawing on a laptop, under it on a narrower screen.
+              */}
+              {showPlan && legendZones.length > 0 && (
+                <SectionCard title={`Kế hoạch · ${planStageObj?.name ?? ''}`}>
+                  <div data-testid="gs-zone-legend" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                    {legendZones.map((z) => (
+                      <div key={z.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        <span
+                          aria-hidden
+                          style={{ width: 15, height: 15, flex: 'none', borderRadius: '50%', background: planColors[z.id] }}
+                        />
+                        <span style={{ ...fieldType.body, minWidth: 0, overflowWrap: 'anywhere' }}>{z.name}</span>
+                        <span
+                          style={{
+                            marginLeft: 'auto',
+                            ...fieldType.caption,
+                            color: palette.textSecondary,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {formatPlanRange(z.startDate, z.finishDate)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </SectionCard>
+              )}
+            </div>
+          </>
+        )}
       </Layout.Content>
 
       <CellStageModal
@@ -2037,7 +2138,7 @@ export function GsScreen() {
         // The tapped bay's own drawing's steps: another drawing's are refused by the server (0065).
         stages={stagesOfLayout(steps, selectedCell?.layoutId)}
         open={selectedCell !== null}
-        onClose={() => setSelectedCell(null)}
+        onClose={() => setTapped(null)}
         onCommit={commitStage}
         authorNames={authorNames}
         workName={activeWork?.work.name}
@@ -2079,7 +2180,7 @@ export function GsScreen() {
         )}
       </Modal>
       <ConsequenceModal
-        open={leavingDraw}
+        open={leavingDraw && drawLayout !== null}
         tone="warn"
         title="Bỏ thay đổi chưa lưu?"
         consequences={[`Các ô vừa sửa của bản vẽ «${drawLayout?.name ?? ''}» chưa được lưu`]}

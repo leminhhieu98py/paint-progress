@@ -39,8 +39,16 @@ export interface GsDeck {
   layouts?: DeckLayout[]
 }
 
+/** A work with the decks it holds. A `manual` one holds none. */
+export interface GsWork extends Work {
+  deckIds: string[]
+}
+
 export interface GsProject {
+  /** The decks of the works below, then in seq order also those in no work -- see `loadGsProject`. */
   decks: GsDeck[]
+  /** Every work of the project this session may read, in seq order, manual and uncounted ones too (R9B-WORK). */
+  works: GsWork[]
   /**
    * Whether the signed-in user may read this project at all.
    *
@@ -122,9 +130,14 @@ type GsLayoutRow = LayoutRowIn & { work_layouts?: { work_id: string; weight: str
  * screen so that the two cannot land in different render passes: a screen that
  * learned "no decks" before "not a member" would flash the empty-project state
  * at somebody it is about to refuse.
+ *
+ * `seesEveryWork`: the role reads every work of the project (a viewer, 0034).
+ * A GS does when their membership says `all_works`. Only then is a deck that no
+ * work here holds known to be in none; for a GS of some works it may be in one
+ * RLS hides, so it is left out, as before.
  */
-export async function loadGsProject(projectId: string): Promise<GsProject> {
-  const [decksResult, membershipResult, coveredResult] = await Promise.all([
+export async function loadGsProject(projectId: string, seesEveryWork = false): Promise<GsProject> {
+  const [decksResult, membershipResult, worksResult] = await Promise.all([
     // The layouts ride on the deck read, each with the weights RLS lets this
     // session see (0063: work_layouts_member_read, my_works()).
     supabase
@@ -135,10 +148,11 @@ export async function loadGsProject(projectId: string): Promise<GsProject> {
       .order('seq'),
     supabase
       .from('projects')
-      .select('id, name')
+      // The caller's own membership only (project_members_self_read).
+      .select('id, name, project_members(all_works)')
       .eq('id', projectId)
       .limit(1),
-    // The decks this session may actually work on (Feedback Rv4).
+    // The works, and by them the decks this session may actually work on (Feedback Rv4).
     //
     // 0028 narrows works, work_decks, deck_stages and cell_states to
     // `my_works()`, but NOT decks -- a deck belongs to the project, not to a
@@ -147,24 +161,32 @@ export async function loadGsProject(projectId: string): Promise<GsProject> {
     // work on showed only "Sàn này chưa được gán công việc nào" (Linh: "vẫn
     // thấy các tab tương ứng, gây rối và khó sử dụng").
     //
-    // `work_decks` IS narrowed, so the rows that come back here are exactly
+    // `works` and `work_decks` ARE narrowed, so the rows that come back here are exactly
     // the decks this account is entitled to. An admin reads every row and sees
     // every deck, which is what the admin should see.
-    supabase.from('work_decks').select('deck_id'),
+    supabase
+      .from('works')
+      .select('id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit, work_decks(deck_id)')
+      .eq('project_id', projectId)
+      .order('seq'),
   ])
   if (decksResult.error) throw new Error(decksResult.error.message)
   // Thrown, not treated as "not a member": a failed membership read is a network
   // or policy fault, and reporting it as a refusal would tell a foreman with a
   // dropped tether to go and find the administrator.
   if (membershipResult.error) throw new Error(membershipResult.error.message)
-  if (coveredResult.error) throw new Error(coveredResult.error.message)
+  if (worksResult.error) throw new Error(worksResult.error.message)
 
-  const covered = new Set(
-    ((coveredResult.data ?? []) as { deck_id: string }[]).map((r) => r.deck_id),
-  )
+  const works: GsWork[] = ((worksResult.data ?? []) as unknown as (WorkRow & { work_decks?: { deck_id: string }[] })[])
+    .map((row) => ({ ...mapWork(row), deckIds: (row.work_decks ?? []).map((d) => d.deck_id) }))
+  const covered = new Set(works.flatMap((w) => w.deckIds))
 
-  const projectRow = ((membershipResult.data ?? []) as { id: string; name: string }[])[0]
-  const deckRows = ((decksResult.data ?? []) as unknown as Record<string, unknown>[]).filter((d) => covered.has(d.id as string))
+  const projectRow = ((membershipResult.data ?? []) as {
+    id: string; name: string; project_members?: { all_works: boolean }[]
+  }[])[0]
+  const everyWork = seesEveryWork || (projectRow?.project_members ?? []).some((m) => m.all_works)
+  const deckRows = ((decksResult.data ?? []) as unknown as Record<string, unknown>[])
+    .filter((d) => everyWork || covered.has(d.id as string))
   const layoutsOf = (d: Record<string, unknown>): DeckLayout[] | undefined => {
     const rows = d.deck_layouts as GsLayoutRow[] | undefined
     return rows ? rows.map(mapLayout).sort((a, b) => a.seq - b.seq) : undefined
@@ -191,6 +213,7 @@ export async function loadGsProject(projectId: string): Promise<GsProject> {
   return {
     isMember: projectRow !== undefined,
     name: projectRow?.name ?? null,
+    works,
     decks: deckRows.map((d) => {
       const layouts = layoutsOf(d)
       const cells = gsCells.filter((c) => c.deck_id === d.id)

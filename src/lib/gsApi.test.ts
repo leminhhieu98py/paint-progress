@@ -95,7 +95,8 @@ beforeEach(() => {
 
 /**
  * loadGsProject issues its three queries inside one Promise.all, in the order
- * they appear in that array: decks, then the project row, then work_decks.
+ * they appear in that array: decks, then the project row, then the works with
+ * the decks each holds.
  * `from` is mocked per call, so every test here has to queue all three.
  *
  * Stages are not among them: they are declared per deck now, and the GS screen
@@ -104,6 +105,15 @@ beforeEach(() => {
 const PROJECT_ROW = [{ id: 'p1', name: 'BlockB1_CPPTS' }]
 /** Kept under its old name where a test only needs "the second read answered". */
 const MEMBER = PROJECT_ROW
+const workRow = (id: string, seq: number, deckIds: string[], over: Record<string, unknown> = {}) => ({
+  id, project_id: 'p1', seq, name: `Công việc ${seq}`, kind: 'bays', weight: '0.5', counts: true, manual_progress: '0',
+  quantity_label: 'Diện tích', unit: 'm²', work_decks: deckIds.map((deck_id) => ({ deck_id })), ...over,
+})
+/** One work holding these decks. */
+const covering = (...deckIds: string[]) => [workRow('w1', 1, deckIds)]
+const deckRow = (id: string, seq: number) => ({
+  id, seq, name: id, code: id, image_path: null, image_w: null, image_h: null, total_area_m2: '10', area_source: 'guides',
+})
 
 describe('loadGsProject', () => {
   it('returns the project\'s decks', async () => {
@@ -115,7 +125,7 @@ describe('loadGsProject', () => {
       }],
     }))
     from.mockImplementationOnce(() => builder({ data: MEMBER }))
-    from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd1' }] }))
+    from.mockImplementationOnce(() => builder({ data: covering('d1') }))
 
     const project = await loadGsProject('p1')
 
@@ -139,7 +149,7 @@ describe('loadGsProject', () => {
       }],
     }))
     from.mockImplementationOnce(() => builder({ data: MEMBER }))
-    from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd2' }] }))
+    from.mockImplementationOnce(() => builder({ data: covering('d2') }))
 
     const [deck] = (await loadGsProject('p1')).decks
 
@@ -188,7 +198,7 @@ describe('loadGsProject', () => {
     from.mockImplementationOnce(() => builder({ data: [] }))
 
     expect((await loadGsProject('p1')).name).toBe('BlockB1_CPPTS')
-    expect(project.select).toHaveBeenCalledWith('id, name')
+    expect(project.select).toHaveBeenCalledWith('id, name, project_members(all_works)')
   })
 
   it('reports no membership when RLS returns nothing, without erroring', async () => {
@@ -224,7 +234,7 @@ describe('loadGsProject', () => {
   })
 
   it('keeps only the decks this session may work on (Feedback Rv4)', async () => {
-    // 0028 narrows work_decks to my_works() but leaves `decks` project-wide,
+    // 0028 narrows works to my_works() but leaves `decks` project-wide,
     // so a foreman held to one work still saw a tab for every deck of the
     // project -- each opening on "Sàn này chưa được gán công việc nào".
     from.mockImplementationOnce(() => builder({
@@ -234,13 +244,13 @@ describe('loadGsProject', () => {
       ],
     }))
     from.mockImplementationOnce(() => builder({ data: MEMBER }))
-    const covered = builder({ data: [{ deck_id: 'd1' }] })
-    from.mockImplementationOnce(() => covered)
+    const works = builder({ data: covering('d1') })
+    from.mockImplementationOnce(() => works)
 
     const project = await loadGsProject('p1')
 
-    expect(from).toHaveBeenCalledWith('work_decks')
-    expect(covered.select).toHaveBeenCalledWith('deck_id')
+    expect(from).toHaveBeenCalledWith('works')
+    expect(String((works.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('work_decks(deck_id)')
     expect(project.decks.map((d) => d.code)).toEqual(['M1'])
   })
 
@@ -254,7 +264,40 @@ describe('loadGsProject', () => {
     expect((await loadGsProject('p1')).decks).toEqual([])
   })
 
-  it('throws when the coverage read fails, rather than hiding every deck', async () => {
+  it('returns every work of the project in seq order, manual and uncounted ones too, in no further request (R9B-WORK)', async () => {
+    from.mockImplementationOnce(() => builder({ data: [deckRow('d1', 1), deckRow('d2', 2)] }))
+    from.mockImplementationOnce(() => builder({ data: MEMBER }))
+    const works = builder({ data: [
+      workRow('w1', 1, [], { kind: 'manual', manual_progress: '0.35' }),
+      workRow('w2', 2, ['d2'], { counts: false }),
+      ...Array.from({ length: 10 }, (_, i) => workRow(`x${i}`, i + 3, ['d1', 'd2'])),
+    ] })
+    from.mockImplementationOnce(() => works)
+
+    const project = await loadGsProject('p1')
+
+    expect(from).toHaveBeenCalledTimes(3)
+    expect(works.eq).toHaveBeenCalledWith('project_id', 'p1')
+    expect(works.order).toHaveBeenCalledWith('seq')
+    expect(project.works).toHaveLength(12)
+    expect(project.works[0]).toMatchObject({ id: 'w1', kind: 'manual', manualProgress: 0.35, deckIds: [] })
+    expect(project.works[1]).toMatchObject({ id: 'w2', counts: false, weight: 0.5, unit: 'm²', deckIds: ['d2'] })
+  })
+
+  it.each([
+    ['a GS of every work', [{ ...PROJECT_ROW[0], project_members: [{ all_works: true }] }], false, ['d1', 'd2']],
+    // RLS hides the works of the second deck from this one, so «in no work» would be a guess.
+    ['a GS of some works', [{ ...PROJECT_ROW[0], project_members: [{ all_works: false }] }], false, ['d1']],
+    ['a viewer, member of nothing', [{ ...PROJECT_ROW[0], project_members: [] }], true, ['d1', 'd2']],
+    ['a GS whose membership row is missing', [{ ...PROJECT_ROW[0], project_members: [] }], false, ['d1']],
+  ])('gives the decks in no work only to who reads every work: %s', async (_who, project, seesEveryWork, decks) => {
+    from.mockImplementationOnce(() => builder({ data: [deckRow('d1', 1), deckRow('d2', 2)] }))
+    from.mockImplementationOnce(() => builder({ data: project }))
+    from.mockImplementationOnce(() => builder({ data: covering('d1') }))
+    expect((await loadGsProject('p1', seesEveryWork)).decks.map((d) => d.id)).toEqual(decks)
+  })
+
+  it('throws when the works read fails, rather than hiding every deck', async () => {
     // An empty list and a failed read look the same on screen -- "no decks" --
     // and one of them is a tether that dropped.
     from.mockImplementationOnce(() => builder({ data: [] }))
@@ -589,7 +632,7 @@ describe('layouts on the field screen (5.0.0, contract §4.6)', () => {
     })
     from.mockImplementationOnce(() => decks)
     from.mockImplementationOnce(() => builder({ data: MEMBER }))
-    from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd1' }] }))
+    from.mockImplementationOnce(() => builder({ data: covering('d1') }))
     // L2 is GS-drawn: its denominator is the sum of its bays, read paged.
     const gsCells = builder({ data: [
       { id: 'c1', deck_id: 'd1', layout_id: 'L2', area_m2: '300.25' },
@@ -621,7 +664,7 @@ describe('layouts on the field screen (5.0.0, contract §4.6)', () => {
       total_area_m2: '1500.00', area_source: 'guides', deck_layouts: [LAYOUT('L1', 1, { total_qty: '0.2' }), LAYOUT('L2', 2, { total_qty: '0.1' })],
     }] }))
     from.mockImplementationOnce(() => builder({ data: MEMBER }))
-    from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd1' }] }))
+    from.mockImplementationOnce(() => builder({ data: covering('d1') }))
 
     const project = await loadGsProject('p1')
 
@@ -637,7 +680,7 @@ describe('layouts on the field screen (5.0.0, contract §4.6)', () => {
       total_area_m2: '0', area_source: 'guides', deck_layouts: layouts,
     }] }))
     from.mockImplementationOnce(() => builder({ data: MEMBER }))
-    from.mockImplementationOnce(() => builder({ data: [{ deck_id: 'd1' }] }))
+    from.mockImplementationOnce(() => builder({ data: covering('d1') }))
     const reads = [
       builder({ data: [{ id: 'c1', deck_id: 'd1', layout_id: 'G0', area_m2: '2' }] }),
       builder({ data: [] }),

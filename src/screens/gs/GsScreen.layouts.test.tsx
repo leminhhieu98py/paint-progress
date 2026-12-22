@@ -7,6 +7,7 @@ import { groupStages } from '../../domain/layoutStages'
 import { chooseOption, optionTitles } from '../../test/select'
 import { endSession } from '../../lib/sessionCache'
 import { setViewport } from '../../test/viewport'
+import { withWorks } from '../../test/gsProject'
 import { GsScreen } from './GsScreen'
 
 /*
@@ -28,7 +29,9 @@ const listCellNotes = vi.hoisted(() => vi.fn())
 const listDeckEvents = vi.hoisted(() => vi.fn())
 
 vi.mock('../../lib/gsApi', () => ({
-  loadGsProject: (projectId: string) => loadGsProject(projectId),
+  loadGsProject: async (projectId: string) => withWorks(
+    await loadGsProject(projectId), listDeckWorks.getMockImplementation(), [{ work: WORK, weight: 1, stages: STAGES, layoutStages: undefined }],
+  ),
   listDeckCells: (deckId: string) => listDeckCells(deckId),
   listDeckStates: (deckId: string) => listDeckStates(deckId),
   listDeckWorks: (deckId: string) => listDeckWorks(deckId),
@@ -137,7 +140,7 @@ interface Handlers {
 const STAGES = [{ id: 's1', seq: 1, name: 'Sơn lót', color: '#fadb14', weight: 1 }]
 const WORK = {
   id: 'w1', projectId: 'p1', seq: 1, name: 'Sơn', kind: 'bays' as const, weight: 1, counts: true,
-  manualProgress: null, quantityLabel: 'Diện tích', unit: 'm²',
+  manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²',
 }
 
 const layout = (id: string, seq: number, name: string, over: Record<string, unknown> = {}) => ({
