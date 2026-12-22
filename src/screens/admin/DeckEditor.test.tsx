@@ -2163,6 +2163,17 @@ describe('DeckEditor: no edit is lost to a save or a reload', () => {
       expect(saveLayoutCells.mock.calls[0][1].map((c: { areaM2: number }) => c.areaM2)).toEqual([100, 100])
     })
 
+    // Bays drawn before the drawings had shares (0063) need not add up to the total: a save alone does not move them.
+    it('leaves the stored quantities alone when nothing changed', async () => {
+      const old = [{ ...CELLS[0], w: 0.2, h: 0.2, areaM2: 48, qtyManual: false }, { ...CELLS[1], w: 0.2, h: 0.2, areaM2: 48, qtyManual: false }]
+      listLayoutCells.mockReset().mockResolvedValue(old)
+      renderInApp(deck, { qtyMode: 'area', totalQty: 100 })
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      expect(saveLayoutCells.mock.calls[0][1].map((c: { areaM2: number }) => c.areaM2)).toEqual([48, 48])
+    })
+
     it('still takes the database\'s set when nothing is unsaved', async () => {
       listLayoutCells.mockReset().mockResolvedValueOnce(CELLS).mockResolvedValue([CELLS[0]])
       const view = renderInApp(deck, { qtyMode: 'manual', totalQty: 200 })

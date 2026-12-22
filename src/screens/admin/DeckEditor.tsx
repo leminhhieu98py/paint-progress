@@ -382,9 +382,16 @@ export function DeckEditor({
    * the screen there are unsaved bays (`onDirtyChange`).
    */
   const [savedCells, setSavedCells] = useState<EditorCell[]>([])
+  /**
+   * What the quantities on screen are shares of, now and when the bays last
+   * came from the server: while they differ, a save shares them out again.
+   */
+  const shareOf = `${layout.id}:${typedOnly ? 'typed' : `${splitMode}:${sharedQty}`}`
+  const sharedFor = useRef(shareOf)
   /** The set on screen and the saved set at once: after a read or a write. */
   const settleCells = (next: EditorCell[]) => {
     settledRef.current += 1
+    sharedFor.current = shareOf
     resetCells(next)
     setSavedCells(next)
   }
@@ -457,6 +464,7 @@ export function DeckEditor({
   // What a read does to the bays on screen, as of the latest render: the read outlives the one that asked for it.
   useLayoutEffect(() => {
     takeInRef.current = (read, again) => {
+      if (!saving.current) sharedFor.current = shareOf
       if (!again || (!dirty && !saving.current)) resetCells(read)
       // The edits stay, on the new total. A save under way settles the screen itself.
       else if (!saving.current) resetCells(reshare(cells, read))
@@ -647,6 +655,7 @@ export function DeckEditor({
       const [c, works, states] = await readBays(layout.id, deck.id)
       const saved = c.map(toEditorCell)
       const now = { cells: dirty ? reshare(cells, saved) : saved, saved, stages: recordedProgressByCode(c, works, states) }
+      sharedFor.current = shareOf
       resetCells(now.cells)
       setSavedCells(saved)
       setCellStages(now.stages)
@@ -868,12 +877,16 @@ export function DeckEditor({
   }
 
   /**
-   * Saves the bays on screen, or `wipe`s them all. Shared again first: the
-   * total may have changed while the re-read of the bays is still out, and the
-   * server stores the shares it is sent.
+   * Saves the bays on screen, or `wipe`s them all. Shared again first when the
+   * total changed and the re-read of the bays is still out: the server stores
+   * the shares it is sent. Not otherwise: bays from before the drawings had
+   * shares may not add up to the total, and a save alone must not move them.
    */
   const saveMesh = (wipe = false) =>
-    startSave((now) => reviewEdit('mesh', wipe ? [] : reshare(now.cells, now.saved), now.stages))
+    startSave((now) => {
+      const mesh = sharedFor.current === shareOf ? now.cells : reshare(now.cells, now.saved)
+      return reviewEdit('mesh', wipe ? [] : mesh, now.stages)
+    })
 
   // The save as of the latest render: a blurred field's draft is in its closure.
   const latestSave = useRef(() => {})
