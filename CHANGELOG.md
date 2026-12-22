@@ -40,20 +40,22 @@ Sàn:
   the last one chosen in the browser tab. "Sàn" lists the decks of that
   work.
 - **Free shapes**, in the Sàn editor (admin and Giám sát) and the Gói thầu
-  zone editor: "Vẽ tự do" (P) draws a cell point by point, 3 to 40 points
-  (click the first point, double-click or Enter closes it, Backspace takes
-  the last point back, Esc cancels). Area, taps, colours, hatching, labels
-  and the pictures in the Excel follow the real shape, and copies between
-  Sàn and Gói thầu keep it. A drawn shape is not edited point by point:
-  delete it and draw it again. Only rectangles can be merged.
+  zone editor: "Vẽ tự do" draws a cell point by point, 3 to 40 points (click
+  the first point, double-click or Enter closes it, Backspace takes the last
+  point back, Esc cancels). Its key, P, works only while "Hiệu chỉnh ô" ("Hiệu
+  chỉnh zone" in Gói thầu) is on. Area, taps, colours, hatching, labels and
+  the pictures in the Excel follow the real shape, and copies between Sàn and
+  Gói thầu keep it. A drawn shape is not edited point by point: delete it and
+  draw it again. Only rectangles can be merged.
 - **"Hút cạnh"**, on by default: what is drawn snaps to the cells already
   there; off, nothing snaps. Holding Alt inverts it.
 - **Share by area on a drawing the Giám sát draws**: the admin may choose
   "Theo diện tích vẽ" with a "Tổng khối lượng". The server shares the total
-  over the cells by drawn area on every save, cells typed by the admin keep
-  their quantity, and the GS types none. Quantities and % of the cells
-  already drawn move until the drawing is complete; the dialog says so.
-  Typed quantities stay the default.
+  over the cells by drawn area on every save, and the GS types none. Switched
+  on over a drawing the GS already drew, it shares out the quantities typed
+  before too; only cells the admin types afterwards keep theirs. Quantities
+  and % of the cells already drawn move until the drawing is complete; the
+  dialog says so. Typed quantities stay the default.
 
 Gói thầu:
 
@@ -72,8 +74,8 @@ What changes for decks and packages already in use:
   before.
 - **Every existing drawing keeps its figures**: the first drawing keeps the
   deck's steps, every other one gets a copy, and progress, plan zones and
-  KPI plans move to it. Every deck, work and project % is the same as
-  before until somebody changes a drawing's steps.
+  KPI plans move to it. The move itself changes no deck, work or project %;
+  what does change on screen is in the other points here.
 - **Steps by name**: where a deck is read as a whole (KPI, Năng suất,
   forecast, Excel, the plan's step select), the steps of its drawings are
   grouped by name. A step a drawing does not have is left out there, not
@@ -102,19 +104,34 @@ What changes for decks and packages already in use:
   plan sheet lists each drawing's own steps.
 - **Wording**: "Cấu hình lớp sơn" is "Các bước thi công", and "lớp" as a work
   step reads "bước" on Sàn, KPI, the admin screens, the Sàn Excel and Gói
-  thầu's KPI, plan and progress. Vật tư and Hệ sơn keep "lớp"; step names
-  typed by users are not touched.
+  thầu's KPI, plan and progress; the progress view offers "Một bước" and "So
+  sánh hai bước". Vật tư and Hệ sơn keep "lớp"; step names typed by users are
+  not touched.
 
 ### Fixed
 
 - **Detected cells no longer overlap** (5.0.0 and earlier): "Tự động dò"
   could return neighbours that overlapped slightly.
 - **Edits made while a save or a reload was under way** were lost in the
-  cell editor (5.0.0 and earlier); they stay on screen, unsaved.
+  cell editor (5.0.0 and earlier). During a save they are now refused with a
+  message; those made during a reload stay on screen, unsaved.
+- **A reload of the cells that fails** no longer blocks saving until the deck
+  is opened again: the cells stay, and the next save reads them again first.
 - **"Vẽ ô" on the Sàn screen** follows what the admin changes in the drawing
-  meanwhile, closes with a message when the drawing is deleted, and no
-  longer reacts to a tap beside it while something is unsaved.
-- **Leaving a deck with unsaved steps** asks first.
+  meanwhile, closes with a message when the drawing can no longer be opened,
+  and no longer reacts to a tap beside it while something is unsaved. If the
+  admin switches "Cho Giám sát tự vẽ ô" off, it says so and saves nothing,
+  but keeps what is drawn.
+- **Unsaved steps**: the back button, "Huỷ" and choosing another drawing or
+  work ask before they are dropped. The side menu, the browser's Back and
+  closing the tab do not ask.
+- **Card codes** no longer repeat on the admin deck page: "Bản vẽ" is A3.9
+  and "Tỷ trọng bản vẽ" A3.10.
+- **The steps table** stays usable at tablet width: it scrolls sideways
+  instead of squeezing the step names.
+- **A drawing name typed while its file is read** (Gói thầu upload) is kept.
+- **A deck name or code typed but not saved** survives the page's other
+  saves.
 - **Undoing a percent save of an item deleted at the same moment** is
   refused; it used to answer as if it had worked.
 
@@ -159,7 +176,8 @@ A 5.0.0 tab left open after the migrations, until it reloads:
   network fault.
 - Saving steps is refused, and nothing is deleted. Saving cells or zones is
   refused on a drawing where a free shape or the share by area is in use,
-  and on a new overlap.
+  and on a new overlap. So is saving a plan zone or a KPI window on a second
+  or later drawing with a step of the first one.
 
 `supabase/verify_schema.sql` changes rows 26 and 56 and gains rows 64–66: 66
 rows, all `PASS` once the three migrations are applied.
