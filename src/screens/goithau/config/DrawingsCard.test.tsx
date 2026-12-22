@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -170,6 +170,20 @@ describe('DrawingsCard: «Thêm bản vẽ» (PDF/PNG/JPG)', () => {
     )
     expect(await screen.findByText('Đã thêm bản vẽ BB1-A02')).toBeInTheDocument()
     expect(reload).toHaveBeenCalled()
+  })
+
+  it('keeps a name typed while the PDF is still being read', async () => {
+    let read = () => {}
+    api.pdfPageCount.mockReturnValue(new Promise<number>((r) => { read = () => r(2) }))
+    renderCard()
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm bản vẽ' }))
+    await userEvent.upload(fileInput(), new File(['%PDF'], 'BB1-A02.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(api.pdfPageCount).toHaveBeenCalled())
+    const name = within(dialog()).getByRole('textbox', { name: 'Tên bản vẽ' })
+    await userEvent.type(name, 'Mặt trên')
+    await act(async () => { read() })
+    expect(await within(dialog()).findByText(/^Đang dùng: BB1-A02.pdf/)).toBeInTheDocument()
+    expect(name).toHaveValue('Mặt trên')
   })
 
   it('takes an image as one page', async () => {

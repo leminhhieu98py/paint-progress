@@ -40,7 +40,8 @@ export function DrawingUploadModal({ open, packageId, onClose, onSaved }: {
   const shown = (p: string | null) => (p !== null && tried ? { validateStatus: 'error' as const, help: p } : {})
 
   const pick = (next: PickedDrawing | null) => {
-    if (next !== null && name.trim() === '') setName(baseName(next.file))
+    // The name as it is now: a PDF is read for a while, and the admin may type meanwhile.
+    if (next !== null) setName((typed) => (typed.trim() === '' ? baseName(next.file) : typed))
     setPicked(next)
   }
 

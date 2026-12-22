@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App as AntApp } from 'antd'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -78,6 +78,22 @@ describe('StageConfigPanel', () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     expect(await screen.findByDisplayValue('Blast + Coat 1')).toBeInTheDocument()
     expect(screen.getByDisplayValue('Coat 2')).toBeInTheDocument()
+  })
+
+  it('keeps the name field usable on a narrow screen: the table scrolls inside the card', async () => {
+    const { unmount } = renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    for (const field of await screen.findAllByRole('textbox', { name: 'Tên lớp sơn' })) {
+      expect(field).toHaveStyle({ minWidth: '160px' })
+    }
+    const scroller = () => document.querySelector<HTMLElement>('.ant-table-content')
+    expect(scroller()).toHaveStyle({ overflowX: 'auto' })
+    // Deleting stays in reach while the rest scrolls, as in the drawings table.
+    expect(screen.getByRole('columnheader', { name: 'Thao tác' })).toHaveClass('ant-table-cell-fix-right')
+    unmount()
+    // Xem has no field to squeeze: a long name wraps.
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" editable={false} />)
+    await screen.findByTestId('seq-0')
+    expect(scroller()?.style.overflowX).toBe('')
   })
 
   it('shows the running weight total', async () => {
@@ -1117,6 +1133,41 @@ describe('StageConfigPanel: the saved list changed while the panel was open (006
       .toEqual([...now].sort((a, b) => a.seq - b.seq).map((s) => s.name))
     expect(screen.queryByText(CHANGED)).toBeNull()
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('locks the fields while the reload reads, so nothing typed meanwhile is dropped', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await userEvent.type(await screen.findByDisplayValue('Lót'), ' 1')
+    listLayoutStages.mockResolvedValue(WITH_THIRD)
+    await pressSave()
+    await screen.findByText(CHANGED)
+    let answer = () => {}
+    listLayoutStages.mockReturnValue(new Promise((r) => { answer = () => r(WITH_THIRD) }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+    for (const field of screen.getAllByRole('textbox', { name: 'Tên lớp sơn' })) expect(field).toBeDisabled()
+    await act(async () => { answer() })
+    expect(await screen.findByDisplayValue('Coat 3')).toBeEnabled()
+  })
+
+  it('reloads once however often «Tải lại» is pressed, and unlocks the fields when the read fails', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await screen.findByDisplayValue('Lót')
+    listLayoutStages.mockResolvedValue(WITH_THIRD)
+    await pressSave()
+    await screen.findByText(CHANGED)
+    const reads = listLayoutStages.mock.calls.length
+    const ends: { answer: () => void; fail: () => void }[] = []
+    listLayoutStages.mockImplementation(() => new Promise((resolve, reject) => {
+      ends.push({ answer: () => resolve(WITH_THIRD), fail: () => reject(new Error('offline')) })
+    }))
+    // antd leaves the spinner's name on the button under jsdom.
+    const button = screen.getByRole('button', { name: /Tải lại$/ })
+    await userEvent.dblClick(button)
+    await userEvent.click(button)
+    expect(listLayoutStages.mock.calls.length).toBe(reads + 1)
+    await act(async () => { ends[0].fail() })
+    expect(await screen.findByText('offline')).toBeInTheDocument()
+    for (const field of screen.getAllByRole('textbox', { name: 'Tên lớp sơn' })) expect(field).toBeEnabled()
   })
 
   it('refuses a change made while the dialog was open', async () => {

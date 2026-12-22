@@ -178,7 +178,7 @@ export function GsScreen() {
    * The bays works the open deck is in, each with its coats here (0024). Null
    * while the read is in flight, so "no work" is never shown for "not yet".
    */
-  const [works, setWorks] = useState<DeckWork[] | null>(null)
+  const [deckWorks, setDeckWorks] = useState<{ deckId: string; rows: DeckWork[] } | null>(null)
   /** Every work of the project in seq order, manual and uncounted ones too, with its decks (R9B-WORK). */
   const [projectWorks, setProjectWorks] = useState<GsWork[]>([])
   /**
@@ -188,6 +188,8 @@ export function GsScreen() {
    */
   const [open, setOpen] = useState<OpenDeck>(NOTHING_OPEN)
   const activeDeckId = open.deckId
+  /** Only the open deck's: the last one's rows say nothing of it, not even for the render between the two. */
+  const works = deckWorks?.deckId === activeDeckId ? deckWorks.rows : null
   /** The bar's and the plan's selects read their options in full (FLT-04, M3). */
   const fullOptions = useFullOptionsProps()
   const [decks, setDecks] = useState<GsDeck[]>([])
@@ -269,6 +271,23 @@ export function GsScreen() {
     }
   }, [projectId, seesEveryWork])
 
+  /** The deck whose answer is still wanted. See refetchDeck. */
+  const wantedDeckId = useRef<string | null>(null)
+
+  /**
+   * The step lists read, for `wantedDeckId`. Numbered, so a slow answer
+   * never puts an older list back over a newer one. Judged against the last
+   * read that LANDED: a newer one that failed must not cost the older answer.
+   */
+  const worksRead = useRef(0)
+  const worksLanded = useRef(0)
+  const takeWorks = useCallback((deckId: string, read: number, rows: DeckWork[]) => {
+    if (wantedDeckId.current !== deckId || read < worksLanded.current) return
+    worksLanded.current = read
+    setDeckWorks({ deckId, rows })
+    setStagesError(false)
+  }, [])
+
   /**
    * The open deck's works, each with its own coats here.
    *
@@ -280,20 +299,19 @@ export function GsScreen() {
    */
   useEffect(() => {
     if (!activeDeckId) {
-      setWorks(null)
+      setDeckWorks(null)
       return
     }
     let cancelled = false
-    setWorks(null)
+    setDeckWorks(null)
     setStagesError(false)
+    const read = ++worksRead.current
     listDeckWorks(activeDeckId)
-      .then((rows) => {
-        if (cancelled) return
-        setWorks(rows)
-      })
-      .catch(() => { if (!cancelled) setStagesError(true) })
+      .then((rows) => { if (!cancelled) takeWorks(activeDeckId, read, rows) })
+      // Not over the steps a later read has brought meanwhile.
+      .catch(() => { if (!cancelled && worksLanded.current < read) setStagesError(true) })
     return () => { cancelled = true }
-  }, [activeDeckId])
+  }, [activeDeckId, takeWorks])
 
   const deck = decks.find((d) => d.id === activeDeckId) ?? null
   const workList = works ?? EMPTY_WORKS
@@ -372,8 +390,6 @@ export function GsScreen() {
       imageH: l.imageH,
     }))
   }, [deck, layouts, multi, pickedLayout, cells])
-  /** The deck whose answer is still wanted. See refetchDeck. */
-  const wantedDeckId = useRef<string | null>(null)
 
   /**
    * The one per-deck cell fetch, shared by the load effect below and by the
@@ -428,7 +444,9 @@ export function GsScreen() {
    */
   const [deckRead, setDeckRead] = useState<{ deckId: string; ok: boolean } | null>(null)
 
-  /** Resolves to whether the answer landed on screen. */
+  /** When the newest read on screen began, on `clock`: one that began earlier has nothing to add. */
+  const readLanded = useRef(0)
+  /** Resolves to whether the screen now holds this read's answer or a newer one. */
   const refetchDeck = useCallback(async (deckId: string): Promise<boolean> => {
     const since = ++clock.current
     try {
@@ -436,6 +454,8 @@ export function GsScreen() {
         listDeckCells(deckId), listDeckStates(deckId),
       ])
       if (wantedDeckId.current !== deckId) return false
+      if (since < readLanded.current) return true
+      readLanded.current = since
       const late = [...cellAt.current].filter(([, { at }]) => at > since)
       setGeometry(late.length === 0 ? nextCells
         : applyCellChanges(nextCells, new Map(late.map(([id, { cell }]) => [id, cell]))))
@@ -498,21 +518,10 @@ export function GsScreen() {
   useEffect(() => {
     knownLayoutIds.current = new Set((decks.find((d) => d.id === activeDeckId)?.layouts ?? []).map((l) => l.id))
   }, [decks, activeDeckId])
-  /**
-   * The step lists read again, for `wantedDeckId`. Numbered, so a slow answer
-   * never puts an older list back over a newer one. Judged against the last
-   * read that LANDED: a newer one that failed must not cost the older answer.
-   */
-  const worksRead = useRef(0)
-  const worksLanded = useRef(0)
-  const takeWorks = useCallback((deckId: string, read: number, rows: DeckWork[]) => {
-    if (wantedDeckId.current !== deckId || read < worksLanded.current) return
-    worksLanded.current = read
-    setWorks(rows)
-    setStagesError(false)
-  }, [])
   /** One model re-read at a time: a burst of new bays asks once. */
   const modelReread = useRef(false)
+  /** Bumped when a re-read ends on another deck than it was for: that deck's own ask was skipped. */
+  const [placesCheck, setPlacesCheck] = useState(0)
   /*
     Also on a realtime reconnect and when the tab is shown again: the layouts
     and their weights are not published on realtime (0063), nor are the steps
@@ -523,21 +532,23 @@ export function GsScreen() {
     With no deck open, a manual work's %, or a work's first deck, is what is new.
     Only what changed is replaced: an unchanged list keeps its identity, and
     nothing downstream re-reads for it.
+    Resolves to whether the project was read and taken; false too when a read
+    was already under way.
   */
-  const rereadModel = useCallback((deckId: string | null, withCells = true) => {
-    if (!projectId || modelReread.current) return
+  const rereadModel = useCallback((deckId: string | null, withCells = true): Promise<boolean> => {
+    if (!projectId || modelReread.current) return Promise.resolve(false)
     modelReread.current = true
     const read = ++worksRead.current
     // A failed step read costs only the steps, which stay as they are.
-    Promise.all([loadGsProject(projectId, seesEveryWork), deckId === null ? null : listDeckWorks(deckId).catch(() => null)])
+    return Promise.all([loadGsProject(projectId, seesEveryWork), deckId === null ? null : listDeckWorks(deckId).catch(() => null)])
       .then(([project, rows]) => {
-        if (wantedProjectId.current !== projectId || wantedDeckId.current !== deckId) return
+        if (wantedProjectId.current !== projectId || wantedDeckId.current !== deckId) return false
         // Unless a drawing came or went: with the old steps its bays would be
         // offered another drawing's. Kept as it was; the next trigger asks again.
         const layoutIds = project.decks.find((d) => d.id === deckId)?.layouts?.map((l) => l.id) ?? []
         const sameLayouts = layoutIds.length === knownLayoutIds.current.size
           && layoutIds.every((id) => knownLayoutIds.current.has(id))
-        if (deckId !== null && !rows && !sameLayouts) return
+        if (deckId !== null && !rows && !sameLayouts) return false
         if (deckId !== null && rows) takeWorks(deckId, read, rows)
         // Taken away while it was open: a refusal, never an empty project.
         setNotMember(!project.isMember)
@@ -548,18 +559,22 @@ export function GsScreen() {
         // The deck stays open while it can be, under a work it is in now.
         setOpen((prev) => settleOpen(prev, projectId, project.works, project.decks))
         return withCells && deckId !== null && project.decks.some((d) => d.id === deckId)
-          ? refetchDeck(deckId).then(() => {}) : undefined
+          ? refetchDeck(deckId).then(() => true) : true
       })
       // A failed re-read keeps the screen as it is; the next trigger asks again.
-      .catch(() => {})
-      .finally(() => { modelReread.current = false })
+      .catch(() => false)
+      .finally(() => {
+        modelReread.current = false
+        // Only then, never on a failure alone: that would ask for ever.
+        if (wantedDeckId.current !== deckId) setPlacesCheck((n) => n + 1)
+      })
   }, [projectId, seesEveryWork, refetchDeck, takeWorks])
 
   /**
    * The two reads disagree about the open deck's works: the admin moved it
    * since the project was read, and «Công việc» and «Sàn» would offer the old
    * places. Read again, once per answer: a disagreement that stays must not
-   * ask for ever.
+   * ask for ever. A read that failed or was skipped does not count as asked.
    */
   const askedPlaces = useRef<string | null>(null)
   useEffect(() => {
@@ -569,8 +584,10 @@ export function GsScreen() {
     const answer = `${activeDeckId}:${now}`
     if (now === known || askedPlaces.current === answer) return
     askedPlaces.current = answer
-    rereadModel(activeDeckId, false)
-  }, [activeDeckId, works, projectWorks, rereadModel])
+    void rereadModel(activeDeckId, false).then((read) => {
+      if (!read && askedPlaces.current === answer) askedPlaces.current = null
+    })
+  }, [activeDeckId, works, projectWorks, rereadModel, placesCheck])
 
   /**
    * A bay at a step this screen has not read: the admin added it while the
@@ -599,7 +616,7 @@ export function GsScreen() {
   useEffect(() => {
     if (open.workId === null) return
     const onVisible = () => {
-      if (document.visibilityState === 'visible') rereadModel(activeDeckId)
+      if (document.visibilityState === 'visible') void rereadModel(activeDeckId)
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
@@ -695,7 +712,7 @@ export function GsScreen() {
       onCellChange: (next) => {
         if (disposed) return
         if (next.layoutId && knownLayoutIds.current.size > 0 && !knownLayoutIds.current.has(next.layoutId)) {
-          rereadModel(activeDeckId)
+          void rereadModel(activeDeckId)
         }
         // The mesh moved under the states: a bay reshaped by a merge, or one the
         // admin has just added to a deck a foreman is already looking at. Merged
@@ -737,7 +754,7 @@ export function GsScreen() {
           wasDisconnected.current = false
           void refetchDeck(activeDeckId)
           // The layouts and weights too (not on realtime); the bays are read just above.
-          rereadModel(activeDeckId, false)
+          void rereadModel(activeDeckId, false)
         }
         // And once more shortly after every SUBSCRIBED, reconnect or not: the
         // server registers the subscription some time AFTER reporting
@@ -1608,13 +1625,17 @@ export function GsScreen() {
   const unassigned = decksOfWork(NO_WORK, projectWorks, decks).length > 0
   /** Any work but the one a fresh tab opens on counts on the phone's Bộ lọc badge (FLT-04). */
   const workIsDefault = shownWorkId === (defaultWorkId(projectWorks) ?? (unassigned ? NO_WORK : null))
+  const workOptions = [
+    ...projectWorks.map((w) => ({ label: w.name, value: w.id })),
+    ...(unassigned || shownWorkId === NO_WORK ? [{ label: NO_WORK_LABEL, value: NO_WORK }] : []),
+  ]
   /*
     GSW-R1, R9B-WORK: the work the drawing is showing, always on screen, with
     every work of the project. Everything below -- the decks, colours, cards,
     plan, the bay modal -- follows it. Named by its aria-label, no label on
     screen (FLT-01); a searchable select, as on every screen (FLT-03).
   */
-  const workSelect = (block: boolean) => open.workId !== null && (
+  const workSelect = (block: boolean) => (
     <Select
       aria-label="Công việc"
       {...searchSelectProps}
@@ -1622,10 +1643,10 @@ export function GsScreen() {
       style={{ width: block ? '100%' : WORK_SELECT_WIDTH, maxWidth: '100%' }}
       value={shownWorkId ?? undefined}
       onChange={chooseWork}
-      options={[
-        ...projectWorks.map((w) => ({ label: w.name, value: w.id })),
-        ...(unassigned || shownWorkId === NO_WORK ? [{ label: NO_WORK_LABEL, value: NO_WORK }] : []),
-      ]}
+      // A project without works keeps the control in its place, with nothing to choose.
+      disabled={workOptions.length === 0}
+      placeholder="Chưa có công việc"
+      options={workOptions}
     />
   )
   /** The chosen work when it has no deck: manual, or not given any yet. */

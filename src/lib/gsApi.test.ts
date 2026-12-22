@@ -297,6 +297,21 @@ describe('loadGsProject', () => {
     expect((await loadGsProject('p1', seesEveryWork)).decks.map((d) => d.id)).toEqual(decks)
   })
 
+  it.each([
+    ['who reads every work', true, ['d1', 'd2']],
+    ['a GS of some works', false, ['d1']],
+  ])('gives a manual work no deck, whatever rows its bays days left behind: %s', async (_who, seesEveryWork, decks) => {
+    // d2 was only in the work that became «Nhập tay»: it is in none now.
+    from.mockImplementationOnce(() => builder({ data: [deckRow('d1', 1), deckRow('d2', 2)] }))
+    from.mockImplementationOnce(() => builder({ data: MEMBER }))
+    from.mockImplementationOnce(() => builder({ data: [
+      workRow('w1', 1, ['d1']), workRow('w2', 2, ['d1', 'd2'], { kind: 'manual', manual_progress: '0.35' }),
+    ] }))
+    const project = await loadGsProject('p1', seesEveryWork)
+    expect(project.works.map((w) => w.deckIds)).toEqual([['d1'], []])
+    expect(project.decks.map((d) => d.id)).toEqual(decks)
+  })
+
   it('throws when the works read fails, rather than hiding every deck', async () => {
     // An empty list and a failed read look the same on screen -- "no decks" --
     // and one of them is a tether that dropped.

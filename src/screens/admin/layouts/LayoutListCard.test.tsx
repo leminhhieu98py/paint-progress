@@ -108,6 +108,8 @@ describe('LayoutListCard', () => {
   it('lists each drawing with its total, how it is split, GS drawing and ceiling', async () => {
     renderCard()
     expect(screen.getByText('Bản vẽ')).toBeInTheDocument()
+    // A3.4 is a card of DeckProgressPanel, on the same page.
+    expect(screen.getByText('A3.9')).toBeInTheDocument()
     const headers = [...document.querySelectorAll('th')].map((th) => th.textContent)
     expect(headers).toEqual(expect.arrayContaining([
       'Tên bản vẽ', 'Tổng khối lượng', 'Cách chia', 'GS tự vẽ ô', 'Khối lượng trần',

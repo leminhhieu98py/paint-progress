@@ -355,6 +355,8 @@ export function StageConfigPanel({
   /** The admin's answer to CHANGED_LIST: the saved list in place of the draft, once it has been read. */
   const reload = async () => {
     const mine = ++generation.current
+    // Locked: what is typed meanwhile would go with the draft being replaced.
+    setBusy(true)
     try {
       const stages = await listLayoutStages(workId, layoutId)
       if (mine !== generation.current) return
@@ -365,6 +367,8 @@ export function StageConfigPanel({
       markDirty(false)
     } catch (e) {
       if (mine === generation.current) setError((e as Error).message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -473,7 +477,7 @@ export function StageConfigPanel({
           <Alert
             type="error"
             message={error}
-            action={error === CHANGED_LIST && <Button onClick={() => void reload()}>Tải lại</Button>}
+            action={error === CHANGED_LIST && <Button loading={busy} onClick={() => void reload()}>Tải lại</Button>}
             closable
             onClose={() => setError(null)}
           />
@@ -487,6 +491,8 @@ export function StageConfigPanel({
         // keying the save on seq was at the database level.
         rowKey="id"
         size="small"
+        // Sửa only: its fields have a least width, where a name in Xem wraps.
+        scroll={editable ? { x: 'max-content' } : undefined}
         // Only the very first fetch (before any row exists to show or edit)
         // should block the table behind Spin's overlay -- antd applies
         // `pointer-events: none` to the whole content while spinning, which
@@ -563,6 +569,7 @@ export function StageConfigPanel({
                 // guard's protection unreachable. `loading` alone (the very
                 // first fetch on mount) has nothing rendered yet to disable.
                 disabled={busy}
+                style={{ minWidth: 160 }}
                 onChange={(e) => patch(i, { name: e.target.value })}
               />
               ) : (
@@ -633,6 +640,7 @@ export function StageConfigPanel({
             key: 'actions',
             width: 90,
             align: 'center' as const,
+            fixed: 'right' as const,
             render: (_v: unknown, _r: unknown, i: number) => (
               <IconAction
                 verb="delete"

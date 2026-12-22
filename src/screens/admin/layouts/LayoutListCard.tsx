@@ -225,7 +225,7 @@ export function LayoutListCard({
 
   return (
     <SectionCard
-      code="A3.4"
+      code="A3.9"
       title="Bản vẽ"
       facts={[{ value: rows.length, label: 'bản vẽ' }]}
       collapsible

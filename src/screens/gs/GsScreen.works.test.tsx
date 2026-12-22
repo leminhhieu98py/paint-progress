@@ -406,6 +406,17 @@ describe.each([['a desk', 1280], ['a phone', 390]])('GsScreen: choosing the work
     expect(sessionStorage.getItem(lastWorkKey('p1'))).toBe(NO_WORK)
   })
 
+  it('keeps the select, with nothing to choose, in a project without works', async () => {
+    works = []
+    deckIds = []
+    renderScreen()
+    await screen.findByText('Sàn này chưa có bản vẽ')
+    await inFilters(async () => {
+      expect(screen.getByRole('combobox', { name: 'Công việc' })).toBeDisabled()
+      expect(selected('Công việc')).toHaveTextContent('Chưa có công việc')
+    })
+  })
+
   it('opens a project whose decks are all in no work', async () => {
     works = []
     deckIds = ['d4']
@@ -505,12 +516,47 @@ describe('GsScreen: the work and what depends on it (R9B-WORK)', () => {
     await showsDeck('Cellar Deck · 25,00%')
     const reads = loadGsProject.mock.calls.length
     works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    let answer = () => {}
+    listDeckWorks.mockImplementationOnce((id: string) => new Promise((r) => { answer = () => r(rowsOf(id)) }))
     await chooseOption('Sàn', /^Main Deck/)
+    // Not before the deck's own works are here: the last deck's say nothing of it.
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(loadGsProject.mock.calls.length).toBe(reads)
+    await act(async () => { answer() })
     // Main Deck is no longer in Sơn: shown under the first work that has it.
     await showsDeck('Main Deck · 100,00%')
     await waitFor(() => expect(selected('Công việc')).toHaveTextContent('Bọc'))
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
     expect(loadGsProject.mock.calls.length).toBe(reads + 1)
+  })
+
+  it('reads no project again on a plain change of deck, between decks of different works', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    const [projects, rows] = [loadGsProject, listDeckWorks].map((m) => m.mock.calls.length)
+    // Cellar Deck is in Sơn alone; Main Deck in Giàn giáo and Bọc too.
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await showsDeck('Main Deck · 50,00%')
+    await pick('Sàn', 'Cellar Deck · 25,00%')
+    await showsDeck('Cellar Deck · 25,00%')
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(loadGsProject.mock.calls.length).toBe(projects)
+    expect(listDeckWorks.mock.calls.length).toBe(rows + 2)
+  })
+
+  it('asks again about a moved deck when the project could not be read', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    const reads = loadGsProject.mock.calls.length
+    works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    loadGsProject.mockRejectedValueOnce(new Error('offline'))
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await showsDeck('Main Deck · 100,00%')
+    expect(loadGsProject.mock.calls.length).toBe(reads + 1)
+    await pick('Sàn', 'Roof · 50,00%')
+    await showsDeck('Roof · 50,00%')
+    await pick('Sàn', 'Main Deck · 100,00%')
+    await waitFor(() => expect(loadGsProject.mock.calls.length).toBe(reads + 2))
   })
 
   it('does not ask for ever when the two reads keep disagreeing', async () => {
@@ -519,6 +565,52 @@ describe('GsScreen: the work and what depends on it (R9B-WORK)', () => {
     await canvas()
     await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
     expect(loadGsProject.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+
+  it('settles a deck opened while a re-read for another deck was under way', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    let answer = () => {}
+    loadGsProject.mockImplementationOnce(() => new Promise((r) => { answer = () => r(project()) }))
+    await showTab()
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await waitFor(() => expect(cardFigure()).toContain('100,00%'))
+    const reads = loadGsProject.mock.calls.length
+    await act(async () => { answer() })
+    await waitFor(() => expect(selected('Công việc')).toHaveTextContent('Bọc'))
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
+    expect(loadGsProject.mock.calls.length).toBe(reads + 1)
+  })
+
+  it('asks once more, not for ever, when that second read fails too', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    let fail = () => {}
+    loadGsProject.mockImplementationOnce(() => new Promise((_r, reject) => { fail = () => reject(new Error('offline')) }))
+    await showTab()
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await waitFor(() => expect(cardFigure()).toContain('100,00%'))
+    const reads = loadGsProject.mock.calls.length
+    loadGsProject.mockRejectedValue(new Error('offline'))
+    await act(async () => { fail() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
+    expect(loadGsProject.mock.calls.length).toBe(reads + 1)
+  })
+
+  it.each(['answers', 'fails'])('keeps the newer steps when the first read of them %s late', async (how) => {
+    let end = () => {}
+    const old = rowsOf('d1').map((r) => ({ ...r, stages: [{ ...r.stages[0], weight: 0.4 }] }))
+    listDeckWorks.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      end = () => (how === 'fails' ? reject(new Error('offline')) : resolve(old))
+    }))
+    renderScreen()
+    await canvas()
+    await showTab()
+    await showsDeck('Cellar Deck · 25,00%')
+    await act(async () => { end() })
+    expect(cardFigure()).toContain('25,00%')
   })
 
   it('reads a manual work\'s % again when the tab is shown', async () => {
