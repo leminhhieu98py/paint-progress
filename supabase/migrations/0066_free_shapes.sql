@@ -1561,7 +1561,7 @@ begin
                    - pairs[i + 3]::float8))
       into n, v
     from forms a join forms b on b.side <> a.side;
-    if n is distinct from 0 or v is null or v > case when pairs[i + 3] = '0' then 1e-6 else 1e-9 end then
+    if n is distinct from 0 or v is null or v > (case when pairs[i + 3] = '0' then 1e-6 else 1e-9 end) then
       raise exception '0066: «%»: % ways round do not answer %, the shared area is off by up to %',
         pairs[i], n, pairs[i + 4], v;
     end if;
