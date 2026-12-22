@@ -143,18 +143,6 @@ export function groupStages(lists: LayoutStageList[]): Stage[] {
 }
 
 /**
- * Every `deck_stages` id that carries this step name on any of the deck's
- * drawings, in drawing order. A drawing with two steps of one name gives both
- * ids, and both of its grouped rows get the same answer: a name alone cannot
- * tell them apart. `stepOnLayout` does, from a row.
- */
-export function stageIdsNamed(entry: StepLists, name: string): string[] {
-  const wanted = stageNameKey(name)
-  const lists = entry.layoutStages ? [...entry.layoutStages.values()] : [entry.stages]
-  return lists.flatMap((stages) => stages.filter((s) => stageNameKey(s.name) === wanted).map((s) => s.id))
-}
-
-/**
  * «Chép từ bản vẽ khác»: `source`'s steps as a draft for the drawing whose list
  * is `target`. A step `target` already has (trimmed name, the nth with the nth)
  * keeps its row, and so the progress recorded on it; the others get `newId()`.

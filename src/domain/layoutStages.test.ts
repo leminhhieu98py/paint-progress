@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  draftFromLayout, effectiveLayoutWeights, everyStep, groupStages, stageIdsNamed, stagesOfLayout, stepOnLayout,
+  draftFromLayout, effectiveLayoutWeights, everyStep, groupStages, stagesOfLayout, stepOnLayout,
 } from './layoutStages'
 import type { DeckLayout, Stage } from './types'
 
@@ -113,18 +113,6 @@ describe('groupStages', () => {
       { layoutId: 'L2', weight: 0.6, stages: [step('a', 1, 'A', 1)] },
     ])).toEqual([step('a', 1, 'A', 0.6)])
     expect(groupStages([])).toEqual([])
-  })
-})
-
-describe('stageIdsNamed', () => {
-  it('finds the step in every drawing that has it, by trimmed name', () => {
-    expect(stageIdsNamed(ENTRY, ' A ')).toEqual(['a1', 'a2'])
-    expect(stageIdsNamed(ENTRY, 'C')).toEqual(['c2'])
-    expect(stageIdsNamed(ENTRY, 'X')).toEqual([])
-  })
-
-  it('reads the one list of a deck without lists per drawing', () => {
-    expect(stageIdsNamed({ stages: L1, layoutStages: undefined }, 'B')).toEqual(['b1'])
   })
 })
 
