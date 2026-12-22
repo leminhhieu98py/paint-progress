@@ -362,9 +362,10 @@ export function DeckEditor({
   }, [deck.id, layout.id])
 
   // The layout's total, split or GS setting changed: the server re-split its bays.
+  const sharedCeiling = areaSplit ? layout.gsCeilingQty : null
   useEffect(() => {
     void load()
-  }, [load, layout.totalQty, layout.qtyMode, layout.gsEdit, areaSplit, areaSplit && layout.gsCeilingQty])
+  }, [load, layout.totalQty, layout.qtyMode, layout.gsEdit, areaSplit, sharedCeiling])
 
   /*
     The picture, re-signed whenever anything about it may have changed --
