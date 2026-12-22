@@ -295,6 +295,9 @@ export function DeckDetailScreen() {
   const stageLayout = layouts.find((l) => l.id === stageLayoutId) ?? layouts[0] ?? null
   const stagesKey = `${activeStageWork}|${stageLayout?.id}|${stagesEpoch}`
   const stagesDirty = dirtyStages === stagesKey
+  /** Bays or steps not saved yet, as they stand when a write lands rather than when it began. */
+  const unsaved = useRef(false)
+  useEffect(() => { unsaved.current = editorDirty || stagesDirty }, [editorDirty, stagesDirty])
   const onStagesDirty = (dirty: boolean) => {
     // A save landing after its panel was left clears that panel's mark only.
     setDirtyStages((marked) => (dirty ? stagesKey : marked === stagesKey ? null : marked))
@@ -354,7 +357,7 @@ export function DeckDetailScreen() {
       if (creating) navigate(`../${id}`, { replace: true, relative: 'path' })
       else {
         // Unsaved bays or steps keep Sửa open: Xem would drop the first and show the second as if saved.
-        if (!editorDirty && !stagesDirty) setEditing(false)
+        if (!unsaved.current) setEditing(false)
         reload()
         message.success('Đã lưu thông tin sàn')
       }
