@@ -404,10 +404,11 @@ describe('StageConfigPanel', () => {
     const staleLoad = new Promise<typeof initialStages>((resolve) => {
       resolveStaleLoad = resolve
     })
-    // Call 1 (mount) resolves immediately; call 2 (the background refresh a
-    // successful save kicks off) returns a promise this test controls and
-    // leaves pending.
-    listLayoutStages.mockResolvedValueOnce(initialStages).mockReturnValueOnce(staleLoad)
+    // Calls 1 to 3 (mount, then the save's two checks that nobody changed the
+    // list) resolve immediately; call 4 (the background refresh a successful
+    // save kicks off) returns a promise this test controls and leaves pending.
+    listLayoutStages.mockResolvedValueOnce(initialStages).mockResolvedValueOnce(initialStages)
+      .mockResolvedValueOnce(initialStages).mockReturnValueOnce(staleLoad)
     saveLayoutStages.mockResolvedValue(undefined)
 
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
@@ -1037,9 +1038,16 @@ describe('StageConfigPanel: one drawing of several (A3.2, 0065)', () => {
     await userEvent.type(await screen.findByDisplayValue('B'), '2')
     await userEvent.clear(screen.getByDisplayValue('B2'))
     await userEvent.type(screen.getByDisplayValue(''), 'C')
-    listLayoutStages.mockImplementation((_w: string, l: string) => (
-      l === 'L1' ? new Promise(() => {}) : Promise.resolve(LISTS[l])
-    ))
+    // The first read after the save never lands; the checks before each save do.
+    let refreshed = false
+    listLayoutStages.mockImplementation((_w: string, l: string) => {
+      if (l !== 'L1') return Promise.resolve(LISTS[l])
+      const saved = saveLayoutStages.mock.calls[0]?.[2]
+      if (saved === undefined) return Promise.resolve(LISTS.L1)
+      if (refreshed) return Promise.resolve(saved)
+      refreshed = true
+      return new Promise(() => {})
+    })
     await saveConfig()
     await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -1069,5 +1077,77 @@ describe('StageConfigPanel: one drawing of several (A3.2, 0065)', () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('B')
     expect(screen.queryByRole('button', { name: COPY })).toBeNull()
+  })
+})
+
+describe('StageConfigPanel: the saved list changed while the panel was open (0065)', () => {
+  const step = (id: string, seq: number, name: string, color: string, weight: number) => ({ id, seq, name, color, weight })
+  const READ = [step('s1', 1, 'Lót', '#fadb14', 0.6), step('s2', 2, 'Phủ', '#bfbfbf', 0.4)]
+  /** Another admin's «Coat 3», with progress on it by now. */
+  const WITH_THIRD = [step('s1', 1, 'Lót', '#fadb14', 0.5), step('s2', 2, 'Phủ', '#bfbfbf', 0.4), step('s3', 3, 'Coat 3', '#52c41a', 0.1)]
+  const CHANGED = 'Danh sách bước đã thay đổi, tải lại rồi thử lại'
+  const pressSave = () => userEvent.click(screen.getByRole('button', { name: /Lưu cấu hình lớp sơn$/ }))
+
+  beforeEach(() => {
+    listLayoutStages.mockResolvedValue(READ)
+    saveLayoutStages.mockResolvedValue(undefined)
+  })
+
+  it.each([
+    ['a step was added', WITH_THIRD],
+    ['a step was removed', [step('s1', 1, 'Lót', '#fadb14', 1)]],
+    ['a step was renamed', [READ[0], { ...READ[1], name: 'Phủ 2' }]],
+    ['a weight moved', [{ ...READ[0], weight: 0.5 }, { ...READ[1], weight: 0.5 }]],
+    ['the order changed', [{ ...READ[1], seq: 1 }, { ...READ[0], seq: 2 }]],
+  ])('refuses the save when %s, and offers the reload', async (_what, now) => {
+    const onDirtyChange = vi.fn()
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" onDirtyChange={onDirtyChange} />)
+    await userEvent.type(await screen.findByDisplayValue('Lót'), ' 1')
+    listLayoutStages.mockResolvedValue(now)
+    await pressSave()
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
+    // The draft stays until the admin reloads.
+    expect(screen.getByDisplayValue('Lót 1')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }))
+    await waitFor(() => expect(screen.queryByDisplayValue('Lót 1')).toBeNull())
+    expect(screen.getAllByRole('textbox', { name: 'Tên lớp sơn' }).map((i) => (i as HTMLInputElement).value))
+      .toEqual([...now].sort((a, b) => a.seq - b.seq).map((s) => s.name))
+    expect(screen.queryByText(CHANGED)).toBeNull()
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('refuses a change made while the dialog was open', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await screen.findByDisplayValue('Lót')
+    await pressSave()
+    const ok = await screen.findByRole('button', { name: 'Lưu' })
+    listLayoutStages.mockResolvedValue(WITH_THIRD)
+    await userEvent.click(ok)
+    expect(await screen.findByText(CHANGED)).toBeInTheDocument()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the list cannot be read again, keeping the draft', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await userEvent.type(await screen.findByDisplayValue('Lót'), ' 1')
+    listLayoutStages.mockRejectedValue(new Error('Failed to fetch'))
+    await pressSave()
+    expect(await screen.findByText('Chưa kiểm tra được danh sách bước đang lưu. Kiểm tra kết nối rồi thử lại.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue('Lót 1')).toBeInTheDocument()
+  })
+
+  it('takes the names as the server stored them for the same list', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await screen.findByDisplayValue('Lót')
+    listLayoutStages.mockResolvedValue([
+      { ...READ[0], name: ' Lót'.normalize('NFD'), color: '#FADB14' }, { ...READ[1], seq: 5 },
+    ])
+    await pressSave()
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
   })
 })

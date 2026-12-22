@@ -1,7 +1,7 @@
 import { HolderOutlined, PlusOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Input, InputNumber, Space, Table } from 'antd'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { draftFromLayout } from '../../domain/layoutStages'
+import { draftFromLayout, stageNameKey } from '../../domain/layoutStages'
 import { duplicateStageFields } from '../../domain/stageFlow'
 import type { Stage } from '../../domain/types'
 import { formatWeight } from '../../lib/format'
@@ -91,6 +91,14 @@ function saveStagesErrorInVietnamese(message: string): string {
 const FOREIGN_DRAFT = 'Danh sách đang sửa thuộc bản vẽ khác. Tải lại trang rồi sửa lại.'
 /** Nothing was read yet, so what a save would delete is unknown. */
 const UNREAD_BASELINE = 'Chưa đọc được các bước đang lưu của bản vẽ này. Tải lại trang rồi thử lại.'
+/** Somebody saved this list since it was read here: a save would delete the steps they added, unnamed by the warning. */
+const CHANGED_LIST = 'Danh sách bước đã thay đổi, tải lại rồi thử lại'
+const UNCHECKED_LIST = 'Chưa kiểm tra được danh sách bước đang lưu. Kiểm tra kết nối rồi thử lại.'
+
+/** One saved list, whatever form it was typed in: the server trims and normalises names, and only the order of seq counts. */
+const listKey = (stages: Stage[]) => JSON.stringify([...stages]
+  .sort((a, b) => a.seq - b.seq)
+  .map((s) => [s.id, stageNameKey(s.name), s.color.toLowerCase(), roundStageWeight(s.weight)]))
 
 export function StageConfigPanel({
   workId,
@@ -328,15 +336,55 @@ export function StageConfigPanel({
     setCopying(false)
   }
 
-  const askSave = () => {
-    if (refusal !== null) setError(refusal)
-    else setConfirming(true)
+  /** The database still holds the list this draft was made from; if not, says why the save is refused. */
+  const checkUnchanged = async (): Promise<boolean> => {
+    setBusy(true)
+    try {
+      const now = await listLayoutStages(workId, layoutId)
+      const same = listKey(now) === listKey(persisted)
+      if (!same) setError(CHANGED_LIST)
+      return same
+    } catch {
+      setError(UNCHECKED_LIST)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** The admin's answer to CHANGED_LIST: the saved list in place of the draft, once it has been read. */
+  const reload = async () => {
+    const mine = ++generation.current
+    try {
+      const stages = await listLayoutStages(workId, layoutId)
+      if (mine !== generation.current) return
+      setDraft(stages)
+      setPersisted(stages)
+      setHexDraft({})
+      setError(null)
+      markDirty(false)
+    } catch (e) {
+      if (mine === generation.current) setError((e as Error).message)
+    }
+  }
+
+  const askSave = async () => {
+    if (refusal !== null) {
+      setError(refusal)
+      return
+    }
+    if (await checkUnchanged()) setConfirming(true)
   }
 
   const onSave = async () => {
     if (refusal !== null) {
       setConfirming(false)
       setError(refusal)
+      return
+    }
+    // Asked again: the dialog may have been open for a while.
+    if (!await checkUnchanged()) {
+      setConfirming(false)
       return
     }
     setBusy(true)
@@ -413,7 +461,7 @@ export function StageConfigPanel({
               type="primary"
               disabled={draft.length === 0 || !balanced || hasClash || hexPending}
               loading={busy}
-              onClick={askSave}
+              onClick={() => void askSave()}
             />
           )}
         </Space>
@@ -422,7 +470,13 @@ export function StageConfigPanel({
     <Space direction="vertical" style={{ width: '100%', padding: `${space.lg}px 0 ${space.xs}px` }}>
       {error && (
         <div style={{ padding: `0 ${space.xl}px` }}>
-          <Alert type="error" message={error} closable onClose={() => setError(null)} />
+          <Alert
+            type="error"
+            message={error}
+            action={error === CHANGED_LIST && <Button onClick={() => void reload()}>Tải lại</Button>}
+            closable
+            onClose={() => setError(null)}
+          />
         </div>
       )}
 
