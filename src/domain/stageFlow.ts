@@ -1,3 +1,4 @@
+import { stageNameKey } from './layoutStages'
 import { stageSeqOf } from './progress'
 import type { Stage } from './types'
 
@@ -57,6 +58,7 @@ export function isBackwards(
  * Compared case- and space-insensitively for names, because "Coat 1" and
  * "coat 1 " are the same stage to everyone except a string comparison, and
  * case-insensitively for colours, because #52C41A and #52c41a are one colour.
+ * Names in NFC too, as `save_layout_stages` compares them (0065).
  */
 export function duplicateStageFields(
   stages: { name: string; color: string }[],
@@ -71,7 +73,7 @@ export function duplicateStageFields(
     return [...twice]
   }
   return {
-    names: repeated(stages.map((s) => s.name.trim().toLowerCase())).filter((n) => n !== ''),
+    names: repeated(stages.map((s) => stageNameKey(s.name).toLowerCase())).filter((n) => n !== ''),
     colors: repeated(stages.map((s) => s.color.trim().toLowerCase())),
   }
 }

@@ -114,6 +114,15 @@ describe('duplicateStageFields', () => {
       .toEqual(['coat 1'])
   })
 
+  it('catches one name typed in two Unicode forms, as the server does (0065)', () => {
+    // «Lót» precomposed, and with its accents as combining marks: one name on
+    // screen, two strings. The server compares NFC and refuses the save.
+    const names = ['Sơn Lót'.normalize('NFC'), 'sơn lót'.normalize('NFD')]
+    expect(names[0].toLowerCase()).not.toBe(names[1])
+    expect(duplicateStageFields([stage(names[0], '#1677ff'), stage(names[1], '#52c41a')]).names)
+      .toEqual(['sơn lót'.normalize('NFC')])
+  })
+
   it('catches two stages under one colour, however it was written', () => {
     // The GS reads the colour off the drawing and nothing else: the deck is a
     // wall of coloured rectangles and the legend is the only key to it.
