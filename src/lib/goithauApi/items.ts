@@ -43,13 +43,19 @@ export interface ItemDeleteImpact {
   zonesWithProgress: number
   /** Zone and % updates, the undone ones too. */
   progressEvents: number
+  wasteHours: number
   manpowerRows: number
+  /** Without overtime. */
   manpowerHours: number
   overtimeRows: number
+  overtimeHours: number
   issues: number
+  /** Plans by step, and the paint systems of the steps: settings, not data that asks for the name. */
+  plans: number
+  paintSystems: number
 }
 
-/** Reads what deleting the item would take (`gt_item_delete_impact`), for the confirm. */
+/** Reads what deleting the item would take (`gt_item_delete_impact`), for the confirm; a key not sent is 0. */
 export async function itemDeleteImpact(id: string): Promise<ItemDeleteImpact> {
   const row = await callRpc<Record<string, unknown>>('gt_item_delete_impact', { p_id: id })
   return {
@@ -57,10 +63,14 @@ export async function itemDeleteImpact(id: string): Promise<ItemDeleteImpact> {
     zones: Number(row.zones ?? 0),
     zonesWithProgress: Number(row.zones_with_progress ?? 0),
     progressEvents: Number(row.progress_events ?? 0),
+    wasteHours: Number(row.waste_hours ?? 0),
     manpowerRows: Number(row.manpower_rows ?? 0),
     manpowerHours: Number(row.manpower_hours ?? 0),
     overtimeRows: Number(row.overtime_rows ?? 0),
+    overtimeHours: Number(row.overtime_hours ?? 0),
     issues: Number(row.issues ?? 0),
+    plans: Number(row.plans ?? 0),
+    paintSystems: Number(row.paint_systems ?? 0),
   }
 }
 

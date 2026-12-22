@@ -56,10 +56,17 @@ function renderLive(next: GtPackageData) {
 }
 
 /** What deleting an item without progress, manpower or issues takes. */
-const NO_DATA = {
-  items: 1, zones: 0, zonesWithProgress: 0, progressEvents: 0, manpowerRows: 0, manpowerHours: 0, overtimeRows: 0, issues: 0,
+const NO_DATA: ItemDeleteImpact = {
+  items: 1, zones: 0, zonesWithProgress: 0, progressEvents: 0, wasteHours: 0, manpowerRows: 0, manpowerHours: 0,
+  overtimeRows: 0, overtimeHours: 0, issues: 0, plans: 0, paintSystems: 0,
 }
 const TYPE_NAME = 'Gõ đúng tên hạng mục để xác nhận'
+
+/** The dialog's lines of what is lost, «label: count», in order: the rows above the consequences. */
+const lossLines = (dialog: HTMLElement) =>
+  [...(dialog.querySelector('ul[aria-label="Hệ quả"]') as HTMLElement).parentElement!.children]
+    .filter((el) => el.tagName !== 'UL')
+    .map((el) => [...el.children].map((c) => c.textContent).join(': '))
 
 /** «Xoá hạng mục» of a row or of the dialog. */
 const bin = (root: HTMLElement) => within(root).getByRole('button', { name: 'Xoá hạng mục' })
@@ -199,17 +206,16 @@ describe('ItemsCard: the item tree (GT-CFG-2)', () => {
 
   it('lists the data that goes and asks for the exact name when there is any (R9B-DEL)', async () => {
     api.itemDeleteImpact.mockResolvedValue({
-      items: 1, zones: 4, zonesWithProgress: 2, progressEvents: 7, manpowerRows: 5, manpowerHours: 40.5, overtimeRows: 1, issues: 6,
+      items: 1, zones: 4, zonesWithProgress: 2, progressEvents: 7, wasteHours: 1.25, manpowerRows: 5, manpowerHours: 40.5,
+      overtimeRows: 1, overtimeHours: 2.5, issues: 6, plans: 2, paintSystems: 3,
     })
     renderCard()
     const dialog = await openDelete('Structure')
     expect(dialog).toHaveTextContent('Mất vĩnh viễn theo hạng mục:')
-    for (const [label, count] of [
-      ['Hạng mục', '1'], ['Tiến độ của zone', '2'], ['Lần cập nhật tiến độ', '7'], ['Dòng nhân lực', '5'],
-      ['Giờ công', '40,50'], ['Dòng tăng ca', '1'], ['Dòng phiếu xuất vật tư', '6'],
-    ]) {
-      expect(within(dialog).getByText(label, { exact: true }).parentElement).toHaveTextContent(new RegExp(`^${label}${count}$`))
-    }
+    expect(lossLines(dialog)).toEqual([
+      'Hạng mục: 1', 'Tiến độ của zone: 2', 'Lần cập nhật tiến độ: 7', 'Giờ hao phí: 1,25', 'Dòng nhân lực: 5',
+      'Giờ công: 40,50', 'Tăng ca: 1 dòng · 2,50 giờ', 'Dòng phiếu xuất vật tư: 6', 'Kế hoạch theo bước: 2', 'Hệ sơn: 3',
+    ])
     expect(consequenceItems(dialog)).toEqual([
       'Không khôi phục được',
       'Xoá cả hạng mục con và các bước',
@@ -227,18 +233,45 @@ describe('ItemsCard: the item tree (GT-CFG-2)', () => {
   })
 
   it.each([
-    ['undone progress', { progressEvents: 2 }, 'Lần cập nhật tiến độ'],
-    ['manpower', { manpowerRows: 1 }, 'Dòng nhân lực'],
-    ['overtime', { overtimeRows: 1 }, 'Dòng tăng ca'],
-    ['issues', { issues: 1 }, 'Dòng phiếu xuất vật tư'],
-  ])('asks for the name for %s alone, without the lines at zero', async (_what, part, label) => {
+    ['undone progress', { progressEvents: 2 }, 'Lần cập nhật tiến độ: 2'],
+    ['manpower', { manpowerRows: 1 }, 'Dòng nhân lực: 1'],
+    // A server that does not count the hours yet.
+    ['overtime', { overtimeRows: 1 }, 'Tăng ca: 1 dòng'],
+    ['issues', { issues: 1 }, 'Dòng phiếu xuất vật tư: 1'],
+  ])('asks for the name for %s alone, without the lines at zero', async (_what, part, line) => {
     api.itemDeleteImpact.mockResolvedValue({ ...NO_DATA, ...part })
     renderCard()
     const dialog = await openDelete('Floor CD')
     expect(within(dialog).getByRole('button', { name: 'Xoá hạng mục' })).toBeDisabled()
-    const labels = ['Tiến độ của zone', 'Lần cập nhật tiến độ', 'Dòng nhân lực', 'Giờ công', 'Dòng tăng ca', 'Dòng phiếu xuất vật tư']
-    expect(labels.filter((l) => within(dialog).queryByText(l, { exact: true }) !== null)).toEqual([label])
-    expect(consequenceItems(dialog).some((c) => c.startsWith('Tồn kho'))).toBe(label === 'Dòng phiếu xuất vật tư')
+    expect(lossLines(dialog)).toEqual(['Hạng mục: 1', line])
+    expect(consequenceItems(dialog).some((c) => c.startsWith('Tồn kho'))).toBe(line.startsWith('Dòng phiếu xuất'))
+  })
+
+  it('keeps the plain dialog for plans and paint systems alone, and says they go', async () => {
+    api.itemDeleteImpact.mockResolvedValue({ ...NO_DATA, plans: 2, paintSystems: 3 })
+    renderCard()
+    const dialog = await openDelete('Structure')
+    expect(within(dialog).queryByPlaceholderText(TYPE_NAME)).toBeNull()
+    expect(lossLines(dialog)).toEqual([])
+    expect(consequenceItems(dialog)).toEqual([
+      'Xoá cả hạng mục con và các bước',
+      'Xoá 2 kế hoạch theo bước',
+      'Xoá 3 hệ sơn',
+      'Zone của hạng mục trở thành chưa gán',
+    ])
+    await userEvent.click(bin(dialog))
+    await waitFor(() => expect(api.deleteItem).toHaveBeenCalledWith('it-struct'))
+  })
+
+  it.each(['wasteHours', 'overtimeHours', 'plans', 'paintSystems'] as const)('asks again when %s grew', async (key) => {
+    const listed = { ...NO_DATA, progressEvents: 1, overtimeRows: 1 }
+    api.itemDeleteImpact.mockResolvedValueOnce(listed).mockResolvedValue({ ...listed, [key]: 1 })
+    renderCard()
+    const dialog = await openDelete('Structure')
+    await userEvent.type(within(dialog).getByPlaceholderText(TYPE_NAME), 'Structure')
+    await userEvent.click(bin(dialog))
+    expect(await within(dialog).findByText(GT_MSG.itemDataChanged)).toBeInTheDocument()
+    expect(api.deleteItem).not.toHaveBeenCalled()
   })
 
   it('opens no dialog when the impact cannot be read', async () => {

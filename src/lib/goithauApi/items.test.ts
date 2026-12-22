@@ -67,13 +67,23 @@ describe('itemDeleteImpact', () => {
     rpc.mockResolvedValue({
       data: {
         items: 3, zones: 4, zones_with_progress: 2, progress_events: 7, manpower_rows: 5, manpower_hours: '40.50',
-        overtime_rows: 1, issues: 6,
+        overtime_rows: 1, overtime_hours: '2.50', waste_hours: '1.25', issues: 6, plans: 2, plan_zones: 9, paint_systems: 3,
+        manpower_sheets: 1,
       },
       error: null,
     })
     expect(await itemDeleteImpact('i1')).toEqual({
       items: 3, zones: 4, zonesWithProgress: 2, progressEvents: 7, manpowerRows: 5, manpowerHours: 40.5, overtimeRows: 1, issues: 6,
+      overtimeHours: 2.5, wasteHours: 1.25, plans: 2, paintSystems: 3,
     })
     expect(rpc).toHaveBeenCalledWith('gt_item_delete_impact', { p_id: 'i1' })
+  })
+
+  it('reads a key the server does not send as 0', async () => {
+    rpc.mockResolvedValue({ data: { items: 1, overtime_rows: 1 }, error: null })
+    expect(await itemDeleteImpact('i1')).toEqual({
+      items: 1, zones: 0, zonesWithProgress: 0, progressEvents: 0, manpowerRows: 0, manpowerHours: 0, overtimeRows: 1, issues: 0,
+      overtimeHours: 0, wasteHours: 0, plans: 0, paintSystems: 0,
+    })
   })
 })
