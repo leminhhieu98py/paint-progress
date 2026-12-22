@@ -22,7 +22,8 @@
 --     that rounding to 6 decimals leaves along one (at most about 1.5e-6).
 --   * save_layout_cells and gt_save_zones refuse a new or reshaped shape that
 --     overlaps any other of the drawing. Pairs where neither changed are not
---     looked at: a drawing with old overlaps stays savable.
+--     looked at: a drawing with old overlaps stays savable. A bay that only
+--     changes its code (its shape is one a stored bay gives up) is no change.
 --   * A bay or zone with progress keeps its shape, polygon included, wherever
 --     it had to keep its rectangle.
 --
@@ -33,7 +34,8 @@
 --     (layout_denominator) from the start, with bays or without, so a % never
 --     moves because the denominator does.
 --   * A bay typed by the admin (qty_manual) keeps its quantity; the others
---     share the rest by drawn area, 3 decimals, the residue on the largest:
+--     share the rest by drawn area, 3 decimals, the residue on the largest
+--     (of equal ones, the lowest code in byte order):
 --     the rule of splitLayoutQuantities (src/domain/layouts.ts). Computed on
 --     every save, on a new total and when the mode is switched on.
 --   * A GS types nothing: the quantities and flags a GS sends are ignored.
@@ -381,13 +383,16 @@ as $$
   limit 1;
 $$;
 
--- layout_area_shares(p_total, p_areas, p_manual, p_qty) returns numeric[]: the
--- quantities of a drawing's bays. A manual bay keeps its p_qty; the others
--- share p_total less those by drawn area, 3 decimals, the residue on the
--- largest (ties: the first), as splitLayoutQuantities does. When rounding up
+-- layout_area_shares(p_total, p_areas, p_manual, p_qty, p_codes) returns
+-- numeric[]: the quantities of a drawing's bays. A manual bay keeps its p_qty;
+-- the others share p_total less those by drawn area (equally when none has
+-- one), 3 decimals, the residue on the largest, as splitLayoutQuantities does.
+-- Ties go to the lowest code, not to the first of the list: a save and
+-- update_deck_layout list the bays in different orders. When rounding up
 -- a tiny total over many bays would leave the largest below zero, the shares
 -- are rounded down instead. The caller checks that the manual bays fit.
-create or replace function layout_area_shares(p_total numeric, p_areas numeric[], p_manual boolean[], p_qty numeric[])
+create or replace function layout_area_shares(p_total numeric, p_areas numeric[], p_manual boolean[], p_qty numeric[],
+                                              p_codes text[])
 returns numeric[]
 language plpgsql
 immutable
@@ -395,6 +400,7 @@ security invoker
 set search_path = public, pg_temp
 as $$
 declare
+  v_areas numeric[] := p_areas;
   v_rest  numeric;
   v_whole numeric;
   v_best  int;
@@ -407,17 +413,22 @@ begin
   if v_whole is null then
     return p_qty;
   end if;
+  -- Rows older than 0064 may have no width or height.
+  if v_whole = 0 then
+    v_areas := array_fill(1::numeric, array[cardinality(p_areas)]);
+    select count(*) into v_whole from unnest(p_manual) u(m) where not u.m;
+  end if;
   select u.i into v_best
-  from unnest(p_areas, p_manual) with ordinality u(a, m, i)
+  from unnest(v_areas, p_manual, p_codes) with ordinality u(a, m, code, i)
   where not u.m
-  order by u.a desc, u.i
+  order by u.a desc, u.code collate "C"
   limit 1;
   foreach v_down in array array[false, true] loop
     select array_agg(case when u.m then u.q
                           when v_down then trunc(v_rest * u.a / v_whole, 3)
                           else round(v_rest * u.a / v_whole, 3) end order by u.i)
       into v_out
-    from unnest(p_areas, p_manual, p_qty) with ordinality u(a, m, q, i);
+    from unnest(v_areas, p_manual, p_qty) with ordinality u(a, m, q, i);
     v_out[v_best] := v_out[v_best] + p_total - (select sum(o.q) from unnest(v_out) o(q));
     exit when v_out[v_best] >= 0;
   end loop;
@@ -434,7 +445,7 @@ revoke all on function shapes_overlap(numeric, numeric, numeric, numeric, jsonb,
                                       numeric, numeric, numeric, numeric, jsonb) from public, anon, authenticated;
 revoke all on function shapes_first_overlap(boolean[], numeric[], numeric[], numeric[], numeric[], jsonb[])
   from public, anon, authenticated;
-revoke all on function layout_area_shares(numeric, numeric[], boolean[], numeric[]) from public, anon, authenticated;
+revoke all on function layout_area_shares(numeric, numeric[], boolean[], numeric[], text[]) from public, anon, authenticated;
 
 -- layout_denominator: 0063's body; a drawing that shares by area is measured
 -- against the quantity it shares. layout_weight_qty follows: the same number
@@ -528,6 +539,7 @@ declare
   v_split   boolean;
   v_free    boolean;
   v_ids     uuid[];
+  v_codes   text[];
   v_areas   numeric[];
   v_man     boolean[];
   v_q       numeric[];
@@ -561,11 +573,12 @@ begin
     -- Switched on over quantities that were all typed: no bay is exempt.
     v_free := not v_lay.gs_area_split and (v_lay.gs_edit or v_lay.qty_mode = 'manual');
     select coalesce(array_agg(c.id order by c.code, c.id), '{}'),
+           coalesce(array_agg(c.code order by c.code, c.id), '{}'),
            coalesce(array_agg(case when c.poly is null then c.w * c.h else shape_area(c.poly) end
                               order by c.code, c.id), '{}'),
            coalesce(array_agg(c.qty_manual and not v_free order by c.code, c.id), '{}'),
            coalesce(array_agg(c.area_m2 order by c.code, c.id), '{}')
-      into v_ids, v_areas, v_man, v_q
+      into v_ids, v_codes, v_areas, v_man, v_q
     from cells c
     where c.layout_id = p_layout;
     select coalesce(sum(u.q), 0) into v_sum from unnest(v_q, v_man) u(q, m) where u.m;
@@ -573,7 +586,7 @@ begin
       raise exception using message = format('Tổng khối lượng nhập tay (%s) vượt tổng khối lượng bản vẽ (%s)',
                                              gt_fmt_qty(v_sum), gt_fmt_qty(v_ceiling));
     end if;
-    v_q := layout_area_shares(v_ceiling, v_areas, v_man, v_q);
+    v_q := layout_area_shares(v_ceiling, v_areas, v_man, v_q, v_codes);
     update cells c set area_m2 = u.q, qty_manual = u.m
     from unnest(v_ids, v_q, v_man) u(id, q, m)
     where c.id = u.id and (c.area_m2, c.qty_manual) is distinct from (u.q, u.m);
@@ -643,6 +656,7 @@ declare
   v_p       jsonb;
   v_box     numeric[];
   v_moved   boolean[];
+  v_fresh   boolean[];
   v_sman    boolean[];
   v_sqty    numeric[];
   v_areas   numeric[];
@@ -824,7 +838,7 @@ begin
     select coalesce(array_agg(case when u.p is null then u.w * u.h else shape_area(u.p) end order by u.i), '{}')
       into v_areas
     from unnest(v_w, v_h, v_poly) with ordinality u(w, h, p, i);
-    v_q := layout_area_shares(v_lay.gs_ceiling_qty, v_areas, v_man, v_q);
+    v_q := layout_area_shares(v_lay.gs_ceiling_qty, v_areas, v_man, v_q, v_codes);
   end if;
   select coalesce(sum(q), 0) into v_sum from unnest(v_q) q;
   -- 5. The admin's layout quantity.
@@ -865,7 +879,19 @@ begin
     end loop;
   end if;
   if true = any (v_moved) then
-    v_pair := shapes_first_overlap(v_moved, v_x, v_y, v_w, v_h, v_poly);
+    -- A changed code is not a changed shape: a bay in the exact shape of a
+    -- stored one that is gone or changed itself counts as unmoved, one for
+    -- one, so a second bay drawn on top of a stored one does not.
+    select array_agg(u.m and u.nth > coalesce(s.n, 0) order by u.i) into v_fresh
+    from (select t.*, row_number() over (partition by t.m, t.x, t.y, t.w, t.h, t.p order by t.i) as nth
+          from unnest(v_moved, v_x, v_y, v_w, v_h, v_poly) with ordinality t(m, x, y, w, h, p, i)) u
+    left join (select c.x, c.y, c.w, c.h, c.poly, count(*) as n
+               from cells c
+               where c.layout_id = p_layout
+                 and not exists (select 1 from unnest(v_codes, v_moved) k(code, m) where k.code = c.code and not k.m)
+               group by c.x, c.y, c.w, c.h, c.poly) s
+      on (s.x, s.y, s.w, s.h) = (u.x, u.y, u.w, u.h) and s.poly is not distinct from u.p;
+    v_pair := shapes_first_overlap(v_fresh, v_x, v_y, v_w, v_h, v_poly);
     if v_pair is not null then
       raise exception using message = format('Ô %s chồng lên ô %s', v_codes[v_pair[1]], v_codes[v_pair[2]]);
     end if;
@@ -1332,8 +1358,8 @@ $$;
 -- written as the migration role with the admin's claims; every call runs as
 -- `authenticated` with its caller's claims; checks read as the migration
 -- role. Deck D in work W: A (typed), O (an old overlap), G (typed by the GS),
--- S (GS area split), E (the same, empty), P (2000 polygons). Package K has
--- drawing GD.
+-- S (GS area split), E (the same, empty), P (2000 polygons), T (the split, three
+-- equal bays), Z (the split, bays without an area). Package K has drawing GD.
 do $$
 declare
   n        int;
@@ -1360,6 +1386,8 @@ declare
   ls       uuid;
   le       uuid;
   lp       uuid;
+  lt       uuid;
+  lz       uuid;
   lb       uuid;
   k        uuid;
   gd       uuid := gen_random_uuid();
@@ -1435,6 +1463,12 @@ declare
     'polygons at one corner', '[[0,0],[0.4,0],[0.4,0.4]]', '[[0.4,0.4],[0.8,0.4],[0.8,0.8]]', '0', 'false',
     'boxes sharing 4.5e-6', '[0,0,0.5,0.5]', '[0.499991,0,0.5,0.5]', '0.0000045', 'false',
     'boxes sharing 5.5e-6', '[0,0,0.5,0.5]', '[0.499989,0,0.5,0.5]', '0.0000055', 'true'];
+  -- {old code: new code} of O in turn, and what the save says: a rename, a
+  -- swap of a stored code with a new one, a swap that puts all back.
+  renames  text[] := array[
+    '{"O1": "O9"}', '{"inserted": 1, "updated": 0, "deleted": 1}',
+    '{"O9": "O2", "O2": "O1"}', '{"inserted": 1, "updated": 1, "deleted": 1}',
+    '{"O1": "O2", "O2": "O1"}', '{"inserted": 0, "updated": 2, "deleted": 0}'];
   -- The bays of a drawing ($1) as a payload.
   q_cells  text := 'select jsonb_agg(jsonb_build_object(''code'', c.code, ''x'', c.x, ''y'', c.y, ''w'', c.w,
                       ''h'', c.h, ''qty'', c.area_m2, ''qty_manual'', c.qty_manual, ''poly'', c.poly) order by c.code)
@@ -1566,16 +1600,20 @@ begin
         pairs[i], n, pairs[i + 4], v;
     end if;
   end loop;
-  -- Shares: the residue on the first of the largest; a tiny total over many
+  -- Shares: the residue on the largest, of equal ones on the lowest code in
+  -- byte order; equal shares when no bay has an area; a tiny total over many
   -- bays never leaves one below zero.
-  if layout_area_shares(100, array[1, 1, 1], array[false, false, false], array[0, 0, 0])
-       is distinct from array[33.334, 33.333, 33.333]
-     or layout_area_shares(100, array[1, 1, 2], array[true, false, false], array[40, 0, 0])
+  if layout_area_shares(100, array[1, 1, 1], array[false, false, false], array[0, 0, 0], array['a', 'B', 'C'])
+       is distinct from array[33.333, 33.334, 33.333]
+     or layout_area_shares(100, array[1, 1, 2], array[true, false, false], array[40, 0, 0], array['a', 'b', 'c'])
         is distinct from array[40, 20, 40]::numeric[]
-     or layout_area_shares(100, array[1], array[true], array[40]) is distinct from array[40]::numeric[]
+     or layout_area_shares(100, array[1], array[true], array[40], array['a']) is distinct from array[40]::numeric[]
+     or layout_area_shares(100, array[0, 0, 0, 0], array[false, true, false, false], array[0, 0, 0, 0],
+                           array['d', 'a', 'c', 'b']) is distinct from array[33.333, 0, 33.333, 33.334]
      or (select sum(o.q) <> 1 or min(o.q) < 0
          from unnest(layout_area_shares(1, array_fill(1::numeric, array[1500]), array_fill(false, array[1500]),
-                                        array_fill(0::numeric, array[1500]))) o(q)) then
+                                        array_fill(0::numeric, array[1500]),
+                                        array(select a::text from generate_series(1, 1500) a))) o(q)) then
     raise exception '0066: layout_area_shares does not follow the split rule';
   end if;
 
@@ -1637,6 +1675,24 @@ begin
     perform set_config('role', me::text, true);
     if res is distinct from '{"inserted": 1, "updated": 2, "deleted": 0}'::jsonb then
       raise exception '0066: a drawing with an old overlap saved as %', res;
+    end if;
+    -- Codes that change over it, the shapes staying where they are.
+    execute q_cells into base_o using lo;
+    for i in 1 .. cardinality(renames) by 2 loop
+      execute q_cells into res using lo;
+      select jsonb_agg(e || jsonb_build_object('code', coalesce(renames[i]::jsonb ->> (e ->> 'code'), e ->> 'code')))
+        into res
+      from jsonb_array_elements(res) e;
+      perform set_config('role', 'authenticated', true);
+      res := save_layout_cells(lo, res);
+      perform set_config('role', me::text, true);
+      if res is distinct from renames[i + 1]::jsonb then
+        raise exception '0066: the codes % over an old overlap saved as %', renames[i], res;
+      end if;
+    end loop;
+    execute q_cells into res using lo;
+    if res is distinct from base_o then
+      raise exception '0066: O holds % after its codes came back (expected %)', res, base_o;
     end if;
 
     -- G: the GS types quantities; G1, a triangle, gets progress.
@@ -1712,6 +1768,43 @@ begin
       raise exception '0066: a total of 70 gave %, or the split went off', f;
     end if;
 
+    -- T: the residue stays on the lowest code, whatever the order of the
+    -- payload; saving again and a new name write no bay (ctid).
+    perform set_config('role', 'authenticated', true);
+    lt := create_deck_layout(d, 'T', 0, 'area', true, 100, true);
+    res := '[{"code": "a1", "x": 0, "y": 0, "w": 0.3, "h": 0.3, "poly": null},
+             {"code": "C1", "x": 0.3, "y": 0, "w": 0.3, "h": 0.3, "poly": null},
+             {"code": "B1", "x": 0.6, "y": 0, "w": 0.3, "h": 0.3, "poly": null}]';
+    perform save_layout_cells(lt, res);
+    perform set_config('role', me::text, true);
+    select string_agg(c.code || ':' || c.area_m2 || ':' || c.ctid, ',' order by c.id) into f
+    from cells c where c.layout_id = lt;
+    perform set_config('role', 'authenticated', true);
+    res := save_layout_cells(lt, jsonb_build_array(res -> 1, res -> 2, res -> 0));
+    perform update_deck_layout(p_layout => lt, p_name => 'T2', p_gs_edit => true, p_gs_ceiling_qty => null);
+    perform set_config('role', me::text, true);
+    select string_agg(c.code || ':' || c.area_m2 || ':' || c.ctid, ',' order by c.id) into g
+    from cells c where c.layout_id = lt;
+    if res is distinct from '{"inserted": 0, "updated": 0, "deleted": 0}'::jsonb or g is distinct from f
+       or (select count(*) from cells c where c.layout_id = lt
+             and c.area_m2 = case when c.code = 'B1' then 33.334 else 33.333 end) <> 3 then
+      raise exception '0066: three equal bays hold %, then % after another order (%) and a new name', f, g, res;
+    end if;
+
+    -- Z: bays without an area, as rows older than 0064 may be.
+    perform set_config('role', 'authenticated', true);
+    lz := create_deck_layout(d, 'Z', 0, 'area', true, 10, true);
+    perform set_config('role', me::text, true);
+    insert into cells (deck_id, layout_id, code, x, y, w, h, area_m2)
+    values (d, lz, 'Z1', 0, 0, 0, 0.1, 0), (d, lz, 'Z2', 0, 0, 0.1, 0, 0);
+    perform set_config('role', 'authenticated', true);
+    perform update_deck_layout(p_layout => lz, p_name => 'Z', p_gs_edit => true, p_gs_ceiling_qty => 11);
+    perform set_config('role', me::text, true);
+    execute q_qty into f using lz;
+    if f is distinct from 'Z1:5.500:false,Z2:5.500:false' then
+      raise exception '0066: two bays without an area share 11 as %', f;
+    end if;
+
     -- A package drawing that takes A's shapes, one zone with progress.
     update deck_layouts set image_path = prj || '/' || d || '/' || la || '.png', image_w = 200, image_h = 100
     where id = la;
@@ -1775,6 +1868,9 @@ begin
       '1', format('select save_layout_cells(%L, %L::jsonb)', la, base_a || jsonb_build_object(
                     'code', 'X1', 'x', 0.2, 'y', 0.2, 'w', 0.05, 'h', 0.05, 'qty', 1, 'poly', null)),
       'Ô X1 chồng lên ô L1',
+      -- A second bay exactly on a stored one is new, not renamed.
+      '1', format('select save_layout_cells(%L, %L::jsonb)', lo,
+                  base_o || jsonb_build_array((base_o -> 0) || '{"code": "X1"}'::jsonb)), 'Ô X1 chồng lên ô O1',
       '1', format('select save_layout_cells(%L, %L::jsonb)', lo,
                   (select jsonb_agg(case when e ->> 'code' = 'O1' then e || '{"w": 0.51}'::jsonb else e end)
                    from jsonb_array_elements(base_o) e)), 'Ô O1 chồng lên ô O2',
@@ -1792,6 +1888,10 @@ begin
                    from jsonb_array_elements(base_g) e)), 'Ô G1 đã có tiến độ, không sửa hình được',
       '2', format('select save_layout_cells(%L, %L::jsonb)', lg,
                   (select jsonb_agg(case when e ->> 'code' = 'G1' then e || '{"poly": null}'::jsonb else e end)
+                   from jsonb_array_elements(base_g) e)), 'Ô G1 đã có tiến độ, không sửa hình được',
+      -- The code of a bay with progress does not go to another shape.
+      '2', format('select save_layout_cells(%L, %L::jsonb)', lg,
+                  (select jsonb_agg(e || jsonb_build_object('code', case e ->> 'code' when 'G1' then 'G2' else 'G1' end))
                    from jsonb_array_elements(base_g) e)), 'Ô G1 đã có tiến độ, không sửa hình được',
       '1', format('select gt_save_zones(%L, %L::jsonb)', gd,
                   (select jsonb_agg(case when e ->> 'code' = 'L1'
