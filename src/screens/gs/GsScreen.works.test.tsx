@@ -583,6 +583,31 @@ describe('GsScreen: the work and what depends on it (R9B-WORK)', () => {
     expect(loadGsProject.mock.calls.length).toBe(reads + 1)
   })
 
+  it('asks for a deck again when the GS left it and came back before its turn', async () => {
+    renderScreen()
+    await showsDeck('Cellar Deck · 25,00%')
+    works = WORKS.map((w) => (w.id === 'a' ? { ...w, done: { d1: 1 } } : w))
+    let answer = () => {}
+    loadGsProject.mockImplementationOnce(() => new Promise((r) => { answer = () => r(project()) }))
+    await showTab()
+    await pick('Sàn', 'Main Deck · 50,00%')
+    await waitFor(() => expect(cardFigure()).toContain('100,00%'))
+    await pick('Sàn', 'Roof · 50,00%')
+    await showsDeck('Roof · 50,00%')
+    // Takes the turn Main Deck was waiting for.
+    await showTab()
+    await pick('Sàn', 'Main Deck · 100,00%')
+    await waitFor(() => expect(cardFigure()).toContain('100,00%'))
+    const reads = loadGsProject.mock.calls.length
+    await act(async () => { answer() })
+    await waitFor(() => expect(loadGsProject.mock.calls.length).toBe(reads + 1))
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
+    expect(selected('Công việc')).toHaveTextContent('Bọc')
+    // The deck list is the project's as read now: Main Deck left Sơn.
+    await pick('Công việc', 'Sơn')
+    await showsDeck('Cellar Deck · 25,00%')
+  })
+
   it('asks once more, not for ever, when that second read fails too', async () => {
     renderScreen()
     await showsDeck('Cellar Deck · 25,00%')

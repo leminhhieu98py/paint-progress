@@ -605,6 +605,8 @@ export function GsScreen() {
    * ask for ever. A read that failed does not count as asked.
    */
   const askedPlaces = useRef<string | null>(null)
+  // Leaving the deck forgets its ask: another deck may have taken its turn.
+  useEffect(() => () => { askedPlaces.current = null }, [activeDeckId])
   useEffect(() => {
     if (!activeDeckId || works === null) return
     const now = works.map((w) => w.work.id).sort().join()
