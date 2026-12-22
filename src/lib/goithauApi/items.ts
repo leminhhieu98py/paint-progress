@@ -50,8 +50,9 @@ export interface ItemDeleteImpact {
   overtimeRows: number
   overtimeHours: number
   issues: number
-  /** Plans by step, and the paint systems of the steps: settings, not data that asks for the name. */
+  /** Plans by step, plan zones, and the paint systems of the steps: settings, not data that asks for the name. */
   plans: number
+  planZones: number
   paintSystems: number
 }
 
@@ -70,6 +71,7 @@ export async function itemDeleteImpact(id: string): Promise<ItemDeleteImpact> {
     overtimeHours: Number(row.overtime_hours ?? 0),
     issues: Number(row.issues ?? 0),
     plans: Number(row.plans ?? 0),
+    planZones: Number(row.plan_zones ?? 0),
     paintSystems: Number(row.paint_systems ?? 0),
   }
 }
