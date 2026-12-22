@@ -442,6 +442,46 @@ describe('listDeckWorks', () => {
     expect(works[0].work).toMatchObject({ name: 'Sơn', kind: 'bays', weight: 0.35, counts: true })
   })
 
+  it('gives each drawing its own coats, and the deck the rows grouped by the drawing weights (0065)', async () => {
+    const wd = builder({
+      data: [{
+        work_id: 'wA', weight: '1',
+        works: { id: 'wA', project_id: 'p1', seq: 1, name: 'Sơn', kind: 'bays', weight: '1', counts: true, manual_progress: '0' },
+        work_layouts: [
+          { layout_id: 'L2', weight: '0.75', deck_layouts: { seq: 2 } }, { layout_id: 'L1', weight: '0.25', deck_layouts: { seq: 1 } },
+        ],
+      }],
+    })
+    const row = (id: string, layoutId: string, seq: number, name: string, weight: string) =>
+      ({ id, work_id: 'wA', layout_id: layoutId, seq, name, color: '#111111', weight })
+    const stages = builder({
+      data: [row('a2', 'L2', 1, 'A', '0.5'), row('a1', 'L1', 1, 'A', '0.6'), row('c2', 'L2', 2, 'C', '0.5'), row('b1', 'L1', 2, 'B', '0.4')],
+    })
+    from.mockImplementationOnce(() => wd).mockImplementationOnce(() => stages)
+
+    const [w] = await listDeckWorks('d1')
+
+    expect((stages.select as ReturnType<typeof vi.fn>).mock.calls[0][0]).toContain('layout_id')
+    expect([...w.layoutStages!].map(([id, list]) => [id, list.map((s) => s.id)])).toEqual([['L1', ['a1', 'b1']], ['L2', ['a2', 'c2']]])
+    expect(w.stages.map((s) => s.id)).toEqual(['a1', 'b1', 'c2'])
+    expect(w.stages[0].weight).toBeCloseTo(0.525, 12)
+  })
+
+  it('has no lists per drawing on a deck with one drawing', async () => {
+    from.mockImplementationOnce(() => builder({
+      data: [{
+        work_id: 'wA', weight: '1',
+        works: { id: 'wA', project_id: 'p1', seq: 1, name: 'Sơn', kind: 'bays', weight: '1', counts: true, manual_progress: '0' },
+        work_layouts: [{ layout_id: 'L1', weight: '1', deck_layouts: { seq: 1 } }],
+      }],
+    })).mockImplementationOnce(() => builder({
+      data: [{ id: 'a1', work_id: 'wA', layout_id: 'L1', seq: 1, name: 'A', color: '#111111', weight: '1' }],
+    }))
+    const [w] = await listDeckWorks('d1')
+    expect(w.layoutStages).toBeUndefined()
+    expect(w.stages).toEqual([{ id: 'a1', seq: 1, name: 'A', color: '#111111', weight: 1, layoutId: 'L1' }])
+  })
+
   it('is empty for a deck in no work', async () => {
     from.mockImplementationOnce(() => builder({ data: [] })).mockImplementationOnce(() => builder({ data: [] }))
     expect(await listDeckWorks('d1')).toEqual([])
@@ -656,6 +696,8 @@ describe('layouts on the field screen (5.0.0, contract §4.6)', () => {
 
     expect(String((works.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('work_layouts(layout_id, weight)')
     expect(String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).not.toContain('cells(')
+    expect(String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0]))
+      .toContain('deck_stages(id, work_id, deck_id, layout_id, seq, name, color, weight)')
     expect(cells.in).toHaveBeenCalledWith('deck_id', ['d1'])
     expect(summariseDeck('d1', index.d1).progress).toBeCloseTo(0.62, 12)
   })

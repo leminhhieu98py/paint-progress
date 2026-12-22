@@ -5,7 +5,7 @@ import {
 import { readAll } from './pipingApi/shared'
 import { listCellStates, listDeckCellRows } from './progressApi'
 import {
-  LAYOUT_COLUMNS, assembleProjectModel, layoutRowsOf, layoutsTotal, mapLayout, mapStage, mapWork, weightRowsOf,
+  LAYOUT_COLUMNS, assembleProjectModel, layoutRowsOf, layoutsTotal, mapLayout, mapWork, resolveStages, weightRowsOf,
   withCells,
   type CellRowIn, type DeckRowIn, type LayoutRowIn, type StageRowIn, type WorkDeckRow, type WorkRow,
 } from './workModel'
@@ -307,37 +307,50 @@ export interface DeckWork {
   work: Work
   /** D_wd. */
   weight: number
+  /** As `WorkDeckEntry.stages`: grouped rows on a deck with several drawings. */
   stages: Stage[]
+  /** Each drawing's own steps, in drawing order (0065); only on a deck with several drawings. */
+  layoutStages?: ReadonlyMap<string, Stage[]>
 }
 
 /**
  * The bays works a deck is part of, in seq order, each with its coats for
- * this deck. What the work selector above the drawing lists.
+ * this deck: per drawing, and grouped by the work's drawing weights. What the
+ * work selector above the drawing lists.
+ *
+ * `work_layouts` (0063: one row per drawing of the deck) says which drawings
+ * there are, in what order and at what weight, so no third read is needed.
  */
 export async function listDeckWorks(deckId: string): Promise<DeckWork[]> {
   const membershipQuery = await supabase
     .from('work_decks')
-    .select('work_id, weight, works!inner(id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit)')
+    .select('work_id, weight, works!inner(id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit),'
+      + ' work_layouts(layout_id, weight, deck_layouts(seq))')
     .eq('deck_id', deckId)
   if (membershipQuery.error) throw new Error(membershipQuery.error.message)
   const stagesQuery = await supabase
     .from('deck_stages')
-    .select('id, work_id, seq, name, color, weight')
+    .select('id, work_id, layout_id, seq, name, color, weight')
     .eq('deck_id', deckId)
     .order('seq')
   if (stagesQuery.error) throw new Error(stagesQuery.error.message)
 
-  const stagesByWork = new Map<string, Stage[]>()
-  for (const row of (stagesQuery.data ?? []) as unknown as StageRowIn[]) {
-    const list = stagesByWork.get(row.work_id) ?? []
-    list.push(mapStage(row))
-    stagesByWork.set(row.work_id, list)
-  }
-  return ((membershipQuery.data ?? []) as unknown as { work_id: string; weight: string | number; works: WorkRow }[])
+  const stageRows = (stagesQuery.data ?? []) as unknown as StageRowIn[]
+  return ((membershipQuery.data ?? []) as unknown as {
+    work_id: string
+    weight: string | number
+    works: WorkRow
+    work_layouts?: { layout_id: string; weight: string | number; deck_layouts: { seq: number } | null }[]
+  }[])
     .map((m) => ({
       work: mapWork(m.works),
       weight: Number(m.weight),
-      stages: (stagesByWork.get(m.work_id) ?? []).sort((a, b) => a.seq - b.seq),
+      ...resolveStages(
+        stageRows.filter((s) => s.work_id === m.work_id),
+        [...(m.work_layouts ?? [])]
+          .sort((a, b) => (a.deck_layouts?.seq ?? 0) - (b.deck_layouts?.seq ?? 0))
+          .map((l) => ({ id: l.layout_id, weight: Number(l.weight) })),
+      ),
     }))
     .filter((m) => m.work.kind === 'bays')
     .sort((a, b) => a.work.seq - b.work.seq)
@@ -369,7 +382,7 @@ export async function listProjectIndex(
   if (worksQuery.error) throw new Error(worksQuery.error.message)
   const decksQuery = await supabase
     .from('decks')
-    .select('id, seq, code, name, total_area_m2, deck_stages(id, work_id, deck_id, seq, name, color, weight),'
+    .select('id, seq, code, name, total_area_m2, deck_stages(id, work_id, deck_id, layout_id, seq, name, color, weight),'
       + ` deck_layouts(${LAYOUT_COLUMNS})`)
     .in('id', deckIds)
   if (decksQuery.error) throw new Error(decksQuery.error.message)

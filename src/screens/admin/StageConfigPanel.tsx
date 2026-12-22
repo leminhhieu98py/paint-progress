@@ -5,7 +5,7 @@ import { duplicateStageFields } from '../../domain/stageFlow'
 import type { Stage } from '../../domain/types'
 import { formatWeight } from '../../lib/format'
 import {
-  listWorkStages, roundStageWeight, saveWorkStages, stagesRemovedBy, STAGE_WEIGHT_EPSILON,
+  listLayoutStages, roundStageWeight, saveLayoutStages, stagesRemovedBy, STAGE_WEIGHT_EPSILON,
 } from '../../lib/decksApi'
 import { randomUUID } from '../../lib/uuid'
 import { IconAction } from '../../components/IconAction'
@@ -23,7 +23,7 @@ import { palette, space, type, visuallyHidden } from '../../theme'
 
 /**
  * What deleting a coat does, as the rule says it (the delete dialog lists the
- * same three facts as items, STAGE_DELETE_ITEMS), as the database carries it out when saveWorkStages deletes the
+ * same three facts as items, STAGE_DELETE_ITEMS), as the database carries it out when saveLayoutStages deletes the
  * deck_stages row: every bay AT the coat goes back to not started
  * (cell_states.stage_id ON DELETE SET NULL, 0024); the coat's zones and KPI
  * plan go (zones.stage_id and stage_plans.stage_id ON DELETE CASCADE, 0003 and
@@ -50,7 +50,7 @@ const STAGE_RULES = [
 ]
 
 /**
- * saveWorkStages' own guard errors, in the admin's language.
+ * saveLayoutStages' own guard errors, in the admin's language.
  *
  * projectsApi.ts throws in English and stays that way -- same reasoning as
  * DeckEditor's mergeErrorInVietnamese: the domain layer has no business
@@ -75,11 +75,10 @@ function saveStagesErrorInVietnamese(message: string): string {
     return 'Có lỗi dữ liệu khi lưu cấu hình lớp sơn. Tải lại trang rồi thử lại.'
   }
   // Postgres, not projectsApi: `duplicate key value violates unique constraint
-  // "deck_stages_work_id_deck_id_seq_key"`. saveWorkStages now deletes before it
-  // upserts, so nothing on this screen should be able to produce it -- but a raw
-  // Postgres constraint message in an otherwise Vietnamese-only Alert is a
-  // defect in its own right, and this is the last line of defence if those two
-  // statements are ever reordered again.
+  // "deck_stages_…_seq_key"`. The save checks seqs before it sends them, so
+  // nothing on this screen should be able to produce it -- but a raw Postgres
+  // constraint message in an otherwise Vietnamese-only Alert is a defect in its
+  // own right, and this is the last line of defence.
   if (message.includes('duplicate key')) {
     return 'Không lưu được cấu hình lớp sơn vì thứ tự các lớp bị trùng. Tải lại trang rồi thử lại.'
   }
@@ -88,14 +87,14 @@ function saveStagesErrorInVietnamese(message: string): string {
 
 export function StageConfigPanel({
   workId,
-  deckId,
+  layoutId,
   editable = true,
   onSaved,
   workSelect,
 }: {
-  /** The work whose coats these are: since 0024 a coat list belongs to a (work, deck). */
+  /** The work whose coats these are: a coat list belongs to a (work, drawing) since 0065. */
   workId: string
-  deckId: string
+  layoutId: string
   /**
    * Whether the deck screen is in Sửa.
    *
@@ -122,7 +121,7 @@ export function StageConfigPanel({
    * The rows being edited, each carrying the id it is identified by.
    *
    * A draft row is a full `Stage`, ids included, because the id IS the identity
-   * saveWorkStages keys its upsert on: a rename, a reweight and a reorder all have
+   * saveLayoutStages keys the save on: a rename, a reweight and a reorder all have
    * to arrive at the database attached to the row they belong to, or the write
    * relabels progress recorded against some other stage. Rows are only ever
    * replaced, never mutated in place -- `persisted` below shares these objects
@@ -170,7 +169,7 @@ export function StageConfigPanel({
     const mine = ++generation.current
     setLoading(true)
     try {
-      const stages = await listWorkStages(workId, deckId)
+      const stages = await listLayoutStages(workId, layoutId)
       // Discard a load a newer refresh has superseded, and discard one that
       // resolves after the admin has resumed editing -- either way, applying
       // it would silently discard something more current than the fetch.
@@ -183,7 +182,7 @@ export function StageConfigPanel({
     } finally {
       if (mine === generation.current) setLoading(false)
     }
-  }, [workId, deckId])
+  }, [workId, layoutId])
 
   useEffect(() => {
     void refresh()
@@ -232,8 +231,8 @@ export function StageConfigPanel({
    *  stages at one seq each count the other's cells. A GAP costs nothing:
    *  computeDeckProgress compares `stageSeqOf(...) >= stage.seq` over a sorted
    *  copy, so only relative order matters. Do not restate that as "a gap or a
-   *  tie would corrupt every percentage": overstating the gap half is what made
-   *  saveWorkStages upsert the renumbered survivors before deleting the removed row,
+   *  tie would corrupt every percentage": overstating the gap half is what once
+   *  made the save write the renumbered survivors before deleting the removed row,
    *  which put two rows at one seq and made removing any stage but the last fail
    *  outright. Renumbering itself is free of consequences -- it rewrites display
    *  order and touches no row's id, so no cell's recorded stage moves with it. */
@@ -272,7 +271,7 @@ export function StageConfigPanel({
       renumber([
         ...prev,
         // The id is minted here, not by the database, so the row carries its
-        // identity from the moment it exists: saveWorkStages' upsert keys on the id,
+        // identity from the moment it exists: the save is keyed on the id,
         // which turns a new stage into an INSERT of a known row rather than a
         // match to be worked out afterwards. See lib/uuid.ts for why this is
         // not a bare crypto.randomUUID() call.
@@ -290,7 +289,7 @@ export function StageConfigPanel({
   const onSave = async () => {
     setBusy(true)
     try {
-      await saveWorkStages(workId, deckId, draft)
+      await saveLayoutStages(workId, layoutId, draft)
       setError(null)
       setConfirming(false)
       // The draft just persisted is the new clean baseline: the background

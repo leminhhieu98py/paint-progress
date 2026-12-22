@@ -2,7 +2,8 @@ import { LAYOUT_MSG, fillMsg, weightsSumOk } from '../domain/layouts'
 import type { DeckLayout, LayoutQtyMode, MeshCell, Stage, WorkLayout } from '../domain/types'
 import { NO_PERMISSION, callRpc, readAll, toError } from './pipingApi/shared'
 import { supabase } from './supabase'
-import { LAYOUT_COLUMNS, mapLayout, type LayoutRowIn } from './workModel'
+import { randomUUID } from './uuid'
+import { LAYOUT_COLUMNS, mapLayout, mapStage, type LayoutRowIn, type StageRowIn } from './workModel'
 
 export interface DeckRow {
   id: string
@@ -297,7 +298,7 @@ export function roundStageWeight(weight: number): number {
 }
 
 /**
- * Which stage rows a `saveWorkStages` call would delete, identified by id.
+ * Which stage rows a `saveLayoutStages` call would delete, identified by id.
  *
  * By id, because that is what identity is: the draft carries every surviving
  * stage's id, so a row missing from it is a row the admin actually removed --
@@ -414,99 +415,47 @@ export async function duplicateDeck(
   return { deckId, drawingCopied }
 }
 
-/** The coats of one (work, deck), innermost first. */
-export async function listWorkStages(workId: string, deckId: string): Promise<Stage[]> {
+/** The steps of one drawing in one work, innermost first (0065). */
+export async function listLayoutStages(workId: string, layoutId: string): Promise<Stage[]> {
   const { data, error } = await supabase
     .from('deck_stages')
-    .select('id, seq, name, color, weight')
+    .select('id, work_id, layout_id, seq, name, color, weight')
     .eq('work_id', workId)
-    .eq('deck_id', deckId)
+    .eq('layout_id', layoutId)
     .order('seq')
   if (error) throw new Error(error.message)
-  return (data ?? []).map((r) => ({
-    id: r.id as string,
-    seq: r.seq as number,
-    name: r.name as string,
-    color: r.color as string,
-    weight: Number(r.weight),
-  }))
+  return ((data ?? []) as unknown as StageRowIn[]).map(mapStage)
 }
 
+/** One `save_layout_stages` call (0065): the drawing's whole list, in one transaction. */
+const putLayoutStages = (workId: string, layoutId: string, stages: Stage[]): Promise<null> =>
+  callRpc<null>('save_layout_stages', {
+    p_work: workId,
+    p_layout: layoutId,
+    p_stages: stages.map(({ id, seq, name, color, weight }) => ({ id, seq, name, color, weight })),
+  })
+
 /**
- * Writes the coats of one (work, deck) so they match `stages`, keyed by id.
+ * Writes the steps of one (work, drawing) so they match `stages`, keyed by id.
  *
- * Both keys go on every row: a coat with the wrong work_id would land in
- * another discipline and count towards a percentage it has nothing to do with.
+ * Identity is the stage's id; `seq` is display order and nothing more.
+ * `cell_states.stage_id`, `zones.stage_id` and `stage_plans.stage_id` point at
+ * stage ROWS, while the panel renumbers seq 1..n on every structural change:
+ * keyed on id, a rename, a reweight and a reorder move nobody's progress. A row
+ * missing from `stages` is deleted, which takes its zones and plans and puts
+ * its bays back to not started -- what the caller's dialog has to describe
+ * (`stagesRemovedBy`). Every stage must already carry an id: a new one is
+ * minted by the panel (lib/uuid.ts).
  *
- * Identity is the stage's id; `seq` is display order and nothing more. That
- * distinction is the whole point of this function. `cell_states.stage_id` and
- * `zones.stage_id` point at stage ROWS, while the panel renumbers seq 1..n on
- * every structural change (cumulative progress reads stages in seq ORDER, so a
- * tie corrupts every percentage -- two stages at one seq each count the other's
- * cells -- while a gap costs nothing at all: see the write order below). An
- * upsert keyed on (project_id, seq) therefore never moved a row between seqs --
- * it rewrote whatever row sat at each seq in place. Clicking "Lên" on Coat 3
- * rewrote the row where Coat 2's
- * progress was recorded, and every cell recorded at Coat 2 was thereafter
- * counted as Coat 3: a later, heavier stage, so the deck's reported percentage
- * rose with nothing deleted and nothing on screen to explain it. Keyed on id, a
- * rename, a reweight and a reorder all preserve every row's id, so every
- * cell_states.stage_id and every zones.stage_id keeps pointing at the stage the admin
- * meant, and nothing cascades.
+ * `save_layout_stages` does the whole diff in one transaction and checks these
+ * rules again; clients cannot write `deck_stages`. Checked here first so a list
+ * the server would refuse costs no round trip.
  *
- * Every stage passed in must already carry an id: StageConfigPanel mints one
- * with crypto.randomUUID() the moment the admin adds a row, so a new stage is an
- * INSERT of a known id rather than something this function has to match up
- * afterwards. The ids of existing stages come from `listWorkStages`, so they are the
- * database's own.
- *
- * A reorder swaps seq between two rows inside one statement, which the immediate
- * `unique (project_id, seq)` from 0001 rejected row by row. Migration 0012 makes
- * it `deferrable initially deferred` for exactly this write -- see that file;
- * 0018 carried the deferral onto `unique (deck_id, seq)`, 0024 onto
- * `unique (work_id, deck_id, seq)`.
- *
- * Diff, not replace -- the same medicine syncCells got, for a sharper version of
- * the same reason. `zones.stage_id references deck_stages on delete cascade`
- * (0003) and `cell_states.stage_id ... on delete set null` (0001), so deleting the
- * stage rows and re-inserting them destroyed EVERY zone and every zone_cells
- * link on the deck, plus every tick of recorded progress -- on a rename, on a
- * weight tweak, on any save at all.
- *
- * Only an id that genuinely disappears from the draft is deleted, and that
- * delete does cascade its zones away and null the cells sitting at that stage.
- * That is correct -- a zone is a plan for one specific stage and is meaningless
- * without it -- and it is what the caller's confirmation dialog has to describe.
- * Use `stagesRemovedBy` to find out whether there is anything to describe.
- *
- * The Σ = 1 rule is enforced here rather than in the database: it spans rows, so
- * a CHECK constraint cannot express it and a deferred trigger would fire in the
- * middle of a multi-row edit. Validating before any write also means a rejected
- * save leaves the existing stages untouched.
- *
- * THE DELETE GOES FIRST, and the order is not a preference. The panel renumbers
- * the survivors 1..n, so removing anything but the last stage moves a survivor
- * INTO a seq the row being removed still holds. Upserting first therefore put
- * two rows at one seq and Postgres rejected the whole statement with `duplicate
- * key value violates unique constraint "deck_stages_work_id_deck_id_seq_key"`:
- * nothing was deleted, nothing was renamed, and only the last stage in the list
- * could ever be removed. 0012's deferral does not save it either -- deferring
- * moves the check to COMMIT, and the upsert is its own PostgREST round trip, so
- * it commits on its own with the collision still in place.
- *
- * Deleting first cannot collide: it only ever frees seqs. Do not reorder these
- * two statements back.
- *
- * Not transactional: the delete and the upsert are separate round trips, so a
- * failure between them leaves the removal applied and the renumbering not. That
- * is the safe half to lose. `computeDeckProgress` compares
- * `stageSeqOf(...) >= stage.seq` over a sorted copy, so it depends on relative
- * order only -- a GAP in seq changes no percentage at all. What is left behind
- * is a gap plus Σ weight ≠ 1, which the admin resolves by re-editing the weights
- * the panel is already refusing to save. Closing the window entirely needs an
- * RPC.
+ * The first list a (work, deck) gets also goes to every other drawing of the
+ * deck that has none (`seedOtherLayouts`): a drawing without steps can take no
+ * progress and would hold the deck under 100 %.
  */
-export async function saveWorkStages(workId: string, deckId: string, stages: Stage[]): Promise<void> {
+export async function saveLayoutStages(workId: string, layoutId: string, stages: Stage[]): Promise<void> {
   if (stages.length === 0) {
     throw new Error('A deck needs at least one stage')
   }
@@ -523,28 +472,40 @@ export async function saveWorkStages(workId: string, deckId: string, stages: Sta
     throw new Error(`Stage weights must sum to 1, got ${total.toFixed(4)}`)
   }
 
-  const removed = stagesRemovedBy(await listWorkStages(workId, deckId), stages)
-  if (removed.length > 0) {
-    const { error: deleteError } = await supabase
-      .from('deck_stages')
-      .delete()
-      .in('id', removed.map((r) => r.id))
-    if (deleteError) throw new Error(deleteError.message)
+  await putLayoutStages(workId, layoutId, stages)
+  try {
+    await seedOtherLayouts(workId, layoutId, stages)
+  } catch (e) {
+    throw new Error('Đã lưu các bước của bản vẽ này, nhưng chưa chép được sang bản vẽ chưa có bước: '
+      + `${(e as Error).message}. Lưu lại để thử lại.`)
   }
+}
 
-  const { error: upsertError } = await supabase.from('deck_stages').upsert(
-    stages.map((s) => ({
-      id: s.id,
-      work_id: workId,
-      deck_id: deckId,
-      seq: s.seq,
-      name: s.name,
-      color: s.color,
-      weight: s.weight,
-    })),
-    { onConflict: 'id' },
-  )
-  if (upsertError) throw new Error(upsertError.message)
+/**
+ * Copies `stages`, under new ids, to the deck's other drawings that have no step
+ * in this work. A drawing's list can never be emptied, so one without steps is
+ * one that never had any; every later save finds none and writes nothing.
+ */
+async function seedOtherLayouts(workId: string, layoutId: string, stages: Stage[]): Promise<void> {
+  const { data, error } = await supabase
+    .from('deck_layouts')
+    .select('decks(deck_layouts(id))')
+    .eq('id', layoutId)
+  if (error) throw new Error(error.message)
+  const deck = ((data ?? []) as unknown as { decks: { deck_layouts: { id: string }[] } | null }[])[0]?.decks
+  const others = (deck?.deck_layouts ?? []).map((l) => l.id).filter((id) => id !== layoutId)
+  if (others.length === 0) return
+
+  const { data: held, error: heldError } = await supabase
+    .from('deck_stages')
+    .select('layout_id')
+    .eq('work_id', workId)
+    .in('layout_id', others)
+  if (heldError) throw new Error(heldError.message)
+  const has = new Set(((held ?? []) as { layout_id: string }[]).map((r) => r.layout_id))
+  for (const other of others) {
+    if (!has.has(other)) await putLayoutStages(workId, other, stages.map((s) => ({ ...s, id: randomUUID() })))
+  }
 }
 
 // ---------------------------------------------------------------------------

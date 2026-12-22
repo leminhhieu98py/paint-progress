@@ -289,6 +289,8 @@ describe('layouts and paged bays (5.0.0, contract §4.6)', () => {
 
     expect(String((works.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('work_layouts(layout_id, weight)')
     expect(String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).toContain('deck_layouts(')
+    expect(String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0]))
+      .toContain('deck_stages(id, work_id, deck_id, layout_id, seq, name, color, weight)')
     expect(String((decks.select as ReturnType<typeof vi.fn>).mock.calls[0][0])).not.toContain('cells(')
     const entry = model.models[0].decks[0]
     expect(entry.deck.layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
@@ -329,6 +331,22 @@ describe('layouts and paged bays (5.0.0, contract §4.6)', () => {
     expect(dw.deck.cells.map((c) => [c.id, c.layoutId, c.stageId])).toEqual([['c1', 'L1', null], ['c2', 'L2', null]])
     expect([...(dw.works[0].layoutWeights ?? [])]).toEqual([['L1', 0.6], ['L2', 0.4]])
     expect(dw.works[0].cells.map((c) => [c.id, c.layoutId, c.stageId])).toEqual([['c1', 'L1', 's1'], ['c2', 'L2', 's1']])
+  })
+
+  it('loadDeckWorks gives each work view its steps per drawing, and the grouped rows (0065)', async () => {
+    const own = (id: string, layoutId: string) =>
+      ({ id, work_id: 'w1', deck_id: 'd1', layout_id: layoutId, seq: 1, name: 'Sơn', color: '#fadb14', weight: '1' })
+    route({
+      decks: builder({ data: [{ ...LDECK, deck_stages: [own('s2', 'L2'), own('s1', 'L1')] }] }),
+      work_decks: builder({ data: [WORK_DECK_ROWS[0]] }),
+      cells: builder({ data: CELLS }),
+      cell_states: builder({ data: LSTATES }),
+    })
+
+    const [view] = (await loadDeckWorks('d1'))!.works
+
+    expect([...(view.layoutStages ?? [])].map(([id, list]) => [id, list.map((s) => s.id)])).toEqual([['L1', ['s1']], ['L2', ['s2']]])
+    expect(view.stages).toEqual([{ id: 's1', seq: 1, name: 'Sơn', color: '#fadb14', weight: 1 }])
   })
 })
 

@@ -73,11 +73,11 @@ vi.mock('./layouts/WeightsCard', () => ({
 // form, and the panel has its own test file. Left real it would pull decksApi's
 // stage exports through a mock that does not carry them.
 vi.mock('./StageConfigPanel', () => ({
-  StageConfigPanel: ({ workId, deckId, editable, workSelect }: {
-    workId: string; deckId: string; editable?: boolean; workSelect?: ReactNode
+  StageConfigPanel: ({ workId, layoutId, editable, workSelect }: {
+    workId: string; layoutId: string; editable?: boolean; workSelect?: ReactNode
   }) => (
     <div data-testid={`stage-panel-${workId}`}>
-      <span>{`stages ${workId} ${deckId} ${editable ? 'sửa' : 'xem'}`}</span>
+      <span>{`stages ${workId} ${layoutId} ${editable ? 'sửa' : 'xem'}`}</span>
       {workSelect}
     </div>
   ),
@@ -198,7 +198,7 @@ describe('DeckDetailScreen', () => {
     // the writing: no file picker, and both panels told they are read-only.
     expect(screen.queryByLabelText('Tên sàn')).not.toBeInTheDocument()
     expect(screen.getByText(/^editor MD L1 xem/)).toBeInTheDocument()
-    expect(await screen.findByText('stages w1 d1 xem')).toBeInTheDocument()
+    expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
 
     // The Segmented's radio input carries pointer-events:none -- its visible
     // label is what a person clicks, so that is what the test clicks.
@@ -206,7 +206,7 @@ describe('DeckDetailScreen', () => {
 
     expect(await screen.findByLabelText('Tên sàn')).toBeInTheDocument()
     expect(screen.getByText(/^editor MD L1 sửa/)).toBeInTheDocument()
-    expect(await screen.findByText('stages w1 d1 sửa')).toBeInTheDocument()
+    expect(await screen.findByText('stages w1 L1 sửa')).toBeInTheDocument()
   })
 
   it('totals the deck as the sum of its drawings, and counts them (R8-SAN-3)', async () => {
@@ -479,7 +479,7 @@ describe('DeckDetailScreen', () => {
 describe('DeckDetailScreen — công việc', () => {
   it('shows one work\'s coats with nothing to choose', async () => {
     renderAt('/decks/d1')
-    expect(await screen.findByText('stages w1 d1 xem')).toBeInTheDocument()
+    expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
     expect(screen.queryByRole('tab')).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Công việc · Cấu hình lớp sơn' })).toBeNull()
   })
@@ -496,14 +496,14 @@ describe('DeckDetailScreen — công việc', () => {
 
   it('shows no weights for a deck with one drawing: it holds 100 %', async () => {
     renderAt('/decks/d1')
-    await screen.findByText('stages w1 d1 xem')
+    await screen.findByText('stages w1 L1 xem')
     expect(screen.queryByText(/^weights/)).toBeNull()
   })
 
   it('chooses the work of the coat configuration from a searchable select when the deck is in several (FLT-07)', async () => {
     listDeckWorks.mockResolvedValue([{ work: WORK1, weight: 1, stages: [] }, { work: WORK2, weight: 1, stages: [] }])
     renderAt('/decks/d1')
-    expect(await screen.findByText('stages w1 d1 xem')).toBeInTheDocument()
+    expect(await screen.findByText('stages w1 L1 xem')).toBeInTheDocument()
     // A select, not a row of tabs.
     expect(screen.queryByRole('tab')).toBeNull()
     // Named by its card, apart from the other cards' work selects, and inside
@@ -514,13 +514,13 @@ describe('DeckDetailScreen — công việc', () => {
     expect(await optionTitles('Công việc · Cấu hình lớp sơn')).toEqual(['Tháo giáo'])
     await userEvent.keyboard('{Escape}')
     await chooseOption('Công việc · Cấu hình lớp sơn', 'Tháo giáo')
-    expect(await screen.findByText('stages w2 d1 xem')).toBeVisible()
+    expect(await screen.findByText('stages w2 L1 xem')).toBeVisible()
     // The first work's panel stays mounted, hidden, so an unsaved draft
     // survives switching back, as it did under the tabs.
-    expect(screen.getByText('stages w1 d1 xem')).not.toBeVisible()
+    expect(screen.getByText('stages w1 L1 xem')).not.toBeVisible()
     await chooseOption('Công việc · Cấu hình lớp sơn', 'Sơn')
-    expect(screen.getByText('stages w1 d1 xem')).toBeVisible()
-    expect(screen.getByText('stages w2 d1 xem')).not.toBeVisible()
+    expect(screen.getByText('stages w1 L1 xem')).toBeVisible()
+    expect(screen.getByText('stages w2 L1 xem')).not.toBeVisible()
   })
 
   it('points at the Công việc screen when the deck is in no work', async () => {

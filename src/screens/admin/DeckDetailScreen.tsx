@@ -554,7 +554,7 @@ export function DeckDetailScreen() {
         {worksError && <Alert type="error" showIcon message={worksError} />}
         {deck && works !== null && works.length === 1 && (
           <>
-            <StageConfigPanel workId={works[0].work.id} deckId={deck.id} editable={editing} onSaved={reload} />
+            {layouts[0] && <StageConfigPanel workId={works[0].work.id} layoutId={layouts[0].id} editable={editing} onSaved={reload} />}
             {layouts.length > 1 && (
               <WeightsCard
                 workId={works[0].work.id}
@@ -568,7 +568,7 @@ export function DeckDetailScreen() {
             )}
           </>
         )}
-        {deck && works !== null && works.length > 1 && (
+        {deck && layouts[0] && works !== null && works.length > 1 && (
           <div>
             {works
               .filter((w) => w.work.id === activeStageWork || seenStageWorks.includes(w.work.id))
@@ -576,7 +576,7 @@ export function DeckDetailScreen() {
                 <div key={w.work.id} hidden={w.work.id !== activeStageWork}>
                   <StageConfigPanel
                     workId={w.work.id}
-                    deckId={deck.id}
+                    layoutId={layouts[0].id}
                     editable={editing}
                     onSaved={reload}
                     // In the visible card's header, named by the card (M7).

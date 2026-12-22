@@ -8,8 +8,8 @@ import { expectOneHeight } from '../../test/controls'
 import { consequenceItems, expectHelperText, keyFactTexts, ruleTexts } from '../../test/copy'
 import { palette } from '../../theme'
 
-const listWorkStages = vi.hoisted(() => vi.fn())
-const saveWorkStages = vi.hoisted(() => vi.fn())
+const listLayoutStages = vi.hoisted(() => vi.fn())
+const saveLayoutStages = vi.hoisted(() => vi.fn())
 // stagesRemovedBy and roundStageWeight are pure, and the panel's behaviour IS
 // what they compute -- which stages the dialog names, and what value a keystroke
 // stores. Stubbing them would leave the dialog and the clamp asserted against a
@@ -22,8 +22,8 @@ vi.mock('../../lib/supabase', () => ({ supabase: { from: vi.fn() } }))
 vi.mock('../../lib/decksApi', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../lib/decksApi')>()
   return {
-    listWorkStages: (w: string, d: string) => listWorkStages(w, d),
-    saveWorkStages: (w: string, d: string, s: unknown) => saveWorkStages(w, d, s),
+    listLayoutStages: (w: string, l: string) => listLayoutStages(w, l),
+    saveLayoutStages: (w: string, l: string, s: unknown) => saveLayoutStages(w, l, s),
     stagesRemovedBy: real.stagesRemovedBy,
     roundStageWeight: real.roundStageWeight,
     STAGE_WEIGHT_EPSILON: real.STAGE_WEIGHT_EPSILON,
@@ -63,9 +63,9 @@ const saveConfig = async () => {
 }
 
 beforeEach(() => {
-  listWorkStages.mockReset()
-  saveWorkStages.mockReset()
-  listWorkStages.mockResolvedValue([
+  listLayoutStages.mockReset()
+  saveLayoutStages.mockReset()
+  listLayoutStages.mockResolvedValue([
     { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 0.6 },
     { id: 's2', seq: 2, name: 'Coat 2', color: '#bfbfbf', weight: 0.4 },
   ])
@@ -73,18 +73,18 @@ beforeEach(() => {
 
 describe('StageConfigPanel', () => {
   it('lists the project stages in seq order', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     expect(await screen.findByDisplayValue('Blast + Coat 1')).toBeInTheDocument()
     expect(screen.getByDisplayValue('Coat 2')).toBeInTheDocument()
   })
 
   it('shows the running weight total', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     // Wait for the real stages to load first: before they do, `total` is 0 and
     // the balance warning renders too, carrying its own "1,00" -- so a bare
     // `findByText(/1,00/)` can resolve against THAT transient node and then
     // fail `toBeInTheDocument()` a tick later when it unmounts, racing the
-    // mocked listWorkStages promise rather than testing the settled total.
+    // mocked listLayoutStages promise rather than testing the settled total.
     await screen.findByDisplayValue('Blast + Coat 1')
     // vi-VN formatting: comma decimal separator, matching the paperwork the
     // operators already read from. Once: the fact, which survives the panel
@@ -96,7 +96,7 @@ describe('StageConfigPanel', () => {
   })
 
   it('blocks save when the weights do not sum to 1', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     // vi-VN comma decimal, matching decimalSeparator="," on the field.
     const weight = await screen.findByDisplayValue('0,6')
     await userEvent.clear(weight)
@@ -104,11 +104,11 @@ describe('StageConfigPanel', () => {
 
     const save = screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })
     await waitFor(() => expect(save).toBeDisabled())
-    expect(saveWorkStages).not.toHaveBeenCalled()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
   })
 
   it('enables save once the weights sum to 1 again', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const weight = await screen.findByDisplayValue('0,4')
     await userEvent.clear(weight)
     await userEvent.type(weight, '0,4')
@@ -118,16 +118,16 @@ describe('StageConfigPanel', () => {
   })
 
   it('saves each stage with the id it was loaded under', async () => {
-    saveWorkStages.mockResolvedValue(undefined)
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    saveLayoutStages.mockResolvedValue(undefined)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     // Nothing is being removed here, so Lưu saves directly -- see the
     // no-dialog test below.
     await saveConfig()
 
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
-    const [, , stages] = saveWorkStages.mock.calls[0]
-    // saveWorkStages keys its upsert on the id, so the id is the payload's most
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
+    const [, , stages] = saveLayoutStages.mock.calls[0]
+    // saveLayoutStages keys its upsert on the id, so the id is the payload's most
     // important field: it is what makes the write land on the row whose progress
     // the admin was looking at. Dropping it would send an anonymous row set that
     // could only be matched by its mutable seq again.
@@ -148,15 +148,15 @@ describe('StageConfigPanel', () => {
       randomUUID: undefined,
     })
     try {
-      saveWorkStages.mockResolvedValue(undefined)
-      renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+      saveLayoutStages.mockResolvedValue(undefined)
+      renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
       await screen.findByDisplayValue('Blast + Coat 1')
 
       await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
       await saveConfig()
 
-      await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
-      const saved = saveWorkStages.mock.calls[0][2] as { id: string }[]
+      await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
+      const saved = saveLayoutStages.mock.calls[0][2] as { id: string }[]
       // A real v4 uuid, from the fallback path, not a reused or empty one:
       // deck_stages.id is a uuid primary key.
       expect(saved[2].id).toMatch(
@@ -171,14 +171,14 @@ describe('StageConfigPanel', () => {
     // A new row has no database id yet, and the id cannot be left for the
     // database to invent: the upsert keys on it. It is generated here, client
     // side, the moment the row appears.
-    saveWorkStages.mockResolvedValue(undefined)
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    saveLayoutStages.mockResolvedValue(undefined)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
     await saveConfig()
 
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
-    const saved = saveWorkStages.mock.calls[0][2] as { id: string; seq: number }[]
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
+    const saved = saveLayoutStages.mock.calls[0][2] as { id: string; seq: number }[]
     expect(saved).toHaveLength(3)
     expect(saved[2].id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -191,21 +191,21 @@ describe('StageConfigPanel', () => {
 
   it('saves a rename without any confirmation, keeping the row it renames', async () => {
     // A rename keeps every stage row, its id, its zones and every cell's
-    // recorded progress: saveWorkStages upserts on the id and deletes only the ids
+    // recorded progress: saveLayoutStages upserts on the id and deletes only the ids
     // that genuinely disappear. There is nothing to disclose, and a dialog on a
     // save that costs nothing is a dialog the admin learns to click through --
     // which is how the one that matters gets skimmed.
-    saveWorkStages.mockResolvedValue(undefined)
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    saveLayoutStages.mockResolvedValue(undefined)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const name = await screen.findByDisplayValue('Blast + Coat 1')
     await userEvent.clear(name)
     await userEvent.type(name, 'Blast + Coat 1 (renamed)')
 
     await saveConfig()
 
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('dialog')).toBeNull()
-    const saved = saveWorkStages.mock.calls[0][2] as Record<string, unknown>[]
+    const saved = saveLayoutStages.mock.calls[0][2] as Record<string, unknown>[]
     // The new name arrives attached to the id it was typed on, so the write
     // renames that stage rather than relabelling whatever sits at its seq.
     expect(saved[0]).toEqual({
@@ -223,13 +223,13 @@ describe('StageConfigPanel', () => {
     // cells.stage_id ON DELETE SET NULL, so a removal nulls the cells sitting at
     // that stage and deletes the zones planned against it. Both consequences are
     // named; the wording this replaced mentioned neither zones nor which stage.
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 0.5 },
       { id: 's2', seq: 2, name: 'Coat 2', color: '#bfbfbf', weight: 0.3 },
       { id: 's3', seq: 3, name: 'Tháo giáo', color: '#722ed1', weight: 0.2 },
     ])
-    saveWorkStages.mockResolvedValue(undefined)
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    saveLayoutStages.mockResolvedValue(undefined)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Tháo giáo')
 
     await userEvent.click(screen.getAllByRole('button', { name: 'Xoá' })[1])
@@ -264,12 +264,12 @@ describe('StageConfigPanel', () => {
     expect(within(dialog).getByText('Các lớp sơn sau bị xoá vĩnh viễn khỏi cấu hình:')).toBeInTheDocument()
     // Not the aside about what renaming keeps (CPY-01).
     expect(within(dialog).queryByText(/Đổi tên, đổi trọng số/)).toBeNull()
-    expect(saveWorkStages).not.toHaveBeenCalled()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
 
     await userEvent.click(screen.getByRole('button', { name: 'Vẫn lưu' }))
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
     // s2 is gone; s1 and s3 survive with their own ids, s3 renumbered to seq 2.
-    const saved = saveWorkStages.mock.calls[0][2] as { id: string; seq: number }[]
+    const saved = saveLayoutStages.mock.calls[0][2] as { id: string; seq: number }[]
     expect(saved.map((s) => [s.id, s.seq])).toEqual([
       ['s1', 1],
       ['s3', 2],
@@ -284,24 +284,24 @@ describe('StageConfigPanel', () => {
     // reported percentage rose with nothing deleted. Keyed on the id, a reorder
     // rewrites display order and nothing else: there is nothing to disclose, and
     // a dialog claiming otherwise would be teaching the admin something false.
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 0.5 },
       { id: 's2', seq: 2, name: 'Coat 2', color: '#bfbfbf', weight: 0.3 },
       { id: 's3', seq: 3, name: 'Coat 3', color: '#52c41a', weight: 0.2 },
     ])
-    saveWorkStages.mockResolvedValue(undefined)
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    saveLayoutStages.mockResolvedValue(undefined)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 3')
 
     // Drag Coat 3 onto Coat 2: it takes seq 2 and Coat 2 takes seq 3.
     dragRow(2, 1)
     await saveConfig()
 
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('dialog')).toBeNull()
     // Each stage arrives under its own id, with only seq changed -- so every
     // cells.stage_id and zones.stage_id still points at the stage it always did.
-    const saved = saveWorkStages.mock.calls[0][2] as { id: string; name: string; seq: number }[]
+    const saved = saveLayoutStages.mock.calls[0][2] as { id: string; name: string; seq: number }[]
     expect(saved.map((s) => [s.id, s.name, s.seq])).toEqual([
       ['s1', 'Blast + Coat 1', 1],
       ['s3', 'Coat 3', 2],
@@ -310,21 +310,21 @@ describe('StageConfigPanel', () => {
   })
 
   it('calls onSaved after a save actually persists, so the parent can refresh its own rollup', async () => {
-    saveWorkStages.mockResolvedValue(undefined)
+    saveLayoutStages.mockResolvedValue(undefined)
     const onSaved = vi.fn()
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" onSaved={onSaved} />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" onSaved={onSaved} />)
     await screen.findByDisplayValue('Blast + Coat 1')
 
     await saveConfig()
 
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
     expect(onSaved).toHaveBeenCalledTimes(1)
   })
 
   it('does not call onSaved when the save fails', async () => {
-    saveWorkStages.mockRejectedValue(new Error('permission denied'))
+    saveLayoutStages.mockRejectedValue(new Error('permission denied'))
     const onSaved = vi.fn()
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" onSaved={onSaved} />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" onSaved={onSaved} />)
     await screen.findByDisplayValue('Blast + Coat 1')
 
     await saveConfig()
@@ -336,12 +336,12 @@ describe('StageConfigPanel', () => {
   it('surfaces a save failure and closes the confirmation modal', async () => {
     // Driven through the removal path so there is a modal to close in the first
     // place.
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 1 },
       { id: 's2', seq: 2, name: 'Coat 2', color: '#bfbfbf', weight: 0 },
     ])
-    saveWorkStages.mockRejectedValue(new Error('Stage weights must sum to 1, got 0.9000'))
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    saveLayoutStages.mockRejectedValue(new Error('Stage weights must sum to 1, got 0.9000'))
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 2')
     await userEvent.click(screen.getAllByRole('button', { name: 'Xoá' })[1])
     await saveConfig()
@@ -362,17 +362,17 @@ describe('StageConfigPanel', () => {
   })
 
   it('translates a raw Postgres duplicate-key error instead of showing it', async () => {
-    // C1's last line of defence. saveWorkStages deletes before it upserts now, so
+    // C1's last line of defence. saveLayoutStages deletes before it upserts now, so
     // nothing this panel can do should provoke this -- but the two statements
     // were the other way round once, and while they were, removing any stage but
     // the last put `duplicate key value violates unique constraint
     // "deck_stages_work_id_deck_id_seq_key"` verbatim into an otherwise
     // Vietnamese-only Alert. If that order is ever restored, the admin at least
     // gets a sentence they can act on.
-    saveWorkStages.mockRejectedValue(new Error(
+    saveLayoutStages.mockRejectedValue(new Error(
       'duplicate key value violates unique constraint "deck_stages_work_id_deck_id_seq_key"',
     ))
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 2')
 
     await saveConfig()
@@ -385,8 +385,8 @@ describe('StageConfigPanel', () => {
   it('does not touch an infrastructure error the translator does not recognise', async () => {
     // Anything unmatched must fall through unchanged, or a new domain error
     // could be silently swallowed instead of reaching the admin.
-    saveWorkStages.mockRejectedValue(new Error('permission denied for table deck_stages'))
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    saveLayoutStages.mockRejectedValue(new Error('permission denied for table deck_stages'))
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 2')
 
     await saveConfig()
@@ -409,17 +409,17 @@ describe('StageConfigPanel', () => {
     // Call 1 (mount) resolves immediately; call 2 (the background refresh a
     // successful save kicks off) returns a promise this test controls and
     // leaves pending.
-    listWorkStages.mockResolvedValueOnce(initialStages).mockReturnValueOnce(staleLoad)
-    saveWorkStages.mockResolvedValue(undefined)
+    listLayoutStages.mockResolvedValueOnce(initialStages).mockReturnValueOnce(staleLoad)
+    saveLayoutStages.mockResolvedValue(undefined)
 
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
 
     // No removal here, so Lưu saves directly with no dialog in the way.
     await saveConfig()
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
 
-    // The background refresh's `listWorkStages` call is now pending on
+    // The background refresh's `listLayoutStages` call is now pending on
     // `staleLoad`. The row is no longer disabled (the save itself finished;
     // only the reconciliation fetch is still in flight), so the admin
     // resumes editing -- this is the edit the guard must protect.
@@ -439,7 +439,7 @@ describe('StageConfigPanel', () => {
   })
 
   it('adds a stage at the end with the next seq', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 2')
     await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
     expect(screen.getAllByLabelText('Tên lớp sơn')).toHaveLength(3)
@@ -458,7 +458,7 @@ describe('StageConfigPanel', () => {
     // away by Postgres. Clamping as it is typed means the admin sees the value
     // that will actually be stored, instead of discovering on reload that the
     // total no longer sums to 1.
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const weight = await screen.findByDisplayValue('0,6')
     await userEvent.clear(weight)
     await userEvent.type(weight, '0,333333')
@@ -483,13 +483,13 @@ describe('StageConfigPanel', () => {
     // limit. Both halves are needed here: the clamp makes the typed values the
     // stored ones, and the widened epsilon accepts the 1e-5 the clamp leaves
     // behind.
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'A', color: '#111111', weight: 0.4 },
       { id: 's2', seq: 2, name: 'B', color: '#222222', weight: 0.3 },
       { id: 's3', seq: 3, name: 'C', color: '#333333', weight: 0.3 },
     ])
-    saveWorkStages.mockResolvedValue(undefined)
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    saveLayoutStages.mockResolvedValue(undefined)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('0,4')
 
     // By row, not by display value: two rows start at 0,3, and after the first
@@ -515,8 +515,8 @@ describe('StageConfigPanel', () => {
     expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeEnabled()
     await saveConfig()
 
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
-    expect((saveWorkStages.mock.calls[0][2] as { weight: number }[]).map((s) => s.weight)).toEqual([
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
+    expect((saveLayoutStages.mock.calls[0][2] as { weight: number }[]).map((s) => s.weight)).toEqual([
       0.33333, 0.33333, 0.33333,
     ])
   })
@@ -525,7 +525,7 @@ describe('StageConfigPanel', () => {
     // 0.6 + 0.39998 is 0.99998: two units at scale 5, comfortably past
     // STAGE_WEIGHT_EPSILON. Widening the epsilon to absorb the clamp's own
     // residual must not have turned the Σ = 1 rule into a suggestion.
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const weight = await screen.findByDisplayValue('0,4')
     await userEvent.clear(weight)
     await userEvent.type(weight, '0,39998')
@@ -535,7 +535,7 @@ describe('StageConfigPanel', () => {
   })
 
   it('removes a stage', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 2')
     await userEvent.click(screen.getAllByRole('button', { name: 'Xoá' })[1])
     expect(screen.queryByDisplayValue('Coat 2')).toBeNull()
@@ -545,12 +545,12 @@ describe('StageConfigPanel', () => {
     // A 2-row fixture can't expose a broken renumber(): its sole survivor is
     // already seq 1 whether or not renumber ran. Only removing the middle of
     // three rows leaves a detectable gap (1, 3) if renumber were dropped.
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'First', color: '#111111', weight: 0.5 },
       { id: 's2', seq: 2, name: 'Middle', color: '#222222', weight: 0.3 },
       { id: 's3', seq: 3, name: 'Last', color: '#333333', weight: 0.2 },
     ])
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Middle')
 
     await userEvent.click(screen.getAllByRole('button', { name: 'Xoá' })[1])
@@ -563,17 +563,17 @@ describe('StageConfigPanel', () => {
   })
 
   it('refuses to remove the last remaining stage', async () => {
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'Only', color: '#000000', weight: 1 },
     ])
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Only')
     // A project with no stages has no defined progress at all.
     expect(screen.getByRole('button', { name: 'Xoá' })).toBeDisabled()
   })
 
   it('renumbers seq contiguously after a drag', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 2')
     dragRow(1, 0)
 
@@ -590,11 +590,11 @@ describe('StageConfigPanel', () => {
     // off the drawing and nothing else. Two stages sharing either make a deck
     // that cannot be read back, and no error afterwards would say which of the
     // two a given bay is at.
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 0.5 },
       { id: 's2', seq: 2, name: 'Coat 2', color: '#52c41a', weight: 0.5 },
     ])
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 1')
 
     const second = screen.getAllByLabelText('Tên lớp sơn')[1]
@@ -606,18 +606,18 @@ describe('StageConfigPanel', () => {
     expect(screen.getByText(/^Trùng tên: .+\.$/)).toBeInTheDocument()
     expect(screen.queryByText(/GS nhận ra lớp sơn bằng màu/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeDisabled()
-    expect(saveWorkStages).not.toHaveBeenCalled()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
   })
 
   it('reorders the stages when one is dragged onto another', async () => {
     // Top to bottom is innermost to outermost: the order the GS ticks them in
     // and the order cumulative progress reads them in. Renumbering seq from the
     // list's own order is what makes the drag mean anything.
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 0.5 },
       { id: 's2', seq: 2, name: 'Coat 2', color: '#52c41a', weight: 0.5 },
     ])
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 1')
 
     const rows = document.querySelectorAll('.ant-table-tbody .ant-table-row')
@@ -634,16 +634,16 @@ describe('StageConfigPanel', () => {
 
 describe('StageConfigPanel with no coats declared yet', () => {
   beforeEach(() => {
-    listWorkStages.mockResolvedValue([])
+    listLayoutStages.mockResolvedValue([])
   })
 
   it('says the deck has no coats, rather than showing an empty table', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     expect(await screen.findByText('Sàn này chưa có lớp sơn nào')).toBeInTheDocument()
   })
 
   it('holds the save shut, because a deck with no coats reports 0% for ever', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByText('Sàn này chưa có lớp sơn nào')
     expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeDisabled()
     // And it says what to do about it, once: the empty state carries the step,
@@ -654,7 +654,7 @@ describe('StageConfigPanel with no coats declared yet', () => {
   })
 
   it('opens the way in, so an empty deck is not a dead end', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByText('Sàn này chưa có lớp sơn nào')
     await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
     expect(await screen.findByLabelText('Tên lớp sơn')).toBeInTheDocument()
@@ -666,16 +666,16 @@ describe('StageConfigPanel hex field', () => {
     // The native swatch cannot be driven by keyboard, cannot be read back over
     // the phone, and cannot be pasted out of a paint spec. The hex beside it is
     // the field an admin actually uses when the colour arrives as text.
-    saveWorkStages.mockResolvedValue(undefined)
+    saveLayoutStages.mockResolvedValue(undefined)
     const user = userEvent.setup()
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const hex = await screen.findByLabelText('Mã màu · Blast + Coat 1')
     await user.clear(hex)
     await user.type(hex, '#123ABC')
     await saveConfig()
 
-    await waitFor(() => expect(saveWorkStages).toHaveBeenCalledTimes(1))
-    expect(saveWorkStages.mock.calls[0][2][0].color).toBe('#123abc')
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
+    expect(saveLayoutStages.mock.calls[0][2][0].color).toBe('#123abc')
   })
 
   it('holds the save shut on a half-typed hex rather than storing the old colour', async () => {
@@ -683,7 +683,7 @@ describe('StageConfigPanel hex field', () => {
     // that costs an afternoon: the admin types, saves, sees no error, and the
     // drawing keeps the colour they thought they had just replaced.
     const user = userEvent.setup()
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const hex = await screen.findByLabelText('Mã màu · Blast + Coat 1')
     await user.clear(hex)
     await user.type(hex, '#12')
@@ -693,12 +693,12 @@ describe('StageConfigPanel hex field', () => {
     expect(hex).toHaveValue('#12')
     expect(hex).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' })).toBeDisabled()
-    expect(saveWorkStages).not.toHaveBeenCalled()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
   })
 
   it('reopens the save once the hex is complete again', async () => {
     const user = userEvent.setup()
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const hex = await screen.findByLabelText('Mã màu · Blast + Coat 1')
     await user.clear(hex)
     await user.type(hex, '#12')
@@ -710,7 +710,7 @@ describe('StageConfigPanel hex field', () => {
 
 describe('StageConfigPanel — explanatory copy (CPY-01)', () => {
   it('explains the drag on the Thứ tự header while editing, not in a line beside Thêm lớp', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     const tip = screen.getByRole('img', { name: 'Kéo hàng để đổi thứ tự' })
     expect(tip.closest('th')).toHaveTextContent(/^Thứ tự$/)
@@ -718,13 +718,13 @@ describe('StageConfigPanel — explanatory copy (CPY-01)', () => {
   })
 
   it('has no drag tooltip when the panel is read-only', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" editable={false} />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" editable={false} />)
     await screen.findByText('Blast + Coat 1')
     expect(screen.queryByRole('img', { name: 'Kéo hàng để đổi thứ tự' })).toBeNull()
   })
 
   it('asks before an ordinary save with the list alone, no paragraph restating the scope', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
     const dialog = await screen.findByRole('dialog')
@@ -733,14 +733,14 @@ describe('StageConfigPanel — explanatory copy (CPY-01)', () => {
   })
 
   it('states the coat-delete rule in the same words as the delete dialog (CPY-05)', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
     expect(screen.getByText(STAGE_DELETE_EFFECT)).toBeInTheDocument()
   })
 
   it('states its rules as helper text, the no-clash rule without the reason after it (RUL-01)', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     await userEvent.click(screen.getByRole('button', { name: /Quy tắc áp dụng/ }))
     expect(ruleTexts()).toEqual([
@@ -755,7 +755,7 @@ describe('StageConfigPanel — explanatory copy (CPY-01)', () => {
 
 describe('StageConfigPanel: the work select in its header (M7)', () => {
   it('puts a work select handed to it in its own header, beside the sum', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" workSelect={<button type="button">chọn công việc</button>} />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" workSelect={<button type="button">chọn công việc</button>} />)
     await screen.findByDisplayValue('Blast + Coat 1')
     const header = screen.getByRole('heading', { name: 'Cấu hình lớp sơn' }).parentElement as HTMLElement
     expect(within(header).getByRole('button', { name: 'chọn công việc' })).toBeInTheDocument()
@@ -764,7 +764,7 @@ describe('StageConfigPanel: the work select in its header (M7)', () => {
 
 describe('StageConfigPanel weight bar', () => {
   it('gives each stage a band as wide as its own weight, in its own colour', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
 
     expect(screen.getByTestId('weight-bar-s1')).toHaveStyle({
@@ -775,11 +775,11 @@ describe('StageConfigPanel weight bar', () => {
   })
 
   it('leaves the track visibly short when the weights do not reach 1', async () => {
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 0.6 },
       { id: 's2', seq: 2, name: 'Coat 2', color: '#bfbfbf', weight: 0.1 },
     ])
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
 
     // 70% of a track that is 1 by construction. This is the whole reason the
@@ -795,7 +795,7 @@ describe('StageConfigPanel weight bar', () => {
   })
 
   it('says nothing under a balanced bar: the summary already reads tổng 1,00 (CPY-01)', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     expect(screen.queryByText(/Dải lấp đầy khung/)).toBeNull()
     expect(screen.queryByText(/Tổng trọng số các lớp phải bằng 1/)).toBeNull()
@@ -805,11 +805,11 @@ describe('StageConfigPanel weight bar', () => {
     // A weight above 1 is reachable by typing. An unclamped band pushes the
     // bands beside it out of the track, so the one stage that is wrong makes
     // every other stage look wrong too.
-    listWorkStages.mockResolvedValue([
+    listLayoutStages.mockResolvedValue([
       { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 1 },
       { id: 's2', seq: 2, name: 'Coat 2', color: '#bfbfbf', weight: 0.4 },
     ])
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
 
     expect(screen.getByTestId('weight-bar-s1')).toHaveStyle({ width: '100.0000%' })
@@ -818,7 +818,7 @@ describe('StageConfigPanel weight bar', () => {
 
 describe('StageConfigPanel — one control height per row (CTL-01)', () => {
   it('stands the name, colour and weight fields and the row actions at the theme height (CTL-02)', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const hex = await screen.findByLabelText('Mã màu · Blast + Coat 1')
     expectOneHeight(hex.closest('tr') as HTMLElement)
   })
@@ -826,7 +826,7 @@ describe('StageConfigPanel — one control height per row (CTL-01)', () => {
 
 describe('StageConfigPanel — the read-only colour (CLR-01)', () => {
   it('shows a coat\'s colour as a plain circle, no frame and no shadow', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" editable={false} />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" editable={false} />)
     const swatch = await screen.findByLabelText('Màu của Blast + Coat 1')
     expect(swatch).toHaveStyle({ borderRadius: '50%' })
     expect(swatch.style.boxShadow).toBe('')
@@ -834,7 +834,7 @@ describe('StageConfigPanel — the read-only colour (CLR-01)', () => {
   })
 
   it('lines the circles up down the column: one fixed-width block per row, circle first, hex in monospace (AD7)', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" editable={false} />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" editable={false} />)
     await screen.findByLabelText('Màu của Blast + Coat 1')
     const blocks = screen.getAllByTestId('swatch-code')
     expect(blocks.length).toBeGreaterThan(1)
@@ -853,14 +853,14 @@ describe('StageConfigPanel — the read-only colour (CLR-01)', () => {
 
 describe('StageConfigPanel — alignment (UI-03)', () => {
   it('draws no action or handle column in view mode, where both would be empty (R3)', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" editable={false} />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" editable={false} />)
     await screen.findByText('Blast + Coat 1')
     expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).toBeNull()
     expect(screen.queryByRole('columnheader', { name: 'Kéo để sắp xếp' })).toBeNull()
   })
 
   it('names its action column Thao tác and its drag handle column for a screen reader (M20)', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
     expect(screen.getByRole('columnheader', { name: 'Thao tác' })).toBeInTheDocument()
     const handle = screen.getByRole('columnheader', { name: 'Kéo để sắp xếp' })
@@ -868,7 +868,7 @@ describe('StageConfigPanel — alignment (UI-03)', () => {
   })
 
   it('keeps the coat name left and centres the colour picker itself, not only the cell text', async () => {
-    renderApp(<StageConfigPanel workId="w1" deckId="d1" />)
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     const hex = await screen.findByLabelText('Mã màu · Blast + Coat 1')
     expectLeft(screen.getByRole('columnheader', { name: 'Tên lớp' }))
     // Thứ tự's name carries its (?) while editing, hence the prefix match.

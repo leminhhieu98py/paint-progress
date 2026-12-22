@@ -209,20 +209,27 @@ export async function setZoneActual(zoneId: string, stageId: string): Promise<nu
   // a stage row that is gone is refused before any bay is touched.
   const { data: stages, error: stageError } = await supabase
     .from('deck_stages')
-    .select('id, work_id, deck_id')
+    .select('id, work_id, deck_id, layout_id')
     .eq('id', stageId)
   if (stageError) throw new Error(stageError.message)
-  const stage = ((stages ?? []) as { id: string; work_id: string; deck_id: string }[])[0]
+  const stage = ((stages ?? []) as { id: string; work_id: string; deck_id: string; layout_id?: string }[])[0]
   if (!stage) throw new Error(`Stage ${stageId} was not found`)
 
   const { data: members, error: readError } = await supabase
     .from('zone_cells')
-    .select('cell_id')
+    .select('cell_id, zones(layout_id)')
     .eq('zone_id', zoneId)
   if (readError) throw new Error(readError.message)
 
-  const cellIds = (members ?? []).map((m) => (m as { cell_id: string }).cell_id)
+  const rows = (members ?? []) as unknown as { cell_id: string; zones?: { layout_id: string } | null }[]
+  const cellIds = rows.map((m) => m.cell_id)
   if (cellIds.length === 0) return 0
+  // Steps are per drawing since 0065: the caller resolves a grouped row to the
+  // zone's own drawing. The database refuses another drawing's step too.
+  const zoneLayout = rows[0].zones?.layout_id
+  if (stage.layout_id && zoneLayout && stage.layout_id !== zoneLayout) {
+    throw new Error('Bước không thuộc bản vẽ của zone, tải lại trang rồi thử lại')
+  }
 
   // Since 0024 a bay's position is its cell_states row per work: an upsert on
   // (cell, work), never a deck-wide write -- a deck-scoped statement would

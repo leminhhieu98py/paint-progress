@@ -201,6 +201,20 @@ describe('setZoneActual', () => {
     )
   })
 
+  it('refuses a step of another drawing before writing: each drawing has its own steps (0065)', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{ ...stage, layout_id: 'L1' }] }))
+      .mockImplementationOnce(() => builder({ data: [{ cell_id: 'c1', zones: { layout_id: 'L2' } }] }))
+    await expect(setZoneActual('z1', 's5')).rejects.toThrow('Bước không thuộc bản vẽ của zone, tải lại trang rồi thử lại')
+    expect(from).toHaveBeenCalledTimes(2)
+  })
+
+  it('stamps a step of the zone\'s own drawing', async () => {
+    from.mockImplementationOnce(() => builder({ data: [{ ...stage, layout_id: 'L2' }] }))
+      .mockImplementationOnce(() => builder({ data: [{ cell_id: 'c1', zones: { layout_id: 'L2' } }] }))
+      .mockImplementationOnce(() => builder({ data: [{ cell_id: 'c1' }] }))
+    expect(await setZoneActual('z1', 's5')).toBe(1)
+  })
+
   it('writes nothing when the zone has no cells', async () => {
     from.mockImplementationOnce(() => builder({ data: [stage] })).mockImplementationOnce(() => builder({ data: [] }))
     expect(await setZoneActual('z1', 's5')).toBe(0)

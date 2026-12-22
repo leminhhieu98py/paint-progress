@@ -5,8 +5,14 @@ export interface Stage {
   name: string
   /** Hex, e.g. '#1677ff'. */
   color: string
-  /** 0..1. Across one DECK's stages these sum to 1. */
+  /** 0..1. Across one DRAWING's stages these sum to 1, and so do a deck's grouped rows (`groupStages`). */
   weight: number
+  /**
+   * The drawing whose list this row belongs to (0065 `deck_stages.layout_id`).
+   * Absent on a grouped deck-level row, whose `id` is only the first drawing's:
+   * go through `stageIdsNamed` before comparing it with a cell's `stageId`.
+   */
+  layoutId?: string
 }
 
 export interface Cell {
@@ -91,6 +97,11 @@ export interface StageProgress {
   cumulativeAreaM2: number
   /** p_i = A_i / deck.totalAreaM2. */
   ratio: number
+  /**
+   * The quantity A_i is out of on a deck with several drawings: Σ D_L of those
+   * that HAVE the step. Absent otherwise: the deck's own (`deckQuantityOf`).
+   */
+  totalM2?: number
 }
 
 /** One layout of a deck as `computeDeckProgress` reads it (contract §4.4). */
@@ -166,8 +177,14 @@ export interface WorkDeckEntry {
   /** The deck with its cells PROJECTED FOR THIS WORK: `stageId` and `note`
    *  come from cell_states for (cell, work), not from the cell itself. */
   deck: Deck
-  /** This (work, deck)'s own coats; weights sum to 1. */
+  /**
+   * This (work, deck)'s step rows; weights sum to 1. With one drawing, that
+   * drawing's list; with several, the rows grouped by step name
+   * (`groupStages`). A bay's own steps are `stagesOfLayout`.
+   */
   stages: Stage[]
+  /** Each drawing's own list in drawing order (0065). Only on a deck with several drawings. */
+  layoutStages?: ReadonlyMap<string, Stage[]>
   /** D_wd, 0..1. Across the decks in one work these sum to 1. */
   weight: number
   /**
