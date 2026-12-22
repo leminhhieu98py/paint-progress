@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../../auth/AuthProvider'
 import { DAILY_RP } from '../../../domain/goithau/__fixtures__/dailyRp'
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { GtItem, GtPackage, GtPackageData } from '../../../domain/goithau/types'
-import { keyFactTexts } from '../../../test/copy'
+import { consequenceItems, keyFactTexts } from '../../../test/copy'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption, optionTitles } from '../../../test/select'
 import { GtPackageContext, derivePackage } from '../package/usePackageData'
@@ -16,12 +17,13 @@ vi.mock('../../../auth/AuthProvider', () => ({
   useAuth: () => ({ profile: { id: 'u1', username: 'linh', fullName: 'Linh', role: role.value, active: true } }),
 }))
 const api = vi.hoisted(() => ({
-  saveItem: vi.fn(), reorderItems: vi.fn(), deleteItem: vi.fn(), listPackages: vi.fn(), copyConfig: vi.fn(),
+  saveItem: vi.fn(), reorderItems: vi.fn(), deleteItem: vi.fn(), itemDeleteImpact: vi.fn(), listPackages: vi.fn(), copyConfig: vi.fn(),
 }))
 vi.mock('../../../lib/goithauApi/items', () => ({
   saveItem: (input: unknown) => api.saveItem(input),
   reorderItems: (p: string, parent: string | null, ids: string[]) => api.reorderItems(p, parent, ids),
-  deleteItem: (id: string) => api.deleteItem(id),
+  deleteItem: (...args: unknown[]) => api.deleteItem(...args),
+  itemDeleteImpact: (id: string) => api.itemDeleteImpact(id),
 }))
 vi.mock('../../../lib/goithauApi/packages', () => ({
   listPackages: () => api.listPackages(),
@@ -38,6 +40,32 @@ function renderCard(data: GtPackageData = DAILY_RP) {
   )
 }
 
+/** The card under a package whose next read is `next`, as after another tab's write. */
+function renderLive(next: GtPackageData) {
+  function Live() {
+    const [data, setData] = useState(DAILY_RP)
+    const read = async () => setData(next)
+    return (
+      <GtPackageContext.Provider value={{ data, urls: {}, ...derivePackage(data), reload: read }}>
+        <ItemsCard />
+      </GtPackageContext.Provider>
+    )
+  }
+  return renderApp(<Live />)
+}
+
+/** What deleting an item without progress, manpower or issues takes. */
+const NO_DATA = {
+  items: 1, zones: 0, zonesWithProgress: 0, progressEvents: 0, manpowerRows: 0, manpowerHours: 0, overtimeRows: 0, issues: 0,
+}
+const TYPE_NAME = 'Gõ đúng tên hạng mục để xác nhận'
+
+/** Clicks the bin of `name` and waits for the dialog. */
+async function openDelete(name: string): Promise<HTMLElement> {
+  await userEvent.click(within(rowOf(name)).getByRole('button', { name: 'Xoá hạng mục' }))
+  return screen.findByRole('dialog')
+}
+
 const rows = () => [...document.querySelectorAll('tbody tr.ant-table-row')] as HTMLElement[]
 const rowOf = (name: string) => rows().find((r) => within(r).queryByText(name, { exact: true })) as HTMLElement
 const cells = (row: HTMLElement) => [...row.querySelectorAll('td')].map((td) => td.textContent ?? '')
@@ -51,6 +79,7 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   api.reorderItems.mockResolvedValue(undefined)
   api.deleteItem.mockResolvedValue(undefined)
+  api.itemDeleteImpact.mockResolvedValue(NO_DATA)
   api.listPackages.mockResolvedValue([DAILY_RP.pkg, OTHER])
   api.copyConfig.mockResolvedValue(5)
 })
@@ -144,25 +173,119 @@ describe('ItemsCard: the item tree (GT-CFG-2)', () => {
     await waitFor(() => expect(reload).toHaveBeenCalled())
   })
 
-  it('deletes an item after a confirmation that says what goes with it', async () => {
+  it('deletes an item without data after today\'s confirmation', async () => {
     renderCard()
-    await userEvent.click(within(rowOf('Truss Row')).getByRole('button', { name: 'Xoá hạng mục' }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await openDelete('Truss Row')
+    expect(api.itemDeleteImpact).toHaveBeenCalledWith('it-truss')
     expect(dialog).toHaveTextContent('Xoá hạng mục 1.1.2 Truss Row?')
-    expect(dialog).toHaveTextContent('Xoá cả hạng mục con và các bước')
-    expect(dialog).toHaveTextContent('Zone của hạng mục trở thành chưa gán')
+    expect(consequenceItems(dialog)).toEqual(['Xoá cả hạng mục con và các bước', 'Zone của hạng mục trở thành chưa gán'])
+    expect(within(dialog).queryByPlaceholderText(TYPE_NAME)).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Xoá hạng mục' }))
     await waitFor(() => expect(api.deleteItem).toHaveBeenCalledWith('it-truss'))
     await waitFor(() => expect(reload).toHaveBeenCalled())
     expect(await screen.findByText('Đã xoá hạng mục Truss Row')).toBeInTheDocument()
   })
 
-  it('shows the server\'s refusal to delete an item with progress', async () => {
-    api.deleteItem.mockRejectedValue(new Error(GT_MSG.itemHasProgress))
+  it('lists the data that goes and asks for the exact name when there is any (R9B-DEL)', async () => {
+    api.itemDeleteImpact.mockResolvedValue({
+      items: 1, zones: 4, zonesWithProgress: 2, progressEvents: 7, manpowerRows: 5, manpowerHours: 40.5, overtimeRows: 1, issues: 6,
+    })
+    renderCard()
+    const dialog = await openDelete('Structure')
+    expect(dialog).toHaveTextContent('Mất vĩnh viễn theo hạng mục:')
+    for (const [label, count] of [
+      ['Hạng mục', '1'], ['Zone có tiến độ', '2'], ['Lần cập nhật tiến độ', '7'], ['Dòng nhân lực', '5'],
+      ['Giờ công', '40,50'], ['Dòng tăng ca', '1'], ['Dòng phiếu xuất vật tư', '6'],
+    ]) {
+      expect(within(dialog).getByText(label, { exact: true }).parentElement).toHaveTextContent(new RegExp(`^${label}${count}$`))
+    }
+    expect(consequenceItems(dialog)).toEqual([
+      'Không khôi phục được',
+      'Xoá cả hạng mục con và các bước',
+      'Zone của hạng mục trở thành chưa gán',
+      'Tồn kho của gói tăng lại theo số vật tư đã xuất',
+    ])
+    const ok = within(dialog).getByRole('button', { name: 'Xoá hạng mục' })
+    expect(ok).toBeDisabled()
+    await userEvent.type(within(dialog).getByPlaceholderText(TYPE_NAME), 'Structur')
+    expect(ok).toBeDisabled()
+    await userEvent.type(within(dialog).getByPlaceholderText(TYPE_NAME), 'e')
+    await userEvent.click(ok)
+    await waitFor(() => expect(api.deleteItem).toHaveBeenCalledWith('it-struct', 'Structure'))
+    expect(await screen.findByText('Đã xoá hạng mục Structure')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['undone progress', { progressEvents: 2 }, 'Lần cập nhật tiến độ'],
+    ['manpower', { manpowerRows: 1 }, 'Dòng nhân lực'],
+    ['overtime', { overtimeRows: 1 }, 'Dòng tăng ca'],
+    ['issues', { issues: 1 }, 'Dòng phiếu xuất vật tư'],
+  ])('asks for the name for %s alone, without the lines at zero', async (_what, part, label) => {
+    api.itemDeleteImpact.mockResolvedValue({ ...NO_DATA, ...part })
+    renderCard()
+    const dialog = await openDelete('Floor CD')
+    expect(within(dialog).getByRole('button', { name: 'Xoá hạng mục' })).toBeDisabled()
+    const labels = ['Zone có tiến độ', 'Lần cập nhật tiến độ', 'Dòng nhân lực', 'Giờ công', 'Dòng tăng ca', 'Dòng phiếu xuất vật tư']
+    expect(labels.filter((l) => within(dialog).queryByText(l, { exact: true }) !== null)).toEqual([label])
+    expect(consequenceItems(dialog).some((c) => c.startsWith('Tồn kho'))).toBe(label === 'Dòng phiếu xuất vật tư')
+  })
+
+  it('opens no dialog when the impact cannot be read', async () => {
+    api.itemDeleteImpact.mockRejectedValue(new Error('Mất kết nối'))
     renderCard()
     await userEvent.click(within(rowOf('Structure')).getByRole('button', { name: 'Xoá hạng mục' }))
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Xoá hạng mục' }))
-    expect(await screen.findByText(GT_MSG.itemHasProgress)).toBeInTheDocument()
+    expect(await screen.findByText('Mất kết nối')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('reads the impact again when data arrived after the dialog opened, and then asks for the name', async () => {
+    api.itemDeleteImpact.mockResolvedValueOnce(NO_DATA).mockResolvedValueOnce({ ...NO_DATA, zonesWithProgress: 1, progressEvents: 1 })
+    api.deleteItem.mockRejectedValueOnce(new Error(GT_MSG.itemHasProgress))
+    renderCard()
+    const dialog = await openDelete('Structure')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Xoá hạng mục' }))
+    expect(await within(dialog).findByText(GT_MSG.itemDataChanged)).toBeInTheDocument()
+    expect(within(dialog).getByText('Lần cập nhật tiến độ')).toBeInTheDocument()
+    expect(reload).toHaveBeenCalled()
+    await userEvent.type(within(dialog).getByPlaceholderText(TYPE_NAME), 'Structure')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Xoá hạng mục' }))
+    await waitFor(() => expect(api.deleteItem).toHaveBeenLastCalledWith('it-struct', 'Structure'))
+    expect(await screen.findByText('Đã xoá hạng mục Structure')).toBeInTheDocument()
+  })
+
+  it('asks for the new name when the item was renamed meanwhile', async () => {
+    api.itemDeleteImpact.mockResolvedValue({ ...NO_DATA, manpowerRows: 1 })
+    api.deleteItem.mockRejectedValueOnce(new Error(GT_MSG.itemHasManpower))
+    const renamed = { ...DAILY_RP, items: DAILY_RP.items.map((i) => (i.id === 'it-struct' ? { ...i, name: 'Kết cấu' } : i)) }
+    renderLive(renamed)
+    const dialog = await openDelete('Structure')
+    await userEvent.type(within(dialog).getByPlaceholderText(TYPE_NAME), 'Structure')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Xoá hạng mục' }))
+    expect(await within(dialog).findByText(GT_MSG.itemDataChanged)).toBeInTheDocument()
+    expect(dialog).toHaveTextContent('Xoá hạng mục 1.1.1 Kết cấu')
+    expect(within(dialog).getByRole('button', { name: 'Xoá hạng mục' })).toBeDisabled()
+  })
+
+  it('closes and reloads when the item is already gone', async () => {
+    api.deleteItem.mockRejectedValue(new Error(GT_MSG.itemNotFound))
+    renderCard()
+    const dialog = await openDelete('Structure')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Xoá hạng mục' }))
+    expect(await screen.findByText(GT_MSG.itemNotFound)).toBeInTheDocument()
+    expect(within(dialog).queryByText(GT_MSG.itemNotFound)).toBeNull()
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    // Closing: jsdom never ends antd's leave motion, so its class is what says so.
+    await waitFor(() => expect(dialog.className).toMatch(/zoom-leave/))
+  })
+
+  it('says any other refusal in the dialog, which stays open to retry', async () => {
+    api.itemDeleteImpact.mockResolvedValueOnce(NO_DATA).mockRejectedValueOnce(new Error('Mất kết nối'))
+    api.deleteItem.mockRejectedValue(new Error('Mất kết nối'))
+    renderCard()
+    const dialog = await openDelete('Structure')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Xoá hạng mục' }))
+    expect(await within(dialog).findByText('Mất kết nối')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Xoá hạng mục' })).toBeEnabled()
     expect(reload).not.toHaveBeenCalled()
   })
 
