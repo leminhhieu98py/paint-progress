@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { App as AntApp } from 'antd'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../../test/renderApp'
 import { StageConfigPanel } from './StageConfigPanel'
@@ -127,10 +128,9 @@ describe('StageConfigPanel', () => {
 
     await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledTimes(1))
     const [, , stages] = saveLayoutStages.mock.calls[0]
-    // saveLayoutStages keys its upsert on the id, so the id is the payload's most
+    // save_layout_stages matches rows by id, so the id is the payload's most
     // important field: it is what makes the write land on the row whose progress
-    // the admin was looking at. Dropping it would send an anonymous row set that
-    // could only be matched by its mutable seq again.
+    // the admin was looking at.
     expect(stages).toEqual([
       { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 0.6 },
       { id: 's2', seq: 2, name: 'Coat 2', color: '#bfbfbf', weight: 0.4 },
@@ -167,10 +167,9 @@ describe('StageConfigPanel', () => {
     }
   })
 
-  it('mints an id for a stage the admin adds, so the upsert has one to key on', async () => {
-    // A new row has no database id yet, and the id cannot be left for the
-    // database to invent: the upsert keys on it. It is generated here, client
-    // side, the moment the row appears.
+  it('mints an id for a stage the admin adds, so the save has one to match on', async () => {
+    // The server inserts the rows whose id it does not hold, so the id is
+    // generated here, client side, the moment the row appears.
     saveLayoutStages.mockResolvedValue(undefined)
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Blast + Coat 1')
@@ -184,14 +183,14 @@ describe('StageConfigPanel', () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     )
     // A real uuid, not a reused or empty one: deck_stages.id is a uuid
-    // primary key, and colliding with an existing stage would make the upsert
-    // overwrite that stage instead of inserting a new one.
+    // primary key, and colliding with an existing stage would overwrite that
+    // stage instead of inserting a new one.
     expect(saved.map((s) => s.id)).toEqual(['s1', 's2', saved[2].id])
   })
 
   it('saves a rename without any confirmation, keeping the row it renames', async () => {
     // A rename keeps every stage row, its id, its zones and every cell's
-    // recorded progress: saveLayoutStages upserts on the id and deletes only the ids
+    // recorded progress: the server matches on the id and deletes only the ids
     // that genuinely disappear. There is nothing to disclose, and a dialog on a
     // save that costs nothing is a dialog the admin learns to click through --
     // which is how the one that matters gets skimmed.
@@ -277,7 +276,7 @@ describe('StageConfigPanel', () => {
   })
 
   it('saves a reorder with no dialog, because a reorder moves no recorded progress', async () => {
-    // The disclosure this replaced existed because a seq-keyed upsert rewrote
+    // The disclosure this replaced existed because a save keyed on seq rewrote
     // each seq in place: swapping seq 2 and 3 left every cell where it was and
     // renamed the layer over the top of it, so a cell recorded at Coat 2 was
     // thereafter counted as Coat 3 -- a later, heavier stage, and the deck's
@@ -362,15 +361,13 @@ describe('StageConfigPanel', () => {
   })
 
   it('translates a raw Postgres duplicate-key error instead of showing it', async () => {
-    // C1's last line of defence. saveLayoutStages deletes before it upserts now, so
-    // nothing this panel can do should provoke this -- but the two statements
-    // were the other way round once, and while they were, removing any stage but
-    // the last put `duplicate key value violates unique constraint
-    // "deck_stages_work_id_deck_id_seq_key"` verbatim into an otherwise
-    // Vietnamese-only Alert. If that order is ever restored, the admin at least
-    // gets a sentence they can act on.
+    // C1's last line of defence. save_layout_stages does the whole diff in one
+    // transaction under a deferred unique constraint, so nothing this panel can
+    // do should provoke this -- but a raw `duplicate key value violates unique
+    // constraint` in an otherwise Vietnamese-only Alert is nothing the admin
+    // can act on.
     saveLayoutStages.mockRejectedValue(new Error(
-      'duplicate key value violates unique constraint "deck_stages_work_id_deck_id_seq_key"',
+      'duplicate key value violates unique constraint "deck_stages_work_id_layout_id_seq_key"',
     ))
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Coat 2')
@@ -880,5 +877,75 @@ describe('StageConfigPanel — alignment (UI-03)', () => {
     const colourCell = hex.closest('td') as HTMLElement
     expect(colourCell).toHaveStyle({ textAlign: 'center' })
     expect(colourCell.firstElementChild).toHaveStyle({ justifyContent: 'center' })
+  })
+})
+
+describe('StageConfigPanel: a draft belongs to the drawing it was loaded for (0065)', () => {
+  const L2 = [{ id: 't1', seq: 1, name: 'Phun bi', color: '#722ed1', weight: 1 }]
+  const byLayout = (stages: Record<string, unknown[]>) =>
+    listLayoutStages.mockImplementation((_w: string, l: string) => Promise.resolve(stages[l]))
+  const L1 = [
+    { id: 's1', seq: 1, name: 'Blast + Coat 1', color: '#fadb14', weight: 0.6 },
+    { id: 's2', seq: 2, name: 'Coat 2', color: '#bfbfbf', weight: 0.4 },
+  ]
+
+  it('never saves one drawing\'s draft to another, even without a key', async () => {
+    byLayout({ L1, L2 })
+    const { rerender } = renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    const name = await screen.findByDisplayValue('Coat 2')
+    await userEvent.type(name, ' mới')
+    rerender(<AntApp><StageConfigPanel workId="w1" layoutId="L2" /></AntApp>)
+    await waitFor(() => expect(listLayoutStages).toHaveBeenLastCalledWith('w1', 'L2'))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    expect(await screen.findByText(/thuộc bản vẽ khác/)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
+  })
+
+  it('refuses when only the work changed under the draft', async () => {
+    byLayout({ L1 })
+    const { rerender } = renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await userEvent.type(await screen.findByDisplayValue('Coat 2'), ' mới')
+    rerender(<AntApp><StageConfigPanel workId="w2" layoutId="L1" /></AntApp>)
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    expect(await screen.findByText(/thuộc bản vẽ khác/)).toBeInTheDocument()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
+  })
+
+  it('follows the drawing when nothing is unsaved, and saves to it', async () => {
+    byLayout({ L1, L2 })
+    saveLayoutStages.mockResolvedValue(undefined)
+    const { rerender } = renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await screen.findByDisplayValue('Coat 2')
+    rerender(<AntApp><StageConfigPanel workId="w1" layoutId="L2" /></AntApp>)
+    await screen.findByDisplayValue('Phun bi')
+    await saveConfig()
+    await waitFor(() => expect(saveLayoutStages).toHaveBeenCalledWith('w1', 'L2', L2))
+  })
+
+  it('refuses a draft typed before its drawing\'s steps were read', async () => {
+    // The read never lands: what is on the server is unknown, so a save could delete it all.
+    listLayoutStages.mockReturnValue(new Promise(() => {}))
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Thêm lớp' }))
+    const weight = screen.getByDisplayValue('0')
+    await userEvent.clear(weight)
+    await userEvent.type(weight, '1')
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình lớp sơn' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(saveLayoutStages).not.toHaveBeenCalled()
+  })
+
+  it('reports whether it holds unsaved steps, a reorder included', async () => {
+    saveLayoutStages.mockResolvedValue(undefined)
+    const onDirtyChange = vi.fn()
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" onDirtyChange={onDirtyChange} />)
+    await screen.findByDisplayValue('Coat 2')
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true)
+    dragRow(1, 0)
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true))
+    await saveConfig()
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false))
   })
 })

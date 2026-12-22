@@ -151,12 +151,17 @@ export function DeckDetailScreen() {
   const [worksError, setWorksError] = useState<string | null>(null)
   /**
    * Which work's coats A3.2 shows when the deck is in several: a searchable
-   * select (FLT-07), the first work until one is chosen. Every work shown once
-   * stays mounted, hidden, so an unsaved draft survives switching away and
-   * back, as it did when this was a row of tabs.
+   * select (FLT-07), the first work until one is chosen. A step list belongs to
+   * a (work, drawing) (0065), so the panel is one per pair and a change of
+   * either asks before dropping unsaved steps. The weights card of every work
+   * shown once stays mounted, hidden, so its unsaved weights survive.
    */
   const [stageWorkId, setStageWorkId] = useState<string | null>(null)
   const [seenStageWorks, setSeenStageWorks] = useState<string[]>([])
+  /** The drawing whose steps A3.2 shows; the first one until it is set. */
+  const [stageLayoutId, setStageLayoutId] = useState<string | null>(null)
+  /** The (work, drawing) whose panel holds unsaved steps: a panel of another pair is a fresh one. */
+  const [dirtyStages, setDirtyStages] = useState<string | null>(null)
   const fullOptions = useFullOptionsProps()
   const activeStageWork = works?.find((w) => w.work.id === stageWorkId)?.work.id ?? works?.[0]?.work.id
   /**
@@ -239,18 +244,20 @@ export function DeckDetailScreen() {
   const [editorDirty, setEditorDirty] = useState(false)
   /** Bumped to throw the editor's unsaved bays away (a fresh editor re-reads its layout). */
   const [editorEpoch, setEditorEpoch] = useState(0)
-  /** What the admin asked for while the editor held unsaved bays, held behind the confirmation. */
-  const [leaving, setLeaving] = useState<{ then: () => void } | null>(null)
+  /** What the admin asked for while the editor, or A3.2, held unsaved changes, held behind the confirmation. */
+  const [leaving, setLeaving] = useState<{ what: 'cells' | 'stages'; then: () => void } | null>(null)
   /** At once when nothing is unsaved, else after «Bỏ thay đổi chưa lưu?» (the ManpowerEntryCard pattern). */
   const confirmDrop = (then: () => void) => {
-    if (editorDirty) setLeaving({ then })
+    if (editorDirty) setLeaving({ what: 'cells', then })
     else then()
   }
   const dropAndGo = () => {
     const next = leaving
     setLeaving(null)
-    setEditorDirty(false)
-    setEditorEpoch((e) => e + 1)
+    if (next?.what === 'cells') {
+      setEditorDirty(false)
+      setEditorEpoch((e) => e + 1)
+    } else setDirtyStages(null)
     next?.then()
   }
   useEffect(() => {
@@ -277,6 +284,22 @@ export function DeckDetailScreen() {
   }, [deck])
   const layouts = deck?.layouts ?? []
   const editorLayout = layouts.find((l) => l.id === editorLayoutId) ?? layouts[0] ?? null
+  const stageLayout = layouts.find((l) => l.id === stageLayoutId) ?? layouts[0] ?? null
+  const stagesKey = `${activeStageWork}|${stageLayout?.id}`
+  const onStagesDirty = (dirty: boolean) => {
+    setDirtyStages(dirty ? stagesKey : null)
+    // Pinned while unsaved: «the first drawing» may become another one (a
+    // reorder), and the draft must stay on the drawing it is of.
+    if (dirty) {
+      setStageWorkId(activeStageWork ?? null)
+      setStageLayoutId(stageLayout?.id ?? null)
+    }
+  }
+  /** `confirmDrop` for A3.2: another work or drawing starts a fresh panel. */
+  const confirmDropStages = (then: () => void) => {
+    if (dirtyStages === stagesKey) setLeaving({ what: 'stages', then })
+    else then()
+  }
   /** R8-SAN-3: the deck's quantity is the sum of its layouts'. */
   // Until a GS layout's bays are read, the stored total (kept = Σ by 0064) stands.
   const deckQuantity = deck ? deckRowQuantity(deck, cellSums === NO_CELL_SUMS ? undefined : cellSums) : 0
@@ -552,65 +575,49 @@ export function DeckDetailScreen() {
           </SectionCard>
         )}
         {worksError && <Alert type="error" showIcon message={worksError} />}
-        {deck && works !== null && works.length === 1 && (
+        {deck && works !== null && works.length > 0 && stageLayout && (
           <>
-            {layouts[0] && <StageConfigPanel workId={works[0].work.id} layoutId={layouts[0].id} editable={editing} onSaved={reload} />}
-            {layouts.length > 1 && (
-              <WeightsCard
-                workId={works[0].work.id}
-                workName={works[0].work.name}
-                deckId={deck.id}
-                layouts={layouts}
-                weights={weights}
-                editable={editing}
-                onSaved={reload}
-              />
-            )}
-          </>
-        )}
-        {deck && layouts[0] && works !== null && works.length > 1 && (
-          <div>
-            {works
+            <StageConfigPanel
+              key={stagesKey}
+              workId={activeStageWork ?? works[0].work.id}
+              layoutId={stageLayout.id}
+              editable={editing}
+              onSaved={reload}
+              onDirtyChange={onStagesDirty}
+              // In the card's header, named by the card (M7).
+              workSelect={works.length > 1 && (
+                <Select
+                  aria-label="Công việc · Cấu hình lớp sơn"
+                  {...searchSelectProps}
+                  {...fullOptions}
+                  style={{ width: WORK_SELECT_WIDTH }}
+                  value={activeStageWork}
+                  onChange={(id: string) => confirmDropStages(() => {
+                    if (activeStageWork !== undefined) {
+                      setSeenStageWorks((seen) => (seen.includes(activeStageWork) ? seen : [...seen, activeStageWork]))
+                    }
+                    setStageWorkId(id)
+                  })}
+                  options={works.map((x) => ({ label: x.work.name, value: x.work.id }))}
+                />
+              )}
+            />
+            {layouts.length > 1 && works
               .filter((w) => w.work.id === activeStageWork || seenStageWorks.includes(w.work.id))
               .map((w) => (
                 <div key={w.work.id} hidden={w.work.id !== activeStageWork}>
-                  <StageConfigPanel
+                  <WeightsCard
                     workId={w.work.id}
-                    layoutId={layouts[0].id}
+                    workName={w.work.name}
+                    deckId={deck.id}
+                    layouts={layouts}
+                    weights={weights}
                     editable={editing}
                     onSaved={reload}
-                    // In the visible card's header, named by the card (M7).
-                    workSelect={w.work.id === activeStageWork && (
-                      <Select
-                        aria-label="Công việc · Cấu hình lớp sơn"
-                        {...searchSelectProps}
-                        {...fullOptions}
-                        style={{ width: WORK_SELECT_WIDTH }}
-                        value={activeStageWork}
-                        onChange={(id: string) => {
-                          if (activeStageWork !== undefined) {
-                            setSeenStageWorks((seen) => (seen.includes(activeStageWork) ? seen : [...seen, activeStageWork]))
-                          }
-                          setStageWorkId(id)
-                        }}
-                        options={works.map((x) => ({ label: x.work.name, value: x.work.id }))}
-                      />
-                    )}
                   />
-                  {layouts.length > 1 && (
-                    <WeightsCard
-                      workId={w.work.id}
-                      workName={w.work.name}
-                      deckId={deck.id}
-                      layouts={layouts}
-                      weights={weights}
-                      editable={editing}
-                      onSaved={reload}
-                    />
-                  )}
                 </div>
               ))}
-          </div>
+          </>
         )}
 
         {/*
@@ -674,7 +681,9 @@ export function DeckDetailScreen() {
         open={leaving !== null}
         tone="warn"
         title="Bỏ thay đổi chưa lưu?"
-        consequences={[`Các ô vừa sửa của bản vẽ «${editorLayout?.name ?? ''}» chưa được lưu`]}
+        consequences={[leaving?.what === 'stages'
+          ? `Các bước vừa sửa của bản vẽ «${stageLayout?.name ?? ''}» chưa được lưu`
+          : `Các ô vừa sửa của bản vẽ «${editorLayout?.name ?? ''}» chưa được lưu`]}
         okText="Bỏ thay đổi"
         onOk={dropAndGo}
         onCancel={() => setLeaving(null)}

@@ -85,11 +85,17 @@ function saveStagesErrorInVietnamese(message: string): string {
   return message
 }
 
+/** The draft on screen was loaded for another (work, drawing): saving it would replace that one's steps. */
+const FOREIGN_DRAFT = 'Danh sách đang sửa thuộc bản vẽ khác. Tải lại trang rồi sửa lại.'
+/** Nothing was read yet, so what a save would delete is unknown. */
+const UNREAD_BASELINE = 'Chưa đọc được các bước đang lưu của bản vẽ này. Tải lại trang rồi thử lại.'
+
 export function StageConfigPanel({
   workId,
   layoutId,
   editable = true,
   onSaved,
+  onDirtyChange,
   workSelect,
 }: {
   /** The work whose coats these are: a coat list belongs to a (work, drawing) since 0065. */
@@ -114,6 +120,8 @@ export function StageConfigPanel({
    * the same pattern, scoped tighter to when a write actually happened.
    */
   onSaved?: () => void
+  /** Told when the panel starts and stops holding steps not saved yet, so the screen can ask before dropping them. */
+  onDirtyChange?: (dirty: boolean) => void
   /** The deck screen's choice of work, for a deck in several: in this card's header (M7). */
   workSelect?: ReactNode
 }) {
@@ -164,6 +172,21 @@ export function StageConfigPanel({
   // right after a successful save, when the draft is known to match what was
   // just persisted.
   const dirty = useRef(false)
+  const markDirty = (next: boolean) => {
+    if (dirty.current === next) return
+    dirty.current = next
+    onDirtyChange?.(next)
+  }
+  /**
+   * The (work, drawing) `draft` and `persisted` were read from. The deck screen
+   * keys the panel by it; this is the save's own guard for a caller that does
+   * not: `refresh` leaves a dirty draft alone, so after a change of drawing the
+   * draft is still the old drawing's, and the server would take it as the new
+   * one's whole list and delete every step it does not name.
+   */
+  const target = `${workId}|${layoutId}`
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const refusal = loadedFor === target ? null : loadedFor === null ? UNREAD_BASELINE : FOREIGN_DRAFT
 
   const refresh = useCallback(async () => {
     const mine = ++generation.current
@@ -176,6 +199,7 @@ export function StageConfigPanel({
       if (mine !== generation.current || dirty.current) return
       setDraft(stages)
       setPersisted(stages)
+      setLoadedFor(`${workId}|${layoutId}`)
       setError(null)
     } catch (e) {
       if (mine === generation.current) setError((e as Error).message)
@@ -222,7 +246,7 @@ export function StageConfigPanel({
   })
 
   const patch = (index: number, change: Partial<Stage>) => {
-    dirty.current = true
+    markDirty(true)
     setDraft((prev) => prev.map((s, i) => (i === index ? { ...s, ...change } : s)))
   }
 
@@ -255,18 +279,19 @@ export function StageConfigPanel({
    * cosmetic, and it is why seq is renumbered from the list's own order rather
    * than being typed.
    */
-  const dropOn = (target: number) => {
+  const dropOn = (to: number) => {
     const from = dragging.current
     dragging.current = null
-    if (from === null || from === target) return
+    if (from === null || from === to) return
     const rows = [...draft]
     const [moved] = rows.splice(from, 1)
-    rows.splice(target, 0, moved)
+    rows.splice(to, 0, moved)
+    markDirty(true)
     setDraft(renumber(rows))
   }
 
   const addStage = () => {
-    dirty.current = true
+    markDirty(true)
     setDraft((prev) =>
       renumber([
         ...prev,
@@ -281,12 +306,21 @@ export function StageConfigPanel({
   }
 
   const removeStage = (index: number) => {
-    dirty.current = true
+    markDirty(true)
     setDraft((prev) => renumber(prev.filter((_s, i) => i !== index)))
   }
 
+  const askSave = () => {
+    if (refusal !== null) setError(refusal)
+    else setConfirming(true)
+  }
 
   const onSave = async () => {
+    if (refusal !== null) {
+      setConfirming(false)
+      setError(refusal)
+      return
+    }
     setBusy(true)
     try {
       await saveLayoutStages(workId, layoutId, draft)
@@ -297,7 +331,7 @@ export function StageConfigPanel({
       // saved. Clearing `dirty` here lets that refresh write -- unless the
       // admin edits again before it resolves, which flips `dirty` back on
       // and makes `refresh` skip the write instead of clobbering the edit.
-      dirty.current = false
+      markDirty(false)
       // Deliberately not awaited: the write already succeeded, so the save
       // itself is done and the row should stop being locked down. The
       // reconciliation fetch continues in the background under its own
@@ -348,7 +382,7 @@ export function StageConfigPanel({
               type="primary"
               disabled={draft.length === 0 || !balanced || hasClash || hexPending}
               loading={busy}
-              onClick={() => setConfirming(true)}
+              onClick={askSave}
             />
           )}
         </Space>
