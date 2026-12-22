@@ -2,7 +2,6 @@ import { LAYOUT_MSG, fillMsg, weightsSumOk } from '../domain/layouts'
 import type { DeckLayout, LayoutQtyMode, MeshCell, Stage, WorkLayout } from '../domain/types'
 import { NO_PERMISSION, callRpc, readAll, toError } from './pipingApi/shared'
 import { supabase } from './supabase'
-import { randomUUID } from './uuid'
 import { LAYOUT_COLUMNS, mapLayout, mapStage, type LayoutRowIn, type StageRowIn } from './workModel'
 
 export interface DeckRow {
@@ -427,14 +426,6 @@ export async function listLayoutStages(workId: string, layoutId: string): Promis
   return ((data ?? []) as unknown as StageRowIn[]).map(mapStage)
 }
 
-/** One `save_layout_stages` call (0065): the drawing's whole list, in one transaction. */
-const putLayoutStages = (workId: string, layoutId: string, stages: Stage[]): Promise<null> =>
-  callRpc<null>('save_layout_stages', {
-    p_work: workId,
-    p_layout: layoutId,
-    p_stages: stages.map(({ id, seq, name, color, weight }) => ({ id, seq, name, color, weight })),
-  })
-
 /**
  * Writes the steps of one (work, drawing) so they match `stages`, keyed by id.
  *
@@ -451,9 +442,8 @@ const putLayoutStages = (workId: string, layoutId: string, stages: Stage[]): Pro
  * rules again; clients cannot write `deck_stages`. Checked here first so a list
  * the server would refuse costs no round trip.
  *
- * The first list a (work, deck) gets also goes to every other drawing of the
- * deck that has none (`seedOtherLayouts`): a drawing without steps can take no
- * progress and would hold the deck under 100 %.
+ * In the same transaction the server copies the list to every other drawing of
+ * the deck that has no step in this work, so the first save gives all of them one.
  */
 export async function saveLayoutStages(workId: string, layoutId: string, stages: Stage[]): Promise<void> {
   if (stages.length === 0) {
@@ -472,40 +462,11 @@ export async function saveLayoutStages(workId: string, layoutId: string, stages:
     throw new Error(`Stage weights must sum to 1, got ${total.toFixed(4)}`)
   }
 
-  await putLayoutStages(workId, layoutId, stages)
-  try {
-    await seedOtherLayouts(workId, layoutId, stages)
-  } catch (e) {
-    throw new Error('Đã lưu các bước của bản vẽ này, nhưng chưa chép được sang bản vẽ chưa có bước: '
-      + `${(e as Error).message}. Lưu lại để thử lại.`)
-  }
-}
-
-/**
- * Copies `stages`, under new ids, to the deck's other drawings that have no step
- * in this work. A drawing's list can never be emptied, so one without steps is
- * one that never had any; every later save finds none and writes nothing.
- */
-async function seedOtherLayouts(workId: string, layoutId: string, stages: Stage[]): Promise<void> {
-  const { data, error } = await supabase
-    .from('deck_layouts')
-    .select('decks(deck_layouts(id))')
-    .eq('id', layoutId)
-  if (error) throw new Error(error.message)
-  const deck = ((data ?? []) as unknown as { decks: { deck_layouts: { id: string }[] } | null }[])[0]?.decks
-  const others = (deck?.deck_layouts ?? []).map((l) => l.id).filter((id) => id !== layoutId)
-  if (others.length === 0) return
-
-  const { data: held, error: heldError } = await supabase
-    .from('deck_stages')
-    .select('layout_id')
-    .eq('work_id', workId)
-    .in('layout_id', others)
-  if (heldError) throw new Error(heldError.message)
-  const has = new Set(((held ?? []) as { layout_id: string }[]).map((r) => r.layout_id))
-  for (const other of others) {
-    if (!has.has(other)) await putLayoutStages(workId, other, stages.map((s) => ({ ...s, id: randomUUID() })))
-  }
+  await callRpc<null>('save_layout_stages', {
+    p_work: workId,
+    p_layout: layoutId,
+    p_stages: stages.map(({ id, seq, name, color, weight }) => ({ id, seq, name, color, weight })),
+  })
 }
 
 // ---------------------------------------------------------------------------

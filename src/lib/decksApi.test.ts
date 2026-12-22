@@ -288,7 +288,6 @@ describe('saveLayoutStages: weights and identity', () => {
   })
 
   it('accepts a sum within the floating-point epsilon', async () => {
-    from.mockImplementation(() => builder({}))
     // 0.1 * 3 + 0.7 is 0.9999999999999999 in IEEE754, not 1.
     await expect(
       saveLayoutStages('w1', 'L1', [stage(1, 0.1), stage(2, 0.1), stage(3, 0.1), stage(4, 0.7)]),
@@ -296,7 +295,6 @@ describe('saveLayoutStages: weights and identity', () => {
   })
 
   it('accepts a sum just inside the epsilon', async () => {
-    from.mockImplementation(() => builder({}))
     // 1 - 9e-6 is inside 1e-5, so this must be accepted.
     await expect(saveLayoutStages('w1', 'L1', [stage(1, 0.5), stage(2, 0.5 - 9e-6)])).resolves.toBeUndefined()
   })
@@ -317,7 +315,6 @@ describe('saveLayoutStages: weights and identity', () => {
     // very check it had just passed -- the red banner appeared and Save
     // disabled on a configuration that had saved successfully seconds earlier.
     // These are the stored values, so this is the reload that used to fail.
-    from.mockImplementation(() => builder({}))
     const third = roundStageWeight(0.333333)
     expect(third).toBe(0.33333)
     expect(Math.abs(1 - third * 3)).toBeGreaterThan(1e-6)
@@ -509,7 +506,6 @@ describe('listLayoutStages / saveLayoutStages (0065)', () => {
   const stage = (seq: number, weight: number) => ({
     id: `s${seq}`, seq, name: `S${seq}`, color: '#000000', weight,
   })
-  const drawings = (...ids: string[]) => builder({ data: [{ decks: { deck_layouts: ids.map((id) => ({ id })) } }] })
 
   it('reads the steps of one (work, drawing) in seq order', async () => {
     const b = builder({
@@ -533,7 +529,6 @@ describe('listLayoutStages / saveLayoutStages (0065)', () => {
 
   it('sends the whole list in one call, each row under its own id, and writes no table', async () => {
     rpc.mockResolvedValue({ data: null, error: null })
-    from.mockImplementationOnce(() => drawings('L1'))
 
     await saveLayoutStages('w1', 'L1', [{ ...stage(1, 0.5), name: 'Renamed', layoutId: 'L1' }, stage(2, 0.5)])
 
@@ -545,46 +540,14 @@ describe('listLayoutStages / saveLayoutStages (0065)', () => {
         { id: 's2', seq: 2, name: 'S2', color: '#000000', weight: 0.5 },
       ],
     }]])
-    // One drawing: nobody else to look at.
-    expect(from.mock.calls.map((c) => c[0])).toEqual(['deck_layouts'])
+    // The server copies the first list to the deck's other drawings itself.
+    expect(from).not.toHaveBeenCalled()
   })
 
   it('shows the server\'s own text, and stops there, when the save is refused', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'Bước không thuộc bản vẽ này', code: 'P0001' } })
     await expect(saveLayoutStages('w1', 'L1', [stage(1, 1)])).rejects.toThrow('Bước không thuộc bản vẽ này')
     expect(from).not.toHaveBeenCalled()
-  })
-
-  it('gives the deck\'s first steps to every drawing that has none, under new ids', async () => {
-    rpc.mockResolvedValue({ data: null, error: null })
-    const held = builder({ data: [] })
-    from.mockImplementationOnce(() => drawings('L1', 'L2', 'L3')).mockImplementationOnce(() => held)
-
-    await saveLayoutStages('w1', 'L1', [stage(1, 0.4), stage(2, 0.6)])
-
-    expect(held.eq).toHaveBeenCalledWith('work_id', 'w1')
-    expect(held.in).toHaveBeenCalledWith('layout_id', ['L2', 'L3'])
-    expect(rpc.mock.calls.map((c) => c[1].p_layout)).toEqual(['L1', 'L2', 'L3'])
-    const sent = rpc.mock.calls.map((c) => c[1].p_stages as Stage[])
-    for (const list of sent) expect(list.map((s) => [s.seq, s.name, s.weight])).toEqual([[1, 'S1', 0.4], [2, 'S2', 0.6]])
-    const ids = sent.flatMap((list) => list.map((s) => s.id))
-    expect(new Set(ids).size).toBe(6)
-  })
-
-  it('leaves the steps of the other drawings alone once they have any', async () => {
-    rpc.mockResolvedValue({ data: null, error: null })
-    from.mockImplementationOnce(() => drawings('L1', 'L2'))
-      .mockImplementationOnce(() => builder({ data: [{ layout_id: 'L2' }, { layout_id: 'L2' }] }))
-    await saveLayoutStages('w1', 'L1', [stage(1, 1)])
-    expect(rpc).toHaveBeenCalledTimes(1)
-  })
-
-  it('says that this drawing IS saved when only the copy to the others failed', async () => {
-    rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: null, error: { message: 'mất kết nối' } })
-    from.mockImplementationOnce(() => drawings('L1', 'L2')).mockImplementationOnce(() => builder({ data: [] }))
-    await expect(saveLayoutStages('w1', 'L1', [stage(1, 1)])).rejects.toThrow(
-      'Đã lưu các bước của bản vẽ này, nhưng chưa chép được sang bản vẽ chưa có bước: mất kết nối. Lưu lại để thử lại.',
-    )
   })
 })
 
