@@ -7,7 +7,7 @@
 --
 -- Apply order for the 5.1.0 release:
 --   0065 -> 0066 -> 0067 -> app 5.1.0. Off-shift, the app at once after.
--- 0067 needs 0001-0066. It replaces one function and adds two; no table is
+-- 0067 needs 0001-0066. It replaces two functions and adds two; no table is
 -- altered and no existing row is touched.
 --
 -- ---------------------------------------------------------------------------
@@ -28,8 +28,11 @@
 --     counts, in new_row -> 'impact'. Events, manpower and overtime have no
 --     audit of their own (0054, 0057): only their counts remain. Issues,
 --     steps, plans and paint systems are logged row by row as always.
---   * Not recoverable from the app. An undo sent for an event that went with
---     its item changes nothing.
+--   * Not recoverable from the app.
+--   * An undo that waited while its event went with the item is refused:
+--     gt_undo_pct_event returned as if it had undone it, and now answers
+--     «Không tìm thấy lần cập nhật» (section 3); gt_undo_zone_event already
+--     answers «Zone đã thay đổi, tải lại rồi thử lại».
 --
 -- ---------------------------------------------------------------------------
 -- What changes for a deployed (5.0.0) app
@@ -66,8 +69,9 @@ $$;
 -- zones_with_progress, progress_events (zone and percent events, the undone
 -- ones too), manpower_rows, manpower_hours (their headcount x the package's
 -- hours_per_shift, as gt_direct_hours_daily; overtime apart), overtime_rows,
--- issues; and what goes without a confirm, as before: plans, plan_zones,
--- paint_systems, and manpower_sheets = the sheets the delete leaves empty.
+-- overtime_hours, waste_hours (of the events not undone), issues; and what
+-- goes without a confirm, as before: plans, plan_zones, paint_systems, and
+-- manpower_sheets = the sheets the delete leaves empty.
 create function gt_item_delete_impact(p_id uuid)
 returns jsonb
 language plpgsql
@@ -81,8 +85,11 @@ declare
   v_zones    uuid[];
   v_progress int;
   v_events   int;
+  v_waste    numeric;
   v_rows     int;
   v_hours    numeric;
+  v_ot_rows  int;
+  v_ot_hours numeric;
 begin
   if not is_admin() then
     raise exception 'Chỉ admin được cấu hình gói thầu' using errcode = '42501';
@@ -94,22 +101,28 @@ begin
   v_sub := gt_item_subtree(p_id);
   v_zones := array(select z.id from gt_zones z where z.item_id = any (v_sub));
   select count(*) into v_progress from unnest(v_zones) as x(id) where gt_zone_has_progress(x.id);
-  select (select count(*) from gt_zone_events e where e.item_id = any (v_sub) or e.zone_id = any (v_zones))
-         + (select count(*) from gt_pct_events e where e.item_id = any (v_sub))
-    into v_events;
+  select count(*), coalesce(sum(x.waste_hours) filter (where x.undone_at is null), 0) into v_events, v_waste
+  from (select e.waste_hours, e.undone_at from gt_zone_events e
+        where e.item_id = any (v_sub) or e.zone_id = any (v_zones)
+        union all
+        select e.waste_hours, e.undone_at from gt_pct_events e where e.item_id = any (v_sub)) x;
   select count(*), coalesce(sum(m.headcount * pk.hours_per_shift), 0) into v_rows, v_hours
   from gt_manpower m
   join gt_packages pk on pk.id = m.package_id
   where m.package_id = v_package and m.item_id = any (v_sub);
+  select count(*), coalesce(sum(o.hours), 0) into v_ot_rows, v_ot_hours
+  from gt_overtime o
+  where o.package_id = v_package and o.item_id = any (v_sub);
   return jsonb_build_object(
     'items', cardinality(v_sub),
     'zones', cardinality(v_zones),
     'zones_with_progress', v_progress,
     'progress_events', v_events,
+    'waste_hours', v_waste,
     'manpower_rows', v_rows,
     'manpower_hours', v_hours,
-    'overtime_rows', (select count(*) from gt_overtime o
-                      where o.package_id = v_package and o.item_id = any (v_sub)),
+    'overtime_rows', v_ot_rows,
+    'overtime_hours', v_ot_hours,
     'issues', (select count(*) from gt_issues x where x.package_id = v_package and x.item_id = any (v_sub)),
     'plans', (select count(*) from gt_plans pl where pl.item_id = any (v_sub)),
     'plan_zones', (select count(*) from gt_plan_zones pz where pz.item_id = any (v_sub)),
@@ -232,13 +245,98 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 3. Grants
+-- 3. gt_undo_pct_event, replaced (0062)
+-- ---------------------------------------------------------------------------
+-- 0062's body plus one refusal: the event is gone when it is read again under
+-- the locks (its item was deleted meanwhile). Every later check passed on an
+-- empty row and the undo returned without undoing anything.
+create or replace function gt_undo_pct_event(p_event bigint)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_ev    gt_pct_events%rowtype;
+  v_pkg   gt_packages%rowtype;
+begin
+  if not is_admin() and not is_contractor() and not is_gs() then
+    raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
+  end if;
+  -- An event of a package the caller does not read is not there for it.
+  select * into v_ev from gt_pct_events e where e.id = p_event;
+  if not found or not gt_can_read(v_ev.package_id) then
+    raise exception 'Không tìm thấy lần cập nhật';
+  end if;
+  if not gt_is_progress_writer(v_ev.package_id) then
+    raise exception 'Bạn không có quyền cập nhật tiến độ gói thầu này' using errcode = '42501';
+  end if;
+  if v_ev.undone_at is not null then
+    raise exception 'Lần cập nhật này đã được hoàn tác';
+  end if;
+  select * into v_pkg from gt_packages pk where pk.id = v_ev.package_id for share;
+  if v_pkg.status = 'done' and not is_admin() then
+    raise exception 'Gói đã hoàn thành, chỉ admin được cập nhật tiến độ';
+  end if;
+
+  -- The item lock, then the event again (a concurrent undo of the batch, or
+  -- a delete of the item: 0067).
+  perform gt_lock('item', v_ev.item_id);
+  select * into v_ev from gt_pct_events e where e.id = p_event;
+  if not found then
+    raise exception 'Không tìm thấy lần cập nhật';
+  end if;
+  if v_ev.undone_at is not null then
+    raise exception 'Lần cập nhật này đã được hoàn tác';
+  end if;
+  if exists (
+    select 1 from gt_pct_events e
+    where e.item_id = v_ev.item_id and e.undone_at is null
+      and e.id > (select max(b.id) from gt_pct_events b where b.batch_id = v_ev.batch_id)
+  ) then
+    raise exception 'Chỉ hoàn tác được lần cập nhật gần nhất của hạng mục';
+  end if;
+  if not is_admin() and v_ev.work_date < gt_today() - v_pkg.edit_window_days then
+    if v_pkg.edit_window_days = 0 then
+      raise exception 'Chỉ hoàn tác được cập nhật ngày hôm nay';
+    end if;
+    raise exception 'Chỉ hoàn tác được cập nhật trong % ngày gần nhất', v_pkg.edit_window_days;
+  end if;
+  if exists (
+    select 1
+    from gt_pct_events b
+    left join gt_item_pcts c on c.item_id = b.item_id and c.step_id = b.step_id
+    where b.batch_id = v_ev.batch_id and coalesce(c.pct, 0) <> b.to_pct
+  ) then
+    raise exception 'Hạng mục đã thay đổi, tải lại rồi thử lại';
+  end if;
+
+  update gt_pct_events e
+  set undone_at = now(), undone_by = auth.uid(), undone_by_name = gt_actor_name()
+  where e.batch_id = v_ev.batch_id;
+  update gt_item_pcts c
+  set pct = b.from_pct,
+      work_date = coalesce(
+        (select e.work_date from gt_pct_events e
+         where e.item_id = c.item_id and e.step_id = c.step_id and e.undone_at is null
+         order by e.id desc
+         limit 1),
+        b.work_date)
+  from gt_pct_events b
+  where b.batch_id = v_ev.batch_id and c.item_id = b.item_id and c.step_id = b.step_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 4. Grants
 -- ---------------------------------------------------------------------------
 revoke all on function gt_item_subtree(uuid) from public, anon, authenticated;
 revoke all on function gt_item_delete_impact(uuid) from public, anon;
 revoke all on function gt_delete_item(uuid, text) from public, anon;
+revoke all on function gt_undo_pct_event(bigint) from public, anon;
 grant execute on function gt_item_delete_impact(uuid) to authenticated;
 grant execute on function gt_delete_item(uuid, text) to authenticated;
+grant execute on function gt_undo_pct_event(bigint) to authenticated;
 
 comment on function gt_item_delete_impact(uuid) is
   'Gói thầu (0067): what deleting an item takes, over its subtree (R9B-DEL). Admin only.';
@@ -247,7 +345,7 @@ comment on function gt_delete_item(uuid, text) is
   'with progress, manpower or issues only when p_confirm_name is its name (R9B-DEL).';
 
 -- ---------------------------------------------------------------------------
--- 4. Prove it
+-- 5. Prove it
 -- ---------------------------------------------------------------------------
 -- Shape first, then behaviour on probe rows rolled back (SLPRB). Probe
 -- accounts admin / gs (member of the project) / viewer / contractor U1 (given
@@ -341,7 +439,15 @@ begin
   ) then
     raise exception '0067: gt_item_delete_impact is not a pinned stable definer';
   end if;
-  foreach f in array array['public.gt_delete_item(uuid, text)', 'public.gt_item_delete_impact(uuid)'] loop
+  if not exists (
+    select 1 from pg_proc
+    where oid = to_regprocedure('public.gt_undo_pct_event(bigint)') and prosecdef and provolatile = 'v'
+      and proconfig @> array['search_path=public, pg_temp']
+  ) then
+    raise exception '0067: gt_undo_pct_event is not a pinned volatile definer';
+  end if;
+  foreach f in array array['public.gt_delete_item(uuid, text)', 'public.gt_item_delete_impact(uuid)',
+                           'public.gt_undo_pct_event(bigint)'] loop
     if has_function_privilege('anon', f, 'execute') or not has_function_privilege('authenticated', f, 'execute') then
       raise exception '0067: % has the wrong grants', f;
     end if;
@@ -433,9 +539,10 @@ begin
     -- LP's (goes with G); yesterday / day only LP's, with a note (stays);
     -- yesterday / night IM's and IO's.
     perform set_config('role', 'authenticated', true);
-    perform gt_set_zone_steps(array[a1, a2], s1, today, null);
-    perform gt_set_item_pcts(lp, jsonb_build_array(jsonb_build_object('step_id', q1, 'pct', 30)), today, null);
-    perform gt_set_item_pcts(s, jsonb_build_array(jsonb_build_object('step_id', v1, 'pct', 40)), today, null);
+    perform gt_set_zone_steps(array[a1, a2], s1, today, null, 3, 'Mưa');
+    perform gt_set_item_pcts(lp, jsonb_build_array(jsonb_build_object('step_id', q1, 'pct', 30)), today, null, 2.25,
+                             'Mưa');
+    perform gt_set_item_pcts(s, jsonb_build_array(jsonb_build_object('step_id', v1, 'pct', 40)), today, null, 1, 'Mưa');
     perform gt_set_item_pcts(t, jsonb_build_array(jsonb_build_object('step_id', t1, 'pct', 50),
                                                   jsonb_build_object('step_id', t2, 'pct', 0)), today, null);
     perform gt_undo_zone_event((select max(x.id) from gt_zone_events x where x.zone_id = a2));
@@ -464,10 +571,10 @@ begin
     where x.item_id = lp;
 
     -- The impact: subtree only, overtime apart, undone events counted (A1,
-    -- A2 undone, LP).
-    want := '{"items": 3, "zones": 3, "zones_with_progress": 2, "progress_events": 3, "manpower_rows": 3,
-              "manpower_hours": 72, "overtime_rows": 1, "issues": 2, "plans": 1, "plan_zones": 1,
-              "paint_systems": 1, "manpower_sheets": 1}';
+    -- A2 undone, LP) but not their waste (A1's 1.5 of the 3, LP's 2.25).
+    want := '{"items": 3, "zones": 3, "zones_with_progress": 2, "progress_events": 3, "waste_hours": 3.75,
+              "manpower_rows": 3, "manpower_hours": 72, "overtime_rows": 1, "overtime_hours": 4.5, "issues": 2,
+              "plans": 1, "plan_zones": 1, "paint_systems": 1, "manpower_sheets": 1}';
     execute q_all into before using pk;
     perform set_config('role', 'authenticated', true);
     imp := gt_item_delete_impact(g);
@@ -524,6 +631,36 @@ begin
     end if;
     perform set_config('request.jwt.claims', json_build_object('sub', ids[1], 'role', 'authenticated')::text, true),
             set_config('request.jwt.claim.sub', ids[1]::text, true);
+
+    -- An undo whose event goes while it waits for the item lock. gt_lock
+    -- stands in for the other session: it deletes the event, between the two
+    -- reads. {undo, table, event, message}; the refusal rolls it all back.
+    calls := array[
+      'gt_undo_zone_event', 'gt_zone_events', (select max(x.id) from gt_zone_events x where x.zone_id = a1)::text,
+      'Zone đã thay đổi, tải lại rồi thử lại',
+      'gt_undo_pct_event', 'gt_pct_events', ev_s::text, 'Không tìm thấy lần cập nhật'];
+    for i in 1 .. cardinality(calls) by 4 loop
+      st := null;
+      msg := null;
+      begin
+        execute format('create or replace function gt_lock(p_kind text, p_id uuid) returns void language plpgsql '
+                       || 'security invoker set search_path = public, pg_temp as '
+                       || '''begin delete from %I x where x.id = %s; end''', calls[i + 1], calls[i + 2]);
+        perform set_config('role', 'authenticated', true);
+        execute format('select %I(%s)', calls[i], calls[i + 2]);
+      exception when others then
+        get stacked diagnostics st = returned_sqlstate, msg = message_text;
+      end;
+      perform set_config('role', me::text, true);
+      if st is distinct from 'P0001' or msg is distinct from calls[i + 3] then
+        raise exception '0067: % of an event deleted meanwhile got % % (expected %)', calls[i], st, msg, calls[i + 3];
+      end if;
+    end loop;
+    execute q_all into f using pk;
+    if f is distinct from before or (select x.prosrc like '%pg_advisory_xact_lock%' from pg_proc x
+                                     where x.oid = 'public.gt_lock(text, uuid)'::regprocedure) is distinct from true then
+      raise exception '0067: the refused undos left % (expected %), or the stand-in gt_lock', f, before;
+    end if;
 
     -- No data: as before, by the one-argument call; the plan goes along.
     perform set_config('role', 'authenticated', true);

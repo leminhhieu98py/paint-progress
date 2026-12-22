@@ -713,8 +713,11 @@ to 10 s first.
   functions carry the shapes.
 - `0067_goithau_delete_item.sql` — `gt_delete_item` gains `p_confirm_name` (default null): with the item's name the
   admin deletes an item together with its progress, manpower, overtime and issues; without it such an item is
-  refused as before. `gt_item_delete_impact` returns what a delete takes. The counts stay in `gt_audit_log`, on the
-  row of the deleted item (`new_row -> 'impact'`); the deleted rows cannot be restored from the app.
+  refused as before. `gt_item_delete_impact` returns what a delete takes (rows, and the manpower, overtime and waste
+  hours). The counts stay in `gt_audit_log`, on the row of the deleted item (`new_row -> 'impact'`); the deleted rows
+  cannot be restored from the app. `gt_undo_pct_event` (same signature) refuses with «Không tìm thấy lần cập nhật»
+  when the item was deleted while the undo waited: until now it returned as if it had undone something. A zone undo in
+  the same race was already refused («Zone đã thay đổi, tải lại rồi thử lại»).
 
 Before the push, on production (read-only; needs `0063`):
 
