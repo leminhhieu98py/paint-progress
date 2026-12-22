@@ -1230,17 +1230,26 @@ export function GsScreen() {
     : undefined
   /**
    * GS cell drawing (R8-SAN-5): the layout open in T52's editor, whether it
-   * holds bays not saved yet, and the confirm before dropping them.
+   * holds bays not saved yet, and the confirm before dropping them. Held by
+   * id and read from `layouts`: the admin may change its total or its split,
+   * or delete it, while the dialog is open.
    */
-  const [drawing, setDrawLayout] = useState<DeckLayout | null>(null)
-  const drawLayout = drawing?.deckId === activeDeckId ? drawing : null
+  const [drawing, setDrawing] = useState<{ projectId: string | undefined; layoutId: string; name: string } | null>(null)
+  const drawLayout = drawing?.projectId === projectId ? layouts.find((l) => l.id === drawing?.layoutId) ?? null : null
   const [drawDirty, setDrawDirty] = useState(false)
   const [leavingDraw, setLeavingDraw] = useState(false)
   const drawWide = useFieldDrawWidth()
   const closeDraw = () => {
-    setDrawLayout(null)
+    setDrawing(null)
     setDrawDirty(false)
     setLeavingDraw(false)
+  }
+  /** The drawing that was gone at a re-read while its dialog was open: closed below, and said once. */
+  const [lostDrawing, setLostDrawing] = useState<{ name: string } | null>(null)
+  if (drawing !== null && drawLayout === null) {
+    closeDraw()
+    // Leaving for another project closes it too, but nothing was deleted there.
+    if (drawing.projectId === projectId) setLostDrawing({ name: drawing.name })
   }
   /**
    * The crew named on the last update this session (Feedback Rv2, item 11),
@@ -1271,6 +1280,9 @@ export function GsScreen() {
     }
   }, [])
   const { message } = App.useApp()
+  useEffect(() => {
+    if (lostDrawing) message.warning(`Bản vẽ «${lostDrawing.name}» không còn trên sàn, đã đóng «Vẽ ô»`)
+  }, [lostDrawing, message])
   /**
    * Which of the three shapes this screen is in.
    *
@@ -1707,7 +1719,7 @@ export function GsScreen() {
             {/* R8-SAN-5: a GS draws this layout's bays at a desk or a tablet
                 held landscape; a phone only records progress. */}
             {drawable && (
-              <IconAction verb="editMode" label="Vẽ ô" onClick={() => setDrawLayout(drawable)} />
+              <IconAction verb="editMode" label="Vẽ ô" onClick={() => setDrawing({ projectId, layoutId: drawable.id, name: drawable.name })} />
             )}
             {planControls}
           </div>
@@ -2163,6 +2175,8 @@ export function GsScreen() {
         style={{ top: 16 }}
         footer={null}
         destroyOnHidden
+        // A stray tap beside the drawing must not even ask while something is unsaved.
+        maskClosable={!drawDirty}
         onCancel={() => (drawDirty ? setLeavingDraw(true) : closeDraw())}
       >
         {drawLayout && deck && projectId && (
@@ -2173,7 +2187,12 @@ export function GsScreen() {
               mode="gs"
               quantityLabel={quantityLabel}
               unit={unit}
-              onSaved={() => { if (activeDeckId) void refetchDeck(activeDeckId) }}
+              onSaved={() => {
+                if (!activeDeckId) return
+                void refetchDeck(activeDeckId)
+                // The drawing's total and split too (not on realtime): the save was shared by the server's.
+                rereadModel(activeDeckId, false)
+              }}
               onDirtyChange={setDrawDirty}
             />
           </Suspense>
