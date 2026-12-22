@@ -61,7 +61,7 @@ Gói thầu:
 
 - **Deleting an item with data**: the bin first lists what goes with the item
   and its sub-items (zone progress, progress updates, manpower, overtime,
-  hours, issue lines, plans, paint systems) and asks for the item's exact
+  hours, issue lines, plans, plan zones, paint systems) and asks for the item's exact
   name. See Changed for what stays.
 
 ### Changed
@@ -115,6 +115,10 @@ What changes for decks and packages already in use:
 - **Edits made while a save or a reload was under way** were lost in the
   cell editor (5.0.0 and earlier). During a save they are now refused with a
   message; those made during a reload stay on screen, unsaved.
+- **Saving cells right after a drawing's total changed** (5.0.0 and earlier)
+  could store shares of the old total.
+- **Deleting a drawing** now says that its steps, KPI plan and plan zones go
+  with it.
 - **A reload of the cells that fails** no longer blocks saving until the deck
   is opened again: the cells stay, and the next save reads them again first.
 - **"Vẽ ô" on the Sàn screen** follows what the admin changes in the drawing
