@@ -27,8 +27,12 @@
 --   * Steps are read-only for clients: written only by save_layout_stages,
 --     by the seed of a new drawing and by cascades.
 --   * A new drawing starts with the steps of the deck's first other drawing
---     that has steps, per work. A deck joining a work still starts with no
---     steps on any drawing, as before.
+--     that has steps, per work.
+--   * A deck joining a work has no steps on any drawing. The first save on
+--     one of them also fills every other drawing that has no step in that
+--     work (one save covered the whole deck in 5.0.0). A saved drawing always
+--     has a step, so none means never configured; a drawing with steps is
+--     never touched by another drawing's save.
 --
 -- ---------------------------------------------------------------------------
 -- What changes for a deployed (5.0.0) app
@@ -437,7 +441,9 @@ $$;
 --   new step carries an id the client made). Missing rows are deleted: their
 --   bays go back to not started, one event each, and their zones and plans go
 --   (cascades). Names trimmed + NFC; weights rounded to the stored 5
---   decimals, summing to 1 within 0.00001. No other drawing is touched.
+--   decimals, summing to 1 within 0.00001. Every other drawing of the deck
+--   with no step at all in this work gets a copy of the saved list (new ids);
+--   a drawing with steps is never touched, nor is another work.
 create or replace function save_layout_stages(p_work uuid, p_layout uuid, p_stages jsonb)
 returns void
 language plpgsql
@@ -468,8 +474,9 @@ begin
   if not found then
     raise exception 'Không tìm thấy sàn';
   end if;
-  perform 1 from deck_layouts l where l.id = p_layout and l.deck_id = v_deck for no key update;
-  if not found then
+  -- Every drawing of the deck: the empty ones are written too.
+  perform 1 from deck_layouts l where l.deck_id = v_deck order by l.id for no key update;
+  if not exists (select 1 from deck_layouts l where l.id = p_layout and l.deck_id = v_deck) then
     raise exception 'Không tìm thấy bản vẽ của sàn';
   end if;
   if not exists (select 1 from work_decks wd where wd.work_id = p_work and wd.deck_id = v_deck) then
@@ -530,6 +537,12 @@ begin
     set seq = excluded.seq, name = excluded.name, color = excluded.color, weight = excluded.weight
     where (deck_stages.seq, deck_stages.name, deck_stages.color, deck_stages.weight)
           is distinct from (excluded.seq, excluded.name, excluded.color, excluded.weight);
+  insert into deck_stages (work_id, deck_id, layout_id, seq, name, color, weight)
+  select p_work, v_deck, l.id, u.seq, u.name, u.color, u.weight
+  from deck_layouts l
+  cross join unnest(v_seqs, v_names, v_colors, v_ws) u(seq, name, color, weight)
+  where l.deck_id = v_deck and l.id <> p_layout
+    and not exists (select 1 from deck_stages s where s.work_id = p_work and s.layout_id = l.id);
 end;
 $$;
 
@@ -635,7 +648,7 @@ revoke all on function save_layout_stages(uuid, uuid, jsonb) from public, anon;
 grant execute on function save_layout_stages(uuid, uuid, jsonb) to authenticated;
 
 comment on function save_layout_stages(uuid, uuid, jsonb) is
-  'Admin-only: the complete step list of ONE (work, drawing), keyed by id; missing steps are deleted with their zones and plans. Other drawings are never touched.';
+  'Admin-only: the complete step list of ONE (work, drawing), keyed by id; missing steps are deleted with their zones and plans. Drawings of the deck with no step in this work get a copy; a drawing with steps is never touched.';
 
 -- ---------------------------------------------------------------------------
 -- 8. Prove it
@@ -645,7 +658,7 @@ comment on function save_layout_stages(uuid, uuid, jsonb) is
 -- Fixture rows are written as the migration role with the admin's claims;
 -- every call runs as `authenticated` (anon for 0) with its caller's claims;
 -- checks read as the migration role. Project P has deck D in works W1 and W2,
--- and work W3 without D. D's drawings: A (seeded), then B, C and GD.
+-- and work W3, which D joins late. D's drawings: A (seeded), then B, C and GD.
 do $$
 declare
   n        int;
@@ -988,6 +1001,38 @@ begin
         raise exception '0065: a drawing made after W2 left A started with %', f;
       end if;
     end loop;
+
+    -- D joins W3: no drawing has steps there. The first save, on C, fills all
+    -- four; A stays without steps in W2. The next, on B, changes B only.
+    insert into work_decks (work_id, deck_id, weight) values (w3, d, 1);
+    if exists (select 1 from deck_stages where work_id = w3) then
+      raise exception '0065: a deck joining a work got steps before any save';
+    end if;
+    perform set_config('role', 'authenticated', true);
+    perform save_layout_stages(w3, lc, jsonb_build_array(
+      jsonb_build_object('id', gen_random_uuid(), 'seq', 1, 'name', 'U1', 'color', '#333333', 'weight', 0.6),
+      jsonb_build_object('id', gen_random_uuid(), 'seq', 2, 'name', 'U2', 'color', '#444444', 'weight', 0.4)));
+    perform set_config('role', me::text, true);
+    select string_agg(x.steps, ' | ' order by x.seq) into f
+    from (select l.seq, string_agg(format('%s:%s:%s:%s', s.seq, s.name, s.color, s.weight), ',' order by s.seq) as steps
+          from deck_layouts l left join deck_stages s on s.layout_id = l.id and s.work_id = w3
+          where l.deck_id = d group by l.id, l.seq) x;
+    if f is distinct from array_to_string(array_fill('1:U1:#333333:0.60000,2:U2:#444444:0.40000'::text, array[4]), ' | ')
+       or exists (select 1 from deck_stages where work_id = w2 and layout_id = la) then
+      raise exception '0065: the first save in W3 left the drawings with %, or seeded W2 on A', f;
+    end if;
+    select array_agg(s::text order by s.id) into now_a
+    from deck_stages s where s.deck_id = d and not (s.work_id = w3 and s.layout_id = lb);
+    perform set_config('role', 'authenticated', true);
+    perform save_layout_stages(w3, lb, jsonb_build_array(
+      jsonb_build_object('id', gen_random_uuid(), 'seq', 1, 'name', 'V1', 'color', '#555555', 'weight', 1)));
+    perform set_config('role', me::text, true);
+    if now_a is distinct from (select array_agg(s::text order by s.id) from deck_stages s
+                               where s.deck_id = d and not (s.work_id = w3 and s.layout_id = lb))
+       or (select string_agg(s.name, ',') from deck_stages s where s.work_id = w3 and s.layout_id = lb)
+          is distinct from 'V1' then
+      raise exception '0065: a save on B in W3 changed another drawing or work, or did not land';
+    end if;
 
     -- Drawing B deleted with a bay at a step: its steps go, and the only
     -- events left are those of A's bays, unchanged.
