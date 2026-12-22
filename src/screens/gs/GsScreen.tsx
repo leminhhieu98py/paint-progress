@@ -989,11 +989,13 @@ export function GsScreen() {
    * The picked drawing's own steps, or the grouped names under «Tất cả»; a
    * coat chosen on one is kept by name on the other (0065).
    */
-  const planOptions = stagesOfLayout(steps, pickedLayout?.id)
+  const pickedLayoutId = pickedLayout?.id
+  const planOptions = useMemo(() => stagesOfLayout(steps, pickedLayoutId), [steps, pickedLayoutId])
   const planPicked = planStage.deckId === activeDeckId ? planStage.stageId : null
-  const planStageObj = (planPicked === null ? null : stepOnLayout(steps, planPicked, pickedLayout?.id))
-    ?? planOptions[0]
-    ?? null
+  const planStageObj = useMemo(
+    () => (planPicked === null ? null : stepOnLayout(steps, planPicked, pickedLayoutId)) ?? planOptions[0] ?? null,
+    [steps, planPicked, pickedLayoutId, planOptions],
+  )
   const planStageId = planStageObj?.id ?? null
   useEffect(() => {
     if (!activeDeckId) {
