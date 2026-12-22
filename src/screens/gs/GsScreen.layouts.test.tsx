@@ -530,6 +530,39 @@ describe('GsScreen on a deck whose drawings have their own steps (0065)', () => 
     act(() => { liveHandlers!.onStateChange({ cellId: 'c3', workId: 'w1', stageId: 'd2', note: '' }) })
     await waitFor(() => expect(bayAt(1, 'R1C1')).toHaveAttribute('data-color', '#555555'))
   })
+
+  describe('with two step reads under way', () => {
+    const WITH_D = () => [entry(TOP, [...BOTTOM, step('d2', 3, 'D', '#555555')])]
+    /** An unknown step asks for the steps; the answer is held back. */
+    const askHeld = async () => {
+      await openAll()
+      await waitFor(() => expect(bayAt(0, 'R1C1')).toHaveAttribute('data-color', '#222222'))
+      let answer: (rows: unknown) => void = () => {}
+      listDeckWorks.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      act(() => { liveHandlers!.onStateChange({ cellId: 'c4', workId: 'w1', stageId: 'd2', note: '' }) })
+      return async (rows: unknown) => { await act(async () => { answer(rows) }) }
+    }
+    const showTab = async () => { await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }) }
+
+    it('takes the first answer when the later read failed', async () => {
+      const answer = await askHeld()
+      listDeckWorks.mockRejectedValueOnce(new Error('offline'))
+      loadGsProject.mockRejectedValueOnce(new Error('offline'))
+      await showTab()
+      await answer(WITH_D())
+      expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#555555')
+    })
+
+    it('drops the first answer once a later one has landed', async () => {
+      const answer = await askHeld()
+      listDeckWorks.mockResolvedValueOnce(WITH_D())
+      listDeckStates.mockResolvedValue({ w1: { c1: { stageId: 'b1', note: '' }, c4: { stageId: 'd2', note: '' } } })
+      await showTab()
+      await waitFor(() => expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#555555'))
+      await answer([entry()])
+      expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#555555')
+    })
+  })
 })
 
 describe('GsScreen on a deck with one drawing (5.0.0 schema, 4.1.0 screen)', () => {
@@ -621,6 +654,32 @@ describe('GsScreen keeps the deck model fresh (layouts and weights are not on re
     setVisibility('visible')
     expect(await screen.findByRole('radiogroup', { name: 'Bản vẽ' })).toBeInTheDocument()
     await waitFor(() => expect(listDeckCells.mock.calls.length).toBeGreaterThan(cellReads))
+  })
+
+  it('takes a new drawing only together with its steps', async () => {
+    loadGsProject.mockResolvedValueOnce(single())
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    // The steps cannot be read: the drawing would offer its bays the other one's.
+    listDeckWorks.mockRejectedValueOnce(new Error('offline'))
+    setVisibility('visible')
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(loadGsProject).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('radiogroup', { name: 'Bản vẽ' })).toBeNull()
+    // The next trigger brings both.
+    setVisibility('visible')
+    expect(await screen.findByRole('radiogroup', { name: 'Bản vẽ' })).toBeInTheDocument()
+  })
+
+  it('takes everything else when the steps cannot be read', async () => {
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    listDeckWorks.mockRejectedValueOnce(new Error('offline'))
+    loadGsProject.mockResolvedValue({
+      decks: [{ ...DECK, layouts: [{ ...L1, name: 'Mặt trên cùng' }, L2] }], isMember: true, name: 'BlockB1', layoutWeights: WEIGHTS,
+    })
+    setVisibility('visible')
+    expect(await screen.findByRole('radio', { name: 'Mặt trên cùng' })).toBeInTheDocument()
   })
 
   it('reads the model once while a re-read is in flight', async () => {

@@ -484,11 +484,14 @@ export function GsScreen() {
   }, [decks, activeDeckId])
   /**
    * The step lists read again, for `wantedDeckId`. Numbered, so a slow answer
-   * never puts an older list back over a newer one.
+   * never puts an older list back over a newer one. Judged against the last
+   * read that LANDED: a newer one that failed must not cost the older answer.
    */
   const worksRead = useRef(0)
+  const worksLanded = useRef(0)
   const takeWorks = useCallback((deckId: string, read: number, rows: DeckWork[]) => {
-    if (wantedDeckId.current !== deckId || worksRead.current !== read) return
+    if (wantedDeckId.current !== deckId || read < worksLanded.current) return
+    worksLanded.current = read
     setWorks(rows)
     setStagesError(false)
   }, [])
@@ -512,6 +515,12 @@ export function GsScreen() {
     Promise.all([loadGsProject(projectId), listDeckWorks(deckId).catch(() => null)])
       .then(([project, rows]) => {
         if (wantedDeckId.current !== deckId) return
+        // Unless a drawing came or went: with the old steps its bays would be
+        // offered another drawing's. Kept as it was; the next trigger asks again.
+        const layoutIds = project.decks.find((d) => d.id === deckId)?.layouts?.map((l) => l.id) ?? []
+        const sameLayouts = layoutIds.length === knownLayoutIds.current.size
+          && layoutIds.every((id) => knownLayoutIds.current.has(id))
+        if (!rows && !sameLayouts) return
         if (rows) takeWorks(deckId, read, rows)
         setDecks((prev) => (JSON.stringify(prev) === JSON.stringify(project.decks) ? prev : project.decks))
         const weights = project.layoutWeights ?? []
