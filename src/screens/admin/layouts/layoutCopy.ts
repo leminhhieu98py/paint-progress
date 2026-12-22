@@ -1,4 +1,5 @@
 import type { StatusTone } from '../../../components/StatusPill'
+import { sharesCeiling } from '../../../domain/layouts'
 import type { DeckLayout, LayoutQtyMode } from '../../../domain/types'
 
 /** The warning's title wherever a layout add, delete or weight edit changes the deck % (contract §5.3). */
@@ -20,10 +21,13 @@ export const QTY_MODE_TONE: Record<LayoutQtyMode, StatusTone> = {
 
 /**
  * The split a layout's bays really follow: a layout the GS draws has every
- * bay typed (R8-RUL-2), whatever mode is stored.
+ * bay typed (R8-RUL-2), or shares its ceiling by area, whatever mode is
+ * stored.
  */
-export const effectiveQtyMode = (layout: Pick<DeckLayout, 'gsEdit' | 'qtyMode'>): LayoutQtyMode =>
-  (layout.gsEdit ? 'manual' : layout.qtyMode)
+export const effectiveQtyMode = (layout: Pick<DeckLayout, 'gsEdit' | 'gsAreaSplit' | 'qtyMode'>): LayoutQtyMode => {
+  if (!layout.gsEdit) return layout.qtyMode
+  return sharesCeiling(layout) ? 'area' : 'manual'
+}
 
 /** What a layout's drawing came from: the file and page, or that there is none yet. */
 export function drawingLabelOf(layout: Pick<DeckLayout, 'imagePath' | 'drawingName' | 'drawingPage'>): string {

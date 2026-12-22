@@ -158,9 +158,16 @@ describe('assembleProjectModel with layouts (5.0.0, contract §4.6)', () => {
     expect(deck.layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
     expect(deck.layouts?.[1]).toEqual({
       id: 'L2', deckId: 'd1', seq: 2, name: 'Mặt dưới', imagePath: 'p1/d1/L2.png', imageW: 800, imageH: 600,
-      drawingName: 'B.pdf', drawingPage: 2, totalQty: 0, qtyMode: 'manual', gsEdit: true, gsCeilingQty: 2000,
+      drawingName: 'B.pdf', drawingPage: 2, totalQty: 0, qtyMode: 'manual', gsEdit: true, gsCeilingQty: 2000, gsAreaSplit: false,
     })
     expect(decks[0].layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
+  })
+
+  it('sets the deck total to the ceiling of a GS layout that shares by area, however much is drawn', () => {
+    const layouts = LAYOUTS.map((l) => (l.id === 'L2' ? { ...l, gs_area_split: true } : l))
+    const { models } = assembleProjectModel({ ...input, layouts })
+    expect(models[0].decks[0].deck.layouts?.[1].gsAreaSplit).toBe(true)
+    expect(models[0].decks[0].deck.totalAreaM2).toBe(1000 + 2000)
   })
 
   it('sets the deck total to Σ D_L: the admin total plus the GS layout\'s Σ cells', () => {

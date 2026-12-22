@@ -106,6 +106,7 @@ export interface LayoutRowIn {
   qty_mode: string
   gs_edit: boolean
   gs_ceiling_qty?: string | number | null
+  gs_area_split?: boolean | null
 }
 
 /** A `work_layouts` row (0063). */
@@ -118,7 +119,8 @@ export interface WorkLayoutRowIn {
 
 /** The `deck_layouts` columns every loader selects, in `mapLayout`'s order. */
 export const LAYOUT_COLUMNS =
-  'id, deck_id, seq, name, image_path, image_w, image_h, drawing_name, drawing_page, total_qty, qty_mode, gs_edit, gs_ceiling_qty'
+  'id, deck_id, seq, name, image_path, image_w, image_h, drawing_name, drawing_page, total_qty, qty_mode, gs_edit, gs_ceiling_qty,'
+  + ' gs_area_split'
 
 export interface StateRowIn {
   cell_id: string
@@ -209,6 +211,7 @@ export function mapLayout(row: LayoutRowIn): DeckLayout {
     qtyMode: row.qty_mode as LayoutQtyMode,
     gsEdit: Boolean(row.gs_edit),
     gsCeilingQty: numOrNull(row.gs_ceiling_qty),
+    gsAreaSplit: Boolean(row.gs_area_split),
   }
 }
 

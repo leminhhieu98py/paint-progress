@@ -602,6 +602,7 @@ export async function createLayout(input: {
   qtyMode: LayoutQtyMode
   gsEdit: boolean
   gsCeilingQty: number | null
+  gsAreaSplit: boolean
 }): Promise<string> {
   const name = input.name.trim()
   return layoutNameRpc<string>('create_deck_layout', {
@@ -611,19 +612,22 @@ export async function createLayout(input: {
     p_qty_mode: input.qtyMode,
     p_gs_edit: input.gsEdit,
     p_gs_ceiling_qty: input.gsCeilingQty,
+    p_gs_area_split: input.gsAreaSplit,
   }, name)
 }
 
-/** Name, GS drawing and ceiling (`update_deck_layout`); weights are not rescaled. */
+/** Name, GS drawing, ceiling and area split (`update_deck_layout`, which shares the bays again); weights are not rescaled. */
 export async function updateLayout(input: {
   layoutId: string
   name: string
   gsEdit: boolean
   gsCeilingQty: number | null
+  gsAreaSplit: boolean
 }): Promise<void> {
   const name = input.name.trim()
   await layoutNameRpc<null>('update_deck_layout', {
     p_layout: input.layoutId, p_name: name, p_gs_edit: input.gsEdit, p_gs_ceiling_qty: input.gsCeilingQty,
+    p_gs_area_split: input.gsAreaSplit,
   }, name)
 }
 

@@ -686,6 +686,25 @@ describe('DeckEditor', () => {
     ])
   })
 
+  it('discloses a ticked bay deleted and drawn again elsewhere under its code, at the same quantity', async () => {
+    listLayoutCells.mockResolvedValue([
+      { id: 'c1', code: 'X1', x: 0, y: 0.6, w: 0.2, h: 0.2, areaM2: 25, qtyManual: true, stageId: 'coat3' },
+    ])
+    stagesOfTheWork.mockResolvedValue([{ id: 'coat3', seq: 3, name: 'Coat 3', color: '#52c41a', weight: 0.35 }])
+    renderInApp(deck, { qtyMode: 'manual' })
+    await selectAll()
+    press('Delete')
+    press('i')
+    await userEvent.click(screen.getByRole('button', { name: 'vẽ ô vào chỗ trống' }))
+    await userEvent.click(screen.getByRole('button', { name: 'chọn X1' }))
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Khối lượng ô' }), '{Backspace}25{Enter}')
+    await saveDeck()
+    expect(await screen.findByText(listItem('X1 — Sơn · Coat 3: đổi chỗ hoặc đổi hình'))).toBeInTheDocument()
+    expect(screen.getByText('Tiến độ đã ghi được tính cho chỗ mới của ô')).toBeInTheDocument()
+    expect(screen.queryByText('Ô giữ tiến độ đổi diện tích cùng phần trăm hoàn thành')).toBeNull()
+    expect(saveLayoutCells).not.toHaveBeenCalled()
+  })
+
   it('does not raise the dialog for a reshape that stays within the divergence threshold', async () => {
     // 240 m² is within 5% of 232 m² (AREA_DIVERGENCE_THRESHOLD), so this
     // applies with no confirmation -- proving the threshold is guarded on the
@@ -1723,6 +1742,96 @@ describe('DeckEditor: one layout of a deck with many (5.0.0)', () => {
       expect(await screen.findAllByText('Tổng khối lượng các ô (1.300) vượt khối lượng trần (1.200)')).not.toHaveLength(0)
       expect(saveLayoutCells).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('DeckEditor: a GS drawing that shares its ceiling by area (R9B-SHAPE «GS area split»)', () => {
+  const split = { id: 'LA', name: 'Mặt trên', gsEdit: true, gsAreaSplit: true, gsCeilingQty: 1000, totalQty: 0, qtyMode: 'manual' as const }
+  const bay = (code: string, x: number, areaM2: number, over: object = {}) =>
+    ({ id: code, layoutId: 'LA', code, x, y: 0, w: 0.25, h: 0.4, areaM2, qtyManual: false, stageId: null, ...over })
+  const COAT = { id: 'coat1', seq: 1, name: 'Coat 1', color: '#1677ff', weight: 1 }
+  const sent = () => (saveLayoutCells.mock.calls[0][1] as { code: string; areaM2: number; qtyManual: boolean }[])
+    .map((c) => [c.code, c.areaM2, c.qtyManual])
+
+  beforeEach(() => {
+    saveLayoutCells.mockResolvedValue({ inserted: 1, updated: 1, deleted: 0 })
+    stagesOfTheWork.mockResolvedValue([COAT])
+  })
+
+  it('GS adds a bay beside bays with progress: saved at once, quantities shared again, Σ = the ceiling (Review Focus 5)', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 500, { stageId: 'coat1' }), bay('X2', 0.25, 500)])
+    renderInApp(deck, split, { mode: 'gs' })
+    await arm()
+    press('i')
+    await userEvent.click(screen.getByRole('button', { name: 'vẽ ô vào chỗ trống' }))
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    // 0,1 · 0,1 · 0,04 of the drawing, the residue on X1. Its share moved, its ground did not: nothing is asked.
+    expect(sent()).toEqual([['X1', 416.666, false], ['X2', 416.667, false], ['X3', 166.667, false]])
+    expect(screen.queryByRole('button', { name: 'Vẫn lưu' })).toBeNull()
+  })
+
+  it('GS sees a bay\'s quantity and cannot type it', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 300, { qtyManual: true }), bay('X2', 0.25, 700)])
+    renderInApp(deck, split, { mode: 'gs' })
+    await screen.findByTestId('canvas')
+    for (const code of ['X1', 'X2']) {
+      await userEvent.click(screen.getByRole('button', { name: `chọn ${code}` }))
+      expect(screen.getByRole('spinbutton', { name: 'Khối lượng ô' })).toBeDisabled()
+      expect(screen.queryByRole('switch', { name: 'Nhập tay' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: `chọn ${code}` }))
+    }
+  })
+
+  it('GS merges: the merged bay is what the server keeps for its code, the stored typed quantity', async () => {
+    // R1C1 was typed by the admin at 300: save_layout_cells reads flag and quantity from its stored row.
+    listLayoutCells.mockResolvedValue([bay('R1C1', 0, 300, { qtyManual: true }), bay('R1C2', 0.25, 350), bay('R1C3', 0.5, 350)])
+    renderInApp(deck, split, { mode: 'gs' })
+    await arm()
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'chọn R1C2' }))
+    press('m')
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(sent()).toEqual([['R1C3', 700, false], ['R1C1', 300, true]])
+  })
+
+  it('admin types a bay: it keeps its quantity, the others share the rest', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 333.334), bay('X2', 0.25, 333.333), bay('X3', 0.5, 333.333)])
+    renderInApp(deck, split)
+    await screen.findByTestId('canvas')
+    await userEvent.click(screen.getByRole('button', { name: 'chọn X2' }))
+    await userEvent.click(screen.getByRole('switch', { name: 'Nhập tay' }))
+    const box = screen.getByRole('spinbutton', { name: 'Khối lượng ô' })
+    await userEvent.clear(box)
+    await userEvent.type(box, '100{Enter}')
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(sent()).toEqual([['X1', 450, false], ['X2', 100, true], ['X3', 450, false]])
+  })
+
+  it('refuses typed bays above the total, in the server\'s words', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 1200, { qtyManual: true }), bay('X2', 0.25, 0)])
+    renderInApp(deck, split)
+    await screen.findByTestId('canvas')
+    await saveDeck()
+    expect(await screen.findAllByText('Tổng khối lượng nhập tay (1.200) vượt tổng khối lượng bản vẽ (1.000)')).not.toHaveLength(0)
+    expect(saveLayoutCells).not.toHaveBeenCalled()
+  })
+
+  it('re-reads its bays when the mode is switched or the shared total changes, not for a plain ceiling', async () => {
+    listLayoutCells.mockResolvedValue([bay('X1', 0, 1000)])
+    const view = renderInApp(deck, { ...split, gsAreaSplit: false })
+    const show = (over: Partial<DeckLayout>) => view.rerender(
+      <AntApp><input aria-label="ô nhập bên cạnh" /><DeckEditor deck={deck} layout={layoutOf(deck, { ...split, ...over })} /></AntApp>,
+    )
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(1))
+    show({ gsAreaSplit: false, gsCeilingQty: 1100 })
+    await screen.findByTestId('canvas')
+    expect(listLayoutCells).toHaveBeenCalledTimes(1)
+    show({ gsCeilingQty: 1100 })
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(2))
+    show({ gsCeilingQty: 1200 })
+    await waitFor(() => expect(listLayoutCells).toHaveBeenCalledTimes(3))
   })
 })
 

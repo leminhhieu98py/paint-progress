@@ -1,5 +1,5 @@
 import { formatGtQty } from './goithau/stock'
-import { shapeArea } from './shape'
+import { shapeUnits } from './shape'
 import type { Cell, DeckLayout, LayoutQtyMode, Point, WorkLayout } from './types'
 
 /**
@@ -70,13 +70,18 @@ export function fillMsg(template: string, ...args: string[]): string {
 const isOf = (layout: DeckLayout) => (c: Pick<Cell, 'layoutId'>): boolean =>
   c.layoutId === undefined || c.layoutId === layout.id
 
+/** A layout the GS draws whose bays share the ceiling by drawn area (R9B-SHAPE «GS area split»). */
+export const sharesCeiling = (layout: Pick<DeckLayout, 'gsEdit' | 'gsAreaSplit'>): boolean =>
+  layout.gsEdit && Boolean(layout.gsAreaSplit)
+
 /**
- * D_L, the layout's denominator (contract §2.3, CR5-4): the admin's total,
- * or for a layout the GS draws the sum of its bays' quantities. Cells naming
- * another layout are left out.
+ * D_L, the layout's denominator (contract §2.3, CR5-4): the admin's total;
+ * for a layout the GS draws the ceiling when its bays share it by area, else
+ * the sum of its bays' quantities. Cells naming another layout are left out.
  */
 export function layoutDenominator(layout: DeckLayout, cells: readonly Pick<Cell, 'areaM2' | 'layoutId'>[]): number {
   if (!layout.gsEdit) return layout.totalQty
+  if (sharesCeiling(layout)) return layout.gsCeilingQty ?? 0
   return cells.filter(isOf(layout)).reduce((sum, c) => sum + c.areaM2, 0)
 }
 
@@ -118,9 +123,14 @@ const toMilli = (x: number): number => Math.round(x * 1000)
  * A layout's total over its bays (contract §4.5). Manual bays keep their
  * quantity; the rest R = total − Σ manual is divided by drawn area ('area')
  * or equally ('even'); 'manual' keeps every value. Rounded to 3 decimals in
- * integer thousandths, the residue on the largest share (ties: the first in
- * list order). R < 0 is refused with the server's text and the cells come
- * back unchanged. Every other field of a cell is kept.
+ * integer thousandths, the residue on the largest share (ties: the lowest
+ * code). When rounding up a tiny total over many bays would leave the largest
+ * below zero, the shares are rounded down instead. R < 0 is refused with the
+ * server's text and the cells come back unchanged. Every other field of a
+ * cell is kept.
+ *
+ * The digits are those of 0066 `layout_area_shares`: whole numbers only, on
+ * the coordinates as they are stored.
  */
 export function splitLayoutQuantities<T extends SplitCell>(
   mode: LayoutQtyMode, total: number, cells: readonly T[],
@@ -137,20 +147,28 @@ export function splitLayoutQuantities<T extends SplitCell>(
   const rest = cells.map((c, i) => ({ c, i })).filter(({ c }) => !c.qtyManual)
   if (rest.length === 0) return { cells: [...cells], error: null }
 
-  let shares = rest.map(({ c }) => (mode === 'area' ? shapeArea(c) : 1))
-  let whole = shares.reduce((s, a) => s + a, 0)
-  if (!(whole > 0)) {
-    shares = rest.map(() => 1)
-    whole = rest.length
+  let shares = rest.map(({ c }) => (mode === 'area' ? BigInt(shapeUnits(c)) : 1n))
+  let whole = shares.reduce((s, a) => s + a, 0n)
+  if (whole === 0n) {
+    shares = rest.map(() => 1n)
+    whole = BigInt(rest.length)
   }
-  const milli = shares.map((a) => Math.round((restMilli * a) / whole))
   let largest = 0
-  for (let k = 1; k < shares.length; k++) if (shares[k] > shares[largest]) largest = k
-  milli[largest] += restMilli - milli.reduce((s, m) => s + m, 0)
+  for (let k = 1; k < shares.length; k++) {
+    if (shares[k] > shares[largest] || (shares[k] === shares[largest] && rest[k].c.code < rest[largest].c.code)) largest = k
+  }
+  const shared = BigInt(restMilli)
+  const settled = (part: (a: bigint) => bigint): bigint[] => {
+    const milli = shares.map(part)
+    milli[largest] += shared - milli.reduce((s, m) => s + m, 0n)
+    return milli
+  }
+  let milli = settled((a) => (2n * shared * a + whole) / (2n * whole))
+  if (milli[largest] < 0n) milli = settled((a) => (shared * a) / whole)
 
   const out = [...cells]
   rest.forEach(({ i }, k) => {
-    out[i] = { ...cells[i], areaM2: milli[k] / 1000 }
+    out[i] = { ...cells[i], areaM2: Number(milli[k]) / 1000 }
   })
   return { cells: out, error: null }
 }

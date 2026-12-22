@@ -6,8 +6,8 @@ import {
 } from '../../domain/geometry'
 import { nameBays, type BayOptions } from '../../domain/bayDetect'
 import { formatGtQty } from '../../domain/goithau/stock'
-import { LAYOUT_MSG, fillMsg, splitLayoutQuantities } from '../../domain/layouts'
-import { polyOf } from '../../domain/shape'
+import { LAYOUT_MSG, fillMsg, sharesCeiling, splitLayoutQuantities } from '../../domain/layouts'
+import { movedGround, polyOf } from '../../domain/shape'
 import type { DeckLayout, MeshCell } from '../../domain/types'
 import { DEFAULT_QUANTITY_LABEL, DEFAULT_UNIT } from '../../domain/unit'
 import {
@@ -175,7 +175,7 @@ export function DeckEditor({
   layout: DeckLayout
   /**
    * 'gs': a GS drawing on a `gs_edit` layout (R8-SAN-5) -- every bay typed by
-   * hand, no detection, no wipe, and a bay with progress is never deleted or
+   * hand (or none, when the bays share the ceiling), no detection, no wipe, and a bay with progress is never deleted or
    * merged. The admin's ConsequenceModal flow is the 'admin' path.
    */
   mode?: 'admin' | 'gs'
@@ -205,11 +205,20 @@ export function DeckEditor({
   const { cells, commit: commitCells, reset: resetCells, undo, redo, clearHistory } = useMeshHistory<EditorCell>()
   const gs = mode === 'gs'
   /**
+   * The bays share the ceiling by drawn area (R9B-SHAPE): the server works
+   * the shares out again on every save, and this screen the same ones. Only
+   * the admin types a bay here; the GS reads its quantity.
+   */
+  const areaSplit = sharesCeiling(layout)
+  /**
    * Whether every bay's quantity is typed rather than shared out: the GS's
    * bays (R8-RUL-2) and a Nhập tay layout. Then nothing is re-split and the
    * layout's denominator is the sum of its bays.
    */
-  const typedOnly = gs || layout.gsEdit || layout.qtyMode === 'manual'
+  const typedOnly = !areaSplit && (gs || layout.gsEdit || layout.qtyMode === 'manual')
+  /** What the bays share, and how. */
+  const sharedQty = areaSplit ? (layout.gsCeilingQty ?? 0) : layout.totalQty
+  const splitMode = areaSplit ? 'area' as const : layout.qtyMode
   /** ` m²` after a figure, or nothing when the deck's works disagree on a unit (RV6-36). */
   const unitSuffix = unit === null ? '' : ` ${unit}`
   /**
@@ -235,7 +244,7 @@ export function DeckEditor({
    * shared bay quantity is a part of it. Null where the bays ARE the total
    * (`typedOnly`): there is nothing declared to diverge from.
    */
-  const totalArea = typedOnly ? null : layout.totalQty
+  const totalArea = typedOnly ? null : sharedQty
   /**
    * How every local edit re-shares quantities (R8-SAN-4): the layout total
    * minus the typed bays, by drawn area or equally; typed bays keep theirs.
@@ -243,16 +252,24 @@ export function DeckEditor({
    * save refuses it in the server's words.
    */
   const reshare = (c: EditorCell[]): EditorCell[] =>
-    typedOnly ? c : splitLayoutQuantities(layout.qtyMode, layout.totalQty, c).cells
-  /** A bay that arrives from a drag or a detection: typed when the GS's. */
-  const asNew = (c: MeshCell): EditorCell => ({ ...c, qtyManual: gs || layout.gsEdit })
+    typedOnly ? c : splitLayoutQuantities(splitMode, sharedQty, gs ? asStored(c) : c).cells
+  /**
+   * A GS in the area split never sends a quantity: the server takes whether a
+   * bay is typed, and at what, from the row stored under its code.
+   */
+  const asStored = (c: EditorCell[]): EditorCell[] => {
+    const typed = new Map(savedCells.filter((s) => s.qtyManual).map((s) => [s.code, s.areaM2]))
+    return c.map((cell) => ({ ...cell, qtyManual: typed.has(cell.code), areaM2: typed.get(cell.code) ?? cell.areaM2 }))
+  }
+  /** A bay that arrives from a drag or a detection: typed when the GS's, unless the bays share the ceiling. */
+  const asNew = (c: MeshCell): EditorCell => ({ ...c, qtyManual: !areaSplit && (gs || layout.gsEdit) })
   /** A merged bay is typed only when every source was. */
   const asMerged = (c: MeshCell, sources: EditorCell[]): EditorCell => ({
     ...c, qtyManual: sources.length > 0 && sources.every((s) => s.qtyManual),
   })
   /** The refusal a set of bays would meet for its quantities, in the server's words, or null. */
   const quantityError = (next: EditorCell[]): string | null => {
-    if (!typedOnly) return splitLayoutQuantities(layout.qtyMode, layout.totalQty, next).error
+    if (!typedOnly) return splitLayoutQuantities(splitMode, sharedQty, next).error
     if (layout.gsEdit && layout.gsCeilingQty !== null) {
       const sum = next.reduce((s, c) => s + toMilli(c.areaM2), 0)
       if (sum > toMilli(layout.gsCeilingQty)) {
@@ -351,7 +368,7 @@ export function DeckEditor({
   // The layout's total, split or GS setting changed: the server re-split its bays.
   useEffect(() => {
     void load()
-  }, [load, layout.totalQty, layout.qtyMode, layout.gsEdit])
+  }, [load, layout.totalQty, layout.qtyMode, layout.gsEdit, areaSplit, areaSplit && layout.gsCeilingQty])
 
   /*
     The picture, re-signed whenever anything about it may have changed --
@@ -629,19 +646,25 @@ export function DeckEditor({
 
       // Cells whose code survives this edit -- so their recorded stage
       // survives with it, untouched by saveLayoutCells -- but whose area moves by
-      // more than CELL_RESHAPE_THRESHOLD. That stage's "completed" area
-      // then quietly covers a different extent than whoever ticked it
-      // inspected, with no other signal that it happened.
+      // more than CELL_RESHAPE_THRESHOLD, or which now lies elsewhere (deleted,
+      // then drawn again under the code it freed). That stage's "completed"
+      // area then quietly covers a different extent than whoever ticked it
+      // inspected, with no other signal that it happened. Where the bays share
+      // the ceiling every quantity moves with every bay added, as the admin was
+      // told when switching it on: there only the ground counts.
       const reshaped = persisted
         .filter((p) => (cellStages[p.code]?.length ?? 0) > 0 && nextCodes.has(p.code))
         .flatMap((p) => {
           const match = next.find((n) => n.code === p.code)
-          if (!match || !cellReshaped(p.areaM2, match.areaM2)) return []
+          if (!match) return []
+          const quantity = !areaSplit && cellReshaped(p.areaM2, match.areaM2)
+          if (!quantity && !movedGround(p, match)) return []
           return [{
             code: p.code,
             stageName: describeProgress(cellStages[p.code]),
             fromAreaM2: p.areaM2,
             toAreaM2: match.areaM2,
+            quantity,
           }]
         })
 
@@ -900,8 +923,8 @@ export function DeckEditor({
             <CellQtyField
               key={`${selectedCell.code}:${selectedCell.areaM2}:${selectedCell.qtyManual}`}
               cell={selectedCell}
-              typed={typedOnly || selectedCell.qtyManual}
-              showToggle={!typedOnly}
+              typed={typedOnly || (selectedCell.qtyManual && !gs)}
+              showToggle={!typedOnly && !gs}
               onQty={(v) => setCellQty(selectedCell.code, v)}
               onToggle={(on) => setCellManual(selectedCell.code, on)}
             />

@@ -75,6 +75,17 @@ export function shapeArea(s: Pick<Shape, 'w' | 'h' | 'poly'>): number {
   return s.poly ? Math.abs(signedArea(s.poly)) : s.w * s.h
 }
 
+/**
+ * Twice the shape's area in whole units of 1e-12 of the drawing, taken on the
+ * coordinates as they are stored (6 decimals): exact, as SQL's numeric is, so
+ * shares worked out from it have the server's digits.
+ */
+export function shapeUnits(s: Pick<Shape, 'w' | 'h' | 'poly'>): number {
+  const unit = (v: number) => Math.round(v * SCALE)
+  if (!s.poly) return 2 * unit(s.w) * unit(s.h)
+  return Math.abs(2 * signedArea(s.poly.map(([x, y]): Point => [unit(x), unit(y)])))
+}
+
 /** Whether the closed segments ab and cd meet, an end on the other one included. Exact on integers. */
 function segmentsMeet(a: Point, b: Point, c: Point, d: Point): boolean {
   const within = (p: Point, q: Point, r: Point) =>
@@ -199,6 +210,14 @@ export function intersectionArea(a: Shape, b: Shape): number {
 export function shapesOverlap(a: Shape, b: Shape): boolean {
   // The boxes bound the answer, and rule out nearly every pair of a full drawing.
   return boxOverlap(a, b) > OVERLAP_AREA && intersectionArea(a, b) > OVERLAP_AREA
+}
+
+/** The part of the larger of two shapes that must be common ground for them to be one place, as CELL_RESHAPE_THRESHOLD is for areas. */
+const SAME_GROUND = 0.95
+
+/** Whether a cell drawn as `b` now covers noticeably other ground than it did as `a`. */
+export function movedGround(a: Shape, b: Shape): boolean {
+  return intersectionArea(a, b) < SAME_GROUND * Math.max(shapeArea(a), shapeArea(b))
 }
 
 /** Where the outline crosses the line `axis` = `at` (0: x, 1: y), in order; the shape lies between each pair. */

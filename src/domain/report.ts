@@ -2,7 +2,7 @@ import dayjs from 'dayjs'
 import { NOT_STARTED_STAGE, dailyEffort, stageEfficiency, stageOrder } from './effort'
 import { deckForecast, deckQuantityOf, type DeckForecast } from './forecast'
 import { zoneColorMap } from './lens'
-import { cellsOfLayout, layoutCodeLabel, layoutDenominator } from './layouts'
+import { cellsOfLayout, layoutCodeLabel, layoutDenominator, sharesCeiling } from './layouts'
 import { computeProjectProgress, computeWorkProgress, deckProgressOf } from './progress'
 import type { Cell, Deck, DeckEvent, DeckLayout, Stage, StageProgress, Work, WorkModel, Zone } from './types'
 
@@ -543,7 +543,7 @@ export function buildLayoutBlocks(input: DeckReportInput, models: WorkModel[]): 
       layoutId: layout.id,
       name: layout.name,
       totalQty: layoutDenominator(layout, cellsOfLayout(input.deck, layout.id)),
-      prorated: !layout.gsEdit && (layout.qtyMode === 'area' || layout.qtyMode === 'even'),
+      prorated: layout.gsEdit ? sharesCeiling(layout) : layout.qtyMode !== 'manual',
       works,
     }
   })

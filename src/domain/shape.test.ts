@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CellOverlapError, MAX_POINTS, OVERLAP_AREA, drawnShape, interiorPoint, intersectionArea, labelBox, polyFromRow,
-  shapeArea, shapeError, shapeFromPoints, shapesOverlap, snapPoint, widthAtArea, type Point, type Shape,
+  CellOverlapError, MAX_POINTS, OVERLAP_AREA, drawnShape, interiorPoint, intersectionArea, labelBox, movedGround, polyFromRow,
+  shapeArea, shapeError, shapeFromPoints, shapeUnits, shapesOverlap, snapPoint, widthAtArea, type Point, type Shape,
 } from './shape'
 import type { MeshCell } from './types'
 
@@ -301,5 +301,26 @@ describe('widthAtArea: where a part of the area ends, left to right', () => {
     expect(widthAtArea(TRIANGLE, 0)).toBe(0)
     expect(widthAtArea(TRIANGLE, 1)).toBe(1)
     expect(widthAtArea(TRIANGLE, 1.2)).toBe(1)
+  })
+})
+
+describe('movedGround: a cell that no longer covers where it was', () => {
+  const at: Shape = { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }
+
+  it('sees another place, another shape and another size; not a hair', () => {
+    expect(movedGround(at, at)).toBe(false)
+    expect(movedGround(at, { ...at, x: 0.105 })).toBe(false)
+    expect(movedGround(at, { ...at, x: 0.5 })).toBe(true)
+    expect(movedGround(at, { ...at, poly: [[0.1, 0.1], [0.3, 0.1], [0.1, 0.3]] })).toBe(true)
+    expect(movedGround(at, { ...at, w: 0.3 })).toBe(true)
+    expect(movedGround({ ...at, w: 0.3 }, at)).toBe(true)
+  })
+})
+
+describe('shapeUnits: twice the area, exactly, as stored', () => {
+  it('rounds to 6 decimals first and counts in 1e-12', () => {
+    expect(shapeUnits({ w: 0.1 + 0.2, h: 0.1 })).toBe(60_000_000_000)
+    expect(shapeUnits(shape(TRIANGLE))).toBe(160_000_000_000)
+    expect(shapeUnits(shape(reversed(TRIANGLE)))).toBe(160_000_000_000)
   })
 })

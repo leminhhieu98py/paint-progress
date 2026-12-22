@@ -60,12 +60,14 @@ export interface DeckLayout {
   imageH: number | null
   drawingName: string | null
   drawingPage: number | null
-  /** The admin's total; the denominator unless `gsEdit` (then Σ cell qty, `layoutDenominator`). */
+  /** The admin's total; the denominator unless `gsEdit` (`layoutDenominator`). */
   totalQty: number
   qtyMode: LayoutQtyMode
   /** The GS draws the bays of this layout (R8-SAN-5). */
   gsEdit: boolean
   gsCeilingQty: number | null
+  /** With `gsEdit`: the bays share the ceiling by drawn area instead of being typed (0066). Absent reads false. */
+  gsAreaSplit?: boolean
 }
 
 /** One (work, layout) weight (0063 `work_layouts`): across a (work, deck)'s layouts they sum to 1. */

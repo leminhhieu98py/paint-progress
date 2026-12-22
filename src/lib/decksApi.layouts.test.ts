@@ -48,11 +48,11 @@ const fail = (message: string, code = 'P0001') => ({ data: null, error: { messag
 
 const LAYOUT_ROW = {
   id: 'L1', deck_id: 'd1', seq: 1, name: 'Mặt trên', image_path: 'p1/d1/L1.png', image_w: 2000, image_h: 1600,
-  drawing_name: 'A.pdf', drawing_page: 3, total_qty: '1000.000', qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null,
+  drawing_name: 'A.pdf', drawing_page: 3, total_qty: '1000.000', qty_mode: 'area', gs_edit: false, gs_ceiling_qty: null, gs_area_split: false,
 }
 const LAYOUT = {
   id: 'L1', deckId: 'd1', seq: 1, name: 'Mặt trên', imagePath: 'p1/d1/L1.png', imageW: 2000, imageH: 1600,
-  drawingName: 'A.pdf', drawingPage: 3, totalQty: 1000, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+  drawingName: 'A.pdf', drawingPage: 3, totalQty: 1000, qtyMode: 'area', gsEdit: false, gsCeilingQty: null, gsAreaSplit: false,
 }
 
 beforeEach(() => {
@@ -78,33 +78,34 @@ describe('layout CRUD (0064)', () => {
   it('creates a layout through create_deck_layout with every named parameter', async () => {
     rpc.mockResolvedValueOnce(ok('L9'))
     const id = await createLayout({
-      deckId: 'd1', name: '  Mặt dưới ', totalQty: 250.5, qtyMode: 'even', gsEdit: true, gsCeilingQty: 300,
+      deckId: 'd1', name: '  Mặt dưới ', totalQty: 250.5, qtyMode: 'even', gsEdit: true, gsCeilingQty: 300, gsAreaSplit: true,
     })
     expect(id).toBe('L9')
     expect(rpc).toHaveBeenCalledWith('create_deck_layout', {
       p_deck: 'd1', p_name: 'Mặt dưới', p_total_qty: 250.5, p_qty_mode: 'even', p_gs_edit: true, p_gs_ceiling_qty: 300,
+      p_gs_area_split: true,
     })
   })
 
   it('keeps Postgres\'s text for any other unique violation', async () => {
     rpc.mockResolvedValueOnce(fail('duplicate key value violates unique constraint "deck_layouts_deck_seq_key"', '23505'))
-    await expect(createLayout({ deckId: 'd1', name: 'Mặt dưới', totalQty: 0, qtyMode: 'area', gsEdit: false, gsCeilingQty: null }))
+    await expect(createLayout({ deckId: 'd1', name: 'Mặt dưới', totalQty: 0, qtyMode: 'area', gsEdit: false, gsCeilingQty: null, gsAreaSplit: false }))
       .rejects.toThrow('deck_layouts_deck_seq_key')
     rpc.mockResolvedValueOnce(fail('duplicate key value violates unique constraint "deck_layouts_deck_seq_key"', '23505'))
-    await expect(updateLayout({ layoutId: 'L1', name: 'X', gsEdit: false, gsCeilingQty: null })).rejects.toThrow('deck_layouts_deck_seq_key')
+    await expect(updateLayout({ layoutId: 'L1', name: 'X', gsEdit: false, gsCeilingQty: null, gsAreaSplit: false })).rejects.toThrow('deck_layouts_deck_seq_key')
   })
 
   it('names the duplicate when a concurrent create wins the unique index', async () => {
     rpc.mockResolvedValueOnce(fail('duplicate key value violates unique constraint "deck_layouts_name_key"', '23505'))
-    await expect(createLayout({ deckId: 'd1', name: 'Mặt dưới', totalQty: 0, qtyMode: 'area', gsEdit: false, gsCeilingQty: null }))
+    await expect(createLayout({ deckId: 'd1', name: 'Mặt dưới', totalQty: 0, qtyMode: 'area', gsEdit: false, gsCeilingQty: null, gsAreaSplit: false }))
       .rejects.toThrow('Bản vẽ «Mặt dưới» đã có trong sàn')
   })
 
   it('updates through update_deck_layout', async () => {
     rpc.mockResolvedValueOnce(ok())
-    await updateLayout({ layoutId: 'L1', name: 'Mặt trên ', gsEdit: false, gsCeilingQty: null })
+    await updateLayout({ layoutId: 'L1', name: 'Mặt trên ', gsEdit: false, gsCeilingQty: null, gsAreaSplit: false })
     expect(rpc).toHaveBeenCalledWith('update_deck_layout', {
-      p_layout: 'L1', p_name: 'Mặt trên', p_gs_edit: false, p_gs_ceiling_qty: null,
+      p_layout: 'L1', p_name: 'Mặt trên', p_gs_edit: false, p_gs_ceiling_qty: null, p_gs_area_split: false,
     })
   })
 
