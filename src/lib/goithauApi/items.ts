@@ -35,7 +35,40 @@ export async function reorderItems(packageId: string, parentId: string | null, i
   await callRpc('gt_reorder_items', { p_package: packageId, p_parent: parentId, p_ids: ids })
 }
 
-/** Deletes an item and its subtree (refused once any of it has progress). */
-export async function deleteItem(id: string): Promise<void> {
-  await callRpc('gt_delete_item', { p_id: id })
+/** What deleting an item takes, counted over the item and everything under it (R9B-DEL). */
+export interface ItemDeleteImpact {
+  items: number
+  /** Zones of the items: they stay on the drawing, unassigned. */
+  zones: number
+  zonesWithProgress: number
+  /** Zone and % updates, the undone ones too. */
+  progressEvents: number
+  manpowerRows: number
+  manpowerHours: number
+  overtimeRows: number
+  issues: number
+}
+
+/** Reads what deleting the item would take (`gt_item_delete_impact`), for the confirm. */
+export async function itemDeleteImpact(id: string): Promise<ItemDeleteImpact> {
+  const row = await callRpc<Record<string, unknown>>('gt_item_delete_impact', { p_id: id })
+  return {
+    items: Number(row.items ?? 0),
+    zones: Number(row.zones ?? 0),
+    zonesWithProgress: Number(row.zones_with_progress ?? 0),
+    progressEvents: Number(row.progress_events ?? 0),
+    manpowerRows: Number(row.manpower_rows ?? 0),
+    manpowerHours: Number(row.manpower_hours ?? 0),
+    overtimeRows: Number(row.overtime_rows ?? 0),
+    issues: Number(row.issues ?? 0),
+  }
+}
+
+/**
+ * Deletes an item and its subtree. An item with progress, manpower or issues
+ * is refused unless `confirmName` is its name, sent as stored (the server
+ * normalises both sides); with it, that data goes too.
+ */
+export async function deleteItem(id: string, confirmName?: string): Promise<void> {
+  await callRpc('gt_delete_item', { p_id: id, ...(confirmName === undefined ? {} : { p_confirm_name: confirmName }) })
 }

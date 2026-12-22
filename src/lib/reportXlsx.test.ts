@@ -331,6 +331,14 @@ describe('per-deck sheets', () => {
     expect(sheet.getRow(total).getCell(2).value as number).toBeCloseTo(0.5, 12)
   })
 
+  it('gives a deck in uncounted works only their average, not 0 (R9B-PCT)', async () => {
+    const sheet = await sheetOf({
+      ...TWO_WORKS, works: TWO_WORKS.works.map((m) => ({ ...m, work: { ...m.work, counts: false } })),
+    })
+    const total = rowWhere(sheet, 1, '% Progress sàn · tổng hợp')
+    expect(sheet.getRow(total).getCell(2).value as number).toBeCloseTo(0.5, 12)
+  })
+
   it('lists every stage change with its bay, area, work, coat, time, author and note', async () => {
     // One row per update, not per bay (Feedback Rv1, item 8): "100 ô, full 4
     // lớp = 400 hàng". The note rides on the row of the change it explains.

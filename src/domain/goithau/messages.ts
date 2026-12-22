@@ -229,6 +229,8 @@ export const GT_MSG = {
   // §2.6 Item delete.
   itemHasManpower: 'Hạng mục đã có nhân lực, không xoá được',
   itemHasIssues: 'Hạng mục đã có phiếu xuất vật tư, không xoá được',
+  /** Client: the server refused a delete because data or the name changed after the dialog opened (R9B-DEL). */
+  itemDataChanged: 'Dữ liệu của hạng mục vừa thay đổi, kiểm tra lại trước khi xoá',
 
   // §2.7 Materials and import.
   materialNotFound: 'Không tìm thấy vật tư',

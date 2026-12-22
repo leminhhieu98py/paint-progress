@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { deleteItem, reorderItems, saveItem } from './items'
+import { deleteItem, itemDeleteImpact, reorderItems, saveItem } from './items'
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../supabase', () => ({ supabase: { rpc } }))
@@ -53,5 +53,27 @@ describe('reorderItems / deleteItem', () => {
       ['gt_reorder_items', { p_package: 'p1', p_parent: null, p_ids: ['a', 'b'] }],
       ['gt_delete_item', { p_id: 'i1' }],
     ])
+  })
+
+  it('sends the stored name unchanged, only when there is one (R9B-DEL)', async () => {
+    rpc.mockResolvedValue({ data: null, error: null })
+    await deleteItem('i1', ' Truss Row ')
+    expect(rpc).toHaveBeenCalledWith('gt_delete_item', { p_id: 'i1', p_confirm_name: ' Truss Row ' })
+  })
+})
+
+describe('itemDeleteImpact', () => {
+  it('reads what deleting the item takes', async () => {
+    rpc.mockResolvedValue({
+      data: {
+        items: 3, zones: 4, zones_with_progress: 2, progress_events: 7, manpower_rows: 5, manpower_hours: '40.50',
+        overtime_rows: 1, issues: 6,
+      },
+      error: null,
+    })
+    expect(await itemDeleteImpact('i1')).toEqual({
+      items: 3, zones: 4, zonesWithProgress: 2, progressEvents: 7, manpowerRows: 5, manpowerHours: 40.5, overtimeRows: 1, issues: 6,
+    })
+    expect(rpc).toHaveBeenCalledWith('gt_item_delete_impact', { p_id: 'i1' })
   })
 })

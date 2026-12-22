@@ -211,8 +211,9 @@ export interface ProjectProgress {
 
 /**
  * One deck's "tổng hợp" figure: its per-work progress averaged by the weight
- * each (work, deck) carries in the project total, W·D. A convenience for the
- * deck header, the GS tab and the deck list -- the billed number is P, above.
+ * each (work, deck) carries in the project total, W·D, or by D alone when the
+ * deck carries nothing there. A convenience for the deck header, the GS tab
+ * and the deck list -- the billed number is P, above.
  */
 export interface DeckSummary {
   deckId: string

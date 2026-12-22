@@ -35,7 +35,7 @@ const rowsOf = (nodes: GtItemNode[]): Row[] => nodes.map((node) => ({
  * and «Xoá hạng mục». No pagination: the tree is reorderable.
  */
 export function ItemTreeTable({
-  nodes, facts, progress, leaves, drawings, editable, busy = false, onAdd, onEdit, onDelete, onReorder,
+  nodes, facts, progress, leaves, drawings, editable, busy = false, readingId = null, onAdd, onEdit, onDelete, onReorder,
 }: {
   nodes: GtItemNode[]
   facts: Map<string, GtItemFacts>
@@ -47,6 +47,8 @@ export function ItemTreeTable({
   editable: boolean
   /** A new order is being saved: nothing can be dragged until it is (as DecksScreen). */
   busy?: boolean
+  /** The item whose delete impact is being read: its bin shows it, the others wait. */
+  readingId?: string | null
   onAdd: (parent: GtItemNode | null) => void
   onEdit: (node: GtItemNode) => void
   onDelete: (node: GtItemNode) => void
@@ -149,7 +151,14 @@ export function ItemTreeTable({
             <IconAction verb="addChild" label="Thêm hạng mục con" onClick={() => onAdd(node)} />
           )}
           <IconAction verb="edit" label="Sửa hạng mục" onClick={() => onEdit(node)} />
-          <IconAction verb="delete" label="Xoá hạng mục" danger onClick={() => onDelete(node)} />
+          <IconAction
+            verb="delete"
+            label="Xoá hạng mục"
+            danger
+            loading={readingId === node.item.id}
+            disabled={readingId !== null && readingId !== node.item.id}
+            onClick={() => onDelete(node)}
+          />
         </span>
       ),
     }] : []),

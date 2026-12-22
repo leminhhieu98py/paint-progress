@@ -56,7 +56,7 @@ export function DeckProgressCard({
 }: {
   /** See DeckFigureStatus. `progress` and `perWork` are read only when ready. */
   status?: DeckFigureStatus
-  /** P_d: the deck across its works, weighted by W·D (0024). */
+  /** P_d: the deck across its works, weighted by W·D (0024), or by D when it weighs nothing in P (R9B-PCT). */
   progress: number
   totalAreaM2: number
   /** The active work's quantity and unit (RV6-35): `<label> sàn`, `<n> <unit>`. */
