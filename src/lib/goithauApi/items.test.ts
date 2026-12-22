@@ -55,10 +55,10 @@ describe('reorderItems / deleteItem', () => {
     ])
   })
 
-  it('sends the typed name, trimmed, only when there is one (R9B-DEL)', async () => {
+  it('sends the stored name unchanged, only when there is one (R9B-DEL)', async () => {
     rpc.mockResolvedValue({ data: null, error: null })
     await deleteItem('i1', ' Truss Row ')
-    expect(rpc).toHaveBeenCalledWith('gt_delete_item', { p_id: 'i1', p_confirm_name: 'Truss Row' })
+    expect(rpc).toHaveBeenCalledWith('gt_delete_item', { p_id: 'i1', p_confirm_name: ' Truss Row ' })
   })
 })
 

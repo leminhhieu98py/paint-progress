@@ -66,10 +66,9 @@ export async function itemDeleteImpact(id: string): Promise<ItemDeleteImpact> {
 
 /**
  * Deletes an item and its subtree. An item with progress, manpower or issues
- * is refused unless `confirmName` is its name; with it, that data goes too.
+ * is refused unless `confirmName` is its name, sent as stored (the server
+ * normalises both sides); with it, that data goes too.
  */
 export async function deleteItem(id: string, confirmName?: string): Promise<void> {
-  await callRpc('gt_delete_item', {
-    p_id: id, ...(confirmName === undefined ? {} : { p_confirm_name: confirmName.trim() }),
-  })
+  await callRpc('gt_delete_item', { p_id: id, ...(confirmName === undefined ? {} : { p_confirm_name: confirmName }) })
 }
