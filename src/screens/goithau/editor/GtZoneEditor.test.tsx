@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useMemo, useState } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -7,6 +7,7 @@ import { DAILY_RP, RP_PLANS, RP_PLAN_ZONES, RP_ZONES } from '../../../domain/goi
 import { GT_MSG } from '../../../domain/goithau/messages'
 import type { GtEditorZone, GtItem, GtPackageData, GtZone } from '../../../domain/goithau/types'
 import type { ZoneLabel } from '../../../domain/plan'
+import type { Point } from '../../../domain/types'
 import { formatAreaM2 } from '../../../lib/format'
 import { renderApp } from '../../../test/renderApp'
 import { chooseOption, optionTitles } from '../../../test/select'
@@ -49,7 +50,9 @@ interface CanvasProps {
   zoneLabels?: ZoneLabel[]
   panZoom?: boolean
   onCellClick?: (code: string, additive: boolean) => void
-  onCellDraw?: (rect: Rect) => void
+  onCellDraw?: (rect: Rect, snap: boolean) => void
+  onShapeDraw?: (points: Point[]) => boolean
+  snapEdges?: boolean
   onSelectDraw?: (rect: Rect) => void
 }
 const canvas = vi.hoisted(() => ({ props: null as CanvasProps | null }))
@@ -62,7 +65,7 @@ vi.mock('../../../canvas/DrawingCanvas', () => ({
       <div data-testid="canvas">
         <div data-testid="selection">{[...props.selectedCodes].sort().join(',')}</div>
         {props.onCellDraw && (
-          <button type="button" onClick={() => props.onCellDraw?.({ x: 0.7, y: 0.7, w: 0.2, h: 0.2 })}>vẽ zone</button>
+          <button type="button" onClick={() => props.onCellDraw?.({ x: 0.7, y: 0.7, w: 0.2, h: 0.2 }, true)}>vẽ zone</button>
         )}
         {props.onSelectDraw && (
           <button type="button" onClick={() => props.onSelectDraw?.({ x: 0, y: 0, w: 1, h: 0.15 })}>quét hàng trên</button>
@@ -246,6 +249,86 @@ describe('GtZoneEditor (contract §6.6, GT-DRW-1..6, R-MERGE)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Xoá zone đã chọn' }))
     await save()
     await errorShown('Zone S1 chồng lên zone S2. Xoá hoặc vẽ lại một trong hai zone rồi lưu.')
+  })
+
+  describe('«Vẽ tự do» (R9B-SHAPE)', () => {
+    const TRIANGLE: Point[] = [[0.7, 0.7], [0.9, 0.7], [0.7, 0.9]]
+    const drawShape = (points: Point[]) => {
+      let taken: boolean | undefined
+      act(() => { taken = canvas.props!.onShapeDraw!(points) })
+      return taken
+    }
+    beforeEach(() => { sessionStorage.clear() })
+
+    it('adds a zone at 0 m² under the next code; undo takes it back; it is saved with its corners', async () => {
+      renderEditor()
+      await userEvent.click(await screen.findByRole('button', { name: 'Vẽ tự do' }))
+      expect(canvas.props!.onCellDraw).toBeUndefined()
+      expect(drawShape(TRIANGLE)).toBe(true)
+      expect(codes()).toContain('Z1')
+      await arm()
+      press('z', { metaKey: true })
+      expect(codes()).not.toContain('Z1')
+      press('z', { metaKey: true, shiftKey: true })
+      await save()
+      expect(savedZone('Z1')).toEqual(expect.objectContaining({ id: null, itemId: null, areaM2: 0, poly: TRIANGLE, x: 0.7, w: 0.2 }))
+    })
+
+    it('refuses in zone words, naming the zone, and leaves the points', async () => {
+      renderEditor()
+      await arm()
+      press('p')
+      const over = canvas.props!.cells.find((c) => c.code === 'S1')!
+      expect(drawShape([[over.x, over.y], [over.x + over.w, over.y], [over.x, over.y + over.h]])).toBe(false)
+      await errorShown('Hình vẽ chồng lên zone S1. Chỉ vẽ được vào chỗ còn trống.')
+      expect(drawShape([[0.7, 0.7], [0.701, 0.7], [0.701, 0.701]])).toBe(false)
+      await errorShown('Zone vừa vẽ quá nhỏ. Vẽ lại lớn hơn.')
+    })
+
+    it('takes no shape while a save is running, says why, and keeps the tool on', async () => {
+      saveZones.mockReturnValue(new Promise(() => {}))
+      renderEditor()
+      await arm()
+      press('p')
+      press('s', { metaKey: true })
+      await waitFor(() => expect(saveZones).toHaveBeenCalledTimes(1))
+      expect(drawShape(TRIANGLE)).toBe(false)
+      expect(await screen.findByText(SAVE_BUSY, { selector: '.ant-message *' })).toBeInTheDocument()
+      expect(codes()).not.toContain('Z1')
+    })
+
+    it('says a merge takes rectangles only', async () => {
+      const poly = TRIANGLE
+      renderEditor({ ...DAILY_RP, zones: [...DAILY_RP.zones,
+        zone({ id: 'z-x', code: 'Z1', x: 0.7, y: 0.7, w: 0.2, h: 0.2, poly }),
+        zone({ id: 'z-y', code: 'Z2', x: 0.9, y: 0.7, w: 0.1, h: 0.2 })] })
+      await arm()
+      await pick('Z1')
+      await pick('Z2')
+      press('m')
+      await errorShown('Chỉ gộp được các zone hình chữ nhật')
+    })
+
+    it('hands «Hút cạnh» to the canvas and to the rectangle', async () => {
+      renderEditor()
+      await userEvent.click(await screen.findByRole('button', { name: 'Hút cạnh' }))
+      expect(canvas.props!.snapEdges).toBe(false)
+      await userEvent.click(screen.getByRole('button', { name: 'Vẽ zone chữ nhật' }))
+      const over = canvas.props!.cells.find((c) => c.code === 'U1')!
+      const x = over.x + over.w + 0.004
+      act(() => canvas.props!.onCellDraw!({ x, y: over.y, w: 0.03, h: 0.03 }, false))
+      expect(canvas.props!.cells.find((c) => c.code === 'Z1')?.x).toBeCloseTo(x, 6)
+    })
+
+    it('is put away when the editor goes to Kế hoạch', async () => {
+      plansApi.loadPlanSlice.mockReset().mockResolvedValue({ plans: RP_PLANS, planZones: RP_PLAN_ZONES })
+      renderEditor()
+      await userEvent.click(await screen.findByRole('button', { name: 'Vẽ tự do' }))
+      for (const mode of ['Kế hoạch', 'Phân zone']) {
+        await userEvent.click(screen.getByRole('radio', { name: mode }).closest('label') as HTMLElement)
+        expect(canvas.props!.onShapeDraw).toBeUndefined()
+      }
+    })
   })
 
   it('takes no edit while a save is in flight, then shows the saved state', async () => {
