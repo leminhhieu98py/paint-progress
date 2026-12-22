@@ -6,6 +6,7 @@ import {
 } from '../../domain/geometry'
 import { nameBays, type BayOptions } from '../../domain/bayDetect'
 import { formatGtQty } from '../../domain/goithau/stock'
+import { everyStep } from '../../domain/layoutStages'
 import { LAYOUT_MSG, fillMsg, splitLayoutQuantities } from '../../domain/layouts'
 import type { DeckLayout, MeshCell } from '../../domain/types'
 import { DEFAULT_QUANTITY_LABEL, DEFAULT_UNIT } from '../../domain/unit'
@@ -77,7 +78,7 @@ function recordedProgressByCode(
     for (const w of works) {
       const stageId = states[w.work.id]?.[cell.id]?.stageId
       if (!stageId) continue
-      const stage = w.stages.find((st) => st.id === stageId)
+      const stage = everyStep(w).find((st) => st.id === stageId)
       ;(byCode[cell.code] ??= []).push({
         workName: w.work.name,
         stageName: stage?.name ?? 'không rõ',

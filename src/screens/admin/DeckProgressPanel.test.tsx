@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { consequenceItems, expectHelperText, expectNoSpecIds, keyFactTexts, ruleTexts } from '../../test/copy'
 import { expectOnScale, weightOf } from '../../test/typography'
 import { palette, type } from '../../theme'
+import { groupStages } from '../../domain/layoutStages'
 import { DECK_RING, figureFits, ringFigureStep } from '../../components/ringFit'
+import { EMPTY_EFFORT } from '../../domain/types'
+import { optionTitles } from '../../test/select'
 import { DeckProgressPanel, HintedButton, ZoneColorSwatches } from './DeckProgressPanel'
 
 const loadDeckWorks = vi.hoisted(() => vi.fn())
@@ -2153,6 +2156,133 @@ describe('DeckProgressPanel on a deck with several drawings', () => {
     expect(canvases()[1]).toHaveAttribute('data-zoom', '1')
     await userEvent.click(screen.getByRole('button', { name: 'Vừa khung' }))
     for (const canvas of canvases()) expect(canvas).toHaveAttribute('data-zoom', '1')
+  })
+
+  describe('each drawing with its own steps (0065)', () => {
+    const step = (id: string, seq: number, name: string, color: string) => ({ id, seq, name, color, weight: 0.5 })
+    // A,B and A,C: neither a prefix of the other; the grouped C is seq 3, drawing 2's is seq 2.
+    const TOP = [step('a1', 1, 'A', '#fadb14'), step('b1', 2, 'B', '#eb2f96')]
+    const BOTTOM = [step('a2', 1, 'A', '#bfbfbf'), step('c2', 2, 'C', '#13c2c2')]
+    const at: Record<string, string | null> = { c1: 'b1', c2: null, c3: 'c2', c4: 'a2' }
+    const OWN = {
+      ...ML_ENTRY,
+      works: [{
+        ...ML_ENTRY.works[0],
+        stages: groupStages([{ layoutId: 'L1', weight: 0.6, stages: TOP }, { layoutId: 'L2', weight: 0.4, stages: BOTTOM }]),
+        layoutStages: new Map([['L1', TOP], ['L2', BOTTOM]]),
+        cells: ML_CELLS.map((c) => ({ ...c, stageId: at[c.id] })),
+      }],
+    }
+    const colorOf = (canvas: number, code: string) =>
+      within(canvases()[canvas]).getByTestId(`cell-${code}`).getAttribute('data-color')
+    const zone = (id: string, name: string, stageId: string, cellId: string, layoutId: string) => ({
+      id, name, stageId, color: null, startDate: '2026-09-01', finishDate: '2026-09-07', cellIds: [cellId], layoutId,
+    })
+    const openAll = async () => {
+      renderPanel()
+      await screen.findByTestId('lens-A')
+      await userEvent.click(screen.getByText('Tất cả'))
+      await waitFor(() => expect(canvases()).toHaveLength(2))
+    }
+    const openBottom = async () => {
+      renderPanel()
+      await screen.findByTestId('lens-A')
+      await userEvent.click(screen.getByText('Mặt dưới'))
+      await waitFor(() => expect(canvases()[0]).toHaveAttribute('data-image', 'https://signed/p1/d1/L2.png'))
+    }
+
+    beforeEach(() => { loadDeckWorks.mockResolvedValue(OWN) })
+
+    it('lists the grouped names under «Tất cả» and colours each drawing by its own step', async () => {
+      await openAll()
+      expect(await optionTitles('Lớp sơn đang xem')).toEqual(['Tất cả công đoạn', 'A', 'B', 'C'])
+      await userEvent.keyboard('{Escape}')
+      expect([colorOf(0, 'R1C1'), colorOf(0, 'R1C2')]).toEqual(['#fadb14', ''])
+      expect([colorOf(1, 'R1C1'), colorOf(1, 'R1C2')]).toEqual(['#bfbfbf', '#bfbfbf'])
+    })
+
+    it('says so where a drawing lacks the step, and measures it where it is', async () => {
+      await openAll()
+      await pickLens('Lớp sơn đang xem', 'C')
+      expect(await screen.findByText('Bản vẽ này không có công đoạn «C»')).toBeInTheDocument()
+      expect(canvases()).toHaveLength(1)
+      // Seq 2 of its own list: R1C1 (800) is through C, R1C2 (200) is not.
+      expect([colorOf(0, 'R1C1'), colorOf(0, 'R1C2')]).toEqual(['#13c2c2', ''])
+      expect(screen.getByTestId('lens-chip')).toHaveTextContent('C80,00%')
+      // The deck's notes stay reachable from the first drawing.
+      expect(screen.getByRole('button', { name: /Ghi chú/ })).toBeInTheDocument()
+    })
+
+    it('shows every bay in its own drawing\'s colour on the all-steps layer', async () => {
+      await openAll()
+      await pickLens('Lớp sơn đang xem', 'Tất cả công đoạn')
+      await waitFor(() => expect(colorOf(0, 'R1C1')).toBe('#eb2f96'))
+      expect([colorOf(1, 'R1C1'), colorOf(1, 'R1C2')]).toEqual(['#13c2c2', '#bfbfbf'])
+    })
+
+    it('lists the picked drawing\'s own steps, and keeps the chosen one by name', async () => {
+      await openBottom()
+      expect(await optionTitles('Lớp sơn đang xem')).toEqual(['Tất cả công đoạn', 'A', 'C'])
+      await userEvent.keyboard('{Escape}')
+      await pickLens('Lớp sơn đang xem', 'C')
+      await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Bản vẽ' })).getByText('Tất cả'))
+      expect(await screen.findByText('Bản vẽ này không có công đoạn «C»')).toBeInTheDocument()
+    })
+
+    it('replays an old event on each drawing by the step\'s name', async () => {
+      const past = (id: number, cellCode: string, layoutId: string, toStageName: string) => ({
+        id, deckName: 'Cellar Deck', cellCode, layoutId, cellAreaM2: 500, workName: 'Công việc chính', toStageName,
+        at: '2026-09-02T03:00:00Z', byId: null, note: '', reportNote: null, reportHidden: false,
+        effort: EMPTY_EFFORT, effortEditedAt: null, effortEditedByName: null,
+      })
+      listDeckEvents.mockResolvedValue([past(1, 'R1C1', 'L1', 'A'), past(2, 'R1C1', 'L2', 'A '), past(3, 'R1C2', 'L2', 'C')])
+      await openAll()
+      await pickLens('Lớp sơn đang xem', 'Tất cả công đoạn')
+      const box = within(screen.getByTestId('lens-a-date')).getByRole('textbox')
+      await userEvent.type(box, '03/09/2026')
+      await userEvent.keyboard('{Enter}')
+      await waitFor(() => expect(colorOf(0, 'R1C1')).toBe('#fadb14'))
+      expect([colorOf(1, 'R1C1'), colorOf(1, 'R1C2')]).toEqual(['#bfbfbf', '#13c2c2'])
+    })
+
+    it('plans a zone in the steps of the drawing its bays are on, with a colour none of them wears', async () => {
+      await openAll()
+      await userEvent.click(within(canvases()[1]).getByTestId('cell-R1C2'))
+      await userEvent.click(await screen.findByRole('button', { name: /Gộp thành zone \(1\)/ }))
+      const rows = within(screen.getByTestId('stage-windows')).getAllByRole('row').slice(1)
+      expect(rows.map((r) => r.querySelector('td')?.textContent)).toEqual(['A', 'C'])
+      await userEvent.type(screen.getByLabelText('Tên zone'), 'Khu B')
+      await userEvent.type(within(rows[1]).getByPlaceholderText('Bắt đầu'), '01/09/2026')
+      await userEvent.keyboard('{Enter}')
+      await userEvent.click(screen.getByRole('button', { name: 'Tạo zone' }))
+      await waitFor(() => expect(createZone).toHaveBeenCalledTimes(1))
+      const [, draft, ids, stages, layoutId] = createZone.mock.calls[0]
+      // Magenta is a step's colour on the top drawing only, so it is free here; cyan is C's.
+      expect(draft).toMatchObject({ name: 'Khu B — C', stageId: 'c2', color: '#eb2f96' })
+      expect([ids, stages, layoutId]).toEqual([['c4'], BOTTOM, 'L2'])
+    })
+
+    it('edits a zone against its own drawing\'s steps, and names its step', async () => {
+      listDeckZones.mockResolvedValue([
+        zone('z1', 'Khu A — A', 'a1', 'c1', 'L1'), zone('z2', 'Khu B — A', 'a2', 'c4', 'L2'),
+      ])
+      await openAll()
+      // One step picked, both drawings' zones of it.
+      expect(await screen.findByText('Khu A — A')).toBeInTheDocument()
+      await userEvent.click(screen.getByText('Khu B — A'))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByLabelText('Tên zone')).toHaveValue('Khu B')
+      expect(within(dialog).queryByRole('radio', { name: 'Màu #13c2c2' })).toBeNull()
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Màu #eb2f96' }))
+      await waitFor(() => expect(updateZone).toHaveBeenCalledWith('z2', { color: '#eb2f96' }, BOTTOM))
+    })
+
+    it('keeps one column per step name in A3.6', async () => {
+      await openAll()
+      const rows = within(screen.getByTestId('deck-spec')).getAllByRole('row').slice(1).map((r) => r.textContent)
+      // A 500 + 1.000, B 500, C 800.
+      expect(rows[0]).toBe('m²1.500,00500,00800,00')
+    })
   })
 
   describe('the deck model kept fresh (layouts and weights are not on realtime)', () => {
