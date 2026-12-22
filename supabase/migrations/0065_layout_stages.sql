@@ -44,7 +44,10 @@
 --     removed rows or the upsert (42501 «permission denied for table
 --     deck_stages»): nothing is deleted.
 --   * On a drawing after the first, a tap, a zone or a KPI window that names
---     the first drawing's step is refused with a «tải lại trang» message.
+--     the first drawing's step is refused. The GS screen drops the server's
+--     «tải lại trang» text for a tap and shows «Không lưu được tiến độ. Kiểm
+--     tra kết nối rồi thử lại.»; an open tab also draws every moved bay as not
+--     started until it reloads. Tell the GS to reload.
 --   * cell_states is published for realtime with REPLICA IDENTITY FULL
 --     (0024): open GS screens receive one UPDATE per bay state moved, i.e.
 --     per state at a step on a drawing after the first. Decks with one
@@ -440,10 +443,13 @@ $$;
 --   weight}], keyed by id (a surviving id keeps its bays, zones and plans; a
 --   new step carries an id the client made). Missing rows are deleted: their
 --   bays go back to not started, one event each, and their zones and plans go
---   (cascades). Names trimmed + NFC; weights rounded to the stored 5
+--   (cascades). Names trimmed + NFC, but a stored name that differs from the
+--   sent one only by that keeps its bytes: the history is matched by exact
+--   name. Two names equal but for case and outer spaces are refused, the
+--   panel's rule (duplicateStageFields). Weights rounded to the stored 5
 --   decimals, summing to 1 within 0.00001. Every other drawing of the deck
---   with no step at all in this work gets a copy of the saved list (new ids);
---   a drawing with steps is never touched, nor is another work.
+--   with no step at all in this work gets a copy of the stored list (new
+--   ids); a drawing with steps is never touched, nor is another work.
 create or replace function save_layout_stages(p_work uuid, p_layout uuid, p_stages jsonb)
 returns void
 language plpgsql
@@ -460,6 +466,7 @@ declare
   v_ids    uuid[] := '{}';
   v_seqs   int[] := '{}';
   v_names  text[] := '{}';
+  v_keys   text[] := '{}';
   v_colors text[] := '{}';
   v_ws     numeric[] := '{}';
 begin
@@ -503,6 +510,11 @@ begin
     if v_name is null or v_name = '' then
       raise exception 'Nhập tên bước';
     end if;
+    -- As sent, not NFC: never stricter than the panel.
+    if lower(btrim(v_e ->> 'name')) = any (v_keys) then
+      raise exception 'Tên bước «%» bị trùng', v_name;
+    end if;
+    v_keys := array_append(v_keys, lower(btrim(v_e ->> 'name')));
     v_color := case when jsonb_typeof(v_e -> 'color') = 'string' then v_e ->> 'color' end;
     if v_color is null or v_color !~ '^#[0-9A-Fa-f]{6}$' then
       raise exception 'Màu của bước «%» không hợp lệ', v_name;
@@ -534,13 +546,15 @@ begin
   select u.id, p_work, v_deck, p_layout, u.seq, u.name, u.color, u.weight
   from unnest(v_ids, v_seqs, v_names, v_colors, v_ws) u(id, seq, name, color, weight)
   on conflict (id) do update
-    set seq = excluded.seq, name = excluded.name, color = excluded.color, weight = excluded.weight
-    where (deck_stages.seq, deck_stages.name, deck_stages.color, deck_stages.weight)
+    set seq = excluded.seq, color = excluded.color, weight = excluded.weight,
+        name = case when btrim(normalize(deck_stages.name, NFC)) = excluded.name then deck_stages.name
+                    else excluded.name end
+    where (deck_stages.seq, btrim(normalize(deck_stages.name, NFC)), deck_stages.color, deck_stages.weight)
           is distinct from (excluded.seq, excluded.name, excluded.color, excluded.weight);
   insert into deck_stages (work_id, deck_id, layout_id, seq, name, color, weight)
-  select p_work, v_deck, l.id, u.seq, u.name, u.color, u.weight
+  select p_work, v_deck, l.id, src.seq, src.name, src.color, src.weight
   from deck_layouts l
-  cross join unnest(v_seqs, v_names, v_colors, v_ws) u(seq, name, color, weight)
+  join deck_stages src on src.work_id = p_work and src.layout_id = p_layout
   where l.deck_id = v_deck and l.id <> p_layout
     and not exists (select 1 from deck_stages s where s.work_id = p_work and s.layout_id = l.id);
 end;
@@ -924,6 +938,10 @@ begin
                     jsonb_build_object('id', b3, 'seq', 1, 'name', 'Y', 'color', '#222222', 'weight', 0.5))), 'P0001', bad,
       '1', format('select save_layout_stages(%L, %L, %L::jsonb)', w1, lb, replace(one, '"X"', '"  "')), 'P0001',
       'Nhập tên bước',
+      '1', format('select save_layout_stages(%L, %L, %L::jsonb)', w1, lb, jsonb_build_array(
+                    jsonb_build_object('id', b2, 'seq', 1, 'name', 'X', 'color', '#111111', 'weight', 0.5),
+                    jsonb_build_object('id', b3, 'seq', 2, 'name', ' x ', 'color', '#222222', 'weight', 0.5))), 'P0001',
+      'Tên bước «x» bị trùng',
       '1', format('select save_layout_stages(%L, %L, %L::jsonb)', w1, lb, replace(one, '#111111', 'red')), 'P0001',
       'Màu của bước «X» không hợp lệ',
       '1', format('select save_layout_stages(%L, %L, %L::jsonb)', w1, lb, replace(one, '"weight": 1', '"weight": 1.5')),
@@ -1033,6 +1051,28 @@ begin
           is distinct from 'V1' then
       raise exception '0065: a save on B in W3 changed another drawing or work, or did not land';
     end if;
+
+    -- Names stored before 0065 with a trailing space, or NFD: new weights keep
+    -- their bytes, a rename is stored trimmed + NFC, and C, emptied, is
+    -- filled with the stored names.
+    delete from deck_stages where work_id = w3 and layout_id in (lb, lc);
+    insert into deck_stages (work_id, deck_id, layout_id, seq, name, color, weight)
+    values (w3, d, lb, 1, 'Lớp 1 ', '#111111', 0.4), (w3, d, lb, 2, normalize('Lớp 2', NFD), '#222222', 0.3),
+           (w3, d, lb, 3, 'Lớp 3', '#333333', 0.3);
+    perform set_config('role', 'authenticated', true);
+    perform save_layout_stages(w3, lb, (
+      select jsonb_agg(jsonb_build_object('id', s.id, 'seq', s.seq, 'color', s.color,
+               'weight', case s.seq when 1 then 0.5 when 2 then 0.3 else 0.2 end,
+               'name', case when s.seq = 3 then normalize(' Lớp 4 ', NFD) else s.name end))
+      from deck_stages s where s.work_id = w3 and s.layout_id = lb));
+    perform set_config('role', me::text, true);
+    foreach uid in array array[lb, lc] loop
+      select string_agg(s.name || ':' || s.weight, '|' order by s.seq) into f
+      from deck_stages s where s.work_id = w3 and s.layout_id = uid;
+      if f is distinct from 'Lớp 1 :0.50000|' || normalize('Lớp 2', NFD) || ':0.30000|Lớp 4:0.20000' then
+        raise exception '0065: new weights and one rename left the names as «%»', f;
+      end if;
+    end loop;
 
     -- Drawing B deleted with a bay at a step: its steps go, and the only
     -- events left are those of A's bays, unchanged.
