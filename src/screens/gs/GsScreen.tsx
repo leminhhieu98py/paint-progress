@@ -13,6 +13,7 @@ import { describeZone, formatPlanRange, zoneLabelBoxes } from '../../domain/plan
 import {
   paintLensColors, zoneColorMap, zoneLensColors, zoneLensLayers, zoneLensLayersByLayout, zonesOnLayout,
 } from '../../domain/lens'
+import { everyStep, stagesOfLayout, stepOnLayout } from '../../domain/layoutStages'
 import { cellsOfLayout, layoutCodeLabel, layoutDenominator, layoutWeightMap } from '../../domain/layouts'
 import { deckProgressOf, layoutStats, summariseDeck } from '../../domain/progress'
 import { planImagePairs } from '../../domain/report'
@@ -458,12 +459,24 @@ export function GsScreen() {
   useEffect(() => {
     knownLayoutIds.current = new Set((decks.find((d) => d.id === activeDeckId)?.layouts ?? []).map((l) => l.id))
   }, [decks, activeDeckId])
+  /**
+   * The step lists read again, for `wantedDeckId`. Numbered, so a slow answer
+   * never puts an older list back over a newer one.
+   */
+  const worksRead = useRef(0)
+  const takeWorks = useCallback((deckId: string, read: number, rows: DeckWork[]) => {
+    if (wantedDeckId.current !== deckId || worksRead.current !== read) return
+    setWorks(rows)
+    setStagesError(false)
+  }, [])
   /** One model re-read at a time: a burst of new bays asks once. */
   const modelReread = useRef(false)
   /*
     Also on a realtime reconnect and when the tab is shown again: the layouts
-    and their weights are not published on realtime (0063), so a screen left
-    open would otherwise keep a layout list the admin has since changed.
+    and their weights are not published on realtime (0063), nor are the steps
+    of each layout (0065), so a screen left open would otherwise keep lists the
+    admin has since changed. The steps land with the layouts: a layout whose
+    steps are not here yet would offer its bays another layout's.
     `withCells` re-reads the bays too, after the model, so both match.
     Only what changed is replaced: an unchanged list keeps its identity, and
     nothing downstream re-reads for it.
@@ -471,9 +484,12 @@ export function GsScreen() {
   const rereadModel = useCallback((deckId: string, withCells = true) => {
     if (!projectId || modelReread.current) return
     modelReread.current = true
-    loadGsProject(projectId)
-      .then((project) => {
+    const read = ++worksRead.current
+    // A failed step read costs only the steps, which stay as they are.
+    Promise.all([loadGsProject(projectId), listDeckWorks(deckId).catch(() => null)])
+      .then(([project, rows]) => {
         if (wantedDeckId.current !== deckId) return
+        if (rows) takeWorks(deckId, read, rows)
         setDecks((prev) => (JSON.stringify(prev) === JSON.stringify(project.decks) ? prev : project.decks))
         const weights = project.layoutWeights ?? []
         setLayoutWeightRows((prev) => (JSON.stringify(prev) === JSON.stringify(weights) ? prev : weights))
@@ -482,7 +498,30 @@ export function GsScreen() {
       // A failed re-read keeps the screen as it is; the next trigger asks again.
       .catch(() => {})
       .finally(() => { modelReread.current = false })
-  }, [projectId, refetchDeck])
+  }, [projectId, refetchDeck, takeWorks])
+
+  /**
+   * A bay at a step this screen has not read: the admin added it while the
+   * deck was open. Drawn as is, the bay would look not started, so the steps
+   * are read again -- once per unknown step, because one that is still unknown
+   * afterwards was removed meanwhile, and asking again would never end. A
+   * failed read does not count as having asked.
+   */
+  const askedSteps = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!activeDeckId || works === null) return
+    const unknown = works.flatMap((w) => {
+      const known = new Set(everyStep(w).map((s) => s.id))
+      return Object.values(states[w.work.id] ?? {})
+        .flatMap(({ stageId }) => (stageId !== null && !known.has(stageId) ? [stageId] : []))
+    }).filter((id) => !askedSteps.current.has(id))
+    if (unknown.length === 0) return
+    for (const id of unknown) askedSteps.current.add(id)
+    const read = ++worksRead.current
+    listDeckWorks(activeDeckId)
+      .then((rows) => takeWorks(activeDeckId, read, rows))
+      .catch(() => { for (const id of unknown) askedSteps.current.delete(id) })
+  }, [activeDeckId, works, states, takeWorks])
 
   /** The tab shown again (a tablet woken, another app left): the model and the bays, once. */
   useEffect(() => {
@@ -719,21 +758,28 @@ export function GsScreen() {
   )
 
   /**
-   * The coat rollup's scope: the picked layout's own rows, bays and D_L, or
-   * the deck's (m² summed across layouts, ratios weighted) under «Tất cả»
-   * and on a deck with one drawing.
+   * The coat rollups: on a deck with several drawings one per drawing on
+   * screen, each its layout's own steps, bays and D_L -- a ring over drawings
+   * with different steps would add areas of different things (0065). One for
+   * the deck on a deck with one drawing.
    */
-  const rollup = useMemo(() => {
-    const layoutRow = pickedLayout ? deckProgress?.layouts?.find((l) => l.layoutId === pickedLayout.id) : undefined
-    if (pickedLayout && layoutRow) {
-      return {
-        stageProgress: layoutRow.stages,
-        cells: cellsOfLayout({ cells, layouts }, pickedLayout.id),
-        total: layoutRow.denominator,
-      }
+  const rollups = useMemo(() => {
+    if (!multi) {
+      return [{ key: 'deck', title: undefined, stages, stageProgress: deckProgress?.stages ?? [], cells, total: deckTotal }]
     }
-    return { stageProgress: deckProgress?.stages ?? [], cells, total: deckTotal }
-  }, [pickedLayout, deckProgress, cells, layouts, deckTotal])
+    return views.flatMap((v) => {
+      const row = v.layout ? deckProgress?.layouts?.find((l) => l.layoutId === v.layout!.id) : undefined
+      return row && v.layout ? [{
+        key: v.key,
+        // Named under «Tất cả», where there are several; a picked drawing's is the card it was.
+        title: pickedLayout ? undefined : `Tiến độ theo công đoạn · ${v.layout.name}`,
+        stages: stagesOfLayout(steps, v.layout.id),
+        stageProgress: row.stages,
+        cells: v.cells,
+        total: row.denominator,
+      }] : []
+    })
+  }, [multi, views, pickedLayout, steps, stages, deckProgress, cells, deckTotal])
 
   /**
    * The deck across ALL its works (GSW-R3): P_wd per work and the tổng hợp the
@@ -870,8 +916,8 @@ export function GsScreen() {
    *  with the admin's progress screen so the two cannot drift into colouring
    *  one deck two different ways. */
   const cellColors = useMemo(
-    () => Object.fromEntries(views.map((v) => [v.key, paintLensColors(v.cells, stages)])),
-    [views, stages],
+    () => Object.fromEntries(views.map((v) => [v.key, paintLensColors(v.cells, stagesOfLayout(steps, v.layout?.id))])),
+    [views, steps],
   )
 
   const [showPlan, setShowPlan] = useState(false)
@@ -939,10 +985,16 @@ export function GsScreen() {
    *
    * Falls back to the deck's first coat, which is also what a foreman opening
    * the plan wants to see first.
+   *
+   * The picked drawing's own steps, or the grouped names under «Tất cả»; a
+   * coat chosen on one is kept by name on the other (0065).
    */
-  const planStageId = (planStage.deckId === activeDeckId ? planStage.stageId : null)
-    ?? stages[0]?.id
+  const planOptions = stagesOfLayout(steps, pickedLayout?.id)
+  const planPicked = planStage.deckId === activeDeckId ? planStage.stageId : null
+  const planStageObj = (planPicked === null ? null : stepOnLayout(steps, planPicked, pickedLayout?.id))
+    ?? planOptions[0]
     ?? null
+  const planStageId = planStageObj?.id ?? null
   useEffect(() => {
     if (!activeDeckId) {
       setZones([])
@@ -979,19 +1031,31 @@ export function GsScreen() {
    * ACTIVE work's stages are offered, because the zones' stage ids belong to
    * that work's stage rows; a zone of another work on this deck is filtered
    * out with the rest once a stage is chosen, and drawn with everything else
-   * under "Tất cả".
+   * under "Tất cả". A zone names its own drawing's step, so the coat is
+   * looked up on each zone's drawing.
    */
   const visibleZones = useMemo(
-    () => (planStageId ? planZones.filter((z) => z.stageId === planStageId) : planZones),
-    [planZones, planStageId],
+    () => (planStageId
+      ? planZones.filter((z) => z.stageId === stepOnLayout(steps, planStageId, z.layoutId)?.id)
+      : planZones),
+    [planZones, planStageId, steps],
   )
   /** Same colours as A3.4 and the report: chosen colour, else the first
-   *  palette entry no coat of this work wears (item 6). Over ALL the deck's
+   *  palette entry no coat of this work wears on any drawing (item 6). Over ALL the deck's
    *  dated zones, not the filtered ones, so a zone keeps its colour when the
    *  filter changes. */
   const planColors = useMemo(
-    () => zoneColorMap(planZones, stages.map((st) => st.color)),
-    [planZones, stages],
+    () => zoneColorMap(planZones, everyStep(steps).map((st) => st.color)),
+    [planZones, steps],
+  )
+  /**
+   * A drawing card's zones: on a deck with several drawings only the zones
+   * drawn on its layout (R8-SAN-8), since every map below is keyed by bay
+   * code and codes repeat across layouts.
+   */
+  const zonesOfView = useCallback(
+    (view: LayoutView) => zonesOnLayout(visibleZones, multi && view.layout ? view.layout.id : null),
+    [visibleZones, multi],
   )
   /**
    * The plan as the admin's A3.4 draws it (Feedback Rv3, item 2).
@@ -1006,25 +1070,13 @@ export function GsScreen() {
    * Under "Tất cả" there is no coat to measure "reached" against -- a bay is
    * done for one coat and not for the next -- so those zones stay flat, and
    * the caption under the drawing says which of the two views is on.
+   *
+   * Per drawing card, by its key.
    */
-  const planStageObj = useMemo(
-    () => stages.find((st) => st.id === planStageId) ?? null,
-    [stages, planStageId],
-  )
-  /**
-   * A drawing card's zones: on a deck with several drawings only the zones
-   * drawn on its layout (R8-SAN-8), since every map below is keyed by bay
-   * code and codes repeat across layouts.
-   */
-  const zonesOfView = useCallback(
-    (view: LayoutView) => zonesOnLayout(visibleZones, multi && view.layout ? view.layout.id : null),
-    [visibleZones, multi],
-  )
-  /** The plan's layers per drawing card, by its key. */
   const planLayers = useMemo(() => {
     if (!showPlan || !planStageObj) return null
     const byLayout = layouts.length > 0
-      ? zoneLensLayersByLayout(layouts, cells, stages, planStageObj, visibleZones, planColors)
+      ? zoneLensLayersByLayout(layouts, cells, steps, planStageObj, visibleZones, planColors)
       : null
     return Object.fromEntries(views.map((v) => [
       v.key,
@@ -1032,7 +1084,7 @@ export function GsScreen() {
         ? byLayout[v.layout.id]
         : zoneLensLayers(v.cells, stages, planStageObj, zonesOfView(v), planColors),
     ]))
-  }, [showPlan, planStageObj, layouts, cells, stages, visibleZones, planColors, views, zonesOfView])
+  }, [showPlan, planStageObj, layouts, cells, steps, stages, visibleZones, planColors, views, zonesOfView])
   const planCellColors = useMemo(
     () => (showPlan
       ? Object.fromEntries(views.map((v) => [v.key, zoneLensColors(zonesOfView(v), v.cells, planColors)]))
@@ -1066,7 +1118,7 @@ export function GsScreen() {
    * tablet gets the same lines in the bay dialog instead.
    */
   const [hover, setHover] = useState<{ view: string; code: string } | null>(null)
-  const stageNameOf = (id: string) => stages.find((st) => st.id === id)?.name ?? ''
+  const stageNameOf = (id: string) => everyStep(steps).find((st) => st.id === id)?.name ?? ''
   const hoverZones = useMemo(() => {
     if (!showPlan || !hover) return []
     const view = views.find((v) => v.key === hover.view)
@@ -1203,11 +1255,10 @@ export function GsScreen() {
       // figures come from every work through the model below.
       const first = dw.works[0] ?? null
       const cells = first?.cells ?? dw.deck.cells
-      const stages = first?.stages ?? []
       // One drawing and pie per layout on a deck of several (R8-SAN-13), the
       // same pictures as the admin's export.
       const images: Record<string, DeckImages> = {
-        [dw.deck.id]: await deckReportImages(dw, dw.deck.totalAreaM2, cells, stages),
+        [dw.deck.id]: await deckReportImages(dw, dw.deck.totalAreaM2, cells, first ?? NO_STEPS),
       }
       // Each work with this one deck inside it: what the Overview would see,
       // and what the deck sheet's per-work blocks read -- in the work's layout
@@ -1492,7 +1543,7 @@ export function GsScreen() {
         >
           Kế hoạch
         </Button>
-        {showPlan && stages.length > 0 && (
+        {showPlan && planOptions.length > 0 && (
           <Select
             id="gs-plan-stage"
             aria-label="Công đoạn kế hoạch"
@@ -1503,7 +1554,7 @@ export function GsScreen() {
             // A phone's coat names ran to "Blast + C…" at 120: the
             // select takes the row's free width there, 160 at least.
             style={phone ? { flex: '1 1 auto', minWidth: 160 } : { width: 180 }}
-            options={stages.map((st) => ({ value: st.id, label: st.name }))}
+            options={planOptions.map((st) => ({ value: st.id, label: st.name }))}
           />
         )}
       </>
@@ -1879,15 +1930,17 @@ export function GsScreen() {
               />
             ) : undefined}
           />
-          {progressStatus === 'ready' && rollup.cells.length > 0 && (
+          {progressStatus === 'ready' && rollups.filter((r) => r.cells.length > 0).map((r) => (
             <StageRollupCard
-              stages={stages}
-              stageProgress={rollup.stageProgress}
-              cells={rollup.cells}
-              totalAreaM2={rollup.total}
+              key={r.key}
+              title={r.title}
+              stages={r.stages}
+              stageProgress={r.stageProgress}
+              cells={r.cells}
+              totalAreaM2={r.total}
               unit={unit}
             />
-          )}
+          ))}
           {/*
             Under the coat rollup, which is where Linh's arrow points (Feedback
             Rv5, item 7). Ungated, unlike the rollup above: RV5-17 wants the
@@ -1938,7 +1991,8 @@ export function GsScreen() {
 
       <CellStageModal
         cell={selectedCell}
-        stages={stages}
+        // The tapped bay's own drawing's steps: another drawing's are refused by the server (0065).
+        stages={stagesOfLayout(steps, selectedCell?.layoutId)}
         open={selectedCell !== null}
         onClose={() => setSelectedCell(null)}
         onCommit={commitStage}
