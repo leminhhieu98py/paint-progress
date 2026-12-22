@@ -1949,8 +1949,8 @@ export function DeckProgressPanel({
               value={splitView ? 'split' : 'single'}
               onChange={(v) => setSplitView(v === 'split')}
               options={[
-                { value: 'single', label: 'Một lớp' },
-                { value: 'split', label: 'So sánh hai lớp' },
+                { value: 'single', label: 'Một bước' },
+                { value: 'split', label: 'So sánh hai bước' },
               ]}
             />
             {/* The zoom buttons at the theme's one height, the Segmented's

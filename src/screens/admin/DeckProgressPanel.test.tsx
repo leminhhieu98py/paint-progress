@@ -239,7 +239,7 @@ describe('DeckProgressPanel', () => {
     // header held only its title and put B's drawing 14px higher.
     renderPanel()
     await screen.findByTestId('lens-A')
-    await userEvent.click(screen.getByText('So sánh hai lớp'))
+    await userEvent.click(screen.getByText('So sánh hai bước'))
     await screen.findByTestId('lens-B')
     const titles = screen.getAllByRole('heading', { level: 3, name: /^Tiến độ · / })
     expect(titles).toHaveLength(2)
@@ -254,7 +254,7 @@ describe('DeckProgressPanel', () => {
   it('puts a second lens beside the first, on demand, sharing one zoom', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await userEvent.click(screen.getByText('So sánh hai lớp'))
+    await userEvent.click(screen.getByText('So sánh hai bước'))
 
     expect(await screen.findByTestId('lens-B')).toBeInTheDocument()
     // The ring is the single-lens companion. Two drawings and a ring in one row
@@ -1330,7 +1330,7 @@ describe('DeckProgressPanel — công việc', () => {
   it('stands the header toolbar, the notes button and the zoom buttons at the theme height (CTL-02)', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    const segmented = screen.getByText('So sánh hai lớp').closest('.ant-segmented')
+    const segmented = screen.getByText('So sánh hai bước').closest('.ant-segmented')
     expect(segmented).not.toHaveClass('ant-segmented-sm')
     expect(screen.getByRole('button', { name: /^Ghi chú \(/ })).not.toHaveClass('ant-btn-sm')
     for (const name of ['Thu nhỏ', 'Phóng to', 'Vừa khung']) {
@@ -1398,7 +1398,7 @@ describe('DeckProgressPanel — the all-stages layer (RV6-13)', () => {
   it('offers Tất cả công đoạn as the first option on both layer selects', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await userEvent.click(screen.getByText('So sánh hai lớp'))
+    await userEvent.click(screen.getByText('So sánh hai bước'))
     await screen.findByTestId('lens-B')
 
     const coats = ['Blast + Coat 1', 'Coat 2', 'Tháo giáo']
@@ -1429,7 +1429,7 @@ describe('DeckProgressPanel — the all-stages layer (RV6-13)', () => {
     await screen.findByTestId('lens-A')
     expect(screen.getByRole('combobox', { name: 'Bước đang xem' })).toHaveAttribute('id', 'lens-a-stage')
 
-    await userEvent.click(screen.getByText('So sánh hai lớp'))
+    await userEvent.click(screen.getByText('So sánh hai bước'))
     const lensA = await screen.findByTestId('lens-A')
     const lensB = await screen.findByTestId('lens-B')
     expect(within(lensA).getByRole('combobox', { name: 'Công đoạn' })).toHaveAttribute('id', 'lens-a-stage')
@@ -1688,7 +1688,7 @@ describe('DeckProgressPanel — comparing two dates (RV6-14..16)', () => {
     // Nothing is read until a date is actually asked for.
     expect(listDeckEvents).not.toHaveBeenCalled()
 
-    await userEvent.click(screen.getByText('So sánh hai lớp'))
+    await userEvent.click(screen.getByText('So sánh hai bước'))
     await screen.findByTestId('lens-B')
     expect(dateInput('b')).toHaveValue('')
   })
@@ -1699,7 +1699,7 @@ describe('DeckProgressPanel — comparing two dates (RV6-14..16)', () => {
     await pickDate('a', '10/09/2026')
     await waitFor(() => expect(listDeckEvents).toHaveBeenCalledWith('d1'))
 
-    await userEvent.click(screen.getByText('So sánh hai lớp'))
+    await userEvent.click(screen.getByText('So sánh hai bước'))
     await screen.findByTestId('lens-B')
     await pickDate('b', '13/09/2026')
 
@@ -1837,7 +1837,7 @@ describe('DeckProgressPanel — each layer\'s controls above its own drawing (RV
   it('puts each layer\'s stage select and date picker in its own pane when comparing', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await userEvent.click(screen.getByText('So sánh hai lớp'))
+    await userEvent.click(screen.getByText('So sánh hai bước'))
     const lensB = await screen.findByTestId('lens-B')
     const lensA = screen.getByTestId('lens-A')
 
@@ -1891,7 +1891,7 @@ describe('DeckProgressPanel — the lens bar applies as it changes (RV7-3)', () 
   it('gives each layer its own bar when comparing: a change on one leaves the other alone', async () => {
     renderPanel()
     await screen.findByTestId('lens-A')
-    await userEvent.click(screen.getByText('So sánh hai lớp'))
+    await userEvent.click(screen.getByText('So sánh hai bước'))
     const lensB = await screen.findByTestId('lens-B')
     const lensA = screen.getByTestId('lens-A')
     const barA = barOf(within(lensA).getByRole('combobox', { name: 'Công đoạn' }))
