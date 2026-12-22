@@ -2332,6 +2332,21 @@ describe('DeckEditor: no edit is lost to a save or a reload', () => {
       await waitFor(() => expect(onRefused).toHaveBeenCalledTimes(1))
       expect(codes()).toEqual(['R1C1', 'R1C2', 'X1'])
     })
+
+    // Drawings are not on realtime: on a tablet that never leaves the page nothing else asks again.
+    it('asks the screen again from the notice, and says when that read failed', async () => {
+      const onRefused = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      listLayoutCells.mockReset().mockResolvedValue(CELLS)
+      renderInApp(deck, layoutOf(deck, { gsEdit: false, qtyMode: 'manual' }), { mode: 'gs', onRefused })
+      const again = await screen.findByRole('button', { name: 'Kiểm tra lại' })
+      await userEvent.click(again)
+      expect(onRefused).toHaveBeenCalledTimes(1)
+      expect(toastText()).not.toMatch(/Chưa kiểm tra lại được/)
+      await waitFor(() => expect(again).not.toHaveClass('ant-btn-loading'))
+      await userEvent.click(again)
+      await waitFor(() => expect(toastText()).toMatch(/Chưa kiểm tra lại được/))
+      expect(onRefused).toHaveBeenCalledTimes(2)
+    })
   })
 
   it.each([['gs', true], ['admin', false]] as const)(

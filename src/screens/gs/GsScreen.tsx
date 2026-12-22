@@ -2215,7 +2215,7 @@ export function GsScreen() {
                 rereadModel(activeDeckId, false)
               }}
               // The admin took the drawing back: read again, so the dialog says so.
-              onRefused={() => activeDeckId && void rereadModel(activeDeckId, false)}
+              onRefused={() => rereadModel(activeDeckId, false)}
               onDirtyChange={setDrawDirty}
             />
           </Suspense>

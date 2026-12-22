@@ -1,4 +1,4 @@
-import { Alert, App, Descriptions, InputNumber, Space, Switch, Tooltip } from 'antd'
+import { Alert, App, Button, Descriptions, InputNumber, Space, Switch, Tooltip } from 'antd'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AREA_DIVERGENCE_THRESHOLD, areaDivergence, cellReshaped,
@@ -218,8 +218,11 @@ export function DeckEditor({
    */
   editable?: boolean
   onSaved?: () => void
-  /** The server refused the GS this drawing: what the screen knows of it is out of date. */
-  onRefused?: () => void
+  /**
+   * The server refused the GS this drawing, or the GS asks whether it is given
+   * back: the screen reads the drawing again. False when it could not.
+   */
+  onRefused?: () => void | Promise<boolean>
   /** Whether there are bays on screen that are not saved (the screen asks before dropping them). */
   onDirtyChange?: (dirty: boolean) => void
   /** The screen's write counter: a change re-signs the picture (a re-upload keeps its path). */
@@ -351,6 +354,14 @@ export function DeckEditor({
   const stale = useRef(false)
   /** The admin took the drawing back while the GS had it open: nothing can be saved, nothing is dropped. */
   const closedToGs = gs && !layout.gsEdit
+  /** Drawings are not on realtime, and a tablet may never leave this page: the notice has its own «Kiểm tra lại». */
+  const [rechecking, setRechecking] = useState(false)
+  const recheck = async () => {
+    setRechecking(true)
+    const read = await onRefused?.()
+    setRechecking(false)
+    if (read === false) message.warning('Chưa kiểm tra lại được. Kiểm tra kết nối rồi thử lại.')
+  }
   /** Only for the detect button's own spinner -- distinct from `busy`, which gates the save/delete/merge round trips. */
   const [detecting, setDetecting] = useState(false)
   /** What a press on the drawing adds (a dragged rectangle, a shape point by point, nothing) and «Hút cạnh». */
@@ -955,7 +966,14 @@ export function DeckEditor({
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
       {error && <Alert type="error" message={error} closable onClose={() => setError(null)} />}
 
-      {closedToGs && <Alert type="warning" showIcon message={CLOSED_TO_GS} />}
+      {closedToGs && (
+        <Alert
+          type="warning"
+          showIcon
+          message={CLOSED_TO_GS}
+          action={<Button loading={rechecking} onClick={() => void recheck()}>Kiểm tra lại</Button>}
+        />
+      )}
 
       {cellsQuantityError && <Alert type="error" message={cellsQuantityError} />}
 

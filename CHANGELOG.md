@@ -121,7 +121,7 @@ What changes for decks and packages already in use:
   meanwhile, closes with a message when the drawing can no longer be opened,
   and no longer reacts to a tap beside it while something is unsaved. If the
   admin switches "Cho Giám sát tự vẽ ô" off, it says so and saves nothing,
-  but keeps what is drawn.
+  but keeps what is drawn; "Kiểm tra lại" there asks whether it is back on.
 - **Unsaved steps**: the back button, "Huỷ" and choosing another drawing or
   work ask before they are dropped. The side menu, the browser's Back and
   closing the tab do not ask.
