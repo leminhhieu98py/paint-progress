@@ -180,7 +180,10 @@ export interface WorkDeckEntry {
   /**
    * This (work, deck)'s step rows; weights sum to 1. With one drawing, that
    * drawing's list; with several, the rows grouped by step name
-   * (`groupStages`). A bay's own steps are `stagesOfLayout`.
+   * (`groupStages`). A bay's own steps are `stagesOfLayout`. A grouped row's
+   * seq orders the grouped rows and nothing else: with A,B on one drawing and
+   * A,C on the other, C is row 3 while a bay at C is at seq 2 of its own list.
+   * «At or past» is therefore asked in the bay's own list (`stepOnLayout`).
    */
   stages: Stage[]
   /** Each drawing's own list in drawing order (0065). Only on a deck with several drawings. */

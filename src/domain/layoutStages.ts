@@ -11,12 +11,13 @@ import type { Cell, DeckLayout, Stage, WorkDeckEntry } from './types'
  *    `stagesOfLayout`, by its drawing;
  *  - what are the deck's rows under «Tất cả»? the entry's grouped `stages`
  *    (`groupStages`);
- *  - which bays are at the step a grouped row names? `stageIdsNamed`. A
- *    grouped row's `id` is only the first drawing's: compared with a cell's
- *    `stageId` directly, it misses every other drawing.
+ *  - which of THIS drawing's steps is the one picked elsewhere (a grouped row,
+ *    another drawing)? `stepOnLayout`. A grouped row's `id` is only the first
+ *    drawing's: compared with a cell's `stageId` directly, it misses every
+ *    other drawing.
  */
 
-type StepLists = Pick<WorkDeckEntry, 'stages' | 'layoutStages'>
+export type StepLists = Pick<WorkDeckEntry, 'stages' | 'layoutStages'>
 
 /** One drawing's step list with w_L, the drawing's weight in the work. */
 export interface LayoutStageList {
@@ -43,6 +44,30 @@ const bySeq = (stages: Stage[]): Stage[] => [...stages].sort((a, b) => a.seq - b
 export function stagesOfLayout(entry: StepLists, layoutId: string | null | undefined): Stage[] {
   if (!entry.layoutStages || layoutId === null || layoutId === undefined) return entry.stages
   return entry.layoutStages.get(layoutId) ?? NO_STAGES
+}
+
+/** Every drawing's own steps, in drawing order: where a cell's, zone's or plan's `stageId` is looked up. */
+export function everyStep(entry: StepLists): Stage[] {
+  return entry.layoutStages ? [...entry.layoutStages.values()].flat() : entry.stages
+}
+
+/**
+ * The step of one drawing (null: the grouped rows) that is the step `id`: that
+ * very row when the drawing has it, else the one of the same name, the nth with
+ * the nth as in `groupSteps`. Null when the drawing lacks the step, which is
+ * not «0 % done»: there is nothing to show for it there.
+ */
+export function stepOnLayout(entry: StepLists, id: string, layoutId: string | null | undefined): Stage | null {
+  const list = stagesOfLayout(entry, layoutId)
+  const own = list.find((s) => s.id === id)
+  if (own) return own
+  for (const from of entry.layoutStages?.values() ?? []) {
+    const step = from.find((s) => s.id === id)
+    if (!step) continue
+    const named = (stages: Stage[]) => bySeq(stages).filter((s) => stageNameKey(s.name) === stageNameKey(step.name))
+    return named(list)[named(from).indexOf(step)] ?? null
+  }
+  return null
 }
 
 /** A deck-level row and the drawings' own steps behind it. */

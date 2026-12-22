@@ -129,3 +129,10 @@ describe('todayAreaByStage', () => {
     expect(rows.map((r) => r.areaM2)).toEqual([160, 0])
   })
 })
+
+describe('todayAreaByStage: names as they were typed before 0065', () => {
+  it.each([['a trailing space', 'Lớp 1 '], ['NFD', 'Lớp 1'.normalize('NFD')]])('counts an update past %s, on either side', (_n, name) => {
+    expect(todayAreaByStage([event({ toStageName: name })], [SON[0]], TODAY)[0].areaM2).toBe(100)
+    expect(todayAreaByStage([event()], [{ workName: 'Sơn', stageName: name }], TODAY)[0].areaM2).toBe(100)
+  })
+})

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  draftFromLayout, effectiveLayoutWeights, groupStages, stageIdsNamed, stagesOfLayout,
+  draftFromLayout, effectiveLayoutWeights, everyStep, groupStages, stageIdsNamed, stagesOfLayout, stepOnLayout,
 } from './layoutStages'
 import type { DeckLayout, Stage } from './types'
 
@@ -169,5 +169,42 @@ describe('effectiveLayoutWeights', () => {
   it('is the default quantity shares otherwise', () => {
     expect([...effectiveLayoutWeights(layouts, [])]).toEqual([['L1', 0.25], ['L2', 0.75]])
     expect([...effectiveLayoutWeights(layouts, [], new Map([['L1', 1]]))]).toEqual([['L1', 0.25], ['L2', 0.75]])
+  })
+})
+
+describe('everyStep', () => {
+  it('is every drawing\'s own rows, never the grouped ones', () => {
+    expect(everyStep(ENTRY).map((s) => s.id)).toEqual(['a1', 'b1', 'a2', 'c2'])
+    expect(everyStep({ stages: L1, layoutStages: undefined })).toBe(L1)
+  })
+})
+
+describe('stepOnLayout', () => {
+  it('finds a grouped row\'s step on each drawing by name, at that drawing\'s own seq', () => {
+    const [a, , c] = ENTRY.stages
+    expect(stepOnLayout(ENTRY, a.id, 'L1')?.id).toBe('a1')
+    expect(stepOnLayout(ENTRY, a.id, 'L2')?.id).toBe('a2')
+    // The grouped C is seq 3; on drawing 2 it is seq 2.
+    expect(c.seq).toBe(3)
+    expect(stepOnLayout(ENTRY, c.id, 'L2')).toMatchObject({ id: 'c2', seq: 2 })
+  })
+
+  it('follows a step picked on one drawing to another, and to the grouped rows', () => {
+    expect(stepOnLayout(ENTRY, 'a2', 'L1')?.id).toBe('a1')
+    expect(stepOnLayout(ENTRY, 'a2', null)?.id).toBe('a1')
+  })
+
+  it('is null where the drawing lacks the step, and for an unknown id', () => {
+    expect(stepOnLayout(ENTRY, 'b1', 'L2')).toBeNull()
+    expect(stepOnLayout(ENTRY, 'gone', 'L1')).toBeNull()
+    expect(stepOnLayout({ stages: L1, layoutStages: undefined }, 'gone', 'L1')).toBeNull()
+  })
+
+  it('matches names trimmed and in NFC, whichever side was saved before 0065', () => {
+    const old = [step('x1', 1, 'Lớp 1 '.normalize('NFD'), 1)]
+    const now = [step('x2', 1, 'Lớp 1', 1)]
+    const entry = { stages: old, layoutStages: new Map([['L1', old], ['L2', now]]) }
+    expect(stepOnLayout(entry, 'x1', 'L2')?.id).toBe('x2')
+    expect(stepOnLayout(entry, 'x2', 'L1')?.id).toBe('x1')
   })
 })
