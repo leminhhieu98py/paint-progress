@@ -120,17 +120,54 @@ interface StepRow {
   weight: number
 }
 
+interface BayRow {
+  code: string
+  x: number
+  y: number
+  w: number
+  h: number
+  qty: number
+}
+
+/** The drawing of a deck that has exactly one (0063 gives every new deck its first). */
+async function layoutOf(client: SupabaseClient, deckId: string): Promise<string> {
+  const layout = await client.from('deck_layouts').select('id').eq('deck_id', deckId).single()
+  expect(layout.error).toBeNull()
+  return layout.data!.id
+}
+
 /**
  * Saves the complete step list of one (work, drawing), in seq order, on a deck
  * with one drawing. Since 0065 steps belong to a drawing and are written only
  * through `save_layout_stages`: a direct write is 42501, an admin's included.
  */
 async function saveSteps(client: SupabaseClient, workId: string, deckId: string, steps: StepRow[]) {
-  const layout = await client.from('deck_layouts').select('id').eq('deck_id', deckId).single()
-  expect(layout.error).toBeNull()
   return client.rpc('save_layout_stages', {
-    p_work: workId, p_layout: layout.data!.id, p_stages: steps.map((s, i) => ({ ...s, seq: i + 1 })),
+    p_work: workId, p_layout: await layoutOf(client, deckId), p_stages: steps.map((s, i) => ({ ...s, seq: i + 1 })),
   })
+}
+
+/**
+ * Saves the complete list of rectangular bays of a deck's one drawing. Since
+ * 0063 bays are written only through `save_layout_cells`, and since 0066 a new
+ * or reshaped bay may not overlap another.
+ */
+async function saveBays(client: SupabaseClient, deckId: string, bays: BayRow[]) {
+  return client.rpc('save_layout_cells', {
+    p_layout: await layoutOf(client, deckId),
+    p_cells: bays.map((b) => ({ ...b, qty_manual: false, poly: null })),
+  })
+}
+
+/** The admin spine's one bay. */
+const SPINE_BAY: BayRow = { code: 'R1C1', x: 0, y: 0, w: 0.5, h: 1, qty: 100 }
+
+/** Gives a fresh deck its one bay and returns the bay's id. */
+async function seedBay(client: SupabaseClient, deckId: string, bay: BayRow): Promise<string> {
+  expect((await saveBays(client, deckId, [bay])).error).toBeNull()
+  const cell = await client.from('cells').select('id').eq('deck_id', deckId).eq('code', bay.code).single()
+  expect(cell.error).toBeNull()
+  return cell.data!.id
 }
 
 // A suite that silently skips forever provides no coverage signal. When
@@ -366,13 +403,12 @@ describe.skipIf(!configured)('RLS as a GS session', () => {
   })
 
   it('cannot change a cell geometry column', async () => {
-    // Since 0024 cells is geometry only and carries no member write policy at
-    // all, so the refusal is RLS filtering the row out: zero rows, no error.
-    // The value is checked through the read policy, which the GS does hold.
+    // Since 0063 no client role holds a write grant on cells, so the refusal
+    // comes from the grant, before any policy. The value is checked through
+    // the read policy, which the GS does hold.
     const { data: cell } = await gs.from('cells').select('id, area_m2').single()
-    const { data, error } = await gs.from('cells').update({ area_m2: 1 }).eq('id', cell!.id).select('area_m2')
-    expect(error).toBeNull()
-    expect(data ?? []).toEqual([])
+    const { error } = await gs.from('cells').update({ area_m2: 1 }).eq('id', cell!.id)
+    expect(error?.code).toBe('42501')
     const { data: after } = await gs.from('cells').select('area_m2').eq('id', cell!.id).single()
     expect(Number(after?.area_m2)).toBe(Number(cell!.area_m2))
   })
@@ -541,13 +577,8 @@ describe.skipIf(!adminConfigured)('RLS as an admin session', () => {
     ])
     expect(stage.error).toBeNull()
 
-    const cell = await admin
-      .from('cells')
-      .insert({ deck_id: deckId, code: 'R1C1', x: 0, y: 0, w: 1, h: 1, area_m2: 100 })
-      .select('id')
-      .single()
-    expect(cell.error).toBeNull()
-    cellId = cell.data!.id
+    // The left half: the save_layout_cells case draws a second bay beside it.
+    cellId = await seedBay(admin, deckId, SPINE_BAY)
 
     const zone = await admin
       .from('zones')
@@ -914,44 +945,47 @@ describe.skipIf(!adminConfigured)('RLS as an admin session', () => {
     expect((deleted.data ?? []).length).toBe(1)
   })
 
-  it('cells_admin_all: creates, reads, reshapes and deletes a cell, including geometry a GS cannot touch', async () => {
-    const created = await admin
-      .from('cells')
-      .insert({ deck_id: deckId, code: 'R2C2', x: 0.5, y: 0.5, w: 0.25, h: 0.25, area_m2: 25 })
-      .select('id')
-      .single()
+  it('save_layout_cells (0063, 0064): adds, reshapes and removes a bay no GS can see, and nobody writes directly', async () => {
+    const second = { code: 'R2C2', x: 0.5, y: 0.5, w: 0.25, h: 0.25, qty: 25 }
+    const created = await saveBays(admin, deckId, [SPINE_BAY, second])
     expect(created.error).toBeNull()
-    const id = created.data!.id
+    expect(created.data).toEqual({ inserted: 1, updated: 0, deleted: 0 })
 
-    const read = await admin.from('cells').select('code').eq('id', id).single()
+    const read = await admin.from('cells').select('id').eq('deck_id', deckId).eq('code', 'R2C2').single()
     expect(read.error).toBeNull()
-    expect(read.data?.code).toBe('R2C2')
+    const id = read.data!.id
 
-    // Geometry, deliberately. assert_gs_updates_stage_only rejects exactly
-    // this column for a non-admin and returns early for is_admin(), so a
-    // successful area_m2 write is the trigger's admin branch and
-    // cells_admin_all's UPDATE half proven in one statement. The GS suite
-    // above asserts the mirror image on its own project's cell.
-    const reshaped = await admin.from('cells').update({ area_m2: 30 }).eq('id', id).select('area_m2').single()
+    const reshaped = await saveBays(admin, deckId, [SPINE_BAY, { ...second, w: 0.5, qty: 30 }])
     expect(reshaped.error).toBeNull()
-    expect(Number(reshaped.data?.area_m2)).toBe(30)
+    expect(reshaped.data).toEqual({ inserted: 0, updated: 1, deleted: 0 })
 
     const gsRead = await gs.from('cells').select('id').eq('id', id)
     expect(gsRead.error).toBeNull()
     expect(gsRead.data ?? []).toEqual([])
 
-    // cells_member_update's USING clause excludes this deck, so the row is
-    // filtered out before the trigger ever sees it: zero rows, not the
-    // 'only stage_id' exception the GS gets on its own project's cell.
-    const gsWrite = await gs.from('cells').update({ area_m2: 1 }).eq('id', id).select('area_m2')
-    expect(gsWrite.error).toBeNull()
-    expect(gsWrite.data ?? []).toEqual([])
-    const afterGs = await admin.from('cells').select('area_m2').eq('id', id).single()
-    expect(Number(afterGs.data?.area_m2)).toBe(30)
+    // The function refuses a GS on a drawing the admin did not open to it; the
+    // table refuses everybody, the admin's own session included.
+    const gsSave = await gs.rpc('save_layout_cells', { p_layout: await layoutOf(admin, deckId), p_cells: [] })
+    expect(gsSave.error?.code).toBe('42501')
+    for (const client of [gs, admin]) {
+      const insert = await client
+        .from('cells')
+        .insert({ deck_id: deckId, code: 'R3C3', x: 0.5, y: 0, w: 0.1, h: 0.1, area_m2: 1 })
+      expect(insert.error?.code).toBe('42501')
+      const update = await client.from('cells').update({ area_m2: 1 }).eq('id', id)
+      expect(update.error?.code).toBe('42501')
+      const remove = await client.from('cells').delete().eq('id', id)
+      expect(remove.error?.code).toBe('42501')
+    }
+    const after = await admin.from('cells').select('w, area_m2').eq('id', id).single()
+    expect(Number(after.data?.w)).toBe(0.5)
+    expect(Number(after.data?.area_m2)).toBe(30)
 
-    const deleted = await admin.from('cells').delete().eq('id', id).select('id')
-    expect(deleted.error).toBeNull()
-    expect((deleted.data ?? []).length).toBe(1)
+    const removed = await saveBays(admin, deckId, [SPINE_BAY])
+    expect(removed.error).toBeNull()
+    expect(removed.data).toEqual({ inserted: 0, updated: 0, deleted: 1 })
+    const left = await admin.from('cells').select('id').eq('deck_id', deckId)
+    expect(left.data).toEqual([{ id: cellId }])
   })
 
   it('zones_admin_all: creates, reads, renames and deletes a zone no GS can see', async () => {
@@ -1585,13 +1619,7 @@ describe.skipIf(!adminConfigured)('0028: roles and permission per work', () => {
       .single()
     expect(deck.error).toBeNull()
     deckId = deck.data!.id
-    const cell = await admin
-      .from('cells')
-      .insert({ deck_id: deckId, code: 'R1C1', x: 0, y: 0, w: 1, h: 1, area_m2: 100 })
-      .select('id')
-      .single()
-    expect(cell.error).toBeNull()
-    cellId = cell.data!.id
+    cellId = await seedBay(admin, deckId, { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, qty: 100 })
 
     // Two works over the same deck, each with one stage, one zone and one tick
     // on the bay -- so every table the member policies narrow has a row on
@@ -1900,13 +1928,7 @@ describe.skipIf(!adminConfigured)('0030: effort on bay updates', () => {
       .single()
     expect(deck.error).toBeNull()
     deckId = deck.data!.id
-    const cell = await admin
-      .from('cells')
-      .insert({ deck_id: deckId, code: 'R1C1', x: 0, y: 0, w: 1, h: 1, area_m2: 100 })
-      .select('id')
-      .single()
-    expect(cell.error).toBeNull()
-    cellId = cell.data!.id
+    cellId = await seedBay(admin, deckId, { code: 'R1C1', x: 0, y: 0, w: 1, h: 1, qty: 100 })
 
     const work = await admin
       .from('works')

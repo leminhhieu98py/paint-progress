@@ -182,7 +182,7 @@ update profiles set role = 'gs', active = true where username = 'rlstest-gs';
 -- which is exactly what the first version of this statement did, and it turned
 -- an intermittent failure into a permanent one.
 --
--- rls-fixtures.sql inserts them `on conflict (deck_id, code) do nothing`, so
+-- rls-fixtures.sql inserts them `on conflict (layout_id, code) do nothing`, so
 -- they are seeded ONCE and then carry whatever the last run left behind. That
 -- is fine for a row nobody writes; these two are written by four tests every
 -- run.
