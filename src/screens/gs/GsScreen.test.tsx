@@ -1662,6 +1662,29 @@ describe('GsScreen: recording a stage', () => {
       expect(screen.getByText('25,50%')).toBeInTheDocument()
     })
 
+    it('drops an older read that answers after the burst\'s own, bays and stages both', async () => {
+      renderScreen()
+      expect(await screen.findByText('15,50%')).toBeInTheDocument()
+      // The tab shown again starts a read, which the site tether holds back.
+      let answerOld = () => {}
+      const late = new Promise<void>((r) => { answerOld = r })
+      const before = listDeckCells.mock.calls.length
+      listDeckCells.mockReturnValueOnce(late.then(() => D1_CELLS))
+      listDeckStates.mockReturnValueOnce(late.then(() => D1_STATES))
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      await waitFor(() => expect(listDeckCells.mock.calls.length).toBe(before + 1))
+
+      listDeckCells.mockResolvedValue(SHARED)
+      listDeckStates.mockResolvedValue({ w1: Object.fromEntries(SHARED.map((c) => [c.id, { stageId: 's5', note: '' }])) })
+      act(() => { for (const c of SHARED) liveHandlers?.onCellChange(c) })
+      const card = screen.getByTestId('gs-deck-progress')
+      await waitFor(() => expect(card).toHaveTextContent('90,00%'), { timeout: 4000 })
+
+      await act(async () => { answerOld() })
+      expect(screen.getAllByRole('button', { name: /^ô S/ })).toHaveLength(300)
+      expect(card).toHaveTextContent('90,00%')
+    })
+
     it('is safe to leave with the buffer full', async () => {
       const { unmount } = renderScreen()
       await screen.findByText('15,50%')

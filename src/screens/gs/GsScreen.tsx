@@ -428,7 +428,9 @@ export function GsScreen() {
    */
   const [deckRead, setDeckRead] = useState<{ deckId: string; ok: boolean } | null>(null)
 
-  /** Resolves to whether the answer landed on screen. */
+  /** When the newest read on screen began, on `clock`: one that began earlier has nothing to add. */
+  const readLanded = useRef(0)
+  /** Resolves to whether the screen now holds this read's answer or a newer one. */
   const refetchDeck = useCallback(async (deckId: string): Promise<boolean> => {
     const since = ++clock.current
     try {
@@ -436,6 +438,8 @@ export function GsScreen() {
         listDeckCells(deckId), listDeckStates(deckId),
       ])
       if (wantedDeckId.current !== deckId) return false
+      if (since < readLanded.current) return true
+      readLanded.current = since
       const late = [...cellAt.current].filter(([, { at }]) => at > since)
       setGeometry(late.length === 0 ? nextCells
         : applyCellChanges(nextCells, new Map(late.map(([id, { cell }]) => [id, cell]))))
