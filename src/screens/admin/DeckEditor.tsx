@@ -116,6 +116,7 @@ const CELL_HAS_PROGRESS = 'Ô đã có tiến độ'
 const SAVE_BUSY = 'Đang lưu ô, thử lại sau khi lưu xong'
 const STALE_BAYS = 'Chưa đọc lại được dữ liệu mới nhất của bản vẽ. Các ô trên màn hình vẫn giữ nguyên và sẽ được đọc lại '
   + 'trước khi lưu.'
+const TOTAL_CHANGED = 'Tổng khối lượng hoặc cách chia của bản vẽ vừa thay đổi nên chưa lưu. Làm lại thao tác vừa rồi.'
 const CLOSED_TO_GS = 'Admin đã tắt «Cho Giám sát tự vẽ ô» của bản vẽ này nên không lưu được. Các ô đang vẽ vẫn giữ trên '
   + 'màn hình và lưu được khi admin bật lại.'
 
@@ -384,10 +385,13 @@ export function DeckEditor({
   const [savedCells, setSavedCells] = useState<EditorCell[]>([])
   /**
    * What the quantities on screen are shares of, now and when the bays last
-   * came from the server: while they differ, a save shares them out again.
+   * came from the server: while they differ, a save reads the bays again first,
+   * because the server stores the shares and the typed flags it is sent.
    */
   const shareOf = `${layout.id}:${typedOnly ? 'typed' : `${splitMode}:${sharedQty}`}`
   const sharedFor = useRef(shareOf)
+  /** The same for the save under way: its dialog may stay open while the total changes. */
+  const savingFor = useRef(shareOf)
   /** The set on screen and the saved set at once: after a read or a write. */
   const settleCells = (next: EditorCell[]) => {
     settledRef.current += 1
@@ -637,10 +641,11 @@ export function DeckEditor({
   const startSave = async (review: (now: BaysNow) => Promise<boolean>) => {
     if (saving.current) return
     saving.current = true
+    savingFor.current = shareOf
     setBusy(true)
     let asking = false
     try {
-      const now = stale.current ? await readAgain() : { cells, saved: savedCells, stages: cellStages }
+      const now = stale.current || sharedFor.current !== shareOf ? await readAgain() : { cells, saved: savedCells, stages: cellStages }
       asking = now !== null && await review(now)
     } finally {
       saving.current = asking
@@ -833,6 +838,11 @@ export function DeckEditor({
       cancelSave()
       return
     }
+    if (savingFor.current !== shareOf) {
+      fail(TOTAL_CHANGED)
+      cancelSave()
+      return
+    }
     setBusy(true)
     try {
       await saveLayoutCells(layout.id, next, { inheritFrom })
@@ -877,16 +887,11 @@ export function DeckEditor({
   }
 
   /**
-   * Saves the bays on screen, or `wipe`s them all. Shared again first when the
-   * total changed and the re-read of the bays is still out: the server stores
-   * the shares it is sent. Not otherwise: bays from before the drawings had
-   * shares may not add up to the total, and a save alone must not move them.
+   * Saves the bays on screen, or `wipe`s them all. Never shared out again
+   * here: bays from before the drawings had shares may not add up to the
+   * total, and a save alone must not move them.
    */
-  const saveMesh = (wipe = false) =>
-    startSave((now) => {
-      const mesh = sharedFor.current === shareOf ? now.cells : reshare(now.cells, now.saved)
-      return reviewEdit('mesh', wipe ? [] : mesh, now.stages)
-    })
+  const saveMesh = (wipe = false) => startSave((now) => reviewEdit('mesh', wipe ? [] : now.cells, now.stages))
 
   // The save as of the latest render: a blurred field's draft is in its closure.
   const latestSave = useRef(() => {})

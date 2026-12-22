@@ -2150,10 +2150,10 @@ describe('DeckEditor: no edit is lost to a save or a reload', () => {
       expect(codes()).toEqual(['R1C1', 'X1'])
     })
 
-    it.each(['even', 'area'] as const)('shares a save pressed before the re-read answers out of the new total (%s)', async (qtyMode) => {
+    it.each(['even', 'area'] as const)('reads again before a save pressed while the total has just changed (%s)', async (qtyMode) => {
       const half = [{ ...CELLS[0], w: 0.2, h: 0.2, areaM2: 50, qtyManual: false }, { ...CELLS[1], w: 0.2, h: 0.2, areaM2: 50, qtyManual: false }]
       listLayoutCells.mockReset().mockResolvedValueOnce(half).mockReturnValueOnce(deferred<typeof half>().promise)
-        .mockResolvedValue(half)
+        .mockResolvedValue(half.map((c) => ({ ...c, areaM2: 100 })))
       const view = renderInApp(deck, { qtyMode, totalQty: 100 })
       await screen.findByRole('button', { name: 'chọn R1C1' })
       view.rerender(at(200, { qtyMode }))
@@ -2161,6 +2161,26 @@ describe('DeckEditor: no edit is lost to a save or a reload', () => {
       await userEvent.click(saveButton())
       await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
       expect(saveLayoutCells.mock.calls[0][1].map((c: { areaM2: number }) => c.areaM2)).toEqual([100, 100])
+    })
+
+    it('does not write what a dialog opened before the total changed holds', async () => {
+      const bay = (areaM2: number) => [{ ...CELLS[0], w: 0.2, h: 0.2, areaM2, qtyManual: false }]
+      zoneImpactOf.mockResolvedValue([{ zoneId: 'z1', zoneName: 'Zone 1', cellCodes: ['R9C9'] }])
+      listLayoutCells.mockReset().mockResolvedValue(bay(100))
+      const view = renderInApp(deck, { qtyMode: 'area', totalQty: 100 })
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      await userEvent.click(saveButton())
+      const confirm = await screen.findByRole('button', { name: 'Vẫn lưu' })
+      listLayoutCells.mockResolvedValue(bay(300))
+      view.rerender(at(300, { qtyMode: 'area' }))
+      await userEvent.click(confirm)
+      await waitFor(() => expect(toastText()).toMatch(/vừa thay đổi nên chưa lưu/))
+      expect(saveLayoutCells).not.toHaveBeenCalled()
+      zoneImpactOf.mockResolvedValue([])
+      await waitFor(() => expect(saveButton()).toBeEnabled())
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+      expect(saveLayoutCells.mock.calls[0][1].map((c: { areaM2: number }) => c.areaM2)).toEqual([300])
     })
 
     // Bays drawn before the drawings had shares (0063) need not add up to the total: a save alone does not move them.
