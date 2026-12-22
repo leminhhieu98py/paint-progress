@@ -665,6 +665,22 @@ describe('DeckDetailScreen — công việc', () => {
       expect(screen.getByText('stages w1 L1 sửa')).toBeInTheDocument()
     })
 
+    it('locks the name and the code until the saved ones are read again', async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+      const fields = () => [screen.getByLabelText('Tên sàn'), screen.getByLabelText('Mã sàn')]
+      let saved = () => {}
+      let read = () => {}
+      updateDeckIdentity.mockReturnValue(new Promise<void>((r) => { saved = r }))
+      getDeck.mockReturnValue(new Promise((r) => { read = () => r({ ...DECK, layouts: [TOP, BOTTOM] }) }))
+      await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
+      for (const field of fields()) expect(field).toBeDisabled()
+      await act(async () => { saved() })
+      // Sửa stays open over the unsaved steps, and the read about to land sets both fields.
+      for (const field of fields()) expect(field).toBeDisabled()
+      await act(async () => { read() })
+      for (const field of fields()) expect(field).toBeEnabled()
+    })
+
     it('does not take a late save of another panel for this one\'s', async () => {
       await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
       await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')

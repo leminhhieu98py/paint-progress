@@ -220,7 +220,7 @@ export function DeckDetailScreen() {
   const reload = useCallback(() => {
     setPanelsVersion((v) => v + 1)
     reloadEvents()
-    void load(true)
+    return load(true)
   }, [load, reloadEvents])
 
   useEffect(() => {
@@ -358,8 +358,10 @@ export function DeckDetailScreen() {
       else {
         // Unsaved bays or steps keep Sửa open: Xem would drop the first and show the second as if saved.
         if (!unsaved.current) setEditing(false)
-        reload()
+        const read = reload()
         message.success('Đã lưu thông tin sàn')
+        // Locked until then: the row read sets both fields, over whatever was typed meanwhile.
+        await read
       }
     } catch (e) {
       setError((e as Error).message)
@@ -408,10 +410,10 @@ export function DeckDetailScreen() {
         reader, and no test, can tell which box it belongs to.
       */}
       <Form.Item label="Tên sàn" htmlFor="deck-name" required style={{ flex: '1 1 210px', minWidth: 0 }}>
-        <Input id="deck-name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input id="deck-name" value={name} disabled={saving} onChange={(e) => setName(e.target.value)} />
       </Form.Item>
       <Form.Item label="Mã sàn" htmlFor="deck-code" required style={{ flex: '1 1 210px', minWidth: 0 }}>
-        <Input id="deck-code" value={code} onChange={(e) => setCode(e.target.value)} />
+        <Input id="deck-code" value={code} disabled={saving} onChange={(e) => setCode(e.target.value)} />
       </Form.Item>
       <Space style={{ flex: '1 1 100%' }}>
         <Button
