@@ -1093,6 +1093,19 @@ await userEvent.click(screen.getByRole('button', { name: 'chọn R1C1' }))
     expect(listLayoutCells).toHaveBeenCalledTimes(3)
   })
 
+  it('names both bays of an overlap the server refuses, and what to do about it', async () => {
+    // Stored before 0066 checked: two bays on one ground. Merging one of them moves it, and the save is refused.
+    listLayoutCells.mockResolvedValue([
+      { id: 'a', code: 'R1C1', x: 0, y: 0, w: 0.25, h: 1, areaM2: 100, stageId: null },
+      { id: 'b', code: 'R1C2', x: 0.25, y: 0, w: 0.25, h: 1, areaM2: 100, stageId: null },
+    ])
+    saveLayoutCells.mockRejectedValue(new Error('Ô R1C1 chồng lên ô P9'))
+    renderInApp(deck)
+    await selectAll()
+    press('m')
+    expect(await screen.findAllByText('Ô R1C1 chồng lên ô P9. Xoá hoặc vẽ lại một trong hai ô rồi lưu.')).not.toHaveLength(0)
+  })
+
   it('surfaces an infrastructure error unchanged rather than swallowing it', async () => {
     // The fallback in the translator is the original message, so a failure it
     // has never heard of still reaches the admin instead of vanishing.

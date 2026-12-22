@@ -238,6 +238,16 @@ describe('GtZoneEditor (contract §6.6, GT-DRW-1..6, R-MERGE)', () => {
     await waitFor(() => expect(codes()).toContain('S4'))
   })
 
+  it('names both zones of an overlap the server refuses, and what to do about it', async () => {
+    saveZones.mockRejectedValue(new Error('Zone S1 chồng lên zone S2'))
+    renderEditor()
+    await arm()
+    await pick('S4')
+    await userEvent.click(screen.getByRole('button', { name: 'Xoá zone đã chọn' }))
+    await save()
+    await errorShown('Zone S1 chồng lên zone S2. Xoá hoặc vẽ lại một trong hai zone rồi lưu.')
+  })
+
   it('takes no edit while a save is in flight, then shows the saved state', async () => {
     let answer: (v: unknown) => void = () => {}
     saveZones.mockReturnValue(new Promise((r) => { answer = r }))

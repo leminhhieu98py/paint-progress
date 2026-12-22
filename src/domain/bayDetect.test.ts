@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { deckRegion, detectBays, nameBays } from './bayDetect'
+import { deckRegion, detectBays as detect, nameBays, trimmedRegion } from './bayDetect'
+import { shapesOverlap } from './shape'
 
 const BLACK: [number, number, number] = [0, 0, 0]
 const RED: [number, number, number] = [200, 50, 50]
@@ -77,6 +78,17 @@ function deck(width: number, height: number, box: [number, number, number, numbe
 const asPixels = (bays: { x: number; y: number; w: number; h: number }[], width: number, height: number) =>
   bays.map((b) => `${Math.round(b.w * width)}x${Math.round(b.h * height)}`
     + `@${Math.round(b.x * width)},${Math.round(b.y * height)}`)
+
+/** Pairs of bays that share ground, by the rule the save refuses them with. */
+const overlaps = (bays: { x: number; y: number; w: number; h: number }[]) =>
+  bays.flatMap((a, i) => bays.slice(i + 1).filter((b) => shapesOverlap(a, b)).map((b) => [a, b]))
+
+/** `detectBays`, checked on every sheet of this file: a set with an overlapping pair cannot be saved (0066). */
+const detectBays: typeof detect = (...args) => {
+  const bays = detect(...args)
+  expect(overlaps(bays)).toEqual([])
+  return bays
+}
 
 const OPTIONS = { minRunFraction: 0.1, closeFraction: 0.02, minAreaFraction: 0.005, minFill: 0.8 }
 const WHOLE = { x: 0, y: 0, w: 1, h: 1 }
@@ -291,6 +303,35 @@ describe('detectBays', () => {
   })
 })
 
+describe('trimmedRegion: a rescued region without the ground of the bays it reaches into', () => {
+  const bay = (x: number, y: number, w: number, h: number) => ({ x, y, w, h })
+  const round = (b: ReturnType<typeof bay> | null) =>
+    b && [b.x, b.y, b.w, b.h].map((v) => Math.round(v * 1e6) / 1e6)
+
+  it('leaves alone a region that shares nothing, or less than the save allows', () => {
+    const region = bay(0.1, 0.1, 0.2, 0.2)
+    expect(trimmedRegion(region, [bay(0.3, 0.1, 0.2, 0.2)], 0.001)).toEqual(region)
+    expect(trimmedRegion(region, [bay(0.29999, 0.1, 0.2, 0.2)], 0.001)).toEqual(region)
+  })
+
+  it('cuts the side that costs the least', () => {
+    expect(round(trimmedRegion(bay(0.1, 0.1, 0.2, 0.2), [bay(0.28, 0.05, 0.3, 0.3)], 0.001))).toEqual([0.1, 0.1, 0.18, 0.2])
+    expect(round(trimmedRegion(bay(0.1, 0.1, 0.2, 0.2), [bay(0.05, 0, 0.4, 0.11)], 0.001))).toEqual([0.1, 0.11, 0.2, 0.19])
+  })
+
+  it('cuts once for two bays on one side, and twice for bays on two sides', () => {
+    expect(round(trimmedRegion(bay(0.1, 0.1, 0.2, 0.2),
+      [bay(0.28, 0, 0.3, 0.2), bay(0.29, 0.2, 0.3, 0.3)], 0.001))).toEqual([0.1, 0.1, 0.18, 0.2])
+    expect(round(trimmedRegion(bay(0.1, 0.1, 0.2, 0.2),
+      [bay(0.28, 0.12, 0.3, 0.3), bay(0, 0.29, 0.25, 0.3)], 0.001))).toEqual([0.1, 0.1, 0.18, 0.19])
+  })
+
+  it('gives up a region with less left than the smallest bay reported, or nothing', () => {
+    expect(trimmedRegion(bay(0.1, 0.1, 0.2, 0.2), [bay(0.11, 0, 0.5, 0.5)], 0.01)).toBeNull()
+    expect(trimmedRegion(bay(0.1, 0.1, 0.2, 0.2), [bay(0, 0, 0.5, 0.5)], 0)).toBeNull()
+  })
+})
+
 describe('nameBays', () => {
   const at = (x: number, y: number, w: number, h: number) => ({ x, y, w, h })
 
@@ -441,6 +482,38 @@ describe('nameBays', () => {
     expect(hanging).toHaveLength(1)
     expect(Math.round(hanging[0].y * height)).toBeGreaterThan(55)
     expect(Math.round((hanging[0].y + hanging[0].h) * height)).toBeLessThan(105)
+  })
+
+  /** The deck above, its left beam stepping 5 px into the deck from `top` to `bottom` behind a box that hangs there. */
+  function steppedDeck(top: number, bottom: number) {
+    const width = 200
+    const rgb = whiteImage(width, width)
+    for (const at of [110, 178]) beam(rgb, width, 'v', at, 40, 178)
+    for (const at of [40, 110, 178]) beam(rgb, width, 'h', at, 40, 178)
+    beam(rgb, width, 'v', 40, 40, top)
+    beam(rgb, width, 'v', 45, top, bottom)
+    beam(rgb, width, 'v', 40, bottom, 178)
+    // The step's own floor is open: only the box closes it.
+    for (let y = top + 3; y < bottom; y++) for (let x = 40; x < 45; x++) paint(rgb, width, x, y, [255, 255, 255])
+    beam(rgb, width, 'v', 8, top, bottom + 2)
+    beam(rgb, width, 'h', top, 8, 45)
+    beam(rgb, width, 'h', bottom, 8, 45)
+    return rgb
+  }
+
+  it.each([
+    ['one bay', 60, 98, 1],
+    ['two bays', 91, 130, 2],
+  ])('trims a hanging bay back to the edge of %s it reaches into', (_name, top, bottom, reached) => {
+    // A step this long would cost the row its left edge at the usual bar; the grid must keep all four bays here.
+    const bays = detectBays(steppedDeck(top, bottom), 200, 200, WHOLE, { ...OPTIONS, solidCover: 0.4 })
+    const hanging = bays.filter((b) => b.x * 200 < 30)
+    expect(hanging).toHaveLength(1)
+    const edge = hanging[0].x + hanging[0].w
+    const beside = bays.filter((b) => b !== hanging[0] && Math.abs(b.x - edge) < 1e-9
+      && b.y < hanging[0].y + hanging[0].h && b.y + b.h > hanging[0].y)
+    expect(beside).toHaveLength(reached)
+    expect(bays).toHaveLength(5)
   })
 
   it('does not hand back a closed box that is not attached to the deck', () => {

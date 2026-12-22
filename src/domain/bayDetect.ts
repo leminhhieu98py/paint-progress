@@ -28,6 +28,8 @@
  * untestable browser half that gets pixels out of a real drawing.
  */
 
+import { shapesOverlap } from './shape'
+
 /** A bay, normalized 0..1 over the whole image. */
 export interface Bay {
   x: number
@@ -760,6 +762,37 @@ export function deckRegion(
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
+/**
+ * `region` without the ground of the bays it reaches into: each is cut off
+ * along the side that leaves the most, until none shares more than the save
+ * allows (`OVERLAP_AREA`). Null when less than `minArea` is left.
+ *
+ * A region is reported by its bounding box, which overshoots the shape inside
+ * it wherever a beam steps or slants, so a pedestal's box can reach a few
+ * pixels into the bay beside it. Two cells on one ground count it twice, and
+ * the server refuses the whole set for it.
+ */
+export function trimmedRegion(region: Bay, bays: readonly Bay[], minArea: number): Bay | null {
+  let left = region
+  for (;;) {
+    const hit = bays.find((bay) => shapesOverlap(bay, left))
+    if (!hit) return left.w * left.h >= minArea ? left : null
+    const right = left.x + left.w
+    const bottom = left.y + left.h
+    const [best] = [
+      { ...left, w: hit.x - left.x },
+      { ...left, x: hit.x + hit.w, w: right - hit.x - hit.w },
+      { ...left, h: hit.y - left.y },
+      { ...left, y: hit.y + hit.h, h: bottom - hit.y - hit.h },
+    ].filter((cut) => cut.w > 0 && cut.h > 0).sort((a, b) => b.w * b.h - a.w * a.h)
+    if (!best) return null
+    left = best
+  }
+}
+
+/** Largest first: a small region inside a larger one's box is the one to give way. */
+const bySize = (regions: readonly Bay[]): Bay[] => [...regions].sort((a, b) => b.w * b.h - a.w * a.h)
+
 export function detectBays(
   rgb: Uint8Array,
   width: number,
@@ -792,7 +825,15 @@ export function detectBays(
   const gap = Math.max(1, Math.round(opts.dashGapFraction * width))
   const xs = closeAtDeckEdge(centrelines(ink, width, deck, false, opts.minCentrelineCover, gap), box.x0, box.x1)
   const ys = closeAtDeckEdge(centrelines(ink, width, deck, true, opts.minCentrelineCover, gap), box.y0, box.y1)
-  if (xs.length < 2 || ys.length < 2) return regions
+  const minArea = opts.minAreaFraction * region.w * region.h
+  if (xs.length < 2 || ys.length < 2) {
+    const apart: Bay[] = []
+    for (const closed of bySize(regions)) {
+      const kept = trimmedRegion(closed, apart, minArea)
+      if (kept) apart.push(kept)
+    }
+    return apart.sort((a, b) => (a.y - b.y) || (a.x - b.x))
+  }
 
   // Whole rows and columns, not single cells. The grid spans whatever the deck's
   // extent turned out to be, and a box left loose drags that extent past the
@@ -955,7 +996,7 @@ export function detectBays(
     ) >= opts.minRegionEdges
   }
 
-  for (const region of regions) {
+  for (const region of bySize(regions)) {
     if (!boxed(region)) continue
     const area = region.w * region.h
     if (bays.reduce((sum, bay) => sum + overlap(bay, region), 0) >= opts.maxRegionCovered * area) continue
@@ -968,7 +1009,8 @@ export function detectBays(
     const touches = bays.some((bay) =>
       Math.min(bay.x + bay.w, near.x + near.w) >= Math.max(bay.x, near.x)
       && Math.min(bay.y + bay.h, near.y + near.h) >= Math.max(bay.y, near.y))
-    if (touches) bays.push(region)
+    const kept = touches ? trimmedRegion(region, bays, minArea) : null
+    if (kept) bays.push(kept)
   }
   return bays
 }

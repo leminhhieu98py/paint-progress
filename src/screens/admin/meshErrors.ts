@@ -49,11 +49,17 @@ export function mergeErrorInVietnamese(message: string): string {
  * on the error's type, because postgrest-js and supabase-js both re-wrap the
  * failure before it gets here. Anything unrecognised falls through unchanged
  * rather than being flattened into a generic apology that loses the detail.
+ *
+ * An overlap the server refuses names both cells already (0066). It can be an
+ * old one, stored before the server checked and only now touched by a merge,
+ * so the text says how to get past it.
  */
 export function saveErrorInVietnamese(message: string): string {
   if (/failed to fetch|load failed|networkerror|network request failed/i.test(message)) {
     return 'Mất kết nối tới máy chủ. Kiểm tra mạng rồi thử lại.'
   }
+  const overlap = /^(ô|zone) .+ chồng lên \1 .+$/i.exec(message)
+  if (overlap) return `${message}. Xoá hoặc vẽ lại một trong hai ${overlap[1].toLowerCase()} rồi lưu.`
   return message
 }
 
