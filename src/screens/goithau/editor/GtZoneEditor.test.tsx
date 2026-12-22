@@ -183,6 +183,15 @@ describe('GtZoneEditor (contract §6.6, GT-DRW-1..6, R-MERGE)', () => {
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 
+  it('sends the corners of a zone drawn free back with the set', async () => {
+    const poly: [number, number][] = [[0.7, 0.7], [0.9, 0.7], [0.7, 0.9]]
+    renderEditor({ ...DAILY_RP, zones: [...DAILY_RP.zones, zone({ id: 'z-x', code: 'Z1', x: 0.7, y: 0.7, w: 0.2, h: 0.2, poly })] })
+    await screen.findByTestId('canvas')
+    await save()
+    expect(savedZone('Z1')?.poly).toEqual(poly)
+    expect(canvas.props!.cells.find((c) => c.code === 'Z1')?.poly).toEqual(poly)
+  })
+
   it('takes the reloaded zones as the new floor: new ids in, nothing to undo past the save', async () => {
     function Live() {
       const [data, setData] = useState<GtPackageData>(DAILY_RP)

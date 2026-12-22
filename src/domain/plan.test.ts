@@ -78,6 +78,18 @@ describe('zoneLabelBoxes', () => {
     expect(label.h).toBeCloseTo(0.1, 12)
   })
 
+  it('centres the label of a single bay drawn free inside its shape, not in its box', () => {
+    const u = {
+      ...cell('u', 0, 0), w: 0.6, h: 0.6,
+      poly: [[0, 0], [0.1, 0], [0.1, 0.4], [0.5, 0.4], [0.5, 0], [0.6, 0], [0.6, 0.6], [0, 0.6]] as [number, number][],
+    }
+    const [label] = zoneLabelBoxes([zone({ cellIds: ['u'] })], [u])
+    // The base of the U, not its slot.
+    expect(label.y + label.h / 2).toBeCloseTo(0.5, 12)
+    expect(label.w).toBeCloseTo(0.6, 12)
+    expect(label.h).toBeCloseTo(0.2, 12)
+  })
+
   it('carries an empty range for a zone with no dates rather than dropping it', () => {
     const [label] = zoneLabelBoxes([zone({ startDate: null, finishDate: null })], CELLS)
     expect(label.range).toBe('')

@@ -9,6 +9,9 @@ export interface Stage {
   weight: number
 }
 
+/** A point of the drawing, x then y, normalised 0..1. */
+export type Point = readonly [number, number]
+
 export interface Cell {
   id: string
   code: string
@@ -17,6 +20,8 @@ export interface Cell {
   y: number
   w: number
   h: number
+  /** The corners of a bay drawn free (0066); x, y, w, h are then its bounding box. Null or absent: a rectangle. */
+  poly?: Point[] | null
   areaM2: number
   /** null means not started. */
   stageId: string | null
@@ -229,6 +234,8 @@ export interface MeshCell {
   y: number
   w: number
   h: number
+  /** As `Cell.poly`. */
+  poly?: Point[] | null
   areaM2: number
 }
 

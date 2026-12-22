@@ -85,6 +85,12 @@ describe('splitLayoutQuantities (contract §4.5)', () => {
     expect(cells.map((x) => [x.code, x.areaM2])).toEqual([['A', 60], ['B', 30], ['C', 10]])
   })
 
+  it('splits by the area of the shape, not of its box (R9B-SHAPE)', () => {
+    const l = { ...c('L', 0.4, 0.4), poly: [[0.1, 0.1], [0.5, 0.1], [0.5, 0.3], [0.3, 0.3], [0.3, 0.5], [0.1, 0.5]] as [number, number][] }
+    // 0,12 of the drawing against 0,04.
+    expect(splitLayoutQuantities('area', 100, [l, c('B', 0.2, 0.2)]).cells.map((x) => x.areaM2)).toEqual([75, 25])
+  })
+
   it('keeps every other field of the cells it is given', () => {
     const { cells } = splitLayoutQuantities('even', 10, [{ ...c('A', 0.1, 0.1), id: 'x1', extra: true }])
     expect(cells[0]).toMatchObject({ id: 'x1', extra: true, code: 'A', areaM2: 10 })

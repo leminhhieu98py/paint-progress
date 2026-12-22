@@ -1,4 +1,5 @@
 import type { CellNote } from '../../lib/progressApi'
+import { polyOf } from '../shape'
 import type { Cell, MeshCell, Stage } from '../types'
 import type { GtStep, GtZone, GtZoneEvent, GtZoneState } from './types'
 
@@ -15,13 +16,13 @@ export function stepsToStages(steps: GtStep[]): Stage[] {
 }
 
 export function zoneToMeshCell(z: GtZone): MeshCell {
-  return { code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, areaM2: z.areaM2 }
+  return { code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, ...polyOf(z), areaM2: z.areaM2 }
 }
 
 /** No state row reads as not started. */
 export function zoneToCell(z: GtZone, state?: GtZoneState): Cell {
   return {
-    id: z.id, code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, areaM2: z.areaM2,
+    id: z.id, code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, ...polyOf(z), areaM2: z.areaM2,
     stageId: state?.stepId ?? null, note: state?.note ?? '',
   }
 }

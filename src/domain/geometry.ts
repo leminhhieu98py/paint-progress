@@ -1,4 +1,9 @@
+import {
+  MIN_DRAWN_SIDE, SNAP_FRACTION, interiorPoint, nextDrawnCode, overlapBetween, refuseOverlap, shapeArea,
+} from './shape'
 import type { MeshCell } from './types'
+
+export { MIN_DRAWN_SIDE, SNAP_FRACTION } from './shape'
 
 /** Spec §3.4: the deck editor warns when cell areas diverge from the deck total by more than this. */
 export const AREA_DIVERGENCE_THRESHOLD = 0.05
@@ -45,6 +50,11 @@ const EPSILON = 1e-5
 export function mergeCells(selected: MeshCell[]): MeshCell {
   if (selected.length < 2) {
     throw new Error('Merge needs at least two cells')
+  }
+
+  // Before the other refusals: no other selection puts this one right.
+  if (selected.some((c) => c.poly)) {
+    throw new Error('Merge selection has a cell that is not a rectangle')
   }
 
   const codes = new Set(selected.map((c) => c.code))
@@ -185,26 +195,20 @@ export function cellReshaped(fromAreaM2: number, toAreaM2: number): boolean {
 
 /**
  * Fallback for a drawing whose dimensions are unusable: split the deck's
- * authoritative area across cells by their normalized pixel area.
+ * authoritative area across cells by their normalized pixel area (the shape's
+ * own, for a cell drawn free).
  *
  * The deck records `area_source: 'prorated'` when this is used, so a report can
  * disclose that its per-cell figures are estimates rather than measured spans.
  */
 export function prorateCellAreas<T extends MeshCell>(totalAreaM2: number, cells: T[]): T[] {
-  const totalPixelArea = cells.reduce((sum, c) => sum + c.w * c.h, 0)
+  const totalPixelArea = cells.reduce((sum, c) => sum + shapeArea(c), 0)
   if (totalPixelArea <= 0) return cells.map((c) => ({ ...c, areaM2: 0 }))
   return cells.map((c) => ({
     ...c,
-    areaM2: (totalAreaM2 * (c.w * c.h)) / totalPixelArea,
+    areaM2: (totalAreaM2 * shapeArea(c)) / totalPixelArea,
   }))
 }
-
-/**
- * How near a drawn edge has to be to an existing bay's edge to be taken as
- * meaning it, as a fraction of the drawing. About 1.5% -- a centimetre of
- * finger on a tablet-sized drawing.
- */
-export const SNAP_FRACTION = 0.015
 
 /**
  * The furthest a snap may carry an edge, as a fraction of the drawn bay's own
@@ -218,9 +222,6 @@ export const SNAP_FRACTION = 0.015
  * gesture that were right moved their edges 4% and 16%.
  */
 export const MAX_SNAP_OF_SIDE = 0.25
-
-/** The shortest side a drawn bay may have, as a fraction of the drawing. */
-export const MIN_DRAWN_SIDE = 0.005
 
 /**
  * A bay the admin drew by hand, snapped to the bays around it.
@@ -236,9 +237,12 @@ export const MIN_DRAWN_SIDE = 0.005
  * ground counted twice in every percentage the deck reports. Edges with nothing
  * near them are left where they were drawn: a bay hanging off the deck has one
  * edge on open paper, and dragging it back to the nearest bay would be wrong.
+ * A bay drawn free offers every corner it has, so a rectangle fits its notch;
+ * `snap` 0 («Hút cạnh» off) moves nothing.
  *
  * Throws rather than returning a bad bay: both refusals are cases where no
- * answer the admin could give makes the result correct.
+ * answer the admin could give makes the result correct. An overlap is a
+ * `CellOverlapError`, which names the bay.
  */
 export function drawnCell(
   cells: MeshCell[],
@@ -261,8 +265,8 @@ export function drawnCell(
     }
     return best
   }
-  const verticals = cells.flatMap((c) => [c.x, c.x + c.w])
-  const horizontals = cells.flatMap((c) => [c.y, c.y + c.h])
+  const verticals = cells.flatMap((c) => c.poly?.map((p) => p[0]) ?? [c.x, c.x + c.w])
+  const horizontals = cells.flatMap((c) => c.poly?.map((p) => p[1]) ?? [c.y, c.y + c.h])
   // Measured against the drawn side, not the snapped one, so the first edge to
   // move cannot loosen or tighten the ceiling for the second.
   const x0 = snapTo(rect.x, verticals, rect.w)
@@ -274,29 +278,24 @@ export function drawnCell(
   if (box.w < MIN_DRAWN_SIDE || box.h < MIN_DRAWN_SIDE) {
     throw new Error('drawn cell is too small')
   }
-  const over = cells.reduce((sum, cell) => {
+  // Any overlap at all with a rectangle. A tolerance was tried and removed as
+  // unreachable: an edge near a neighbour snaps onto its exact value and meets
+  // it at zero width, and an edge with no neighbour near it has nothing to
+  // overlap. Against a polygon the shared rule decides: a straight edge cannot
+  // meet a slanted one exactly.
+  refuseOverlap(cells, (cell) => {
+    if (cell.poly) return overlapBetween(box, cell)
     const w = Math.min(box.x + box.w, cell.x + cell.w) - Math.max(box.x, cell.x)
     const h = Math.min(box.y + box.h, cell.y + cell.h) - Math.max(box.y, cell.y)
-    return sum + (w > 0 && h > 0 ? w * h : 0)
-  }, 0)
-  // Any overlap at all. A tolerance was tried and removed as unreachable: an
-  // edge near a neighbour snaps onto its exact value and meets it at zero width,
-  // and an edge with no neighbour near it has nothing to overlap.
-  if (over > 0) {
-    throw new Error('drawn cell overlaps cells that are already there')
-  }
+    return w > 0 && h > 0 ? w * h : 0
+  })
 
-  // X, so a hand-drawn bay can never take a grid bay's R1C1 -- and codes ARE the
-  // identity here: zone membership and recorded progress are matched on them.
-  const taken = cells
-    .map((c) => /^X(\d+)$/.exec(c.code))
-    .filter((m): m is RegExpExecArray => m !== null)
-    .map((m) => Number(m[1]))
-  return { ...box, code: `X${(taken.length > 0 ? Math.max(...taken) : 0) + 1}`, areaM2: 0 }
+  return { ...box, code: nextDrawnCode(cells), areaM2: 0 }
 }
 
 /**
- * The bays a rubber band picked out: every bay whose CENTRE the band covers.
+ * The bays a rubber band picked out: every bay whose CENTRE the band covers,
+ * or for a bay drawn free a point well inside it (`interiorPoint`).
  *
  * Centre-inside, not "touches". On a deck that tiles, a band drawn across a row
  * brushes the bays above and below it for a pixel or two at every step, and
@@ -310,8 +309,7 @@ export function cellsInBox(
 ): string[] {
   return cells
     .filter((cell) => {
-      const cx = cell.x + cell.w / 2
-      const cy = cell.y + cell.h / 2
+      const [cx, cy] = interiorPoint(cell)
       return cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h
     })
     .map((cell) => cell.code)

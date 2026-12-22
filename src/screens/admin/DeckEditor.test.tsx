@@ -333,6 +333,19 @@ describe('DeckEditor', () => {
 
 
 
+  it('sends the corners of a bay drawn free back with the set', async () => {
+    const poly = [[0, 0], [0.5, 0], [0, 1]]
+    listLayoutCells.mockResolvedValue([
+      { id: 'c1', code: 'X1', x: 0, y: 0, w: 0.5, h: 1, poly, areaM2: 232 },
+    ])
+    saveLayoutCells.mockResolvedValue(undefined)
+    renderInApp({ ...deck, totalAreaM2: 232 })
+    await screen.findByTestId('canvas')
+    await saveDeck()
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([expect.objectContaining({ code: 'X1', poly })])
+  })
+
   it('gates the mesh save behind the warning when it would drop a ticked cell', async () => {
     // A regenerated mesh reuses R1C1, R1C2, ... so its codes collide with
     // persisted cells -- and any persisted code the new mesh does NOT contain

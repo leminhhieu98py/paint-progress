@@ -835,3 +835,25 @@ describe('subscribeDeckStates', () => {
     expect(removeChannel).toHaveBeenCalledWith(ch)
   })
 })
+
+describe('bays drawn free (R9B-SHAPE)', () => {
+  const poly = [[0.1, 0.1], [0.5, 0.1], [0.1, 0.5]]
+  const ROW = { id: 'c1', code: 'X1', x: '0.1', y: '0.1', w: '0.4', h: '0.4', area_m2: '1' }
+
+  it('are read with their corners', async () => {
+    const stub = builder({ data: [{ ...ROW, poly }] })
+    from.mockImplementationOnce(() => stub)
+    expect((await listDeckCells('d1'))[0].poly).toEqual(poly)
+    expect(stub.select).toHaveBeenCalledWith(expect.stringMatching(/\bpoly\b/))
+  })
+
+  it('arrive over realtime with them, and lose them when the bay became a rectangle', () => {
+    const ch = fakeChannel()
+    channel.mockReturnValue(ch)
+    const onCellChange = vi.fn()
+    subscribeDeckStates('d1', { onStateChange: vi.fn(), onCellChange, onCellDelete: vi.fn(), onStatus: vi.fn() })
+    ch.deliver('INSERT', 'cells', { ...ROW, deck_id: 'd1', poly })
+    ch.deliver('UPDATE', 'cells', { ...ROW, deck_id: 'd1', poly: null })
+    expect(onCellChange.mock.calls.map(([c]) => c.poly)).toEqual([poly, null])
+  })
+})

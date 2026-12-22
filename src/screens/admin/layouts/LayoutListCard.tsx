@@ -7,6 +7,7 @@ import { IconAction } from '../../../components/IconAction'
 import { SectionCard } from '../../../components/SectionCard'
 import { StatusPill } from '../../../components/StatusPill'
 import { splitLayoutQuantities, LAYOUT_MSG } from '../../../domain/layouts'
+import { polyOf } from '../../../domain/shape'
 import type { DeckLayout, WorkLayout } from '../../../domain/types'
 import {
   createLayout, deleteLayout, layoutImpact, listLayoutCells, reorderLayouts, saveLayoutCells,
@@ -118,7 +119,7 @@ export function LayoutListCard({
         if (resplit) {
           const stored = await listLayoutCells(orig.id)
           const out = splitLayoutQuantities(v.qtyMode, v.totalQty, stored.map((c) => ({
-            code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, areaM2: c.areaM2, qtyManual: c.qtyManual,
+            code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, ...polyOf(c), areaM2: c.areaM2, qtyManual: c.qtyManual,
           })))
           if (out.error) throw new Error(out.error)
           split = out.cells

@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { computeWorkProgress } from '../domain/progress'
-import { assembleProjectModel, layoutRowsOf, weightRowsOf, withCells } from './workModel'
+import { assembleProjectModel, layoutRowsOf, mapCellGeometry, weightRowsOf, withCells } from './workModel'
+import { CELL_SELECT } from './progressApi'
+
+vi.mock('./supabase', () => ({ supabase: {} }))
 
 /** PostgREST-shaped rows: numerics as strings, snake_case. */
 const WORKS = [
@@ -212,5 +215,17 @@ describe('flattening the embedded layout rows', () => {
       [{ id: 'c1', deck_id: 'd1', code: 'A1', area_m2: '1' }, { id: 'c2', deck_id: 'd1', code: 'A2', area_m2: '1' }],
     )
     expect(decks.map((d) => (d.cells ?? []).map((c) => c.id))).toEqual([['c1', 'c2'], []])
+  })
+})
+
+describe('mapCellGeometry with a shape (R9B-SHAPE)', () => {
+  const row = { id: 'c1', code: 'X1', x: '0.1', y: '0.1', w: '0.4', h: '0.4', area_m2: '1' }
+
+  it('carries the corners of a bay drawn free; the shared read asks for them', () => {
+    const poly = [[0.1, 0.1], [0.5, 0.1], [0.1, 0.5]]
+    expect(mapCellGeometry({ ...row, poly }).poly).toEqual(poly)
+    expect(mapCellGeometry({ ...row, poly: null }).poly).toBeNull()
+    expect(mapCellGeometry(row)).not.toHaveProperty('poly')
+    expect(CELL_SELECT.split(', ')).toContain('poly')
   })
 })

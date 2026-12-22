@@ -208,6 +208,21 @@ describe('listLayoutCells / saveLayoutCells (contract §3.6)', () => {
     expect(b.range).toHaveBeenCalledWith(0, 999)
   })
 
+  it('reads and writes the corners of a bay drawn free; a rectangle is sent with poly null, never without it', async () => {
+    const poly = [[0.1, 0.1], [0.5, 0.1], [0.1, 0.5]] as [number, number][]
+    const row = { layout_id: 'L1', x: '0.1', y: '0.1', w: '0.4', h: '0.4', area_m2: '1', qty_manual: false }
+    const b = builder({ data: [{ ...row, id: 'c1', code: 'X1', poly }, { ...row, id: 'c2', code: 'R1C1', poly: null }] })
+    from.mockImplementationOnce(() => b)
+    const read = await listLayoutCells('L1')
+    expect(read.map((c) => c.poly)).toEqual([poly, null])
+    expect(b.select).toHaveBeenCalledWith(expect.stringMatching(/\bpoly\b/))
+
+    rpc.mockResolvedValueOnce(ok({ inserted: 0, updated: 2, deleted: 0 }))
+    await saveLayoutCells('L1', read)
+    // The server takes a missing key for a tab older than 0066 and refuses it.
+    expect(rpc.mock.calls[0][1].p_cells.map((c: { poly: unknown }) => c.poly)).toEqual([poly, null])
+  })
+
   // The server never infers qty_manual (T50): every cell carries it, a missing flag sent as false.
   it('saves through save_layout_cells: the complete set of ONE layout, quantities as qty, qty_manual on every cell', async () => {
     rpc.mockResolvedValueOnce(ok({ inserted: 1, updated: 1, deleted: 2 }))
@@ -221,8 +236,8 @@ describe('listLayoutCells / saveLayoutCells (contract §3.6)', () => {
     expect(rpc).toHaveBeenCalledWith('save_layout_cells', {
       p_layout: 'LA',
       p_cells: [
-        { code: 'A1', x: 0, y: 0, w: 0.5, h: 1, qty: 60, qty_manual: true },
-        { code: 'A2', x: 0.5, y: 0, w: 0.5, h: 1, qty: 40, qty_manual: false },
+        { code: 'A1', x: 0, y: 0, w: 0.5, h: 1, poly: null, qty: 60, qty_manual: true },
+        { code: 'A2', x: 0.5, y: 0, w: 0.5, h: 1, poly: null, qty: 40, qty_manual: false },
       ],
       p_inherit: { A1: ['A3'] },
       p_total_qty: 100,

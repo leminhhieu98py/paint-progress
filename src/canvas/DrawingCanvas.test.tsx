@@ -69,6 +69,15 @@ vi.mock('react-konva', () => {
     // throws on the first one it reads, and the gesture never starts.
     evt: domEvt,
   })
+  const clipOf = (clip: (ctx: unknown) => void) => {
+    const calls: string[] = []
+    clip({
+      moveTo: (x: number, y: number) => calls.push(`M${x},${y}`),
+      lineTo: (x: number, y: number) => calls.push(`L${x},${y}`),
+      closePath: () => calls.push('Z'),
+    })
+    return calls.join(' ')
+  }
   const node = (name: string) => (props: Record<string, unknown>) => (
     <div
       data-testid={`${name}:${String(props.name ?? '')}`}
@@ -91,6 +100,10 @@ vi.mock('react-konva', () => {
       data-stroke={String(props.stroke ?? '')}
       // A guide's drawn extent -- the crop-clipping tests read the endpoints.
       data-points={Array.isArray(props.points) ? props.points.join(',') : ''}
+      data-closed={String(props.closed ?? '')}
+      // The outline a clipped group cuts its children to, as the calls its
+      // clipFunc makes on Konva's context.
+      data-clip={typeof props.clipFunc === 'function' ? clipOf(props.clipFunc as (ctx: unknown) => void) : ''}
       // `listening` cannot be observed behaviourally here: with react-konva
       // mocked away there is no hit graph, so a layer that swallows pointer
       // events looks identical to one that does not. Exposing the prop lets a
@@ -1347,5 +1360,68 @@ describe('DrawingCanvas progress bands', () => {
   it('ignores bands for a code the drawing does not hold', () => {
     renderWith({ GONE: [{ color: '#fadb14', fraction: 1 }] })
     expect(screen.getByTestId('layer:bands')).toBeEmptyDOMElement()
+  })
+})
+
+describe('cells drawn free (R9B-SHAPE)', () => {
+  const SHAPED = [
+    cells[1],
+    {
+      code: 'X1', x: 0.1, y: 0.1, w: 0.4, h: 0.4, areaM2: 5,
+      poly: [[0.1, 0.1], [0.5, 0.1], [0.5, 0.3], [0.3, 0.3], [0.3, 0.5], [0.1, 0.5]] as [number, number][],
+    },
+  ]
+  // 900 × 720 px.
+  const OUTLINE = [90, 72, 450, 72, 450, 216, 270, 216, 270, 360, 90, 360]
+  const pointsOf = (id: string) => (screen.getByTestId(id).getAttribute('data-points') ?? '').split(',').map(Number)
+  const near = (expected: number[]) => expected.map((v) => expect.closeTo(v, 6) as unknown as number)
+  const draw = (props: Partial<Parameters<typeof DrawingCanvas>[0]> = {}) => render(
+    <DrawingCanvas imageUrl="u" imageW={2000} imageH={1600} cells={SHAPED} selectedCodes={[]} {...props} />,
+  )
+
+  it('draws a polygon as a closed outline and keeps a rectangle a Rect', () => {
+    draw({ cellColors: { X1: '#1677ff' } })
+    expect(screen.getByTestId('rect:cell-R1C2')).toBeInTheDocument()
+    expect(screen.queryByTestId('rect:cell-X1')).toBeNull()
+    const line = screen.getByTestId('line:cell-X1')
+    expect(pointsOf('line:cell-X1')).toEqual(near(OUTLINE))
+    expect(line).toHaveAttribute('data-closed', 'true')
+    expect(line).toHaveAttribute('data-fill', '#1677ff')
+    expect(line).toHaveAttribute('data-opacity', '0.45')
+    expect(line).toHaveAttribute('data-stroke', '#FF000099')
+  })
+
+  it('answers a click and the mouse as any bay', () => {
+    const onCellClick = vi.fn()
+    const onCellHover = vi.fn()
+    draw({ onCellClick, onCellHover })
+    fireEvent.click(screen.getByTestId('line:cell-X1'), { ctrlKey: true })
+    expect(onCellClick).toHaveBeenCalledWith('X1', true)
+    fireEvent.mouseEnter(screen.getByTestId('line:cell-X1'))
+    expect(onCellHover).toHaveBeenCalledWith('X1')
+  })
+
+  it('hatches, outlines and selects the shape, not its box', () => {
+    draw({ hatchedCodes: ['X1', 'R1C2'], outlineColors: { X1: '#0a0a0a' }, selectedCodes: ['X1'] })
+    for (const id of ['hatch-X1', 'outline-X1', 'selection-X1']) {
+      expect(pointsOf(`line:${id}`)).toEqual(near(OUTLINE))
+      expect(screen.queryByTestId(`rect:${id}`)).toBeNull()
+    }
+    expect(screen.getByTestId('rect:hatch-R1C2')).toBeInTheDocument()
+    expect(screen.getByTestId('line:outline-X1')).toHaveAttribute('data-dash', '6,4')
+  })
+
+  it('cuts the bands to the shape', () => {
+    draw({ cellBands: { X1: [{ color: '#fadb14', fraction: 0.5 }], R1C2: [{ color: '#fadb14', fraction: 0.5 }] } })
+    const clip = screen.getByTestId('group:bands-X1')
+    expect(within(clip).getByTestId('rect:band-X1-0')).toBeInTheDocument()
+    expect(clip.getAttribute('data-clip')).toMatch(/^M90,72 L450,72 .*Z$/)
+    expect(screen.queryByTestId('group:bands-R1C2')).toBeNull()
+  })
+
+  it('flags a note on the shape\'s own top right corner', () => {
+    draw({ markedCodes: ['X1'] })
+    // The L reaches the corner of its box, so this is the flag a rectangle gets there.
+    expect(pointsOf('line:note-X1')).toEqual(near([440, 72, 450, 72, 450, 82]))
   })
 })

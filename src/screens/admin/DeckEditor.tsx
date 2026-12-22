@@ -7,6 +7,7 @@ import {
 import { nameBays, type BayOptions } from '../../domain/bayDetect'
 import { formatGtQty } from '../../domain/goithau/stock'
 import { LAYOUT_MSG, fillMsg, splitLayoutQuantities } from '../../domain/layouts'
+import { polyOf } from '../../domain/shape'
 import type { DeckLayout, MeshCell } from '../../domain/types'
 import { DEFAULT_QUANTITY_LABEL, DEFAULT_UNIT } from '../../domain/unit'
 import {
@@ -101,7 +102,7 @@ type EditorCell = MeshCell & { qtyManual: boolean }
 
 /** What the editor keeps of a stored bay: exactly what `saveLayoutCells` sends back. */
 const toEditorCell = (c: MeshCell & { qtyManual?: boolean }): EditorCell => ({
-  code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, areaM2: c.areaM2, qtyManual: Boolean(c.qtyManual),
+  code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, ...polyOf(c), areaM2: c.areaM2, qtyManual: Boolean(c.qtyManual),
 })
 
 /** Why the GS may not delete or reshape a bay (R8-SAN-5; the server refuses it too). */

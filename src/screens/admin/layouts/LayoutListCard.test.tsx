@@ -212,6 +212,26 @@ describe('LayoutListCard', () => {
     expect(updateLayout).not.toHaveBeenCalled()
   })
 
+  it('re-splits by the shape of a bay drawn free, and sends its corners back', async () => {
+    const poly = [[0, 0], [0.5, 0], [0, 1]]
+    listLayoutCells.mockResolvedValue([
+      { id: 'c1', layoutId: 'L1', code: 'X1', x: 0, y: 0, w: 0.5, h: 1, poly, areaM2: 500, qtyManual: false },
+      { id: 'c2', layoutId: 'L1', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, poly: null, areaM2: 500, qtyManual: false },
+    ])
+    renderCard()
+    await userEvent.click(within(rowOf('Mặt trên')).getByRole('button', { name: 'Sửa' }))
+    const dialog = await dialogTitled('Sửa bản vẽ')
+    const total = within(dialog).getByLabelText('Tổng khối lượng')
+    await userEvent.clear(total)
+    await userEvent.type(total, '1200')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+      { code: 'X1', x: 0, y: 0, w: 0.5, h: 1, poly, areaM2: 400, qtyManual: false },
+      { code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 800, qtyManual: false },
+    ])
+  })
+
   it('renames without touching a bay', async () => {
     renderCard()
     await userEvent.click(within(rowOf('Mặt trên')).getByRole('button', { name: 'Sửa' }))

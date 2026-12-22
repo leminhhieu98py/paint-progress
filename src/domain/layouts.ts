@@ -1,5 +1,6 @@
 import { formatGtQty } from './goithau/stock'
-import type { Cell, DeckLayout, LayoutQtyMode, WorkLayout } from './types'
+import { shapeArea } from './shape'
+import type { Cell, DeckLayout, LayoutQtyMode, Point, WorkLayout } from './types'
 
 /**
  * A deck's drawings (layouts, 5.0.0 / R8-SAN): the denominator of each, the
@@ -106,6 +107,7 @@ export interface SplitCell {
   code: string
   w: number
   h: number
+  poly?: Point[] | null
   qtyManual?: boolean
   areaM2: number
 }
@@ -135,7 +137,7 @@ export function splitLayoutQuantities<T extends SplitCell>(
   const rest = cells.map((c, i) => ({ c, i })).filter(({ c }) => !c.qtyManual)
   if (rest.length === 0) return { cells: [...cells], error: null }
 
-  let shares = rest.map(({ c }) => (mode === 'area' ? c.w * c.h : 1))
+  let shares = rest.map(({ c }) => (mode === 'area' ? shapeArea(c) : 1))
   let whole = shares.reduce((s, a) => s + a, 0)
   if (!(whole > 0)) {
     shares = rest.map(() => 1)

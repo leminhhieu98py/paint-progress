@@ -1,4 +1,5 @@
 import { cellsOfLayout, layoutDenominator } from '../domain/layouts'
+import { polyOfRow } from '../domain/shape'
 import type {
   Cell, Deck, DeckLayout, LayoutQtyMode, Stage, Work, WorkKind, WorkModel,
 } from '../domain/types'
@@ -56,6 +57,8 @@ export interface CellRowIn {
   y?: string | number
   w?: string | number
   h?: string | number
+  /** 0066, jsonb. Absent on a row selected without it. */
+  poly?: unknown
   area_m2: string | number
 }
 
@@ -246,6 +249,7 @@ export function mapCellGeometry(c: CellRowIn): Omit<Cell, 'stageId' | 'note'> {
     y: Number(c.y ?? 0),
     w: Number(c.w ?? 0),
     h: Number(c.h ?? 0),
+    ...polyOfRow(c.poly),
     areaM2: Number(c.area_m2),
     ...(c.layout_id ? { layoutId: c.layout_id } : {}),
     ...(c.qty_manual === undefined || c.qty_manual === null ? {} : { qtyManual: Boolean(c.qty_manual) }),

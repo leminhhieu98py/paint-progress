@@ -16,7 +16,9 @@ export async function saveZones(
     {
       p_drawing: drawingId,
       p_zones: zones.map((z) => ({
-        id: z.id, code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, area_m2: z.areaM2, area_manual: z.areaManual, item_id: z.itemId,
+        // `poly` always, null for a rectangle: the server reads its absence as a tab older than 0066.
+        id: z.id, code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, poly: z.poly ?? null,
+        area_m2: z.areaM2, area_manual: z.areaManual, item_id: z.itemId,
       })),
     },
     { unique: GT_MSG.uniqueZone },

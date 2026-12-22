@@ -1,4 +1,5 @@
 import { LAYOUT_MSG, fillMsg, weightsSumOk } from '../domain/layouts'
+import { polyOfRow } from '../domain/shape'
 import type { DeckLayout, LayoutQtyMode, MeshCell, Stage, WorkLayout } from '../domain/types'
 import { NO_PERMISSION, callRpc, readAll, toError } from './pipingApi/shared'
 import { supabase } from './supabase'
@@ -702,7 +703,7 @@ export async function deleteLayout(
 export async function listLayoutCells(layoutId: string): Promise<PersistedLayoutCell[]> {
   const rows = await readAll<Record<string, unknown>>((a, b) => supabase
     .from('cells')
-    .select('id, layout_id, code, x, y, w, h, area_m2, qty_manual')
+    .select('id, layout_id, code, x, y, w, h, poly, area_m2, qty_manual')
     .eq('layout_id', layoutId)
     .order('code', { ascending: true })
     .order('id', { ascending: true })
@@ -715,6 +716,7 @@ export async function listLayoutCells(layoutId: string): Promise<PersistedLayout
     y: Number(c.y),
     w: Number(c.w),
     h: Number(c.h),
+    ...polyOfRow(c.poly),
     areaM2: Number(c.area_m2),
     qtyManual: Boolean(c.qty_manual),
   }))
@@ -740,7 +742,8 @@ export async function saveLayoutCells(
   const row = await callRpc<Record<string, unknown>>('save_layout_cells', {
     p_layout: layoutId,
     p_cells: cells.map((c) => ({
-      code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, qty: c.areaM2, qty_manual: c.qtyManual ?? false,
+      // `poly` always, null for a rectangle: the server reads its absence as a tab older than 0066.
+      code: c.code, x: c.x, y: c.y, w: c.w, h: c.h, poly: c.poly ?? null, qty: c.areaM2, qty_manual: c.qtyManual ?? false,
     })),
     p_inherit: opts.inheritFrom ?? {},
     p_total_qty: opts.totalQty ?? null,

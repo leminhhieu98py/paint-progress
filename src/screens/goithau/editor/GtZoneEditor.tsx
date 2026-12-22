@@ -20,6 +20,7 @@ import type { GtDrawing, GtEditorZone, GtPackageData, GtPlanZone } from '../../.
 import { normalizeText, textLength } from '../../../domain/goithau/validation'
 import { prorateItemZones } from '../../../domain/goithau/zoneAreas'
 import { nextZoneCode, renumberCodes } from '../../../domain/goithau/zoneCodes'
+import { polyOf } from '../../../domain/shape'
 import type { MeshCell } from '../../../domain/types'
 import { loadPlanSlice } from '../../../lib/goithauApi/plans'
 import { saveZones } from '../../../lib/goithauApi/zones'
@@ -108,7 +109,7 @@ function editorZonesOf(data: GtPackageData, drawingId: string): GtEditorZone[] {
   return data.zones
     .filter((z) => z.drawingId === drawingId)
     .map((z) => ({
-      code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, areaM2: z.areaM2,
+      code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, ...polyOf(z), areaM2: z.areaM2,
       id: z.id, itemId: z.itemId, areaManual: z.areaManual, locked: progressed.has(z.id),
     }))
 }
