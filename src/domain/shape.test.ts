@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CellOverlapError, MAX_POINTS, OVERLAP_AREA, drawnShape, interiorPoint, intersectionArea, labelBox, polyFromRow,
-  shapeArea, shapeError, shapeFromPoints, shapesOverlap, snapPoint, type Point, type Shape,
+  shapeArea, shapeError, shapeFromPoints, shapesOverlap, snapPoint, widthAtArea, type Point, type Shape,
 } from './shape'
 import type { MeshCell } from './types'
 
@@ -139,8 +139,15 @@ describe('intersectionArea / shapesOverlap: the rule shared with 0066', () => {
       const y = Math.floor(i / 100) / 50
       return boxed([[x, y], [x + 0.01, y], [x + 0.01, y + 0.02], [x + 0.004, y + 0.015], [x, y + 0.02]])
     })
-    const hits = grid.filter((c) => shapesOverlap(c, shape([0.501, 0.501, 0.005, 0.005])))
-    expect(hits).toHaveLength(1)
+    const drawn = shape([0.501, 0.501, 0.005, 0.005])
+    // Clipping needs the corners: a cell whose corners were never asked for was not clipped.
+    let measured = 0
+    const watched = grid.map(({ poly, ...box }): Shape => ({ ...box, get poly() { measured += 1; return poly } }))
+    expect(watched.filter((c) => shapesOverlap(c, drawn))).toHaveLength(1)
+    const reads = measured
+    measured = 0
+    shapesOverlap(watched[grid.findIndex((c) => shapesOverlap(c, drawn))], drawn)
+    expect(reads).toBe(measured)
   })
 })
 
@@ -264,5 +271,35 @@ describe('polyFromRow', () => {
     // A realtime payload that carries the jsonb as text.
     expect(polyFromRow('[[0.1,0.2],[0.3,0.4],[0.5,0.6]]')).toEqual([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]])
     for (const bad of [null, undefined, [], 'x', [[0.1, 0.2]], [[0.1], [0.2], [0.3]], { a: 1 }]) expect(polyFromRow(bad)).toBeNull()
+  })
+})
+
+describe('widthAtArea: where a part of the area ends, left to right', () => {
+  const TRIANGLE: Shape = { x: 0.2, y: 0.1, w: 0.4, h: 0.4, poly: [[0.2, 0.1], [0.6, 0.1], [0.2, 0.5]] }
+
+  it('is the part itself on a rectangle', () => {
+    expect(widthAtArea({ x: 0.1, y: 0.1, w: 0.4, h: 0.2 }, 0.3)).toBe(0.3)
+  })
+
+  it('cuts a right triangle by its area, not by the width of its box', () => {
+    // Half of it lies left of 1 − √½ of the width; half of the width holds 75 %.
+    expect(widthAtArea(TRIANGLE, 0.5)).toBeCloseTo(1 - Math.SQRT1_2, 9)
+    expect(widthAtArea(TRIANGLE, 0.75)).toBeCloseTo(0.5, 9)
+  })
+
+  it('counts every span of a concave shape, and does not depend on how it was drawn', () => {
+    // A U: two legs of 0,1 × 0,4 and a foot of 0,6 × 0,2 (area 0,2); the left leg with its foot holds 0,06.
+    const u: Point[] = [[0, 0], [0.1, 0], [0.1, 0.4], [0.5, 0.4], [0.5, 0], [0.6, 0], [0.6, 0.6], [0, 0.6]]
+    for (const poly of [u, [...u].reverse()]) {
+      const s: Shape = { x: 0, y: 0, w: 0.6, h: 0.6, poly }
+      expect(widthAtArea(s, 0.3)).toBeCloseTo(0.1 / 0.6, 9)
+      expect(widthAtArea(s, 0.5)).toBeCloseTo(0.5, 9)
+    }
+  })
+
+  it('starts and ends at the box', () => {
+    expect(widthAtArea(TRIANGLE, 0)).toBe(0)
+    expect(widthAtArea(TRIANGLE, 1)).toBe(1)
+    expect(widthAtArea(TRIANGLE, 1.2)).toBe(1)
   })
 })

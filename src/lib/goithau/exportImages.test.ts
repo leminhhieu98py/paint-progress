@@ -8,7 +8,7 @@ const NODES = buildItemTree(DAILY_RP.items)
 const URLS = { 'dr-1': 'https://storage.test/dr-1.png' }
 
 /** A fillRect or strokeRect as the context saw it: its style and alpha at the time. */
-interface Op { op: 'fill' | 'stroke'; style: unknown; alpha: number; rect: number[]; path?: number[][] }
+interface Op { op: 'fill' | 'stroke'; style: unknown; alpha: number; rect: number[]; path?: number[][]; join?: string }
 
 /*
   jsdom has no canvas and never loads an image: both are stubbed. The context
@@ -51,6 +51,7 @@ beforeEach(() => {
       strokeStyle: '' as unknown,
       globalAlpha: 1,
       lineWidth: 1,
+      lineJoin: 'miter',
       fillRect: (...rect: number[]) => ops.push({ op: 'fill', style: ctx.fillStyle, alpha: ctx.globalAlpha, rect }),
       strokeRect: (...rect: number[]) => ops.push({ op: 'stroke', style: ctx.strokeStyle, alpha: ctx.globalAlpha, rect }),
       drawImage: (...a: unknown[]) => drawn.push(a),
@@ -64,7 +65,7 @@ beforeEach(() => {
       closePath: () => { closed = true },
       fill: () => ops.push({ op: 'fill', style: ctx.fillStyle, alpha: ctx.globalAlpha, rect: [], path }),
       // The hatch tile strokes open lines on a canvas of its own: not the picture's.
-      stroke: () => { if (closed) ops.push({ op: 'stroke', style: ctx.strokeStyle, alpha: ctx.globalAlpha, rect: [], path }) },
+      stroke: () => { if (closed) ops.push({ op: 'stroke', style: ctx.strokeStyle, alpha: ctx.globalAlpha, rect: [], path, join: ctx.lineJoin }) },
       clip: () => clips.push(path),
       save: () => {},
       restore: () => clips.push('restore'),
@@ -156,12 +157,17 @@ describe('gtDrawingImages (R8-XLS-2)', () => {
     await gtDrawingImages(only('U1'), NODES, URLS)
     expect(ops.filter((o) => o.path)).toEqual([
       { op: 'fill', style: '#0000000A', alpha: 1, rect: [], path: outline },
-      { op: 'stroke', style: '#FF000099', alpha: 1, rect: [], path: outline },
+      { op: 'stroke', style: '#FF000099', alpha: 1, rect: [], path: outline, join: 'round' },
       { op: 'fill', style: PATTERN, alpha: 1, rect: [], path: outline },
     ])
     expect(clips).toEqual([])
+    ops = []
     await gtDrawingImages(only('F1'), NODES, URLS)
     expect(clips).toEqual([outline, 'restore'])
+    // F1's four fifths, each a fifth of the triangle's area: the last one ends where a fifth is left.
+    const strips = ops.filter((o) => o.op === 'fill' && o.alpha === 0.45 && ['#1677ff', '#52c41a', '#bfbfbf', '#fadb14'].includes(String(o.style)) && o.rect[1] === 0 && o.rect[3] === 70)
+    const ends = [0.2, 0.4, 0.6, 0.8].map((part) => 140 * (1 - Math.sqrt(1 - part)))
+    expect(strips.slice(-4).map((o) => o.rect[0] + o.rect[2])).toEqual(ends.map((x) => expect.closeTo(x, 6)))
   })
 
   it('a drawing the browser cannot load or read back (CORS) has no picture, «Không tải được bản vẽ»', async () => {

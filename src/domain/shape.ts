@@ -214,6 +214,38 @@ function crossings(points: readonly Point[], axis: 0 | 1, at: number): number[] 
   return out.sort((a, b) => a - b)
 }
 
+/**
+ * How far across the shape's box, 0..1, `part` of its area is reached, left to
+ * right: where a band standing for a share of the shape ends. On a rectangle
+ * that is `part` itself.
+ */
+export function widthAtArea(s: Shape, part: number): number {
+  if (part <= 0) return 0
+  if (part >= 1) return 1
+  if (!s.poly) return part
+  const target = part * shapeArea(s)
+  const levels = [...new Set(s.poly.map((p) => p[0]))].sort((a, b) => a - b)
+  let sum = 0
+  for (let i = 1; i < levels.length; i++) {
+    const from = levels[i - 1]
+    const wide = levels[i] - from
+    // Between two corners the height runs straight, so two readings give it.
+    const heightAt = (t: number) => crossings(s.poly!, 0, from + t * wide).reduce((h, at, k) => h + (k % 2 === 1 ? at : -at), 0)
+    const [near, far] = [heightAt(0.25), heightAt(0.75)]
+    const slope = 2 * (far - near)
+    const start = near - slope / 4
+    const area = ((near + far) / 2) * wide
+    if (sum + area >= target) {
+      // start·t + slope·t²/2 = what is still missing, by the form that also holds for slope 0.
+      const missing = (target - sum) / wide
+      const t = (2 * missing) / (start + Math.sqrt(Math.max(0, start * start + 2 * slope * missing)))
+      return Math.min(1, (from + t * wide - s.x) / s.w)
+    }
+    sum += area
+  }
+  return 1
+}
+
 /** The point of the segment pq nearest to `at`. */
 function nearestOn(p: Point, q: Point, at: Point): Point {
   const dx = q[0] - p[0]

@@ -491,8 +491,18 @@ describe('with polygons', () => {
     expect(drawnCell([BOX], { x: 0.605, y: 0.305, w: 0.2, h: 0.2 }, 0)).toMatchObject({ x: 0.605, y: 0.305 })
   })
 
-  it('drawnCell still refuses any overlap of two rectangles, however thin', () => {
-    expect(() => drawnCell([BOX], { x: 0.799999, y: 0.1, w: 0.1, h: 0.2 }, 0)).toThrow(CellOverlapError)
+  it('drawnCell holds two rectangles to the shared rule: more than 5e-6 of the drawing', () => {
+    // BOX ends at x = 0,8 and is 0,2 tall.
+    const over = (area: number) => drawnCell([BOX], { x: 0.8 - area / 0.2, y: 0.1, w: 0.1, h: 0.2 }, 0)
+    expect(over(4e-6).code).toBe('X1')
+    expect(() => over(6e-6)).toThrow(CellOverlapError)
+  })
+
+  it('drawnCell takes a rectangle on empty ground when a free corner is a hair inside its neighbour', () => {
+    // The corner is stored as 0,3; the neighbour ends at 0,1 + 0,2 = 0,30000000000000004.
+    const left: MeshCell = { code: 'R1C1', x: 0.1, y: 0.1, w: 0.2, h: 0.2, areaM2: 0 }
+    const triangle: MeshCell = { code: 'X1', x: 0.3, y: 0.3, w: 0.2, h: 0.2, areaM2: 0, poly: [[0.3, 0.3], [0.5, 0.3], [0.4, 0.5]] }
+    expect(drawnCell([left, triangle], { x: 0.296, y: 0.1, w: 0.2, h: 0.2 })).toMatchObject({ code: 'X2', x: expect.closeTo(0.3, 9) })
   })
 
   it('cellsInBox takes a polygon by a point inside it, not by the centre of its box', () => {

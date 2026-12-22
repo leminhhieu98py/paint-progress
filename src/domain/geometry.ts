@@ -278,17 +278,10 @@ export function drawnCell(
   if (box.w < MIN_DRAWN_SIDE || box.h < MIN_DRAWN_SIDE) {
     throw new Error('drawn cell is too small')
   }
-  // Any overlap at all with a rectangle. A tolerance was tried and removed as
-  // unreachable: an edge near a neighbour snaps onto its exact value and meets
-  // it at zero width, and an edge with no neighbour near it has nothing to
-  // overlap. Against a polygon the shared rule decides: a straight edge cannot
-  // meet a slanted one exactly.
-  refuseOverlap(cells, (cell) => {
-    if (cell.poly) return overlapBetween(box, cell)
-    const w = Math.min(box.x + box.w, cell.x + cell.w) - Math.max(box.x, cell.x)
-    const h = Math.min(box.y + box.h, cell.y + cell.h) - Math.max(box.y, cell.y)
-    return w > 0 && h > 0 ? w * h : 0
-  })
+  // The one shared rule, for a rectangle too: an edge snapped onto a corner
+  // stored at 6 decimals can land a hair inside the neighbour whose edge is
+  // the sum x + w.
+  refuseOverlap(cells, (cell) => overlapBetween(box, cell))
 
   return { ...box, code: nextDrawnCode(cells), areaM2: 0 }
 }

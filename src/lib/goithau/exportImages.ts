@@ -1,5 +1,5 @@
 import { createHatchPattern } from '../../canvas/hatchPattern'
-import { tracePoly } from '../../canvas/shapePath'
+import { bandStrips, tracePoly } from '../../canvas/shapePath'
 import { drawingColors } from '../../domain/goithau/bands'
 import { flattenTree, itemLabel, type GtItemNode } from '../../domain/goithau/tree'
 import type { GtDrawing, GtPackageData, GtZone } from '../../domain/goithau/types'
@@ -117,6 +117,7 @@ async function paintDrawing(
 
   // The cells layer: fill and outline at the shape's opacity, as Konva draws them.
   ctx.lineWidth = 1
+  ctx.lineJoin = 'round'
   ctx.strokeStyle = ZONE_STROKE
   for (const z of zones) {
     const color = paint.cellColors[z.code]
@@ -136,15 +137,11 @@ async function paintDrawing(
   for (const z of zones) {
     const bands = paint.cellBands[z.code]
     if (bands === undefined) continue
-    let cum = 0
     if (z.poly) ctx.save()
     if (traced(z)) ctx.clip()
-    for (const band of bands) {
-      const start = Math.min(Math.max(cum, 0), 1)
-      const fraction = Math.max(0, Math.min(band.fraction, 1 - start))
-      cum += band.fraction
+    for (const band of bandStrips(z, bands)) {
       ctx.fillStyle = band.color
-      ctx.fillRect((z.x + start * z.w) * width, z.y * height, fraction * z.w * width, z.h * height)
+      ctx.fillRect(band.x * width, z.y * height, band.w * width, z.h * height)
     }
     if (z.poly) ctx.restore()
   }

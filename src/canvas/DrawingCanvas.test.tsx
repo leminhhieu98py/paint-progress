@@ -1414,7 +1414,9 @@ describe('cells drawn free (R9B-SHAPE)', () => {
   it('cuts the bands to the shape', () => {
     draw({ cellBands: { X1: [{ color: '#fadb14', fraction: 0.5 }], R1C2: [{ color: '#fadb14', fraction: 0.5 }] } })
     const clip = screen.getByTestId('group:bands-X1')
-    expect(within(clip).getByTestId('rect:band-X1-0')).toBeInTheDocument()
+    // Half of the L's area, not of its width: 0,06 of its 0,12, reached at 0,15 of its 0,4.
+    const band = within(clip).getByTestId('rect:band-X1-0')
+    expect(Number(band.getAttribute('data-width'))).toBeCloseTo(0.15 * 900, 6)
     expect(clip.getAttribute('data-clip')).toMatch(/^M90,72 L450,72 .*Z$/)
     expect(screen.queryByTestId('group:bands-R1C2')).toBeNull()
   })

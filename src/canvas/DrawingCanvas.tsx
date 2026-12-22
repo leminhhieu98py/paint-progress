@@ -11,7 +11,7 @@ import {
   FIT_ZOOM, MIN_LABEL_FONT_SIZE, WHEEL_ZOOM_STEP,
 } from './canvasView'
 import { createHatchPattern } from './hatchPattern'
-import { noteFlag, tracePoly } from './shapePath'
+import { bandStrips, noteFlag, tracePoly } from './shapePath'
 
 /** The card behind a zone's name: opaque enough to lift the text off a busy
  *  drawing, light enough that the bays under it still read. */
@@ -196,7 +196,7 @@ export function DrawingCanvas({
   cellOpacities?: Record<string, number>
   /**
    * Coloured bands per cell CODE, laid left to right across the bay, each
-   * `fraction` of its width (the fractions sum to at most 1).
+   * `fraction` of its area (the fractions sum to at most 1).
    *
    * How a zone recorded in per-coat percentages (Gói thầu) shows how far each
    * coat has got on one bay. Its own non-listening layer right above the fills,
@@ -680,26 +680,18 @@ export function DrawingCanvas({
             {cells
               .filter((cell) => cellBands[cell.code])
               .flatMap((cell) => {
-                let cum = 0
-                const bands = cellBands[cell.code].map((band, i) => {
-                  // Held inside the bay: fractions that overrun 1 must not
-                  // start or run a band on the neighbour's ground.
-                  const start = Math.min(Math.max(cum, 0), 1)
-                  const fraction = Math.max(0, Math.min(band.fraction, 1 - start))
-                  cum += band.fraction
-                  return (
-                    <Rect
-                      key={`${cell.code}-${i}`}
-                      name={`band-${cell.code}-${i}`}
-                      x={(cell.x + start * cell.w) * width}
-                      y={cell.y * height}
-                      width={fraction * cell.w * width}
-                      height={cell.h * height}
-                      fill={band.color}
-                      opacity={STAGE_FILL_OPACITY}
-                    />
-                  )
-                })
+                const bands = bandStrips(cell, cellBands[cell.code]).map((band, i) => (
+                  <Rect
+                    key={`${cell.code}-${i}`}
+                    name={`band-${cell.code}-${i}`}
+                    x={band.x * width}
+                    y={cell.y * height}
+                    width={band.w * width}
+                    height={cell.h * height}
+                    fill={band.color}
+                    opacity={STAGE_FILL_OPACITY}
+                  />
+                ))
                 const { poly } = cell
                 if (!poly) return bands
                 // Strips of the box, cut to the shape.
