@@ -165,6 +165,14 @@ function workDeckEntry(
 /** pendingWrites key: one write is about one bay in one work. Ids are uuids, never slashed. */
 const stateKey = (workId: string, cellId: string) => `${workId}/${cellId}`
 
+/** A deck model re-read waiting for the one under way; `done` answers everybody who asked for it. */
+interface ModelAsk {
+  start: () => Promise<boolean>
+  deckId: string | null
+  withCells: boolean
+  done: Promise<boolean>
+}
+
 export function GsScreen() {
   const { projectId } = useParams()
   const { profile } = useAuth()
@@ -518,10 +526,6 @@ export function GsScreen() {
   useEffect(() => {
     knownLayoutIds.current = new Set((decks.find((d) => d.id === activeDeckId)?.layouts ?? []).map((l) => l.id))
   }, [decks, activeDeckId])
-  /** One model re-read at a time: a burst of new bays asks once. */
-  const modelReread = useRef(false)
-  /** Bumped when a re-read ends on another deck than it was for: that deck's own ask was skipped. */
-  const [placesCheck, setPlacesCheck] = useState(0)
   /*
     Also on a realtime reconnect and when the tab is shown again: the layouts
     and their weights are not published on realtime (0063), nor are the steps
@@ -532,12 +536,10 @@ export function GsScreen() {
     With no deck open, a manual work's %, or a work's first deck, is what is new.
     Only what changed is replaced: an unchanged list keeps its identity, and
     nothing downstream re-reads for it.
-    Resolves to whether the project was read and taken; false too when a read
-    was already under way.
+    Resolves to whether the project was read and taken.
   */
-  const rereadModel = useCallback((deckId: string | null, withCells = true): Promise<boolean> => {
-    if (!projectId || modelReread.current) return Promise.resolve(false)
-    modelReread.current = true
+  const readModel = useCallback((deckId: string | null, withCells: boolean): Promise<boolean> => {
+    if (!projectId) return Promise.resolve(false)
     const read = ++worksRead.current
     // A failed step read costs only the steps, which stay as they are.
     return Promise.all([loadGsProject(projectId, seesEveryWork), deckId === null ? null : listDeckWorks(deckId).catch(() => null)])
@@ -563,18 +565,44 @@ export function GsScreen() {
       })
       // A failed re-read keeps the screen as it is; the next trigger asks again.
       .catch(() => false)
-      .finally(() => {
-        modelReread.current = false
-        // Only then, never on a failure alone: that would ask for ever.
-        if (wantedDeckId.current !== deckId) setPlacesCheck((n) => n + 1)
-      })
   }, [projectId, seesEveryWork, refetchDeck, takeWorks])
+
+  /**
+   * One model re-read at a time, and at most one waiting behind it: the answer
+   * under way may be older than what the new ask is about, and a burst of new
+   * bays still asks only once more. The one waiting takes the latest ask.
+   */
+  const modelRead = useRef<Promise<boolean> | null>(null)
+  const nextModelRead = useRef<ModelAsk | null>(null)
+  const rereadModel = useCallback((deckId: string | null, withCells = true): Promise<boolean> => {
+    const next = nextModelRead.current
+    const cellsToo = withCells || (next !== null && next.deckId === deckId && next.withCells)
+    const start = () => {
+      const read = readModel(deckId, cellsToo).finally(() => { modelRead.current = null })
+      modelRead.current = read
+      return read
+    }
+    if (next) {
+      Object.assign(next, { start, deckId, withCells: cellsToo })
+      return next.done
+    }
+    if (!modelRead.current) return start()
+    const waiting: ModelAsk = {
+      start, deckId, withCells: cellsToo,
+      done: modelRead.current.then(() => {
+        nextModelRead.current = null
+        return waiting.start()
+      }),
+    }
+    nextModelRead.current = waiting
+    return waiting.done
+  }, [readModel])
 
   /**
    * The two reads disagree about the open deck's works: the admin moved it
    * since the project was read, and «Công việc» and «Sàn» would offer the old
    * places. Read again, once per answer: a disagreement that stays must not
-   * ask for ever. A read that failed or was skipped does not count as asked.
+   * ask for ever. A read that failed does not count as asked.
    */
   const askedPlaces = useRef<string | null>(null)
   useEffect(() => {
@@ -587,7 +615,7 @@ export function GsScreen() {
     void rereadModel(activeDeckId, false).then((read) => {
       if (!read && askedPlaces.current === answer) askedPlaces.current = null
     })
-  }, [activeDeckId, works, projectWorks, rereadModel, placesCheck])
+  }, [activeDeckId, works, projectWorks, rereadModel])
 
   /**
    * A bay at a step this screen has not read: the admin added it while the

@@ -747,6 +747,22 @@ describe('GsScreen keeps the deck model fresh (layouts and weights are not on re
     await waitFor(() => expect(listDeckCells.mock.calls.length).toBeGreaterThan(cellReads))
   })
 
+  it('asks once more after a re-read that was under way when it was asked again', async () => {
+    loadGsProject.mockResolvedValueOnce(single())
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    let answer: (project: ReturnType<typeof single>) => void = () => {}
+    loadGsProject.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    setVisibility('visible')
+    // Asked twice more meanwhile: the answer on its way may be older than what they ask about.
+    setVisibility('visible')
+    setVisibility('visible')
+    expect(loadGsProject).toHaveBeenCalledTimes(2)
+    await act(async () => answer(single()))
+    expect(await screen.findByRole('radiogroup', { name: 'Bản vẽ' })).toBeInTheDocument()
+    expect(loadGsProject).toHaveBeenCalledTimes(3)
+  })
+
   it('takes a new drawing only together with its steps', async () => {
     loadGsProject.mockResolvedValueOnce(single())
     renderScreen()
