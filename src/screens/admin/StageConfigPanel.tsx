@@ -477,7 +477,7 @@ export function StageConfigPanel({
           <Alert
             type="error"
             message={error}
-            action={error === CHANGED_LIST && <Button onClick={() => void reload()}>Tải lại</Button>}
+            action={error === CHANGED_LIST && <Button loading={busy} onClick={() => void reload()}>Tải lại</Button>}
             closable
             onClose={() => setError(null)}
           />

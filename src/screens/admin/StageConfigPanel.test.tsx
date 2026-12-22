@@ -1133,6 +1133,27 @@ describe('StageConfigPanel: the saved list changed while the panel was open (006
     expect(await screen.findByDisplayValue('Coat 3')).toBeEnabled()
   })
 
+  it('reloads once however often «Tải lại» is pressed, and unlocks the fields when the read fails', async () => {
+    renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
+    await screen.findByDisplayValue('Lót')
+    listLayoutStages.mockResolvedValue(WITH_THIRD)
+    await pressSave()
+    await screen.findByText(CHANGED)
+    const reads = listLayoutStages.mock.calls.length
+    const ends: { answer: () => void; fail: () => void }[] = []
+    listLayoutStages.mockImplementation(() => new Promise((resolve, reject) => {
+      ends.push({ answer: () => resolve(WITH_THIRD), fail: () => reject(new Error('offline')) })
+    }))
+    // antd leaves the spinner's name on the button under jsdom.
+    const button = screen.getByRole('button', { name: /Tải lại$/ })
+    await userEvent.dblClick(button)
+    await userEvent.click(button)
+    expect(listLayoutStages.mock.calls.length).toBe(reads + 1)
+    await act(async () => { ends[0].fail() })
+    expect(await screen.findByText('offline')).toBeInTheDocument()
+    for (const field of screen.getAllByRole('textbox', { name: 'Tên lớp sơn' })) expect(field).toBeEnabled()
+  })
+
   it('refuses a change made while the dialog was open', async () => {
     renderApp(<StageConfigPanel workId="w1" layoutId="L1" />)
     await screen.findByDisplayValue('Lót')
