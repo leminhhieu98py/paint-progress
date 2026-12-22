@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, type ReactNode } from 'react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../../test/renderApp'
 import { keyFactTexts, pageSubtitle } from '../../test/copy'
@@ -170,6 +170,7 @@ beforeEach(() => {
 const renderAt = (path: string) =>
   renderApp(
     <MemoryRouter initialEntries={[path]}>
+      <Link to="/decks/d2">sang d2</Link>
       <Routes>
         <Route path="/decks" element={<div>deck list</div>} />
         <Route path="/decks/:deckId" element={<DeckDetailScreen />} />
@@ -665,22 +666,6 @@ describe('DeckDetailScreen — công việc', () => {
       expect(screen.getByText('stages w1 L1 sửa')).toBeInTheDocument()
     })
 
-    it('locks the name and the code until the saved ones are read again', async () => {
-      await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
-      const fields = () => [screen.getByLabelText('Tên sàn'), screen.getByLabelText('Mã sàn')]
-      let saved = () => {}
-      let read = () => {}
-      updateDeckIdentity.mockReturnValue(new Promise<void>((r) => { saved = r }))
-      getDeck.mockReturnValue(new Promise((r) => { read = () => r({ ...DECK, layouts: [TOP, BOTTOM] }) }))
-      await userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
-      for (const field of fields()) expect(field).toBeDisabled()
-      await act(async () => { saved() })
-      // Sửa stays open over the unsaved steps, and the read about to land sets both fields.
-      for (const field of fields()) expect(field).toBeDisabled()
-      await act(async () => { read() })
-      for (const field of fields()) expect(field).toBeEnabled()
-    })
-
     it('does not take a late save of another panel for this one\'s', async () => {
       await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
       await chooseOption('Bản vẽ · Các bước thi công', 'Mặt dưới')
@@ -779,6 +764,113 @@ describe('DeckDetailScreen — công việc', () => {
     expect(screen.getByText('dự báo d1')).toBeInTheDocument()
     expect(listDeckEvents).toHaveBeenCalledTimes(1)
     expect(listDeckEvents).toHaveBeenCalledWith('d1')
+  })
+})
+
+describe('DeckDetailScreen: a name or code typed and not saved', () => {
+  const TWO = { ...DECK, layouts: [TOP, BOTTOM] }
+  const nameField = () => screen.getByLabelText('Tên sàn')
+  const codeField = () => screen.getByLabelText('Mã sàn')
+  const retype = async (field: HTMLElement, value: string) => {
+    await userEvent.clear(field)
+    await userEvent.type(field, value)
+  }
+  const saveName = () => userEvent.click(screen.getByRole('button', { name: 'Lưu thông tin sàn' }))
+  /** The next read of the deck, answered by hand. */
+  const holdRead = () => {
+    const held = { answer: (_row: typeof DECK) => {}, fail: () => {} }
+    getDeck.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      held.answer = resolve
+      held.fail = () => reject(new Error('offline'))
+    }))
+    return held
+  }
+  beforeEach(async () => {
+    getDeck.mockResolvedValue(TWO)
+    renderAt('/decks/d1')
+    await screen.findByText('stages w1 L1 xem')
+    await userEvent.click(screen.getByText('Sửa'))
+    await screen.findByText('weights w1 d1 sửa')
+  })
+
+  it.each(['đổi bản vẽ', 'lưu tỷ trọng w1'])('keeps what was typed when «%s» re-reads the deck, and refreshes the other field', async (write) => {
+    await retype(nameField(), 'Upper Deck')
+    // Another admin changed both meanwhile.
+    getDeck.mockResolvedValue({ ...TWO, name: 'Deck A', code: 'DA' })
+    await userEvent.click(screen.getByRole('button', { name: write }))
+    await waitFor(() => expect(codeField()).toHaveValue('DA'))
+    expect(nameField()).toHaveValue('Upper Deck')
+    // The code is judged by itself too, against the values read last.
+    await retype(codeField(), 'UD')
+    getDeck.mockResolvedValue({ ...TWO, name: 'Deck B', code: 'DB' })
+    await userEvent.click(screen.getByRole('button', { name: write }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Deck B' })).toBeInTheDocument()
+    expect(nameField()).toHaveValue('Upper Deck')
+    expect(codeField()).toHaveValue('UD')
+    // Huỷ puts back the stored ones.
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    await userEvent.click(screen.getByText('Sửa'))
+    expect(nameField()).toHaveValue('Deck B')
+    expect(codeField()).toHaveValue('DB')
+  })
+
+  it('locks both fields while they are saved, then keeps what is typed before the re-read lands', async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+    await retype(nameField(), ' Upper Deck')
+    let saved = () => {}
+    updateDeckIdentity.mockReturnValue(new Promise<void>((r) => { saved = r }))
+    const read = holdRead()
+    await saveName()
+    for (const field of [nameField(), codeField()]) expect(field).toBeDisabled()
+    await act(async () => { saved() })
+    for (const field of [nameField(), codeField()]) expect(field).toBeEnabled()
+    await userEvent.type(codeField(), '2')
+    await act(async () => { read.answer({ ...TWO, name: 'Upper Deck' }) })
+    // The name as the server stored it; the code still the admin's.
+    expect(nameField()).toHaveValue('Upper Deck')
+    expect(codeField()).toHaveValue('MD2')
+  })
+
+  it('puts back the saved name on Huỷ when the re-read after the save failed', async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'sửa ô' }))
+    await retype(nameField(), 'Upper Deck')
+    const read = holdRead()
+    await saveName()
+    await act(async () => { read.fail() })
+    expect(await screen.findByText('offline')).toBeInTheDocument()
+    await userEvent.type(nameField(), ' 2')
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Bỏ thay đổi' }))
+    await userEvent.click(screen.getByText('Sửa'))
+    expect(nameField()).toHaveValue('Upper Deck')
+  })
+
+  it.each(['before', 'after'])('does not bring the old name back from a read asked before the save and landing %s the next one', async (order) => {
+    await userEvent.click(screen.getByRole('button', { name: 'sửa bước' }))
+    const before = holdRead()
+    await userEvent.click(screen.getByRole('button', { name: 'đổi bản vẽ' }))
+    await retype(nameField(), 'Upper Deck')
+    const next = holdRead()
+    await saveName()
+    await screen.findByText('Đã lưu thông tin sàn')
+    if (order === 'before') {
+      await act(async () => { before.answer(TWO) })
+      expect(nameField()).toHaveValue('Upper Deck')
+    }
+    await act(async () => { next.answer({ ...TWO, name: 'Upper Deck' }) })
+    if (order === 'after') await act(async () => { before.answer(TWO) })
+    expect(screen.getByRole('heading', { level: 1, name: 'Upper Deck' })).toBeInTheDocument()
+    expect(nameField()).toHaveValue('Upper Deck')
+  })
+
+  it('shows the stored name and code of another deck opened over them', async () => {
+    await retype(nameField(), 'Upper Deck')
+    await retype(codeField(), 'UD')
+    getDeck.mockResolvedValue({ ...TWO, id: 'd2', name: 'Cellar Deck', code: 'CD' })
+    await userEvent.click(screen.getByRole('link', { name: 'sang d2' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cellar Deck' })).toBeInTheDocument()
+    expect(nameField()).toHaveValue('Cellar Deck')
+    expect(codeField()).toHaveValue('CD')
   })
 })
 
