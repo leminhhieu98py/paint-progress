@@ -36,3 +36,7 @@ vbsec-reports/
 # Claude Design prototypes. Reference material for the UI work, not source --
 # the screens are built from them, they are not built from the screens.
 claude-design/
+
+# Client feedback and discussion files. Not source, and this repository is
+# public.
+_discussion/
