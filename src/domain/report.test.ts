@@ -642,6 +642,37 @@ describe('reports over a deck of several drawings', () => {
       expect(summed).toBeCloseTo(block.rows[0].progress, 12)
     })
 
+    it('counts a step in «Cộng» over the drawings that have it', () => {
+      const two = {
+        ...HELI,
+        totalAreaM2: 400,
+        layouts: HELI.layouts!.map((l, i) => ({ ...l, totalQty: i === 0 ? 100 : 300 })),
+        cells: [
+          on(bay('a1', 'R1C1', 50, 'b1'), 'L1'), on(bay('a2', 'R1C2', 50, null), 'L1'),
+          on(bay('b1', 'R1C1', 300, 'c2'), 'L2'),
+        ],
+      }
+      const weights = [{ layoutId: 'L1', weight: 0.25, stages: top }, { layoutId: 'L2', weight: 0.75, stages: bottom }]
+      const entry = {
+        deck: two, weight: 1, layoutWeights: new Map([['L1', 0.25], ['L2', 0.75]]), layoutStages: lists, stages: groupStages(weights),
+      }
+      const [alone] = buildOverview([{ work: LINH.work, decks: [entry] }]).blocks
+      expect(alone.rows[0].stageRatio).toMatchObject({ B: 0.5, C: 1 })
+      // «Cộng» divides m²: A 350 of 400, B 50 of 100, C 300 of 300.
+      expect(alone.subtotal.stageRatio).toEqual({ A: 0.875, B: 0.5, C: 1 })
+
+      // A deck without the step keeps its whole area in it, as in 5.0.0: B is
+      // 50 of 100 + 600, C 300 of 300 + 600.
+      const plain = {
+        deck: { ...CD_META, totalAreaM2: 600, cells: [bay('x1', 'R1C1', 600, null)] },
+        weight: 1, layoutStages: undefined, stages: [step('a9', 1, 'A', 1, '#111111')],
+      }
+      const [both] = buildOverview([{ work: LINH.work, decks: [entry, plain] }]).blocks
+      expect(both.subtotal.stageRatio.B).toBeCloseTo(50 / 700, 12)
+      expect(both.subtotal.stageRatio.C).toBeCloseTo(300 / 900, 12)
+      expect(both.subtotal.totalAreaM2).toBe(1000)
+    })
+
     it('forecasts a step over the drawings that have it', () => {
       const event: DeckEvent = {
         id: 1, cellCode: 'R1C1', layoutId: 'L2', cellAreaM2: 800, workName: 'Sơn', toStageName: 'C',
