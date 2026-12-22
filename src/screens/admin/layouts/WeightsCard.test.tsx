@@ -46,6 +46,8 @@ describe('WeightsCard (R8-SAN-2)', () => {
     renderCard(false)
     // Named by its work: one card per work, beside that work's coats.
     expect(screen.getByText('Tỷ trọng bản vẽ · Sơn')).toBeInTheDocument()
+    // A3.5 is a card of DeckProgressPanel, on the same page.
+    expect(screen.getByText('A3.10')).toBeInTheDocument()
     expect([...document.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['Bản vẽ', 'Tỷ trọng (%)'])
     expect(within(rowOf('Mặt trên')).getByText('60,00%')).toBeInTheDocument()
     expect(within(rowOf('Mặt dưới')).getByText('40,00%')).toBeInTheDocument()

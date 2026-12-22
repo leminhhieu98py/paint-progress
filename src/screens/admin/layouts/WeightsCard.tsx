@@ -90,7 +90,7 @@ export function WeightsCard({
 
   return (
     <SectionCard
-      code="A3.5"
+      code="A3.10"
       title={`Tỷ trọng bản vẽ · ${workName}`}
       facts={[{ prefix: 'tổng', value: formatPercent(total), ...(balanced ? {} : { tone: 'warning' as const }) }]}
       collapsible
