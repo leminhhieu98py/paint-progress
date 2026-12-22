@@ -54,11 +54,12 @@ vi.mock('../../lib/gsApi', () => ({
 const canvas = vi.hoisted(() => ({
   onShapeDraw: undefined as undefined | ((points: [number, number][]) => boolean),
   snapEdges: undefined as undefined | boolean,
+  onPointsPending: undefined as undefined | ((pending: boolean) => void),
 }))
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
     cells, selectedCodes, onCellClick, cellColors, onCellDraw, onSelectDraw, imageUrl, imageW, imageH,
-    onShapeDraw, snapEdges,
+    onShapeDraw, snapEdges, onPointsPending,
   }: {
     imageUrl: string; imageW: number; imageH: number
     cells: { code: string; x: number; w: number }[]
@@ -68,10 +69,12 @@ vi.mock('../../canvas/DrawingCanvas', () => ({
     onCellDraw?: (rect: { x: number; y: number; w: number; h: number }, snap: boolean) => void
     onShapeDraw?: (points: [number, number][]) => boolean
     snapEdges?: boolean
+    onPointsPending?: (pending: boolean) => void
     onSelectDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
   }) => {
     canvas.onShapeDraw = onShapeDraw
     canvas.snapEdges = snapEdges
+    canvas.onPointsPending = onPointsPending
     return (
     <div data-testid="canvas">
       {/* The picture it was handed: the URL and the size. */}
@@ -2158,6 +2161,18 @@ describe('DeckEditor: no edit is lost to a save or a reload', () => {
       expect(codes()).toEqual(['R1C1', 'R1C2', 'X1'])
     })
   })
+
+  it.each([['gs', true], ['admin', false]] as const)(
+    'counts points not closed yet as unsaved for the GS, whose dialog a tap beside it closes (%s)', async (mode, asks) => {
+      const onDirtyChange = vi.fn()
+      listLayoutCells.mockReset().mockResolvedValue(CELLS)
+      renderInApp(deck, isGs(mode), { mode, onDirtyChange })
+      await screen.findByRole('button', { name: 'chọn R1C1' })
+      act(() => canvas.onPointsPending?.(true))
+      expect(onDirtyChange).toHaveBeenLastCalledWith(asks)
+      act(() => canvas.onPointsPending?.(false))
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+    })
 })
 
 describe('DeckEditor: the quantity and unit of the deck\'s works (RV6-36)', () => {

@@ -136,6 +136,7 @@ export function DrawingCanvas({
   onCellHover,
   onCellDraw,
   onShapeDraw,
+  onPointsPending,
   snapEdges = true,
   onSelectDraw,
 }: {
@@ -256,6 +257,8 @@ export function DrawingCanvas({
    * false to refuse them, and they stay on the drawing to be put right.
    */
   onShapeDraw?: (points: Point[]) => boolean
+  /** Told when the first point of a shape goes down and when none is left (closed, taken back, tool put away). */
+  onPointsPending?: (pending: boolean) => void
   /** «Hút cạnh»: what is drawn snaps to the cells already there. Alt inverts it while held. */
   snapEdges?: boolean
   /**
@@ -457,7 +460,7 @@ export function DrawingCanvas({
   }, [zoneLabels, width, height])
 
   const pointTool = usePointTool({
-    onShapeDraw, snapEdges, cells, imageUrl, width, height, zoom, containerRef, swallowClickRef,
+    onShapeDraw, onPointsPending, snapEdges, cells, imageUrl, width, height, zoom, containerRef, swallowClickRef,
   })
 
   const dragHandlers = banding

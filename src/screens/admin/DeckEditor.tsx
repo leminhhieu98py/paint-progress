@@ -432,9 +432,13 @@ export function DeckEditor({
       else if (!saving.current) resetCells(reshare(cells, read))
     }
   })
+  /** Points of «Vẽ tự do» not closed yet. */
+  const [pointsPending, setPointsPending] = useState(false)
+  // The GS draws in a dialog, which a tap beside it closes: there, points not closed yet are asked about too.
+  const unsaved = dirty || (gs && pointsPending)
   useEffect(() => {
-    onDirtyChange?.(dirty)
-  }, [dirty, onDirtyChange])
+    onDirtyChange?.(unsaved)
+  }, [unsaved, onDirtyChange])
 
   const sumCellArea = useMemo(() => cells.reduce((s, c) => s + c.areaM2, 0), [cells])
   // No cells means nothing to diverge FROM: the divergence of an empty set
@@ -1024,6 +1028,7 @@ export function DeckEditor({
           panZoom
           onCellDraw={editable && draw.tool === 'rect' ? onCellDraw : undefined}
           onShapeDraw={editable && draw.tool === 'shape' ? onShapeDraw : undefined}
+          onPointsPending={setPointsPending}
           snapEdges={draw.snapEdges}
           // Shift-drag belongs to the same opt-in as the keys: it is the
           // mouse half of the same way of working, and an admin who has not

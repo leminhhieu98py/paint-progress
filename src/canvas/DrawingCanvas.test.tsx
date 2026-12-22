@@ -1659,6 +1659,30 @@ describe('drawing a shape point by point (R9B-SHAPE)', () => {
     expect(down().slice(3)).toEqual([[21, 15], [20, 3]])
   })
 
+  it('closes when a click snaps onto the first point, further from it than the closing reach', () => {
+    render(<DrawingCanvas {...props} />)
+    click(20, 20)
+    click(40, 20)
+    click(40, 40)
+    // 11 px off the corner the first point is on: past the closing reach, within the snap.
+    click(21.2, 20.2)
+    expect(onShapeDraw).toHaveBeenCalledTimes(1)
+    expect(drawn()).toEqual([[20, 20], [40, 20], [40, 40]])
+  })
+
+  it('says while there are points not closed yet', () => {
+    const onPointsPending = vi.fn()
+    const view = render(<DrawingCanvas {...props} onPointsPending={onPointsPending} />)
+    click(40, 40)
+    click(60, 40)
+    expect(onPointsPending).toHaveBeenLastCalledWith(true)
+    key('Escape')
+    expect(onPointsPending).toHaveBeenLastCalledWith(false)
+    click(40, 40)
+    view.rerender(<DrawingCanvas {...props} onPointsPending={onPointsPending} onShapeDraw={undefined} />)
+    expect(onPointsPending).toHaveBeenLastCalledWith(false)
+  })
+
   it('takes only the left button, and not the click a Shift band leaves', () => {
     render(<DrawingCanvas {...props} onSelectDraw={vi.fn()} />)
     click(40, 40, { button: 2 })

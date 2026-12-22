@@ -31,10 +31,12 @@ const inField = (el: Element | null): boolean =>
   el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
 
 export function usePointTool({
-  onShapeDraw, snapEdges, cells, imageUrl, width, height, zoom, containerRef, swallowClickRef,
+  onShapeDraw, onPointsPending, snapEdges, cells, imageUrl, width, height, zoom, containerRef, swallowClickRef,
 }: {
   /** Present = the tool is on. Takes a finished shape; false says it was refused, and the points stay. */
   onShapeDraw?: (points: Point[]) => boolean
+  /** Whether there are points down that are no shape yet. */
+  onPointsPending?: (pending: boolean) => void
   snapEdges: boolean
   cells: readonly MeshCell[]
   imageUrl: string
@@ -68,6 +70,11 @@ export function usePointTool({
     }
   }, [active, imageUrl])
 
+  const pending = points.length > 0
+  useEffect(() => {
+    onPointsPending?.(pending)
+  }, [pending, onPointsPending])
+
   const finish = () => {
     if (pointsRef.current.length > 0 && onShapeDraw?.(pointsRef.current)) put([])
   }
@@ -96,13 +103,16 @@ export function usePointTool({
       if (!last.closed && down.length > 1) finish()
       return
     }
-    if (down.length > 1 && within(down[0][0] * width * zoom, down[0][1] * height * zoom, CLOSE_REACH[by])) {
+    // On the first point: the press itself, or where it snapped to, which can be further off.
+    const same = (a: Point) => a[0] === point[0] && a[1] === point[1]
+    if (down.length > 1
+      && (same(down[0]) || within(down[0][0] * width * zoom, down[0][1] * height * zoom, CLOSE_REACH[by]))) {
       here.closed = true
       finish()
       return
     }
     const before = down.at(-1)
-    if (before && before[0] === point[0] && before[1] === point[1]) return
+    if (before && same(before)) return
     put([...down, point])
   }
 
