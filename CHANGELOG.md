@@ -10,6 +10,188 @@ own branch, verified against the development Supabase project, and deployed to
 production by the owner. **Database migrations are listed per release and must
 reach production before the app that needs them.**
 
+## [5.1.0] - 2026-12-23
+
+Linh's Rv9 feedback of 22/12/2026: a Gói thầu item that already has data can
+be deleted, each drawing of a deck has its own work steps, the Sàn screen
+chooses the work before the deck, a deck of unweighted works shows its real
+%, and cells and zones can have any shape. Steps are called "bước" instead of
+"lớp". **Three database migrations, `0065` to `0067`; no Edge Function
+change. They must reach production before the app.** Deploy in this order,
+off-shift: `0065` → `0066` → `0067` in one push → the app at once after.
+A 5.0.0 tab left open in between shows wrong figures on a deck with several
+drawings and refuses some saves, but deletes nothing (see Operational): tell
+every GS and admin to reload once the app is out.
+
+### Added
+
+Sàn:
+
+- **Steps per drawing**: on a deck with two or more drawings, "Các bước thi
+  công" (A3.2) has a "Bản vẽ" select beside the work and edits that
+  drawing's own names, colours, weights and order; the other drawings keep
+  their steps, progress and %. "Chép từ bản vẽ khác" loads another
+  drawing's steps as a draft; a step of the same name keeps its progress.
+  A new drawing starts with the steps of the deck's first drawing that has
+  some, and the first save in a work fills the drawings that have none.
+- **"Công việc" select** on the user's Sàn screen (in the filter sheet on a
+  phone), before "Sàn": every work the account can see, in order, manual
+  and uncounted ones included. It opens on the first work that counts, then on
+  the last one chosen in the browser tab. "Sàn" lists the decks of that
+  work.
+- **Free shapes**, in the Sàn editor (admin and Giám sát) and the Gói thầu
+  zone editor: "Vẽ tự do" draws a cell point by point, 3 to 40 points (click
+  the first point, double-click or Enter closes it, Backspace takes the last
+  point back, Esc cancels). Its key, P, works only while "Hiệu chỉnh ô" ("Hiệu
+  chỉnh zone" in Gói thầu) is on. Area, taps, colours, hatching, labels and
+  the pictures in the Excel follow the real shape, and copies between Sàn and
+  Gói thầu keep it. A drawn shape is not edited point by point: delete it and
+  draw it again. Only rectangles can be merged.
+- **"Hút cạnh"**, on by default: what is drawn snaps to the cells already
+  there; off, nothing snaps. Holding Alt inverts it.
+- **Share by area on a drawing the Giám sát draws**: the admin may choose
+  "Theo diện tích vẽ" with a "Tổng khối lượng". The server shares the total
+  over the cells by drawn area on every save, and the GS types none. Switched
+  on over a drawing the GS already drew, it shares out the quantities typed
+  before too; only cells the admin types afterwards keep theirs. Quantities
+  and % of the cells already drawn move until the drawing is complete; the
+  dialog says so. Typed quantities stay the default.
+
+Gói thầu:
+
+- **Deleting an item with data**: the bin first lists what goes with the item
+  and its sub-items (zone progress, progress updates, manpower, overtime,
+  hours, issue lines, plans, plan zones, paint systems) and asks for the item's exact
+  name. See Changed for what stays.
+
+### Changed
+
+What changes for decks and packages already in use:
+
+- **One step card per drawing**: on a deck with two or more drawings, the
+  Sàn screen under "Tất cả" shows a ring and step rows for each drawing
+  instead of one card for the deck. A deck with one drawing looks as
+  before.
+- **Every existing drawing keeps its figures**: the first drawing keeps the
+  deck's steps, every other one gets a copy, and progress, plan zones and
+  KPI plans move to it. The move itself changes no deck, work or project %;
+  what does change on screen is in the other points here.
+- **Steps by name**: where a deck is read as a whole (KPI, Năng suất,
+  forecast, Excel, the plan's step select), the steps of its drawings are
+  grouped by name. A step a drawing does not have is left out there, not
+  counted as 0%.
+- **One % per work**: "Tiến độ sàn" and the % beside each deck on the Sàn
+  screen are the deck's % in the chosen work, no longer its average over
+  the works.
+- **Decks in no work** are listed for viewers and for a Giám sát given every
+  work of the project, under "Chưa thuộc công việc", to look at only.
+- **Decks of unweighted works show their real %** (scaffolding, for example)
+  instead of 0,00%: the average over their works, by the deck's weight in
+  each. They still add nothing to the project %.
+- **What an item delete takes**: the item, its sub-items, steps, plans and
+  paint systems, and their progress, manpower, overtime and issues. The
+  zones stay on the drawing, unassigned and without progress; the stock
+  rises again by what had been issued. It cannot be undone; the audit log
+  keeps the counts.
+- **No overlap**: a new or reshaped cell or zone that overlaps another by
+  more than rounding is refused, on screen and by the server, with the
+  other one named. Overlaps stored before stay, and their drawings can
+  still be saved.
+- **A save of steps over a list somebody else changed is refused** ("Danh
+  sách bước đã thay đổi, tải lại rồi thử lại"): it used to delete the steps
+  the other person had added.
+- **Excel**: "Cộng" counts a step over the drawings that have it, and the
+  plan sheet lists each drawing's own steps.
+- **Wording**: "Cấu hình lớp sơn" is "Các bước thi công", and "lớp" as a work
+  step reads "bước" on Sàn, KPI, the admin screens, the Sàn Excel and Gói
+  thầu's KPI, plan and progress; the progress view offers "Một bước" and "So
+  sánh hai bước". Vật tư and Hệ sơn keep "lớp"; step names typed by users are
+  not touched.
+
+### Fixed
+
+- **Detected cells no longer overlap** (5.0.0 and earlier): "Tự động dò"
+  could return neighbours that overlapped slightly.
+- **Edits made while a save or a reload was under way** were lost in the
+  cell editor (5.0.0 and earlier). During a save they are now refused with a
+  message; those made during a reload stay on screen, unsaved.
+- **Saving cells right after a drawing's total changed** (5.0.0 and earlier)
+  could store shares of the old total.
+- **Deleting a drawing** now says that its steps, KPI plan and plan zones go
+  with it.
+- **A reload of the cells that fails** no longer blocks saving until the deck
+  is opened again: the cells stay, and the next save reads them again first.
+- **"Vẽ ô" on the Sàn screen** follows what the admin changes in the drawing
+  meanwhile, closes with a message when the drawing can no longer be opened,
+  and no longer reacts to a tap beside it while something is unsaved. If the
+  admin switches "Cho Giám sát tự vẽ ô" off, it says so and saves nothing,
+  but keeps what is drawn; "Kiểm tra lại" there asks whether it is back on.
+- **Unsaved steps**: the back button, "Huỷ" and choosing another drawing or
+  work ask before they are dropped. The side menu, the browser's Back and
+  closing the tab do not ask.
+- **Card codes** no longer repeat on the admin deck page: "Bản vẽ" is A3.9
+  and "Tỷ trọng bản vẽ" A3.10.
+- **The steps table** stays usable at tablet width: it scrolls sideways
+  instead of squeezing the step names.
+- **A drawing name typed while its file is read** (Gói thầu upload) is kept.
+- **A deck name or code typed but not saved** survives the page's other
+  saves.
+- **Undoing a percent save of an item deleted at the same moment** is
+  refused; it used to answer as if it had worked.
+
+### Security
+
+- Clients can no longer write `deck_stages`: steps are saved only by
+  `save_layout_stages` (admin). `gt_item_delete_impact` and `gt_delete_item`
+  are the admin's.
+
+### Database
+
+- `0065_layout_stages.sql` — `deck_stages.layout_id`, unique by work, drawing
+  and position; the copies for second and later drawings, with a proof that
+  every cell, plan zone and KPI plan still stands at a step of the same
+  position and name; triggers that keep them on a step of their own
+  drawing; `save_layout_stages`.
+- `0066_free_shapes.sql` — `cells.poly` and `gt_zones.poly` (null is the
+  rectangle) and `deck_layouts.gs_area_split`; the shape checks and the
+  overlap rule in `save_layout_cells` and `gt_save_zones`;
+  `create_deck_layout` and `update_deck_layout` gain a defaulted parameter;
+  the three copy functions carry the shapes. No existing row is rewritten.
+- `0067_goithau_delete_item.sql` — `gt_item_delete_impact`, and
+  `gt_delete_item` with a defaulted `p_confirm_name`: without the name, an
+  item with data is refused as before.
+
+### Operational
+
+Deploy order above; no Edge Function to redeploy. Before the push run the
+read-only query for 5.1.0 in `supabase/README.md`: its second count must be
+0. Every migration ends in a self-verifying block with rolled-back probes and
+sets a 10 s `lock_timeout`. `0065` holds writes to the deck tables, and every
+access to the steps, until it commits; `0066` holds every read and write of
+`deck_layouts`, `cells` and `gt_zones`. If the tables stay busy for about
+20 s a migration stops with nothing changed: push again when it is quieter.
+
+A 5.0.0 tab left open after the migrations, until it reloads:
+
+- A deck with one drawing works as before, except saving its steps.
+- A deck with several drawings shows each step once per drawing, a wrong %
+  and the cells of later drawings as not started; the stored progress is
+  right. A GS tap on those cells is refused with a text that reads like a
+  network fault.
+- Saving steps is refused, and nothing is deleted. Saving cells or zones is
+  refused on a drawing where a free shape or the share by area is in use,
+  and on a new overlap. So is saving a plan zone or a KPI window on a second
+  or later drawing with a step of the first one.
+
+`supabase/verify_schema.sql` changes rows 26 and 56 and gains rows 64–66: 66
+rows, all `PASS` once the three migrations are applied.
+
+### Known issues
+
+- Drawing, weight and step changes are not sent by realtime: open GS and
+  admin deck screens read them again on reconnect and when the tab is shown
+  again.
+
 ## [5.0.0] - 2026-12-18
 
 Linh's Rv8 feedback of 17/12/2026 in one release, in two parts. Gói thầu:

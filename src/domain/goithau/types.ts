@@ -1,4 +1,4 @@
-import type { MeshCell } from '../types'
+import type { MeshCell, Point } from '../types'
 
 /**
  * Gói thầu (contract §4.1). Rows of the gt_ tables in camelCase
@@ -113,6 +113,8 @@ export interface GtZone {
   y: number
   w: number
   h: number
+  /** As `Cell.poly`. */
+  poly?: Point[] | null
   areaM2: number
   areaManual: boolean
 }

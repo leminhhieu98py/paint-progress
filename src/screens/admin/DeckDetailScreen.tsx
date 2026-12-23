@@ -151,12 +151,19 @@ export function DeckDetailScreen() {
   const [worksError, setWorksError] = useState<string | null>(null)
   /**
    * Which work's coats A3.2 shows when the deck is in several: a searchable
-   * select (FLT-07), the first work until one is chosen. Every work shown once
-   * stays mounted, hidden, so an unsaved draft survives switching away and
-   * back, as it did when this was a row of tabs.
+   * select (FLT-07), the first work until one is chosen. A step list belongs to
+   * a (work, drawing) (0065), so the panel is one per pair and a change of
+   * either asks before dropping unsaved steps. The weights card of every work
+   * shown once stays mounted, hidden, so its unsaved weights survive.
    */
   const [stageWorkId, setStageWorkId] = useState<string | null>(null)
   const [seenStageWorks, setSeenStageWorks] = useState<string[]>([])
+  /** The drawing whose steps A3.2 shows; the first one until it is set. */
+  const [stageLayoutId, setStageLayoutId] = useState<string | null>(null)
+  /** The (work, drawing) whose panel holds unsaved steps: a panel of another pair is a fresh one. */
+  const [dirtyStages, setDirtyStages] = useState<string | null>(null)
+  /** Bumped to throw A3.2's unsaved steps away (a fresh panel reads the saved ones). */
+  const [stagesEpoch, setStagesEpoch] = useState(0)
   const fullOptions = useFullOptionsProps()
   const activeStageWork = works?.find((w) => w.work.id === stageWorkId)?.work.id ?? works?.[0]?.work.id
   /**
@@ -188,20 +195,34 @@ export function DeckDetailScreen() {
    */
   const [imageVersion, setImageVersion] = useState(0)
 
+  /** The name and code last read or saved. A field that differs was typed and is not saved. */
+  const stored = useRef<{ name: string; code: string } | null>(null)
+  /** Reads of the deck, numbered: one asked before the last that landed, or before a saved name, is dropped. */
+  const deckRead = useRef(0)
+  const deckLanded = useRef(0)
   /**
    * Reads the deck (with its layouts). `quiet` -- every reload after a write
    * -- keeps the page on screen: the cell editor stays mounted with any bays
-   * the admin has not saved yet, and only the panels above are re-read.
+   * the admin has not saved yet, and only the panels above are re-read. A name
+   * or code typed and not saved stays too; another deck opens on its own.
    */
   const load = useCallback(async (quiet = false) => {
     if (creating || !deckId) return
-    if (!quiet) setLoading(true)
+    if (!quiet) {
+      setLoading(true)
+      stored.current = null
+    }
+    const read = ++deckRead.current
     try {
       const row = await getDeck(deckId)
+      if (read <= deckLanded.current) return
+      deckLanded.current = read
       setDeck(row)
       if (row) {
-        setName(row.name)
-        setCode(row.code)
+        const last = stored.current
+        setName((typed) => (last === null || typed === last.name ? row.name : typed))
+        setCode((typed) => (last === null || typed === last.code ? row.code : typed))
+        stored.current = { name: row.name, code: row.code }
       }
       setError(null)
     } catch (e) {
@@ -239,18 +260,26 @@ export function DeckDetailScreen() {
   const [editorDirty, setEditorDirty] = useState(false)
   /** Bumped to throw the editor's unsaved bays away (a fresh editor re-reads its layout). */
   const [editorEpoch, setEditorEpoch] = useState(0)
-  /** What the admin asked for while the editor held unsaved bays, held behind the confirmation. */
-  const [leaving, setLeaving] = useState<{ then: () => void } | null>(null)
-  /** At once when nothing is unsaved, else after «Bỏ thay đổi chưa lưu?» (the ManpowerEntryCard pattern). */
-  const confirmDrop = (then: () => void) => {
-    if (editorDirty) setLeaving({ then })
+  /** What the admin asked for while the editor, or A3.2, held unsaved changes, held behind the confirmation. */
+  const [leaving, setLeaving] = useState<{ cells: boolean; stages: 'layout' | 'work' | null; then: () => void } | null>(null)
+  /** At once when nothing it drops is unsaved, else after «Bỏ thay đổi chưa lưu?» (the ManpowerEntryCard pattern). */
+  const askDrop = (cells: boolean, stages: 'layout' | 'work' | null, then: () => void) => {
+    if (cells || stages !== null) setLeaving({ cells, stages, then })
     else then()
   }
+  /** For what replaces the editor's bays only. */
+  const confirmDrop = (then: () => void) => askDrop(editorDirty, null, then)
   const dropAndGo = () => {
     const next = leaving
     setLeaving(null)
-    setEditorDirty(false)
-    setEditorEpoch((e) => e + 1)
+    if (next?.cells) {
+      setEditorDirty(false)
+      setEditorEpoch((e) => e + 1)
+    }
+    if (next?.stages) {
+      setDirtyStages(null)
+      setStagesEpoch((e) => e + 1)
+    }
     next?.then()
   }
   useEffect(() => {
@@ -277,6 +306,26 @@ export function DeckDetailScreen() {
   }, [deck])
   const layouts = deck?.layouts ?? []
   const editorLayout = layouts.find((l) => l.id === editorLayoutId) ?? layouts[0] ?? null
+  const stageLayout = layouts.find((l) => l.id === stageLayoutId) ?? layouts[0] ?? null
+  const stagesKey = `${activeStageWork}|${stageLayout?.id}|${stagesEpoch}`
+  const stagesDirty = dirtyStages === stagesKey
+  /** Bays or steps not saved yet, as they stand when a write lands rather than when it began. */
+  const unsaved = useRef(false)
+  useEffect(() => { unsaved.current = editorDirty || stagesDirty }, [editorDirty, stagesDirty])
+  const onStagesDirty = (dirty: boolean) => {
+    // A save landing after its panel was left clears that panel's mark only.
+    setDirtyStages((marked) => (dirty ? stagesKey : marked === stagesKey ? null : marked))
+    // Pinned while unsaved: «the first drawing» may become another one (a
+    // reorder), and the draft must stay on the drawing it is of.
+    if (dirty) {
+      setStageWorkId(activeStageWork ?? null)
+      setStageLayoutId(stageLayout?.id ?? null)
+    }
+  }
+  /** `confirmDrop` for A3.2: another work or drawing starts a fresh panel. Names what is being changed. */
+  const confirmDropStages = (what: 'layout' | 'work', then: () => void) => askDrop(false, stagesDirty ? what : null, then)
+  /** `confirmDrop` for leaving Sửa or the page: the bays and the steps. */
+  const confirmDropAll = (then: () => void) => askDrop(editorDirty, stagesDirty ? 'layout' : null, then)
   /** R8-SAN-3: the deck's quantity is the sum of its layouts'. */
   // Until a GS layout's bays are read, the stored total (kept = Σ by 0064) stands.
   const deckQuantity = deck ? deckRowQuantity(deck, cellSums === NO_CELL_SUMS ? undefined : cellSums) : 0
@@ -312,6 +361,8 @@ export function DeckDetailScreen() {
         id = await createDeck({ projectId: ownerProject, seq: siblings.length + 1, name, code })
       } else if (id) {
         await updateDeckIdentity(id, name, code)
+        stored.current = { name, code }
+        deckLanded.current = deckRead.current
       }
       if (!id) throw new Error('Không lưu được sàn.')
 
@@ -321,7 +372,8 @@ export function DeckDetailScreen() {
       // `replace` so Back does not offer to create the deck a second time.
       if (creating) navigate(`../${id}`, { replace: true, relative: 'path' })
       else {
-        setEditing(false)
+        // Unsaved bays or steps keep Sửa open: Xem would drop the first and show the second as if saved.
+        if (!unsaved.current) setEditing(false)
         reload()
         message.success('Đã lưu thông tin sàn')
       }
@@ -349,13 +401,13 @@ export function DeckDetailScreen() {
       navigate('..', { relative: 'path' })
       return
     }
-    confirmDrop(() => {
-      setName(deck?.name ?? '')
-      setCode(deck?.code ?? '')
+    confirmDropAll(() => {
+      setName(stored.current?.name ?? '')
+      setCode(stored.current?.code ?? '')
       setEditing(false)
     })
   }
-  const leavePage = () => confirmDrop(() => navigate('..', { relative: 'path' }))
+  const leavePage = () => confirmDropAll(() => navigate('..', { relative: 'path' }))
 
   const identity = (
     /*
@@ -372,10 +424,10 @@ export function DeckDetailScreen() {
         reader, and no test, can tell which box it belongs to.
       */}
       <Form.Item label="Tên sàn" htmlFor="deck-name" required style={{ flex: '1 1 210px', minWidth: 0 }}>
-        <Input id="deck-name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input id="deck-name" value={name} disabled={saving} onChange={(e) => setName(e.target.value)} />
       </Form.Item>
       <Form.Item label="Mã sàn" htmlFor="deck-code" required style={{ flex: '1 1 210px', minWidth: 0 }}>
-        <Input id="deck-code" value={code} onChange={(e) => setCode(e.target.value)} />
+        <Input id="deck-code" value={code} disabled={saving} onChange={(e) => setCode(e.target.value)} />
       </Form.Item>
       <Space style={{ flex: '1 1 100%' }}>
         <Button
@@ -541,10 +593,10 @@ export function DeckDetailScreen() {
           only on a deck with several; one drawing holds 100 %.
         */}
         {deck && works !== null && works.length === 0 && (
-          <SectionCard code="A3.2" title="Cấu hình lớp sơn">
+          <SectionCard code="A3.2" title="Các bước thi công">
             <EmptyState
               title="Sàn này chưa thuộc công việc nào"
-              description="Gán sàn vào một công việc trước, rồi quay lại đây cấu hình lớp sơn."
+              description="Gán sàn vào một công việc trước, rồi quay lại đây cấu hình các bước thi công."
             />
             <div style={{ textAlign: 'center', marginTop: 12 }}>
               <Link to={`${APP_BASE_PATH}/admin/works?project=${deck.projectId}`}>Mở Công việc</Link>
@@ -552,65 +604,64 @@ export function DeckDetailScreen() {
           </SectionCard>
         )}
         {worksError && <Alert type="error" showIcon message={worksError} />}
-        {deck && works !== null && works.length === 1 && (
+        {deck && works !== null && works.length > 0 && stageLayout && (
           <>
-            <StageConfigPanel workId={works[0].work.id} deckId={deck.id} editable={editing} onSaved={reload} />
-            {layouts.length > 1 && (
-              <WeightsCard
-                workId={works[0].work.id}
-                workName={works[0].work.name}
-                deckId={deck.id}
-                layouts={layouts}
-                weights={weights}
-                editable={editing}
-                onSaved={reload}
-              />
-            )}
-          </>
-        )}
-        {deck && works !== null && works.length > 1 && (
-          <div>
-            {works
+            <StageConfigPanel
+              key={stagesKey}
+              workId={activeStageWork ?? works[0].work.id}
+              layoutId={stageLayout.id}
+              editable={editing}
+              onSaved={reload}
+              onDirtyChange={onStagesDirty}
+              // In the card's header, named by the card (M7).
+              workSelect={works.length > 1 && (
+                <Select
+                  aria-label="Công việc · Các bước thi công"
+                  {...searchSelectProps}
+                  {...fullOptions}
+                  style={{ width: WORK_SELECT_WIDTH }}
+                  value={activeStageWork}
+                  onChange={(id: string) => confirmDropStages('work', () => {
+                    if (activeStageWork !== undefined) {
+                      setSeenStageWorks((seen) => (seen.includes(activeStageWork) ? seen : [...seen, activeStageWork]))
+                    }
+                    setStageWorkId(id)
+                  })}
+                  options={works.map((x) => ({ label: x.work.name, value: x.work.id }))}
+                />
+              )}
+              drawing={layouts.length > 1 ? {
+                name: stageLayout.name,
+                others: layouts.filter((l) => l.id !== stageLayout.id).map((l) => ({ id: l.id, name: l.name })),
+                select: (
+                  <Select
+                    aria-label="Bản vẽ · Các bước thi công"
+                    {...searchSelectProps}
+                    {...fullOptions}
+                    style={{ width: WORK_SELECT_WIDTH }}
+                    value={stageLayout.id}
+                    onChange={(id: string) => confirmDropStages('layout', () => setStageLayoutId(id))}
+                    options={layouts.map((l) => ({ label: l.name, value: l.id }))}
+                  />
+                ),
+              } : undefined}
+            />
+            {layouts.length > 1 && works
               .filter((w) => w.work.id === activeStageWork || seenStageWorks.includes(w.work.id))
               .map((w) => (
                 <div key={w.work.id} hidden={w.work.id !== activeStageWork}>
-                  <StageConfigPanel
+                  <WeightsCard
                     workId={w.work.id}
+                    workName={w.work.name}
                     deckId={deck.id}
+                    layouts={layouts}
+                    weights={weights}
                     editable={editing}
                     onSaved={reload}
-                    // In the visible card's header, named by the card (M7).
-                    workSelect={w.work.id === activeStageWork && (
-                      <Select
-                        aria-label="Công việc · Cấu hình lớp sơn"
-                        {...searchSelectProps}
-                        {...fullOptions}
-                        style={{ width: WORK_SELECT_WIDTH }}
-                        value={activeStageWork}
-                        onChange={(id: string) => {
-                          if (activeStageWork !== undefined) {
-                            setSeenStageWorks((seen) => (seen.includes(activeStageWork) ? seen : [...seen, activeStageWork]))
-                          }
-                          setStageWorkId(id)
-                        }}
-                        options={works.map((x) => ({ label: x.work.name, value: x.work.id }))}
-                      />
-                    )}
                   />
-                  {layouts.length > 1 && (
-                    <WeightsCard
-                      workId={w.work.id}
-                      workName={w.work.name}
-                      deckId={deck.id}
-                      layouts={layouts}
-                      weights={weights}
-                      editable={editing}
-                      onSaved={reload}
-                    />
-                  )}
                 </div>
               ))}
-          </div>
+          </>
         )}
 
         {/*
@@ -674,7 +725,13 @@ export function DeckDetailScreen() {
         open={leaving !== null}
         tone="warn"
         title="Bỏ thay đổi chưa lưu?"
-        consequences={[`Các ô vừa sửa của bản vẽ «${editorLayout?.name ?? ''}» chưa được lưu`]}
+        consequences={[
+          ...(leaving?.cells ? [`Các ô vừa sửa của bản vẽ «${editorLayout?.name ?? ''}» chưa được lưu`] : []),
+          ...(leaving?.stages === 'layout' ? [`Các bước vừa sửa của bản vẽ «${stageLayout?.name ?? ''}» chưa được lưu`] : []),
+          ...(leaving?.stages === 'work'
+            ? [`Các bước vừa sửa của công việc «${works?.find((w) => w.work.id === activeStageWork)?.work.name ?? ''}» chưa được lưu`]
+            : []),
+        ]}
         okText="Bỏ thay đổi"
         onOk={dropAndGo}
         onCancel={() => setLeaving(null)}

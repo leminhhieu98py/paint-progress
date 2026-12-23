@@ -1,11 +1,12 @@
 import { HolderOutlined, PlusOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Input, InputNumber, Space, Table } from 'antd'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { draftFromLayout, stageNameKey } from '../../domain/layoutStages'
 import { duplicateStageFields } from '../../domain/stageFlow'
 import type { Stage } from '../../domain/types'
 import { formatWeight } from '../../lib/format'
 import {
-  listWorkStages, roundStageWeight, saveWorkStages, stagesRemovedBy, STAGE_WEIGHT_EPSILON,
+  listLayoutStages, roundStageWeight, saveLayoutStages, stagesRemovedBy, STAGE_WEIGHT_EPSILON,
 } from '../../lib/decksApi'
 import { randomUUID } from '../../lib/uuid'
 import { IconAction } from '../../components/IconAction'
@@ -20,10 +21,11 @@ import { SectionCard } from '../../components/SectionCard'
 import { loadingEmpty } from '../../components/tableEmpty'
 import { viNumberInputProps } from '../../components/viNumberInput'
 import { palette, space, type, visuallyHidden } from '../../theme'
+import { CopyStagesModal } from './CopyStagesModal'
 
 /**
  * What deleting a coat does, as the rule says it (the delete dialog lists the
- * same three facts as items, STAGE_DELETE_ITEMS), as the database carries it out when saveWorkStages deletes the
+ * same three facts as items, STAGE_DELETE_ITEMS), as the database carries it out when saveLayoutStages deletes the
  * deck_stages row: every bay AT the coat goes back to not started
  * (cell_states.stage_id ON DELETE SET NULL, 0024); the coat's zones and KPI
  * plan go (zones.stage_id and stage_plans.stage_id ON DELETE CASCADE, 0003 and
@@ -32,25 +34,25 @@ import { palette, space, type, visuallyHidden } from '../../theme'
  * started event per bay, 0026). Bays past the coat keep their stage.
  */
 const STAGE_DELETE_EFFECT =
-  'Xoá một lớp đưa các ô đang ở lớp đó về “Chưa bắt đầu” và xoá zone, kế hoạch KPI của lớp, còn lịch sử cập nhật giữ nguyên.'
+  'Xoá một bước đưa các ô đang ở bước đó về “Chưa bắt đầu” và xoá zone, kế hoạch KPI của bước, còn lịch sử cập nhật giữ nguyên.'
 
 /** STAGE_DELETE_EFFECT's three consequences, as the delete dialog lists them. */
 const STAGE_DELETE_ITEMS = [
-  'Các ô đang ở lớp đó về “Chưa bắt đầu”',
-  'Zone và kế hoạch KPI của lớp đó bị xoá',
+  'Các ô đang ở bước đó về “Chưa bắt đầu”',
+  'Zone và kế hoạch KPI của bước đó bị xoá',
   'Lịch sử cập nhật giữ nguyên',
 ]
 
 /** Helper text, one sentence each, checked against the code (RUL-01). */
-const STAGE_RULES = [
-  { id: 'STG-R1', text: 'Lưu được khi tổng trọng số các lớp bằng 1.' },
-  { id: 'STG-R2', text: 'Lưu được khi không có hai lớp trùng tên hoặc trùng màu.' },
-  { id: 'STG-R3', text: 'Cấu hình chỉ áp cho sàn đang mở.' },
+const stageRules = (ofDrawing: boolean) => [
+  { id: 'STG-R1', text: 'Lưu được khi tổng trọng số các bước bằng 1.' },
+  { id: 'STG-R2', text: 'Lưu được khi không có hai bước trùng tên hoặc trùng màu.' },
+  { id: 'STG-R3', text: `Cấu hình chỉ áp cho ${ofDrawing ? 'bản vẽ đang chọn' : 'sàn đang mở'}.` },
   { id: 'STG-R4', text: STAGE_DELETE_EFFECT },
 ]
 
 /**
- * saveWorkStages' own guard errors, in the admin's language.
+ * saveLayoutStages' own guard errors, in the admin's language.
  *
  * projectsApi.ts throws in English and stays that way -- same reasoning as
  * DeckEditor's mergeErrorInVietnamese: the domain layer has no business
@@ -66,36 +68,50 @@ const STAGE_RULES = [
  */
 function saveStagesErrorInVietnamese(message: string): string {
   if (message.includes('must sum to 1')) {
-    return 'Tổng trọng số các lớp phải bằng 1. Kiểm tra lại bảng trọng số trước khi lưu.'
+    return 'Tổng trọng số các bước phải bằng 1. Kiểm tra lại bảng trọng số trước khi lưu.'
   }
   if (message.includes('needs at least one stage')) {
-    return 'Sàn cần có ít nhất một lớp sơn.'
+    return 'Sàn cần có ít nhất một bước.'
   }
   if (message.includes('seq values must be unique') || message.includes('ids must be unique')) {
-    return 'Có lỗi dữ liệu khi lưu cấu hình lớp sơn. Tải lại trang rồi thử lại.'
+    return 'Có lỗi dữ liệu khi lưu các bước thi công. Tải lại trang rồi thử lại.'
   }
   // Postgres, not projectsApi: `duplicate key value violates unique constraint
-  // "deck_stages_work_id_deck_id_seq_key"`. saveWorkStages now deletes before it
-  // upserts, so nothing on this screen should be able to produce it -- but a raw
-  // Postgres constraint message in an otherwise Vietnamese-only Alert is a
-  // defect in its own right, and this is the last line of defence if those two
-  // statements are ever reordered again.
+  // "deck_stages_…_seq_key"`. The save checks seqs before it sends them, so
+  // nothing on this screen should be able to produce it -- but a raw Postgres
+  // constraint message in an otherwise Vietnamese-only Alert is a defect in its
+  // own right, and this is the last line of defence.
   if (message.includes('duplicate key')) {
-    return 'Không lưu được cấu hình lớp sơn vì thứ tự các lớp bị trùng. Tải lại trang rồi thử lại.'
+    return 'Không lưu được các bước thi công vì thứ tự bước bị trùng. Tải lại trang rồi thử lại.'
   }
   return message
 }
 
+/** The draft on screen was loaded for another (work, drawing): saving it would replace that one's steps. */
+const FOREIGN_DRAFT = 'Danh sách đang sửa thuộc bản vẽ khác. Tải lại trang rồi sửa lại.'
+/** Nothing was read yet, so what a save would delete is unknown. */
+const UNREAD_BASELINE = 'Chưa đọc được các bước đang lưu của bản vẽ này. Tải lại trang rồi thử lại.'
+/** Somebody saved this list since it was read here: a save would delete the steps they added, unnamed by the warning. */
+const CHANGED_LIST = 'Danh sách bước đã thay đổi, tải lại rồi thử lại'
+const UNCHECKED_LIST = 'Chưa kiểm tra được danh sách bước đang lưu. Kiểm tra kết nối rồi thử lại.'
+
+/** One saved list, whatever form it was typed in: the server trims and normalises names, and only the order of seq counts. */
+const listKey = (stages: Stage[]) => JSON.stringify([...stages]
+  .sort((a, b) => a.seq - b.seq)
+  .map((s) => [s.id, stageNameKey(s.name), s.color.toLowerCase(), roundStageWeight(s.weight)]))
+
 export function StageConfigPanel({
   workId,
-  deckId,
+  layoutId,
   editable = true,
   onSaved,
+  onDirtyChange,
   workSelect,
+  drawing,
 }: {
-  /** The work whose coats these are: since 0024 a coat list belongs to a (work, deck). */
+  /** The work whose coats these are: a coat list belongs to a (work, drawing) since 0065. */
   workId: string
-  deckId: string
+  layoutId: string
   /**
    * Whether the deck screen is in Sửa.
    *
@@ -115,14 +131,18 @@ export function StageConfigPanel({
    * the same pattern, scoped tighter to when a write actually happened.
    */
   onSaved?: () => void
+  /** Told when the panel starts and stops holding steps not saved yet, so the screen can ask before dropping them. */
+  onDirtyChange?: (dirty: boolean) => void
   /** The deck screen's choice of work, for a deck in several: in this card's header (M7). */
   workSelect?: ReactNode
+  /** On a deck with several drawings only (0065): the one edited here, its select, and those its steps can be copied from. */
+  drawing?: { name: string; select: ReactNode; others: { id: string; name: string }[] }
 }) {
   /**
    * The rows being edited, each carrying the id it is identified by.
    *
    * A draft row is a full `Stage`, ids included, because the id IS the identity
-   * saveWorkStages keys its upsert on: a rename, a reweight and a reorder all have
+   * saveLayoutStages keys the save on: a rename, a reweight and a reorder all have
    * to arrive at the database attached to the row they belong to, or the write
    * relabels progress recorded against some other stage. Rows are only ever
    * replaced, never mutated in place -- `persisted` below shares these objects
@@ -143,6 +163,7 @@ export function StageConfigPanel({
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /**
    * What the admin has typed into a hex field, keyed by stage id, for as long
@@ -165,25 +186,41 @@ export function StageConfigPanel({
   // right after a successful save, when the draft is known to match what was
   // just persisted.
   const dirty = useRef(false)
+  const markDirty = (next: boolean) => {
+    if (dirty.current === next) return
+    dirty.current = next
+    onDirtyChange?.(next)
+  }
+  /**
+   * The (work, drawing) `draft` and `persisted` were read from. The deck screen
+   * keys the panel by it; this is the save's own guard for a caller that does
+   * not: `refresh` leaves a dirty draft alone, so after a change of drawing the
+   * draft is still the old drawing's, and the server would take it as the new
+   * one's whole list and delete every step it does not name.
+   */
+  const target = `${workId}|${layoutId}`
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const refusal = loadedFor === target ? null : loadedFor === null ? UNREAD_BASELINE : FOREIGN_DRAFT
 
   const refresh = useCallback(async () => {
     const mine = ++generation.current
     setLoading(true)
     try {
-      const stages = await listWorkStages(workId, deckId)
+      const stages = await listLayoutStages(workId, layoutId)
       // Discard a load a newer refresh has superseded, and discard one that
       // resolves after the admin has resumed editing -- either way, applying
       // it would silently discard something more current than the fetch.
       if (mine !== generation.current || dirty.current) return
       setDraft(stages)
       setPersisted(stages)
+      setLoadedFor(`${workId}|${layoutId}`)
       setError(null)
     } catch (e) {
       if (mine === generation.current) setError((e as Error).message)
     } finally {
       if (mine === generation.current) setLoading(false)
     }
-  }, [workId, deckId])
+  }, [workId, layoutId])
 
   useEffect(() => {
     void refresh()
@@ -223,7 +260,7 @@ export function StageConfigPanel({
   })
 
   const patch = (index: number, change: Partial<Stage>) => {
-    dirty.current = true
+    markDirty(true)
     setDraft((prev) => prev.map((s, i) => (i === index ? { ...s, ...change } : s)))
   }
 
@@ -232,8 +269,8 @@ export function StageConfigPanel({
    *  stages at one seq each count the other's cells. A GAP costs nothing:
    *  computeDeckProgress compares `stageSeqOf(...) >= stage.seq` over a sorted
    *  copy, so only relative order matters. Do not restate that as "a gap or a
-   *  tie would corrupt every percentage": overstating the gap half is what made
-   *  saveWorkStages upsert the renumbered survivors before deleting the removed row,
+   *  tie would corrupt every percentage": overstating the gap half is what once
+   *  made the save write the renumbered survivors before deleting the removed row,
    *  which put two rows at one seq and made removing any stage but the last fail
    *  outright. Renumbering itself is free of consequences -- it rewrites display
    *  order and touches no row's id, so no cell's recorded stage moves with it. */
@@ -256,41 +293,107 @@ export function StageConfigPanel({
    * cosmetic, and it is why seq is renumbered from the list's own order rather
    * than being typed.
    */
-  const dropOn = (target: number) => {
+  const dropOn = (to: number) => {
     const from = dragging.current
     dragging.current = null
-    if (from === null || from === target) return
+    if (from === null || from === to) return
     const rows = [...draft]
     const [moved] = rows.splice(from, 1)
-    rows.splice(target, 0, moved)
+    rows.splice(to, 0, moved)
+    markDirty(true)
     setDraft(renumber(rows))
   }
 
   const addStage = () => {
-    dirty.current = true
+    markDirty(true)
     setDraft((prev) =>
       renumber([
         ...prev,
         // The id is minted here, not by the database, so the row carries its
-        // identity from the moment it exists: saveWorkStages' upsert keys on the id,
+        // identity from the moment it exists: the save is keyed on the id,
         // which turns a new stage into an INSERT of a known row rather than a
         // match to be worked out afterwards. See lib/uuid.ts for why this is
         // not a bare crypto.randomUUID() call.
-        { id: randomUUID(), seq: 0, name: 'Lớp mới', color: '#8c8c8c', weight: 0 },
+        { id: randomUUID(), seq: 0, name: 'Bước mới', color: '#8c8c8c', weight: 0 },
       ]),
     )
   }
 
   const removeStage = (index: number) => {
-    dirty.current = true
+    markDirty(true)
     setDraft((prev) => renumber(prev.filter((_s, i) => i !== index)))
   }
 
+  /**
+   * Another drawing's steps as this one's draft. Matched against what is SAVED
+   * here, not the draft: a step removed or renamed since still finds its row,
+   * and the save's warning names whatever the copy leaves out.
+   */
+  const copyFrom = (stages: Stage[]) => {
+    markDirty(true)
+    setHexDraft({})
+    setDraft(renumber(draftFromLayout(persisted, stages, randomUUID)))
+    setCopying(false)
+  }
 
-  const onSave = async () => {
+  /** The database still holds the list this draft was made from; if not, says why the save is refused. */
+  const checkUnchanged = async (): Promise<boolean> => {
     setBusy(true)
     try {
-      await saveWorkStages(workId, deckId, draft)
+      const now = await listLayoutStages(workId, layoutId)
+      const same = listKey(now) === listKey(persisted)
+      if (!same) setError(CHANGED_LIST)
+      return same
+    } catch {
+      setError(UNCHECKED_LIST)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** The admin's answer to CHANGED_LIST: the saved list in place of the draft, once it has been read. */
+  const reload = async () => {
+    const mine = ++generation.current
+    // Locked: what is typed meanwhile would go with the draft being replaced.
+    setBusy(true)
+    try {
+      const stages = await listLayoutStages(workId, layoutId)
+      if (mine !== generation.current) return
+      setDraft(stages)
+      setPersisted(stages)
+      setHexDraft({})
+      setError(null)
+      markDirty(false)
+    } catch (e) {
+      if (mine === generation.current) setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const askSave = async () => {
+    if (refusal !== null) {
+      setError(refusal)
+      return
+    }
+    if (await checkUnchanged()) setConfirming(true)
+  }
+
+  const onSave = async () => {
+    if (refusal !== null) {
+      setConfirming(false)
+      setError(refusal)
+      return
+    }
+    // Asked again: the dialog may have been open for a while.
+    if (!await checkUnchanged()) {
+      setConfirming(false)
+      return
+    }
+    setBusy(true)
+    try {
+      await saveLayoutStages(workId, layoutId, draft)
       setError(null)
       setConfirming(false)
       // The draft just persisted is the new clean baseline: the background
@@ -298,7 +401,10 @@ export function StageConfigPanel({
       // saved. Clearing `dirty` here lets that refresh write -- unless the
       // admin edits again before it resolves, which flips `dirty` back on
       // and makes `refresh` skip the write instead of clobbering the edit.
-      dirty.current = false
+      // `persisted` moves with it: what a later save removes, and what a copy
+      // keeps, is judged against this list even if that read never lands.
+      markDirty(false)
+      setPersisted(draft)
       // Deliberately not awaited: the write already succeeded, so the save
       // itself is done and the row should stop being locked down. The
       // reconciliation fetch continues in the background under its own
@@ -311,7 +417,7 @@ export function StageConfigPanel({
       onSaved?.()
       // Last, after the state transition and the parent's callback. A toast is
       // presentation; raising it mid-transition once left `onSaved` unreached.
-      message.success('Đã lưu cấu hình lớp sơn')
+      message.success('Đã lưu các bước thi công')
     } catch (e) {
       // Close the dialog before surfacing the error. The Alert lives outside the
       // modal, so leaving it open hides the message behind the mask -- the admin
@@ -326,30 +432,40 @@ export function StageConfigPanel({
   return (
     <SectionCard
       code="A3.2"
-      title="Cấu hình lớp sơn"
+      title="Các bước thi công"
       // The one sum on the card (M5): amber while it is not 1 (HLT-01).
       facts={[
-        { value: draft.length, label: 'lớp' },
+        { value: draft.length, label: 'bước' },
         { prefix: 'tổng', value: formatWeight(total), ...(balanced ? {} : { tone: 'warning' as const }) },
       ]}
       collapsible
       bodyPadding={0}
-      footer={<RulesDisclosure rules={STAGE_RULES} />}
+      footer={<RulesDisclosure rules={stageRules(drawing !== undefined)} />}
       extra={
         <Space size={12}>
           {workSelect}
+          {drawing?.select}
+          {editable && drawing && (
+            <IconAction
+              verb="copyConfig"
+              label="Chép từ bản vẽ khác"
+              // Until this drawing's own steps are read, none of them could keep its row.
+              disabled={busy || refusal !== null}
+              onClick={() => setCopying(true)}
+            />
+          )}
           {editable && (
             // An icon action (ACT-01); disabled, its tooltip says why.
             <IconAction
               verb="save"
-              label="Lưu cấu hình lớp sơn"
+              label="Lưu các bước thi công"
               tooltip={balanced && !hasClash && !hexPending
                 ? undefined
                 : 'Tổng trọng số phải bằng 1, không trùng tên/màu, và mã màu phải đủ 6 số'}
               type="primary"
               disabled={draft.length === 0 || !balanced || hasClash || hexPending}
               loading={busy}
-              onClick={() => setConfirming(true)}
+              onClick={() => void askSave()}
             />
           )}
         </Space>
@@ -358,7 +474,13 @@ export function StageConfigPanel({
     <Space direction="vertical" style={{ width: '100%', padding: `${space.lg}px 0 ${space.xs}px` }}>
       {error && (
         <div style={{ padding: `0 ${space.xl}px` }}>
-          <Alert type="error" message={error} closable onClose={() => setError(null)} />
+          <Alert
+            type="error"
+            message={error}
+            action={error === CHANGED_LIST && <Button loading={busy} onClick={() => void reload()}>Tải lại</Button>}
+            closable
+            onClose={() => setError(null)}
+          />
         </div>
       )}
 
@@ -366,9 +488,11 @@ export function StageConfigPanel({
         // By id, not seq: seq is renumbered under the rows on every reorder and
         // removal, so keying React's reconciliation on it makes a row's identity
         // change out from under it -- the same mistake at the UI level that
-        // keying the upsert on seq was at the database level.
+        // keying the save on seq was at the database level.
         rowKey="id"
         size="small"
+        // Sửa only: its fields have a least width, where a name in Xem wraps.
+        scroll={editable ? { x: 'max-content' } : undefined}
         // Only the very first fetch (before any row exists to show or edit)
         // should block the table behind Spin's overlay -- antd applies
         // `pointer-events: none` to the whole content while spinning, which
@@ -381,8 +505,8 @@ export function StageConfigPanel({
         locale={{
           emptyText: loadingEmpty(loading && draft.length === 0, (
             <EmptyState
-              title="Sàn này chưa có lớp sơn nào"
-              description="Thêm lớp, đặt màu và trọng số."
+              title={`${drawing ? 'Bản vẽ' : 'Sàn'} này chưa có bước nào`}
+              description="Thêm bước, đặt màu và trọng số."
             />
           )),
         }}
@@ -426,7 +550,7 @@ export function StageConfigPanel({
             render: (v: number, _r, i) => <span data-testid={`seq-${i}`}>{v}</span>,
           },
           {
-            title: 'Tên lớp',
+            title: 'Tên bước',
             dataIndex: 'name',
             render: (v: string, _r, i) => (
               editable ? (
@@ -435,7 +559,7 @@ export function StageConfigPanel({
                 // this IS the field the name is typed into, so labelling it
                 // with the name would rename the control under the cursor.
                 // The row's own name cell gives a screen reader the context.
-                aria-label="Tên lớp sơn"
+                aria-label="Tên bước"
                 value={v}
                 // Only `busy` (an active write) locks this down, not `loading`.
                 // `loading` is also true for the background reconciliation
@@ -445,6 +569,7 @@ export function StageConfigPanel({
                 // guard's protection unreachable. `loading` alone (the very
                 // first fetch on mount) has nothing rendered yet to disable.
                 disabled={busy}
+                style={{ minWidth: 160 }}
                 onChange={(e) => patch(i, { name: e.target.value })}
               />
               ) : (
@@ -515,11 +640,12 @@ export function StageConfigPanel({
             key: 'actions',
             width: 90,
             align: 'center' as const,
+            fixed: 'right' as const,
             render: (_v: unknown, _r: unknown, i: number) => (
               <IconAction
                 verb="delete"
                 label="Xoá"
-                tooltip="Xoá lớp sơn"
+                tooltip="Xoá bước"
                 danger
                 disabled={busy || draft.length === 1}
                 onClick={() => removeStage(i)}
@@ -574,7 +700,7 @@ export function StageConfigPanel({
             and a balanced bar is its own answer (CPY-01). */}
         {draft.length > 0 && !balanced && (
           <div style={{ marginTop: 8, ...type.caption, color: palette.textTertiary }}>
-            {`Tổng trọng số các lớp phải bằng 1; hiện tại ${formatWeight(total)}.`}
+            {`Tổng trọng số các bước phải bằng 1; hiện tại ${formatWeight(total)}.`}
           </div>
         )}
       </div>
@@ -583,7 +709,7 @@ export function StageConfigPanel({
         <div style={{ padding: `0 ${space.xl}px` }}>
         <Alert
           type="error"
-          message="Hai lớp sơn đang trùng nhau"
+          message="Hai bước đang trùng nhau"
           description={[
             clashes.names.length > 0 ? `Trùng tên: ${clashes.names.join(', ')}.` : '',
             clashes.colors.length > 0 ? `Trùng màu: ${clashes.colors.join(', ')}.` : '',
@@ -602,7 +728,7 @@ export function StageConfigPanel({
           }}
         >
           <Button icon={<PlusOutlined aria-hidden />} disabled={busy} onClick={addStage}>
-            Thêm lớp
+            Thêm bước
           </Button>
         </div>
       )}
@@ -615,18 +741,26 @@ export function StageConfigPanel({
        * ever fires there) to unmount. The cost is losing the open/close
        * animation on this one dialog, which is negligible against a save
        * confirmation whose closed state needs to be trustworthy. */}
+      {copying && drawing && (
+        <CopyStagesModal
+          workId={workId}
+          sources={drawing.others}
+          onClose={() => setCopying(false)}
+          onRead={copyFrom}
+        />
+      )}
       {confirming && (
         <ConsequenceModal
           open
           tone={removed.length > 0 ? 'danger' : 'accent'}
           tag={removed.length > 0 ? 'Thao tác phá huỷ' : 'Xác nhận'}
           title={
-            removed.length > 0 ? 'Xoá lớp sơn khỏi cấu hình?' : 'Lưu cấu hình lớp sơn?'
+            removed.length > 0 ? 'Xoá bước khỏi cấu hình?' : 'Lưu các bước thi công?'
           }
           description={
             removed.length > 0
-              ? 'Các lớp sơn sau bị xoá vĩnh viễn khỏi cấu hình:'
-              : `Cấu hình này chỉ áp cho sàn đang mở:`
+              ? `Các bước dưới đây bị xoá vĩnh viễn khỏi ${drawing ? `bản vẽ «${drawing.name}»` : 'cấu hình'}:`
+              : `Cấu hình này chỉ áp cho ${drawing ? `bản vẽ «${drawing.name}»` : 'sàn đang mở'}:`
           }
           /*
             On a removal: the stages being deleted, by the name the DATABASE

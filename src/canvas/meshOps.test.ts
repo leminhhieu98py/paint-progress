@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { drawnCell, mergeCells, prorateCellAreas } from '../domain/geometry'
 import type { MeshCell } from '../domain/types'
-import { fromBays, mergeSelection, toggleSelection, withDrawn, withoutCodes } from './meshOps'
+import { fromBays, mergeSelection, toggleSelection, withDrawn, withDrawnShape, withoutCodes } from './meshOps'
 
 /** Two rows of two, tiling the drawing; areas deliberately not a pixel share. */
 const CELLS: MeshCell[] = [
@@ -15,6 +15,7 @@ const CELLS: MeshCell[] = [
 const TOTAL = 1000
 const deckReshare = (c: MeshCell[]) => prorateCellAreas(TOTAL, c)
 const same = (c: MeshCell) => c
+const keepCells = (c: MeshCell[]) => c
 
 /** A Gói thầu zone: the same geometry plus the item it belongs to. */
 type Zone = MeshCell & { itemId: string }
@@ -132,5 +133,28 @@ describe('mergeSelection', () => {
 
   it('refuses a selection of one bay, as mergeCells does', () => {
     expect(() => mergeSelection(CELLS, ['R1C1'], same)).toThrow('Merge needs at least two cells')
+  })
+})
+
+describe('withDrawnShape', () => {
+  const TRIANGLE: [number, number][] = [[0.1, 0.6], [0.4, 0.6], [0.1, 0.9]]
+
+  it('appends the bay drawn point by point, dressed and re-shared as a dragged one', () => {
+    const out = withDrawnShape(CELLS.slice(0, 2), TRIANGLE, deckReshare, same)
+    expect(out[2]).toMatchObject({ code: 'X1', x: 0.1, y: 0.6, w: 0.3, h: 0.3, poly: TRIANGLE })
+    // 0,045 of the drawing beside two bays of 0,2.
+    expect(out[2].areaM2).toBeCloseTo((TOTAL * 0.045) / 0.445, 9)
+    expect(withDrawnShape(ZONES.slice(0, 2), TRIANGLE, keep, (c) => ({ ...c, itemId: 'i9' }))[2]).toMatchObject({ itemId: 'i9', areaM2: 0 })
+  })
+
+  it('refuses what drawnShape refuses', () => {
+    expect(() => withDrawnShape(CELLS, TRIANGLE, deckReshare, same)).toThrow('drawn cell overlaps cells that are already there')
+  })
+})
+
+describe('withDrawn without snapping', () => {
+  it('leaves the edges where they were drawn', () => {
+    const out = withDrawn(CELLS.slice(0, 2), { x: 0.1, y: 0.51, w: 0.3, h: 0.3 }, keepCells, same, 0)
+    expect(out[2].y).toBe(0.51)
   })
 })

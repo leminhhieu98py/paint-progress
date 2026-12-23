@@ -87,7 +87,7 @@ afterEach(() => {
 describe('SetActualModal (GT-PLAN-5, R3-PZ)', () => {
   it('lists the zones below the step and the ones skipped, then sends only those', async () => {
     renderModal()
-    expect(await screen.findByText('Cập nhật cả zone kế hoạch lên lớp này?')).toBeInTheDocument()
+    expect(await screen.findByText('Cập nhật cả zone kế hoạch lên bước này?')).toBeInTheDocument()
     expect(dialog().getByText('«Khu A» · Lớp 3')).toBeInTheDocument()
     const list = within(dialog().getByRole('list', { name: 'Hệ quả' }))
     // S3 (Lớp 1) and S4 (not started) are below Lớp 3; S2 is already there.
@@ -107,7 +107,7 @@ describe('SetActualModal (GT-PLAN-5, R3-PZ)', () => {
 
   it('sends the chosen work date; days before the zones\' latest update are not offered', async () => {
     renderModal()
-    await screen.findByText('Cập nhật cả zone kế hoạch lên lớp này?')
+    await screen.findByText('Cập nhật cả zone kế hoạch lên bước này?')
     // S3's latest live update is on 10/12: the admin may go back to it, not before (latestZoneUpdate).
     const before = await dayCell('2026-12-09')
     expect(before.classList.contains('ant-picker-cell-disabled')).toBe(true)
@@ -122,7 +122,7 @@ describe('SetActualModal (GT-PLAN-5, R3-PZ)', () => {
 
   it('shows no skipped line when every live member is below the step', async () => {
     renderModal({ ...KHU_A, zoneIds: ['z-s3', 'z-s4'] })
-    await screen.findByText('Cập nhật cả zone kế hoạch lên lớp này?')
+    await screen.findByText('Cập nhật cả zone kế hoạch lên bước này?')
     const list = within(dialog().getByRole('list', { name: 'Hệ quả' }))
     expect(list.getAllByRole('listitem')).toHaveLength(1)
   })

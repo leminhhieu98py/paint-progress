@@ -11,6 +11,7 @@ import {
   mergeCells,
   prorateCellAreas,
 } from './geometry'
+import { CellOverlapError } from './shape'
 import type { MeshCell } from './types'
 
 /**
@@ -444,5 +445,73 @@ describe('cellsInBox', () => {
 
   it('takes nothing when the band covers nothing', () => {
     expect(cellsInBox(ROW, { x: 0.6, y: 0.6, w: 0.2, h: 0.2 })).toEqual([])
+  })
+})
+
+/** Cells drawn free (R9B-SHAPE): an L whose notch is its lower right quarter. */
+describe('with polygons', () => {
+  const L: MeshCell = { code: 'X1', x: 0.1, y: 0.1, w: 0.4, h: 0.4, areaM2: 30, poly: [[0.1, 0.1], [0.5, 0.1], [0.5, 0.3], [0.3, 0.3], [0.3, 0.5], [0.1, 0.5]] }
+  const BOX: MeshCell = { code: 'R1C1', x: 0.6, y: 0.1, w: 0.2, h: 0.2, areaM2: 10 }
+
+  it('mergeCells refuses a polygon with an error of its own, whatever else is wrong with the selection', () => {
+    const words = 'Merge selection has a cell that is not a rectangle'
+    expect(() => mergeCells([L, BOX])).toThrow(words)
+    // Over each other too: the reason given is still the one that can never be put right.
+    expect(() => mergeCells([L, { ...BOX, x: 0.1 }])).toThrow(words)
+  })
+
+  it('prorateCellAreas shares by the shape, not by its box', () => {
+    // The L covers 0,12 and the box 0,04 of the drawing.
+    expect(prorateCellAreas(160, [L, BOX]).map((c) => c.areaM2)).toEqual([expect.closeTo(120, 9), expect.closeTo(40, 9)])
+  })
+
+  it('drawnCell lets a rectangle fill a notch, its edges snapped to the notch\'s corners', () => {
+    const drawn = drawnCell([L], { x: 0.305, y: 0.296, w: 0.2, h: 0.2 })
+    expect([drawn.x, drawn.y, drawn.x + drawn.w, drawn.y + drawn.h]).toEqual([
+      expect.closeTo(0.3, 9), expect.closeTo(0.3, 9), expect.closeTo(0.5, 9), expect.closeTo(0.5, 9),
+    ])
+    expect(drawn.code).toBe('X2')
+  })
+
+  it('drawnCell refuses a rectangle over a polygon, and names the cell overlapped most', () => {
+    const code = (rect: { x: number; y: number; w: number; h: number }) => {
+      try {
+        drawnCell([L, BOX], rect)
+      } catch (e) {
+        expect((e as Error).message).toBe('drawn cell overlaps cells that are already there')
+        return (e as CellOverlapError).code
+      }
+      return null
+    }
+    expect(code({ x: 0.2, y: 0.35, w: 0.25, h: 0.1 })).toBe('X1')
+    expect(code({ x: 0.45, y: 0.12, w: 0.33, h: 0.16 })).toBe('R1C1')
+  })
+
+  it('drawnCell with snap 0 leaves every edge where it was drawn', () => {
+    expect(drawnCell([BOX], { x: 0.605, y: 0.305, w: 0.2, h: 0.2 }, 0)).toMatchObject({ x: 0.605, y: 0.305 })
+  })
+
+  it('drawnCell holds two rectangles to the shared rule: more than 5e-6 of the drawing', () => {
+    // BOX ends at x = 0,8 and is 0,2 tall.
+    const over = (area: number) => drawnCell([BOX], { x: 0.8 - area / 0.2, y: 0.1, w: 0.1, h: 0.2 }, 0)
+    expect(over(4e-6).code).toBe('X1')
+    expect(() => over(6e-6)).toThrow(CellOverlapError)
+  })
+
+  it('drawnCell takes a rectangle on empty ground when a free corner is a hair inside its neighbour', () => {
+    // The corner is stored as 0,3; the neighbour ends at 0,1 + 0,2 = 0,30000000000000004.
+    const left: MeshCell = { code: 'R1C1', x: 0.1, y: 0.1, w: 0.2, h: 0.2, areaM2: 0 }
+    const triangle: MeshCell = { code: 'X1', x: 0.3, y: 0.3, w: 0.2, h: 0.2, areaM2: 0, poly: [[0.3, 0.3], [0.5, 0.3], [0.4, 0.5]] }
+    expect(drawnCell([left, triangle], { x: 0.296, y: 0.1, w: 0.2, h: 0.2 })).toMatchObject({ code: 'X2', x: expect.closeTo(0.3, 9) })
+  })
+
+  it('cellsInBox takes a polygon by a point inside it, not by the centre of its box', () => {
+    // The middle of a U's box is in its slot.
+    const u: MeshCell = {
+      code: 'X2', x: 0, y: 0, w: 0.6, h: 0.6, areaM2: 0,
+      poly: [[0, 0], [0.1, 0], [0.1, 0.4], [0.5, 0.4], [0.5, 0], [0.6, 0], [0.6, 0.6], [0, 0.6]],
+    }
+    expect(cellsInBox([u], { x: 0.15, y: 0.05, w: 0.3, h: 0.3 })).toEqual([])
+    expect(cellsInBox([u], { x: 0, y: 0.4, w: 0.6, h: 0.2 })).toEqual(['X2'])
   })
 })

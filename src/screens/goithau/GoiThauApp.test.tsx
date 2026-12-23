@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App as AntApp } from 'antd'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '../../auth/AuthProvider'
 import { APP_BASE_PATH } from '../../config'
 import { DAILY_RP } from '../../domain/goithau/__fixtures__/dailyRp'
@@ -66,6 +66,18 @@ function renderAt(path: string) {
 
 const notFound = () => screen.findByText('Không tìm thấy trang', { selector: 'div' }, LAZY)
 
+/*
+  A package's address without a tab redirects inside a transition, which waits
+  for the tab's chunk: the first test to open one would also time the loading
+  of these modules, a second or more on a busy machine. Loaded once, before.
+*/
+beforeAll(async () => {
+  await Promise.all([
+    import('./package/PackageDataProvider'), import('./package/PackageScreen'),
+    import('./overview/OverviewTab'), import('./progress/ProgressTab'),
+  ])
+}, 60000)
+
 let restore: () => void = () => {}
 beforeEach(() => {
   restore = setViewport(1280)
@@ -88,7 +100,8 @@ describe('GoiThauApp: routes (contract §6.1)', () => {
   it('opens a package on Tổng quan for the admin, with its tabs, status and the way back', async () => {
     renderAt(`/${ID}`)
     expect(await screen.findByRole('heading', { level: 1, name: /DailyRP \(RP\)/ }, LAZY)).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/tong-quan`))
+    // The heading comes with the package, the redirect after it, once Tổng quan can be shown.
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`${GT}/${ID}/tong-quan`), LAZY)
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
       'Tổng quan', 'Tiến độ', 'KPI', 'Nhân lực', 'Năng suất', 'Vật tư', 'Lịch sử', 'Cấu hình',
     ])

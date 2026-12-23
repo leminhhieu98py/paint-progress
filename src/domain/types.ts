@@ -5,9 +5,18 @@ export interface Stage {
   name: string
   /** Hex, e.g. '#1677ff'. */
   color: string
-  /** 0..1. Across one DECK's stages these sum to 1. */
+  /** 0..1. Across one DRAWING's stages these sum to 1, and so do a deck's grouped rows (`groupStages`). */
   weight: number
+  /**
+   * The drawing whose list this row belongs to (0065 `deck_stages.layout_id`).
+   * Absent on a grouped deck-level row, whose `id` is only the first drawing's:
+   * go through `stepOnLayout` before comparing it with a cell's `stageId`.
+   */
+  layoutId?: string
 }
+
+/** A point of the drawing, x then y, normalised 0..1. */
+export type Point = readonly [number, number]
 
 export interface Cell {
   id: string
@@ -17,6 +26,8 @@ export interface Cell {
   y: number
   w: number
   h: number
+  /** The corners of a bay drawn free (0066); x, y, w, h are then its bounding box. Null or absent: a rectangle. */
+  poly?: Point[] | null
   areaM2: number
   /** null means not started. */
   stageId: string | null
@@ -55,12 +66,14 @@ export interface DeckLayout {
   imageH: number | null
   drawingName: string | null
   drawingPage: number | null
-  /** The admin's total; the denominator unless `gsEdit` (then Σ cell qty, `layoutDenominator`). */
+  /** The admin's total; the denominator unless `gsEdit` (`layoutDenominator`). */
   totalQty: number
   qtyMode: LayoutQtyMode
   /** The GS draws the bays of this layout (R8-SAN-5). */
   gsEdit: boolean
   gsCeilingQty: number | null
+  /** With `gsEdit`: the bays share the ceiling by drawn area instead of being typed (0066). Absent reads false. */
+  gsAreaSplit?: boolean
 }
 
 /** One (work, layout) weight (0063 `work_layouts`): across a (work, deck)'s layouts they sum to 1. */
@@ -91,6 +104,11 @@ export interface StageProgress {
   cumulativeAreaM2: number
   /** p_i = A_i / deck.totalAreaM2. */
   ratio: number
+  /**
+   * The quantity A_i is out of on a deck with several drawings: Σ D_L of those
+   * that HAVE the step. Absent otherwise: the deck's own (`deckQuantityOf`).
+   */
+  totalM2?: number
 }
 
 /** One layout of a deck as `computeDeckProgress` reads it (contract §4.4). */
@@ -166,8 +184,17 @@ export interface WorkDeckEntry {
   /** The deck with its cells PROJECTED FOR THIS WORK: `stageId` and `note`
    *  come from cell_states for (cell, work), not from the cell itself. */
   deck: Deck
-  /** This (work, deck)'s own coats; weights sum to 1. */
+  /**
+   * This (work, deck)'s step rows; weights sum to 1. With one drawing, that
+   * drawing's list; with several, the rows grouped by step name
+   * (`groupStages`). A bay's own steps are `stagesOfLayout`. A grouped row's
+   * seq orders the grouped rows and nothing else: with A,B on one drawing and
+   * A,C on the other, C is row 3 while a bay at C is at seq 2 of its own list.
+   * «At or past» is therefore asked in the bay's own list (`stepOnLayout`).
+   */
   stages: Stage[]
+  /** Each drawing's own list in drawing order (0065). Only on a deck with several drawings. */
+  layoutStages: ReadonlyMap<string, Stage[]> | undefined
   /** D_wd, 0..1. Across the decks in one work these sum to 1. */
   weight: number
   /**
@@ -211,8 +238,9 @@ export interface ProjectProgress {
 
 /**
  * One deck's "tổng hợp" figure: its per-work progress averaged by the weight
- * each (work, deck) carries in the project total, W·D. A convenience for the
- * deck header, the GS tab and the deck list -- the billed number is P, above.
+ * each (work, deck) carries in the project total, W·D, or by D alone when the
+ * deck carries nothing there. A convenience for the deck header, the GS tab
+ * and the deck list -- the billed number is P, above.
  */
 export interface DeckSummary {
   deckId: string
@@ -229,6 +257,8 @@ export interface MeshCell {
   y: number
   w: number
   h: number
+  /** As `Cell.poly`. */
+  poly?: Point[] | null
   areaM2: number
 }
 

@@ -71,7 +71,7 @@ const renderCard = (over: Partial<Parameters<typeof LayoutListCard>[0]> = {}) =>
   <LayoutListCard
     deck={DECK}
     editable
-    works={[{ work: WORK, weight: 1, stages: [] }]}
+    works={[{ work: WORK, weight: 1, stages: [], layoutStages: undefined }]}
     weights={WEIGHTS}
     cellSums={SUMS}
     onChanged={onChanged}
@@ -108,6 +108,8 @@ describe('LayoutListCard', () => {
   it('lists each drawing with its total, how it is split, GS drawing and ceiling', async () => {
     renderCard()
     expect(screen.getByText('Bản vẽ')).toBeInTheDocument()
+    // A3.4 is a card of DeckProgressPanel, on the same page.
+    expect(screen.getByText('A3.9')).toBeInTheDocument()
     const headers = [...document.querySelectorAll('th')].map((th) => th.textContent)
     expect(headers).toEqual(expect.arrayContaining([
       'Tên bản vẽ', 'Tổng khối lượng', 'Cách chia', 'GS tự vẽ ô', 'Khối lượng trần',
@@ -153,7 +155,7 @@ describe('LayoutListCard', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm bản vẽ' }))
     await waitFor(() => expect(createLayout).toHaveBeenCalledWith({
-      deckId: 'd1', name: 'Mặt bên', totalQty: 1000, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+      deckId: 'd1', name: 'Mặt bên', totalQty: 1000, qtyMode: 'area', gsEdit: false, gsCeilingQty: null, gsAreaSplit: false,
     }))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
   })
@@ -174,7 +176,7 @@ describe('LayoutListCard', () => {
     await userEvent.type(within(dialog).getByLabelText('Khối lượng trần'), '800')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Thêm bản vẽ' }))
     await waitFor(() => expect(createLayout).toHaveBeenCalledWith({
-      deckId: 'd1', name: 'Mặt bên', totalQty: 0, qtyMode: 'even', gsEdit: true, gsCeilingQty: 800,
+      deckId: 'd1', name: 'Mặt bên', totalQty: 0, qtyMode: 'even', gsEdit: true, gsCeilingQty: 800, gsAreaSplit: false,
     }))
   })
 
@@ -212,6 +214,57 @@ describe('LayoutListCard', () => {
     expect(updateLayout).not.toHaveBeenCalled()
   })
 
+  it('re-splits by the shape of a bay drawn free, and sends its corners back', async () => {
+    const poly = [[0, 0], [0.5, 0], [0, 1]]
+    listLayoutCells.mockResolvedValue([
+      { id: 'c1', layoutId: 'L1', code: 'X1', x: 0, y: 0, w: 0.5, h: 1, poly, areaM2: 500, qtyManual: false },
+      { id: 'c2', layoutId: 'L1', code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, poly: null, areaM2: 500, qtyManual: false },
+    ])
+    renderCard()
+    await userEvent.click(within(rowOf('Mặt trên')).getByRole('button', { name: 'Sửa' }))
+    const dialog = await dialogTitled('Sửa bản vẽ')
+    const total = within(dialog).getByLabelText('Tổng khối lượng')
+    await userEvent.clear(total)
+    await userEvent.type(total, '1200')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(saveLayoutCells).toHaveBeenCalledTimes(1))
+    expect(saveLayoutCells.mock.calls[0][1]).toEqual([
+      { code: 'X1', x: 0, y: 0, w: 0.5, h: 1, poly, areaM2: 400, qtyManual: false },
+      { code: 'R1C2', x: 0.5, y: 0, w: 0.5, h: 1, areaM2: 800, qtyManual: false },
+    ])
+  })
+
+  it('shows a GS drawing that shares by area with its ceiling as the total, and changes it through the one call', async () => {
+    const confirmDrop = vi.fn((_id: string, then: () => void) => then())
+    renderCard({ deck: { ...DECK, layouts: [TOP, { ...BOTTOM, gsAreaSplit: true }] }, confirmDrop })
+    const row = rowOf('Mặt dưới')
+    expect(within(row).getAllByText('600,00')).toHaveLength(2)
+    expect(within(row).getByText('Theo diện tích vẽ')).toBeInTheDocument()
+    await userEvent.click(within(row).getByRole('button', { name: 'Sửa' }))
+    const dialog = await dialogTitled('Sửa bản vẽ')
+    const total = within(dialog).getByLabelText('Tổng khối lượng')
+    await userEvent.clear(total)
+    await userEvent.type(total, '700')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(updateLayout).toHaveBeenCalledWith({
+      layoutId: 'L2', name: 'Mặt dưới', gsEdit: true, gsCeilingQty: 700, gsAreaSplit: true,
+    }))
+    // The server shares the bays again: unsaved ones in the editor would go, and none is sent from here.
+    expect(confirmDrop).toHaveBeenCalledWith('L2', expect.any(Function))
+    expect(saveLayoutCells).not.toHaveBeenCalled()
+  })
+
+  it('asks before switching «Theo diện tích vẽ» on for a GS drawing', async () => {
+    const confirmDrop = vi.fn()
+    renderCard({ confirmDrop })
+    await userEvent.click(within(rowOf('Mặt dưới')).getByRole('button', { name: 'Sửa' }))
+    const dialog = await dialogTitled('Sửa bản vẽ')
+    await chooseOption('Cách chia khối lượng', 'Theo diện tích vẽ', dialog)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(confirmDrop).toHaveBeenCalledWith('L2', expect.any(Function)))
+    expect(updateLayout).not.toHaveBeenCalled()
+  })
+
   it('renames without touching a bay', async () => {
     renderCard()
     await userEvent.click(within(rowOf('Mặt trên')).getByRole('button', { name: 'Sửa' }))
@@ -221,7 +274,7 @@ describe('LayoutListCard', () => {
     await userEvent.type(name, 'Mặt trên A')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Lưu' }))
     await waitFor(() => expect(updateLayout).toHaveBeenCalledWith({
-      layoutId: 'L1', name: 'Mặt trên A', gsEdit: false, gsCeilingQty: null,
+      layoutId: 'L1', name: 'Mặt trên A', gsEdit: false, gsCeilingQty: null, gsAreaSplit: false,
     }))
     expect(listLayoutCells).not.toHaveBeenCalled()
     expect(saveLayoutCells).not.toHaveBeenCalled()
@@ -256,6 +309,8 @@ describe('LayoutListCard', () => {
     expect(within(dialog).getByText('% sàn sẽ thay đổi')).toBeInTheDocument()
     expect(within(dialog).getByText('Sơn · Mặt trên')).toBeInTheDocument()
     expect(within(dialog).getByText('60,00% → 100,00%')).toBeInTheDocument()
+    // Its steps and KPI windows go too (0065), with progress or without.
+    expect(within(dialog).getByText('Các bước thi công và kế hoạch KPI của bản vẽ cũng bị xoá.')).toBeInTheDocument()
     expect(within(dialog).queryByPlaceholderText('Gõ đúng tên bản vẽ để xác nhận')).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: /^Xoá$/ }))
     await waitFor(() => expect(deleteLayout).toHaveBeenCalledWith('L2', 'Mặt dưới'))
@@ -271,6 +326,7 @@ describe('LayoutListCard', () => {
       'Bản vẽ này có 4 ô đã cập nhật tiến độ, 12,50 giờ công và 1,50 giờ hao phí đã ghi. Xoá bản vẽ sẽ xoá toàn bộ ô, '
       + 'tiến độ và giờ đã ghi trên bản vẽ này; % sàn sẽ được tính lại.',
     )).toBeInTheDocument()
+    expect(within(dialog).getByText('Các bước thi công, kế hoạch KPI và 2 zone kế hoạch của bản vẽ cũng bị xoá.')).toBeInTheDocument()
     expect(consequenceItems(dialog)).toEqual([])
     const ok = within(dialog).getByRole('button', { name: /Xoá bản vẽ/ })
     expect(ok).toBeDisabled()

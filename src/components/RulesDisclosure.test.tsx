@@ -6,7 +6,7 @@ import { RulesDisclosure } from './RulesDisclosure'
 
 const rules = [
   { id: 'STG-R1', text: 'Tổng trọng số phải đúng bằng 1, chưa đúng thì Lưu bị khoá.' },
-  { id: 'STG-R2', text: 'Không hai lớp trùng tên hoặc trùng màu.' },
+  { id: 'STG-R2', text: 'Không hai bước trùng tên hoặc trùng màu.' },
 ]
 
 describe('RulesDisclosure', () => {
@@ -23,7 +23,7 @@ describe('RulesDisclosure', () => {
     // The ids stay in code as keys; on screen they read as the developer's
     // vocabulary, not the admin's.
     expect(screen.getByText('Tổng trọng số phải đúng bằng 1, chưa đúng thì Lưu bị khoá.')).toBeInTheDocument()
-    expect(screen.getByText('Không hai lớp trùng tên hoặc trùng màu.')).toBeInTheDocument()
+    expect(screen.getByText('Không hai bước trùng tên hoặc trùng màu.')).toBeInTheDocument()
     expect(screen.queryByText('STG-R1')).not.toBeInTheDocument()
     expectNoSpecIds()
   })

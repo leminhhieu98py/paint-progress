@@ -111,7 +111,7 @@ describe('DeckProgressCard', () => {
     // Round 4: the qualifier explains the figure, so it is the title's (?).
     expect(within(card).queryByText('tổng hợp')).toBeNull()
     const heading = within(card).getByRole('heading', { level: 2 })
-    expect(within(heading).getByRole('img', { name: 'Tổng hợp các công việc' })).toBeInTheDocument()
+    expect(within(heading).getByRole('img', { name: 'Tính trên công việc đang chọn' })).toBeInTheDocument()
     expect(within(card).getByText('Sơn')).toBeInTheDocument()
     expect(within(card).getByText('15,50%')).toBeInTheDocument()
     expect(within(card).getByText('Tháo giáo')).toBeInTheDocument()
@@ -128,7 +128,7 @@ describe('DeckProgressCard', () => {
     )
     expect(screen.getByText('44,38%')).toBeInTheDocument()
     expect(screen.queryByText('tổng hợp')).toBeNull()
-    expect(screen.queryByRole('img', { name: 'Tổng hợp các công việc' })).toBeNull()
+    expect(screen.queryByRole('img', { name: 'Tính trên công việc đang chọn' })).toBeNull()
     expect(screen.queryByText('Sơn')).toBeNull()
   })
 })
@@ -358,7 +358,7 @@ describe('StageRollupCard: the ring and its coat rows (CHT-02)', () => {
     // 100 m² stand at Blast + Coat 1; 800 m² have been through it.
     renderRollup()
     expect(JSON.parse(screen.getByTestId('slice-s1').getAttribute('data-detail') ?? 'null')).toEqual([
-      'Đang ở lớp này: 100,00 / 1.000,00 m² · 10,00%',
+      'Đang ở bước này: 100,00 / 1.000,00 m² · 10,00%',
       'Cộng dồn: 800,00 / 1.000,00 m² · 80,00%',
     ])
     const { area, percent } = figuresOf('Blast + Coat 1')

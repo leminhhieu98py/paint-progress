@@ -63,7 +63,7 @@ export default function GtKpiChartCard({ scopeSelect, plans }: {
     () => new Map(leafNodes(nodes).map((n) => [n.item.id, stepDayFigures(data, n.item)])),
     [data, nodes],
   )
-  // An item gone since (a reload) reads as the package, a step gone as «Tất cả lớp».
+  // An item gone since (a reload) reads as the package, a step gone as «Tất cả bước».
   const node = scopeSelect ? flat.find((n) => n.item.id === scopeId) : undefined
   const leafSteps = useMemo(
     () => (node?.isLeaf ? data.steps.filter((s) => s.itemId === node.item.id).sort((a, b) => a.seq - b.seq) : []),
@@ -122,7 +122,7 @@ export default function GtKpiChartCard({ scopeSelect, plans }: {
           {...fullOptions}
           value={step?.id ?? ALL_STEPS}
           onChange={setStepId}
-          options={[{ value: ALL_STEPS, label: 'Tất cả lớp' }, ...leafSteps.map((s) => ({ value: s.id, label: s.name }))]}
+          options={[{ value: ALL_STEPS, label: 'Tất cả bước' }, ...leafSteps.map((s) => ({ value: s.id, label: s.name }))]}
           style={{ width: w(180) }}
         />
       )}

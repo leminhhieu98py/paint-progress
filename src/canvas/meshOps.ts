@@ -1,5 +1,6 @@
 import { drawnCell, mergeCells } from '../domain/geometry'
-import type { MeshCell } from '../domain/types'
+import { drawnShape } from '../domain/shape'
+import type { MeshCell, Point } from '../domain/types'
 
 /**
  * The local edits a mesh editor makes to its cell set, without the screen
@@ -44,15 +45,27 @@ export function withoutCodes<T extends MeshCell>(
 
 /**
  * The set with the bay drawn in `rect` appended (snapped and coded by
- * `drawnCell`, at 0 m²), dressed by `extra`, then re-shared.
+ * `drawnCell`, at 0 m²), dressed by `extra`, then re-shared. `snap` as
+ * `drawnCell`'s: 0 leaves the edges where they were drawn.
  */
 export function withDrawn<T extends MeshCell>(
   cells: T[],
   rect: Rect,
   reshare: (c: T[]) => T[],
   extra: (drawn: MeshCell) => T,
+  snap?: number,
 ): T[] {
-  return reshare([...cells, extra(drawnCell(cells, rect))])
+  return reshare([...cells, extra(drawnCell(cells, rect, snap))])
+}
+
+/** `withDrawn` for a bay drawn point by point (`drawnShape`; the points come snapped already). */
+export function withDrawnShape<T extends MeshCell>(
+  cells: T[],
+  points: Point[],
+  reshare: (c: T[]) => T[],
+  extra: (drawn: MeshCell) => T,
+): T[] {
+  return reshare([...cells, extra(drawnShape(cells, points))])
 }
 
 /**

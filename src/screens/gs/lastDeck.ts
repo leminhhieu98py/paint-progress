@@ -20,16 +20,13 @@ export function rememberDeck(projectId: string, deckId: string): void {
   }
 }
 
-/**
- * The deck to open in `projectId`: the remembered one while it is still among
- * `decks`, else the first, else none.
- */
-export function openingDeckId(projectId: string, decks: readonly { id: string }[]): string | null {
+/** The remembered deck of `projectId` (or any other key) while it is still among `decks`, else null. */
+export function rememberedDeckId(projectId: string, decks: readonly { id: string }[]): string | null {
   let remembered: string | null = null
   try {
     remembered = sessionStorage.getItem(lastDeckKey(projectId))
   } catch {
     remembered = null
   }
-  return decks.find((d) => d.id === remembered)?.id ?? decks[0]?.id ?? null
+  return decks.find((d) => d.id === remembered)?.id ?? null
 }

@@ -198,8 +198,8 @@ export const GT_MSG = {
   planZoneTooMany: 'Tối đa 2000 zone một lần',
   zoneNotOfItem: (code: string) => `Zone ${code} không thuộc hạng mục này`,
   zoneInOtherPlanZone: (code: string, name: string) => `Zone ${code} đã thuộc zone kế hoạch «${name}» của bước này`,
-  /** Client info: «Cập nhật cả zone kế hoạch lên lớp này» with nothing below the step. */
-  planZoneAllReached: 'Các zone đã đạt lớp này',
+  /** Client info: «Cập nhật cả zone kế hoạch lên bước này» with nothing below the step. */
+  planZoneAllReached: 'Các zone đã đạt bước này',
   /** Client: a plan-zone draft without a step (AM3-8). */
   chooseStep: 'Chọn bước',
 
@@ -229,6 +229,8 @@ export const GT_MSG = {
   // §2.6 Item delete.
   itemHasManpower: 'Hạng mục đã có nhân lực, không xoá được',
   itemHasIssues: 'Hạng mục đã có phiếu xuất vật tư, không xoá được',
+  /** Client: the server refused a delete because data or the name changed after the dialog opened (R9B-DEL). */
+  itemDataChanged: 'Dữ liệu của hạng mục vừa thay đổi, kiểm tra lại trước khi xoá',
 
   // §2.7 Materials and import.
   materialNotFound: 'Không tìm thấy vật tư',

@@ -64,9 +64,10 @@ const MODELS: WorkModel[] = [
         deck: { id: 'd1', code: 'CD', name: 'Cellar Deck', totalAreaM2: 1000,
           cells: [{ id: 'c1', code: 'R1C1', x: 0, y: 0, w: 1, h: 1, areaM2: 400, stageId: 's1' }] },
         stages: [{ id: 's1', seq: 1, name: 'Coat 1', color: '#111111', weight: 1 }],
+        layoutStages: undefined,
         weight: 0.5,
       },
-      { deck: { id: 'd2', code: 'MD', name: 'Main Deck', totalAreaM2: 3000, cells: [] }, stages: [], weight: 0.5 },
+      { deck: { id: 'd2', code: 'MD', name: 'Main Deck', totalAreaM2: 3000, cells: [] }, stages: [], layoutStages: undefined, weight: 0.5 },
     ],
   },
   { work: WORKS[1], decks: [] },
@@ -306,7 +307,7 @@ describe('WorksScreen', () => {
     // The deck that goes is a row of its own, marked so.
     expect(within(dialog).getByText('Main Deck')).toBeInTheDocument()
     expect(within(dialog).getByText('bỏ ra')).toBeInTheDocument()
-    expect(consequenceItems(dialog)).toEqual(['Sàn bị bỏ ra khỏi công việc mất lớp sơn và vị trí ô của công việc đó'])
+    expect(consequenceItems(dialog)).toEqual(['Sàn bị bỏ ra khỏi công việc mất các bước và vị trí ô của công việc đó'])
   })
 
   it('knows after a save which decks are in the work, when the matrix stays open for the next save (I6)', async () => {
@@ -340,7 +341,7 @@ describe('WorksScreen', () => {
     await userEvent.click(within(matrix).getByRole('switch', { name: 'Main Deck tham gia' }))
     let dialog = await saveOnce()
     expect(within(dialog).getByText('bỏ ra')).toBeInTheDocument()
-    expect(consequenceItems(dialog)).toEqual(['Sàn bị bỏ ra khỏi công việc mất lớp sơn và vị trí ô của công việc đó'])
+    expect(consequenceItems(dialog)).toEqual(['Sàn bị bỏ ra khỏi công việc mất các bước và vị trí ô của công việc đó'])
     await confirm(dialog)
 
     // Saved again unchanged: nothing leaves a work it has already left.

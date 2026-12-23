@@ -112,7 +112,7 @@ select id, 1, 'Denied Deck', 'DD', 100 from projects where code = 'RLSD'
 -- NOT `on conflict (deck_id, seq)`, which is what this used to say and what
 -- every other insert in this file still does. Migration 0012 made the
 -- (project_id, seq) uniqueness DEFERRABLE INITIALLY DEFERRED -- 0018 carried
--- the deferral onto (deck_id, seq) -- so a stage reorder can swap two seqs
+-- the deferral onto (deck_id, seq), 0065 onto (work_id, layout_id, seq) -- so a stage reorder can swap two seqs
 -- inside one statement, and Postgres refuses a deferrable unique constraint as
 -- an ON CONFLICT arbiter: the old form failed outright with `55000: ON CONFLICT
 -- does not support deferrable unique constraints/exclusion constraints as
@@ -153,12 +153,17 @@ where d.code = 'DD'
     select 1 from deck_stages where deck_id = d.id and seq = 1
   );
 
+-- Written directly: this script runs as the owner. A client writes bays only
+-- through save_layout_cells (0063 revoked the grants). Since 0063 a bay
+-- belongs to a drawing: decks_seed_layout gave each deck its one drawing,
+-- cells_fill_layout fills layout_id in before the conflict check, and codes
+-- are unique per drawing, no longer per deck.
 insert into cells (deck_id, code, x, y, w, h, area_m2)
 select id, 'R1C1', 0, 0, 1, 1, 100 from decks where code = 'AD'
-  on conflict (deck_id, code) do nothing;
+  on conflict (layout_id, code) do nothing;
 insert into cells (deck_id, code, x, y, w, h, area_m2)
 select id, 'R1C1', 0, 0, 1, 1, 100 from decks where code = 'DD'
-  on conflict (deck_id, code) do nothing;
+  on conflict (layout_id, code) do nothing;
 
 -- A guide and a zone/zone_cells pair on the denied deck. Neither AD nor
 -- RLSA has any row in these two tables, so "GS sees zero rows here" is by

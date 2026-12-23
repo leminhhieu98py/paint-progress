@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { computeWorkProgress } from '../domain/progress'
-import { assembleProjectModel, layoutRowsOf, weightRowsOf, withCells } from './workModel'
+import { assembleProjectModel, layoutRowsOf, mapCellGeometry, weightRowsOf, withCells } from './workModel'
+import { CELL_SELECT } from './progressApi'
+
+vi.mock('./supabase', () => ({ supabase: {} }))
 
 /** PostgREST-shaped rows: numerics as strings, snake_case. */
 const WORKS = [
@@ -155,9 +158,16 @@ describe('assembleProjectModel with layouts (5.0.0, contract §4.6)', () => {
     expect(deck.layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
     expect(deck.layouts?.[1]).toEqual({
       id: 'L2', deckId: 'd1', seq: 2, name: 'Mặt dưới', imagePath: 'p1/d1/L2.png', imageW: 800, imageH: 600,
-      drawingName: 'B.pdf', drawingPage: 2, totalQty: 0, qtyMode: 'manual', gsEdit: true, gsCeilingQty: 2000,
+      drawingName: 'B.pdf', drawingPage: 2, totalQty: 0, qtyMode: 'manual', gsEdit: true, gsCeilingQty: 2000, gsAreaSplit: false,
     })
     expect(decks[0].layouts?.map((l) => l.id)).toEqual(['L1', 'L2'])
+  })
+
+  it('sets the deck total to the ceiling of a GS layout that shares by area, however much is drawn', () => {
+    const layouts = LAYOUTS.map((l) => (l.id === 'L2' ? { ...l, gs_area_split: true } : l))
+    const { models } = assembleProjectModel({ ...input, layouts })
+    expect(models[0].decks[0].deck.layouts?.[1].gsAreaSplit).toBe(true)
+    expect(models[0].decks[0].deck.totalAreaM2).toBe(1000 + 2000)
   })
 
   it('sets the deck total to Σ D_L: the admin total plus the GS layout\'s Σ cells', () => {
@@ -193,6 +203,75 @@ describe('assembleProjectModel with layouts (5.0.0, contract §4.6)', () => {
   })
 })
 
+describe('assembleProjectModel with steps per drawing (0065, R9B-STEP)', () => {
+  const layout = (id: string, seq: number, qty: string) => ({
+    id, deck_id: 'd1', seq, name: id, total_qty: qty, qty_mode: 'manual', gs_edit: false,
+  })
+  const step = (id: string, layoutId: string, seq: number, name: string, weight: string, workId = 'wA') => ({
+    id, work_id: workId, deck_id: 'd1', layout_id: layoutId, seq, name, color: '#111111', weight,
+  })
+  const STEPS = [
+    step('c2', 'L2', 2, 'C', '0.5'), step('a2', 'L2', 1, 'A', '0.5'),
+    step('b1', 'L1', 2, 'B', '0.4'), step('a1', 'L1', 1, 'A', '0.6'),
+    step('other', 'L1', 1, 'Khác', '1', 'wB'),
+  ]
+  const input = {
+    works: [WORKS[1]],
+    workDecks: [{ work_id: 'wA', deck_id: 'd1', weight: '1' }],
+    decks: [{
+      id: 'd1', seq: 1, code: 'MD', name: 'Main', total_area_m2: '400',
+      cells: [
+        { id: 'k1', deck_id: 'd1', layout_id: 'L1', code: 'A1', area_m2: '100' },
+        { id: 'k2', deck_id: 'd1', layout_id: 'L2', code: 'A1', area_m2: '300' },
+      ],
+      deck_stages: STEPS,
+    }],
+    states: [
+      { cell_id: 'k1', work_id: 'wA', deck_id: 'd1', stage_id: 'a1' },
+      { cell_id: 'k2', work_id: 'wA', deck_id: 'd1', stage_id: 'c2' },
+    ],
+    layouts: [layout('L2', 2, '300'), layout('L1', 1, '100')],
+  }
+
+  it('gives each drawing its own list, in drawing order, and the deck its grouped rows', () => {
+    const entry = assembleProjectModel(input).models[0].decks[0]
+    expect([...entry.layoutStages!].map(([id, list]) => [id, list.map((s) => [s.id, s.layoutId])])).toEqual([
+      ['L1', [['a1', 'L1'], ['b1', 'L1']]], ['L2', [['a2', 'L2'], ['c2', 'L2']]],
+    ])
+    // Default shares 0,25 / 0,75: A 0,25 × 0,6 + 0,75 × 0,5.
+    expect(entry.stages.map((s) => [s.id, s.name])).toEqual([['a1', 'A'], ['b1', 'B'], ['c2', 'C']])
+    expect(entry.stages[0].weight).toBeCloseTo(0.525, 12)
+    expect(computeWorkProgress(assembleProjectModel(input).models[0]).progress).toBeCloseTo(0.25 * 0.6 + 0.75, 12)
+  })
+
+  it('groups by the work\'s own drawing weights when it has them', () => {
+    const entry = assembleProjectModel({ ...input, layoutWeights: [
+      { work_id: 'wA', deck_id: 'd1', layout_id: 'L1', weight: '0.9' },
+      { work_id: 'wA', deck_id: 'd1', layout_id: 'L2', weight: '0.1' },
+    ] }).models[0].decks[0]
+    expect(entry.stages[0].weight).toBeCloseTo(0.9 * 0.6 + 0.1 * 0.5, 12)
+  })
+
+  it('keeps a drawing without steps in the map, empty', () => {
+    const entry = assembleProjectModel({
+      ...input, decks: [{ ...input.decks[0], deck_stages: STEPS.filter((s) => s.layout_id === 'L1') }],
+    }).models[0].decks[0]
+    expect(entry.layoutStages?.get('L2')).toEqual([])
+  })
+
+  it('is the drawing\'s list itself, and no map, on a deck with one drawing', () => {
+    const entry = assembleProjectModel({
+      ...input, layouts: [layout('L1', 1, '100')],
+      decks: [{ ...input.decks[0], deck_stages: STEPS.filter((s) => s.layout_id === 'L1') }],
+    }).models[0].decks[0]
+    expect(entry.layoutStages).toBeUndefined()
+    expect(entry.stages).toEqual([
+      { id: 'a1', seq: 1, name: 'A', color: '#111111', weight: 0.6, layoutId: 'L1' },
+      { id: 'b1', seq: 2, name: 'B', color: '#111111', weight: 0.4, layoutId: 'L1' },
+    ])
+  })
+})
+
 describe('flattening the embedded layout rows', () => {
   it('reads deck_layouts off the deck rows and work_layouts off the work_decks rows', () => {
     expect(layoutRowsOf([
@@ -212,5 +291,17 @@ describe('flattening the embedded layout rows', () => {
       [{ id: 'c1', deck_id: 'd1', code: 'A1', area_m2: '1' }, { id: 'c2', deck_id: 'd1', code: 'A2', area_m2: '1' }],
     )
     expect(decks.map((d) => (d.cells ?? []).map((c) => c.id))).toEqual([['c1', 'c2'], []])
+  })
+})
+
+describe('mapCellGeometry with a shape (R9B-SHAPE)', () => {
+  const row = { id: 'c1', code: 'X1', x: '0.1', y: '0.1', w: '0.4', h: '0.4', area_m2: '1' }
+
+  it('carries the corners of a bay drawn free; the shared read asks for them', () => {
+    const poly = [[0.1, 0.1], [0.5, 0.1], [0.1, 0.5]]
+    expect(mapCellGeometry({ ...row, poly }).poly).toEqual(poly)
+    expect(mapCellGeometry({ ...row, poly: null }).poly).toBeNull()
+    expect(mapCellGeometry(row)).not.toHaveProperty('poly')
+    expect(CELL_SELECT.split(', ')).toContain('poly')
   })
 })

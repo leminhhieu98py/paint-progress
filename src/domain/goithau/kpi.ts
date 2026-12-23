@@ -14,7 +14,7 @@ import type { DayKey, GtPackage, GtPlan, GtStep } from './types'
  * or its actual Aᵢ by work date (R3-ACTUAL).
  */
 
-/** The leaf × step entries of the main KPI series: the leaf's planned steps, one or all («Tất cả lớp»). */
+/** The leaf × step entries of the main KPI series: the leaf's planned steps, one or all («Tất cả bước»). */
 export function stepKpiEntries(input: {
   node: GtItemNode
   steps: GtStep[]

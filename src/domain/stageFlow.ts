@@ -1,3 +1,4 @@
+import { stageNameKey } from './layoutStages'
 import { stageSeqOf } from './progress'
 import type { Stage } from './types'
 
@@ -6,12 +7,12 @@ import type { Stage } from './types'
  *
  * Ordered by `seq` over a COPY, like computeDeckProgress: a screen holds one
  * stages array and hands it to several functions per render, so sorting in place
- * would reorder somebody else's data. `listWorkStages` already returns them sorted,
+ * would reorder somebody else's data. `listLayoutStages` already returns them sorted,
  * which is exactly why an unsorted caller would go unnoticed without the copy.
  *
- * "The next seq PRESENT", never `seq + 1`. Seq gaps are reachable: saveWorkStages is
- * two round trips, so a removal that renumbers the survivors can commit the
- * delete and lose the renumbering, leaving 1, 2, 4. A `seq + 1` lookup would
+ * "The next seq PRESENT", never `seq + 1`. Seq gaps are reachable: before 0065 a
+ * save was two round trips, so a removal that renumbers the survivors could
+ * commit the delete and lose the renumbering, leaving 1, 2, 4. A `seq + 1` lookup would
  * report "already finished" on a cell sitting at seq 2 of that project.
  *
  * A stageId that is not in `stages` reads as "not started" and yields the first
@@ -57,6 +58,7 @@ export function isBackwards(
  * Compared case- and space-insensitively for names, because "Coat 1" and
  * "coat 1 " are the same stage to everyone except a string comparison, and
  * case-insensitively for colours, because #52C41A and #52c41a are one colour.
+ * Names in NFC too, as `save_layout_stages` compares them (0065).
  */
 export function duplicateStageFields(
   stages: { name: string; color: string }[],
@@ -71,7 +73,7 @@ export function duplicateStageFields(
     return [...twice]
   }
   return {
-    names: repeated(stages.map((s) => s.name.trim().toLowerCase())).filter((n) => n !== ''),
+    names: repeated(stages.map((s) => stageNameKey(s.name).toLowerCase())).filter((n) => n !== ''),
     colors: repeated(stages.map((s) => s.color.trim().toLowerCase())),
   }
 }

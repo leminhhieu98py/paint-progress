@@ -26,6 +26,17 @@ describe('layoutQtyOf (R8-RUL-2 default-share quantity)', () => {
   })
 })
 
+describe('a GS layout that shares by area (R9B-SHAPE)', () => {
+  it('weighs its ceiling, whatever its bays add up to', () => {
+    const split = layout('L1', 1, { gsEdit: true, gsAreaSplit: true, gsCeilingQty: 400, totalQty: 0 })
+    const sums: LayoutCellSums = new Map([['L1', { qty: 120, count: 3 }]])
+    expect(layoutQtyOf(split, sums)).toBe(400)
+    expect(deckRowQuantity({ totalAreaM2: 1, layouts: [split] }, sums)).toBe(400)
+    // No bays needed to say so.
+    expect(deckRowQuantity({ totalAreaM2: 1, layouts: [split] })).toBe(400)
+  })
+})
+
 describe('previewAddWeights (contract §3.5 worked example)', () => {
   it('gives a second equal layout half, and keeps every other work apart', () => {
     const preview = previewAddWeights({

@@ -18,6 +18,11 @@ describe('prorateItemZones (GT-DRW-6)', () => {
     ])
   })
 
+  it('shares by the shape of a zone drawn free, not by its box', () => {
+    const half: GtEditorZone = { ...zone('A', 'i', 0.2), poly: [[0, 0], [0.2, 0], [0, 0.1]] }
+    expect(prorateItemZones([half, zone('B', 'i', 0.1)], 'i', 100).map((z) => z.areaM2)).toEqual([50, 50])
+  })
+
   it('rounds so the shares add up to the remainder exactly', () => {
     const out = prorateItemZones([zone('A', 'i', 0.1), zone('B', 'i', 0.1), zone('C', 'i', 0.1)], 'i', 100)
     expect(out.map((z) => z.areaM2)).toEqual([33.34, 33.33, 33.33])

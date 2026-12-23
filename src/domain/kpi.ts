@@ -1,4 +1,5 @@
 import { effortDayKey } from './effort'
+import { stageNameKey } from './layoutStages'
 import { cellsOfLayout, layoutDenominator } from './layouts'
 import { stageSeqOf } from './progress'
 import type { Deck, DeckEvent, Stage } from './types'
@@ -94,8 +95,12 @@ export interface DeckPlanScope {
  * so an event is the layout's by its `layoutId`; one read without it falls
  * back to the code. A deck of one drawing (or an unknown layout) is the scope
  * unchanged: the 4.1.0 figures, byte for byte.
+ *
+ * `stages` is the layout's own step list (`stagesOfLayout`, 0065): its bays'
+ * `stageId` and its plans name those rows, and "at or past" is a seq of that
+ * list, never the grouped row's.
  */
-export function layoutPlanScope(scope: DeckPlanScope, layoutId: string): DeckPlanScope {
+export function layoutPlanScope(scope: DeckPlanScope, layoutId: string, stages: Stage[]): DeckPlanScope {
   const layouts = scope.deck.layouts ?? []
   const layout = layouts.find((l) => l.id === layoutId)
   if (layouts.length <= 1 || layout === undefined) return scope
@@ -103,6 +108,7 @@ export function layoutPlanScope(scope: DeckPlanScope, layoutId: string): DeckPla
   const codes = new Set(cells.map((c) => c.code))
   return {
     ...scope,
+    stages,
     deck: { ...scope.deck, cells, totalAreaM2: layoutDenominator(layout, cells), layouts: [layout] },
     events: scope.events.filter((ev) => (ev.layoutId === undefined ? codes.has(ev.cellCode) : ev.layoutId === layoutId)),
   }
@@ -248,7 +254,7 @@ export function dailyPlanRate(plan: StagePlan, computedAreaM2: number): number {
  */
 function seqOfEventStage(stages: Stage[], toStageName: string | null): number {
   if (toStageName === null) return 0
-  return stages.find((s) => s.name === toStageName)?.seq ?? 0
+  return stages.find((s) => stageNameKey(s.name) === stageNameKey(toStageName))?.seq ?? 0
 }
 
 /**
@@ -388,7 +394,7 @@ export function actualByDay(scope: DeckPlanScope): ActualStageDay[] {
       if (stageSeqOf(scope.stages, cell.stageId) < stage.seq) continue
 
       const day = effortDayKey(ev.at)
-      if (ev.toStageName === stage.name) {
+      if (ev.toStageName !== null && stageNameKey(ev.toStageName) === stageNameKey(stage.name)) {
         // An event of its own for this coat. Events are oldest first, so
         // overwriting keeps the LAST one -- the correction, not the mistake.
         dayByCell.set(ev.cellCode, day)

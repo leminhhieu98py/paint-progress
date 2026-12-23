@@ -19,6 +19,7 @@ vi.mock('./zonesApi', () => ({ listDeckZones: vi.fn() }))
 vi.mock('./reportXlsx', () => ({ buildReportWorkbook: vi.fn() }))
 
 const STAGES: Stage[] = [{ id: 's1', seq: 1, name: 'Sơn', color: '#52c41a', weight: 1 }]
+const STEPS = { stages: STAGES, layoutStages: undefined }
 const layout = (id: string, seq: number, name: string, over: Partial<DeckLayout> = {}): DeckLayout => ({
   id, deckId: 'd1', seq, name, imagePath: `p1/d1/${id}.png`, imageW: 2000, imageH: 1000,
   drawingName: null, drawingPage: null, totalQty: 1000, qtyMode: 'area', gsEdit: false, gsCeilingQty: null, ...over,
@@ -40,7 +41,7 @@ describe('deckReportImages', () => {
   it('pictures each drawing of a deck of several, with its bays, its D_L and its name (R8-SAN-13)', async () => {
     const images = await deckReportImages(
       { layouts: [layout('L1', 1, 'Mặt trên'), layout('L2', 2, 'Mặt dưới', { totalQty: 600 })], imagePath: null, imageW: null, imageH: null },
-      1600, CELLS, STAGES,
+      1600, CELLS, STEPS,
     )
     expect(images.drawingPng).toBeNull()
     expect(images.piePng).toBeNull()
@@ -51,23 +52,33 @@ describe('deckReportImages', () => {
     expect(renderDeckDrawing.mock.calls.map((c) => (c[3] as Cell[]).map((x) => x.id))).toEqual([['a1'], ['b1']])
   })
 
+  it('draws and measures each drawing in its own steps (0065)', async () => {
+    const bottom = [{ ...STAGES[0], id: 't1', color: '#722ed1' }]
+    await deckReportImages(
+      { layouts: [layout('L1', 1, 'Mặt trên'), layout('L2', 2, 'Mặt dưới')], imagePath: null, imageW: null, imageH: null },
+      2000, CELLS, { stages: STAGES, layoutStages: new Map([['L1', STAGES], ['L2', bottom]]) },
+    )
+    expect(renderDeckDrawing.mock.calls.map((c) => c[4])).toEqual([STAGES, bottom])
+    expect(renderDeckPie.mock.calls.map((c) => c[2])).toEqual([STAGES, bottom])
+  })
+
   it('pictures a deck of one drawing from its layout\'s image, as one deck picture', async () => {
     // A deck created in 5.0.0 has no legacy image: its layout's is the picture.
     const images = await deckReportImages(
-      { layouts: [layout('L1', 1, 'Bản vẽ 1')], imagePath: null, imageW: null, imageH: null }, 1000, [CELLS[0]], STAGES,
+      { layouts: [layout('L1', 1, 'Bản vẽ 1')], imagePath: null, imageW: null, imageH: null }, 1000, [CELLS[0]], STEPS,
     )
     expect(images).toEqual({ drawingPng: 'DRAW:https://x/p1/d1/L1.png', piePng: 'PIE:1000', drawingAspect: 0.5 })
   })
 
   it('reads the legacy drawing of a deck read without layouts, as 4.1.0 did', async () => {
-    const images = await deckReportImages({ imagePath: 'p1/d1.png', imageW: 1000, imageH: 800 }, 1000, [CELLS[0]], STAGES)
+    const images = await deckReportImages({ imagePath: 'p1/d1.png', imageW: 1000, imageH: 800 }, 1000, [CELLS[0]], STEPS)
     expect(images).toEqual({ drawingPng: 'DRAW:https://x/p1/d1.png', piePng: 'PIE:1000', drawingAspect: 0.8 })
   })
 
   it('keeps the numbers when a drawing cannot be fetched', async () => {
     getDrawingUrl.mockRejectedValue(new Error('403'))
     const images = await deckReportImages(
-      { layouts: [layout('L1', 1, 'Bản vẽ 1')], imagePath: null, imageW: null, imageH: null }, 1000, [CELLS[0]], STAGES,
+      { layouts: [layout('L1', 1, 'Bản vẽ 1')], imagePath: null, imageW: null, imageH: null }, 1000, [CELLS[0]], STEPS,
     )
     expect(images.drawingPng).toBeNull()
     expect(images.piePng).toBe('PIE:1000')

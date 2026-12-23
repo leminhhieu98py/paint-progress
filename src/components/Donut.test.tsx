@@ -93,14 +93,14 @@ describe('Donut', () => {
     render(
       <Donut
         label="Tiến độ"
-        slices={[{ label: 'Coat 2', value: 0.5, color: '#bfbfbf', detail: ['Đang ở lớp này: 50,00%', 'Cộng dồn: 100,00%'] }]}
+        slices={[{ label: 'Coat 2', value: 0.5, color: '#bfbfbf', detail: ['Đang ở bước này: 50,00%', 'Cộng dồn: 100,00%'] }]}
       />,
     )
-    expect(slice('Coat 2')).toHaveAccessibleDescription('Đang ở lớp này: 50,00% Cộng dồn: 100,00%')
+    expect(slice('Coat 2')).toHaveAccessibleDescription('Đang ở bước này: 50,00% Cộng dồn: 100,00%')
     fireEvent.pointerEnter(slice('Coat 2'))
     const tip = await screen.findByRole('tooltip')
     expect([...tip.querySelectorAll('div')].map((d) => d.textContent).filter((x) => x?.startsWith('Đang') || x?.startsWith('Cộng')))
-      .toEqual(['Đang ở lớp này: 50,00%', 'Cộng dồn: 100,00%'])
+      .toEqual(['Đang ở bước này: 50,00%', 'Cộng dồn: 100,00%'])
   })
 
   it('gives a slice no wider than its gap no path, so no tab stop and no tooltip (m-2)', () => {

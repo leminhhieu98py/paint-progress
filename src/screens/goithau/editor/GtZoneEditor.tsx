@@ -2,7 +2,7 @@ import { Alert, App, Segmented, Select, Spin } from 'antd'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { DrawingCanvas } from '../../../canvas/DrawingCanvas'
-import { fromBays, mergeSelection, toggleSelection, withDrawn, withoutCodes } from '../../../canvas/meshOps'
+import { fromBays, mergeSelection, toggleSelection, withDrawn, withDrawnShape, withoutCodes } from '../../../canvas/meshOps'
 import { detectBaysFromImage } from '../../../canvas/rgbFromImage'
 import { EmptyState } from '../../../components/EmptyState'
 import { IconAction } from '../../../components/IconAction'
@@ -20,13 +20,16 @@ import type { GtDrawing, GtEditorZone, GtPackageData, GtPlanZone } from '../../.
 import { normalizeText, textLength } from '../../../domain/goithau/validation'
 import { prorateItemZones } from '../../../domain/goithau/zoneAreas'
 import { nextZoneCode, renumberCodes } from '../../../domain/goithau/zoneCodes'
-import type { MeshCell } from '../../../domain/types'
+import { polyOf } from '../../../domain/shape'
+import type { MeshCell, Point } from '../../../domain/types'
 import { loadPlanSlice } from '../../../lib/goithauApi/plans'
 import { saveZones } from '../../../lib/goithauApi/zones'
 import { formatAreaM2 } from '../../../lib/format'
 import { categoricalColor, palette, space, type } from '../../../theme'
 import { MeshShortcutsLegend } from '../../admin/MeshShortcutsLegend'
-import { saveErrorInVietnamese } from '../../admin/meshErrors'
+import { drawErrorInVietnamese, saveErrorInVietnamese } from '../../admin/meshErrors'
+import { DrawTools } from '../../admin/DrawTools'
+import { useDrawTool } from '../../admin/useDrawTool'
 import { useMeshHistory } from '../../admin/useMeshHistory'
 import { useMeshShortcuts } from '../../admin/useMeshShortcuts'
 import { GtNotFound } from '../GtGate'
@@ -82,18 +85,18 @@ function SelectionPill({ count }: { count: number }) {
 
 /**
  * The geometry's refusals (merge, draw) in zone words. The deck editor's
- * mapping (meshErrors) says «ô»; the markers are the same.
+ * mapping of a merge (meshErrors) says «ô»; the markers are the same.
  */
-function meshErrorInZoneWords(message: string): string {
+function meshErrorInZoneWords(error: Error): string {
+  const { message } = error
   if (message.includes('solid rectangle')) {
     return 'Các zone đã chọn phải ghép thành một hình chữ nhật kín. Bỏ chọn zone lẻ, hoặc chọn thêm zone để bù chỗ trống.'
   }
   if (message.includes('overlapping cells')) return 'Các zone đã chọn bị trùng nhau nên không gộp được.'
   if (message.includes('at least two cells')) return 'Cần chọn ít nhất hai zone để gộp.'
   if (message.includes('same cell more than once')) return 'Danh sách zone chọn có zone bị lặp lại. Bỏ chọn rồi chọn lại.'
-  if (message.includes('too small')) return 'Zone vừa vẽ quá nhỏ. Kéo một khung lớn hơn.'
-  if (message.includes('overlaps')) return 'Chỗ đó đã có zone rồi. Chỉ vẽ được vào chỗ còn trống.'
-  return message
+  if (message.includes('not a rectangle')) return 'Chỉ gộp được các zone hình chữ nhật'
+  return drawErrorInVietnamese(error, 'zone')
 }
 
 /** A zone's area follows nothing but what is typed or shared for it (R-MERGE): no re-share after an edit. */
@@ -108,7 +111,7 @@ function editorZonesOf(data: GtPackageData, drawingId: string): GtEditorZone[] {
   return data.zones
     .filter((z) => z.drawingId === drawingId)
     .map((z) => ({
-      code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, areaM2: z.areaM2,
+      code: z.code, x: z.x, y: z.y, w: z.w, h: z.h, ...polyOf(z), areaM2: z.areaM2,
       id: z.id, itemId: z.itemId, areaManual: z.areaManual, locked: progressed.has(z.id),
     }))
 }
@@ -168,8 +171,8 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     return true
   }
   const [detecting, setDetecting] = useState(false)
-  /** Whether a drag on the drawing adds a zone (I). */
-  const [drawingZone, setDrawingZone] = useState(false)
+  /** What a press on the drawing adds: a dragged rectangle (I), a shape point by point (P), nothing. */
+  const draw = useDrawTool()
   /** Whether the window's keys belong to this screen; off until asked for, as on the deck editor. */
   const [shortcuts, setShortcuts] = useState(false)
   // A new key per opening: the dialog starts from its defaults each time.
@@ -225,12 +228,23 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     setError(null)
   }
 
-  const onCellDraw = (rect: { x: number; y: number; w: number; h: number }) => {
+  const asDrawn = (drawn: MeshCell) => fresh({ ...drawn, code: nextZoneCode(cells) })
+  const onCellDraw = (rect: { x: number; y: number; w: number; h: number }, snap: boolean) => {
+    addDrawn(() => withDrawn(cells, rect, asIs, asDrawn, snap ? undefined : 0))
+  }
+  /** The same for a shape drawn point by point; false leaves its points on the drawing. */
+  const onShapeDraw = (points: Point[]): boolean => addDrawn(() => withDrawnShape(cells, points, asIs, asDrawn))
+  const addDrawn = (added: () => GtEditorZone[]): boolean => {
     try {
-      commit(withDrawn(cells, rect, asIs, (drawn) => fresh({ ...drawn, code: nextZoneCode(cells) })))
+      if (!commit(added())) {
+        message.warning(SAVE_BUSY)
+        return false
+      }
       setError(null)
+      return true
     } catch (e) {
-      fail(meshErrorInZoneWords((e as Error).message))
+      fail(meshErrorInZoneWords(e as Error))
+      return false
     }
   }
 
@@ -281,7 +295,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
       if (commit(next)) setSelected([])
       setError(null)
     } catch (e) {
-      fail(meshErrorInZoneWords((e as Error).message))
+      fail(meshErrorInZoneWords(e as Error))
     }
   }
 
@@ -404,7 +418,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         return
       }
       setShortcuts(false)
-      setDrawingZone(false)
+      draw.putAway()
       setSelected([])
       setError(null)
     }
@@ -432,7 +446,8 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
     onUndo: () => !saving.current && undo(),
     onRedo: () => !saving.current && redo(),
     onMerge: merge,
-    onToggleDraw: () => setDrawingZone((on) => !on),
+    onToggleDraw: () => draw.toggle('rect'),
+    onToggleFreeDraw: () => draw.toggle('shape'),
     onDelete: deleteSelected,
     busy,
   })
@@ -456,6 +471,7 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         type={shortcuts ? 'primary' : 'default'}
         onClick={() => setShortcuts((on) => !on)}
       />
+      <DrawTools draw={draw} noun="zone" disabled={url === undefined || busy} />
       <AssignItemPopover
         options={assignOptions}
         disabled={selected.length === 0 || selectionLocked || busy}
@@ -498,7 +514,10 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
         cellColors={cellColors}
         hatchedCodes={hatchedCodes}
         panZoom
-        onCellDraw={drawingZone && !busy ? onCellDraw : undefined}
+        onCellDraw={draw.tool === 'rect' && !busy ? onCellDraw : undefined}
+        // Stays on during a save, which refuses the shape and keeps its points.
+        onShapeDraw={draw.tool === 'shape' ? onShapeDraw : undefined}
+        snapEdges={draw.snapEdges}
         // The Shift-band belongs to the same opt-in as the keys, as on the deck editor.
         onSelectDraw={shortcuts ? (rect) => setSelected(cellsInBox(cells, rect)) : undefined}
         onCellClick={(code, additive) => setSelected((prev) => toggleSelection(prev, code, additive))}
@@ -524,12 +543,12 @@ function DrawingZoneEditor({ drawing }: { drawing: GtDrawing }) {
             extra={toolbar}
             bodyPadding={0}
           >
-            {(error !== null || shortcuts || drawingZone) && (
+            {(error !== null || shortcuts || draw.tool === 'rect') && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: space.md, padding: '16px 20px' }}>
                 {error !== null && <Alert type="error" message={error} closable onClose={() => setError(null)} />}
                 {shortcuts && <MeshShortcutsLegend noun="zone" saveLabel="Lưu zone" />}
-                {/* Only for the mode entered by a key, which has no control to hang a tooltip on. */}
-                {drawingZone && (
+                {/* What the rectangle tool waits for; «Vẽ tự do» says its own beside its buttons. */}
+                {draw.tool === 'rect' && (
                   <span style={{ ...type.caption, color: palette.textTertiary }}>Kéo một khung vào chỗ còn thiếu zone.</span>
                 )}
               </div>

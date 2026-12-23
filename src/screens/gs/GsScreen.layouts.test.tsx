@@ -1,10 +1,14 @@
 import { App as AntApp } from 'antd'
+import { useState } from 'react'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { groupStages } from '../../domain/layoutStages'
+import { chooseOption, optionTitles } from '../../test/select'
 import { endSession } from '../../lib/sessionCache'
 import { setViewport } from '../../test/viewport'
+import { withWorks } from '../../test/gsProject'
 import { GsScreen } from './GsScreen'
 
 /*
@@ -26,7 +30,9 @@ const listCellNotes = vi.hoisted(() => vi.fn())
 const listDeckEvents = vi.hoisted(() => vi.fn())
 
 vi.mock('../../lib/gsApi', () => ({
-  loadGsProject: (projectId: string) => loadGsProject(projectId),
+  loadGsProject: async (projectId: string) => withWorks(
+    await loadGsProject(projectId), listDeckWorks.getMockImplementation(), [{ work: WORK, weight: 1, stages: STAGES, layoutStages: undefined }],
+  ),
   listDeckCells: (deckId: string) => listDeckCells(deckId),
   listDeckStates: (deckId: string) => listDeckStates(deckId),
   listDeckWorks: (deckId: string) => listDeckWorks(deckId),
@@ -85,18 +91,32 @@ vi.mock('../../auth/AuthProvider', () => ({
 }))
 // T52's editor, as the GS opens it: which layout, which mode, and its two callbacks.
 vi.mock('../admin/DeckEditor', () => ({
-  DeckEditor: ({ layout, mode, deck, onSaved, onDirtyChange }: {
-    layout: { id: string }
+  DeckEditor: ({ layout, mode, deck, onSaved, onRefused, onDirtyChange }: {
+    layout: { id: string; gsEdit: boolean; gsCeilingQty: number | null }
     mode?: string
     deck: { id: string; projectId: string }
     onSaved?: () => void
+    onRefused?: () => void
     onDirtyChange?: (dirty: boolean) => void
-  }) => (
-    <div data-testid="gs-deck-editor" data-layout={layout.id} data-mode={mode} data-deck={`${deck.projectId}/${deck.id}`}>
-      <button type="button" onClick={() => onDirtyChange?.(true)}>make dirty</button>
-      <button type="button" onClick={() => onSaved?.()}>saved</button>
-    </div>
-  ),
+  }) => {
+    // The unsaved bays live in the editor: a remount would lose them.
+    const [edits, setEdits] = useState(0)
+    return (
+      <div
+        data-testid="gs-deck-editor"
+        data-layout={layout.id}
+        data-mode={mode}
+        data-deck={`${deck.projectId}/${deck.id}`}
+        data-ceiling={layout.gsCeilingQty}
+        data-gs-edit={layout.gsEdit}
+        data-edits={edits}
+      >
+        <button type="button" onClick={() => { setEdits((n) => n + 1); onDirtyChange?.(true) }}>make dirty</button>
+        <button type="button" onClick={() => onSaved?.()}>saved</button>
+        <button type="button" onClick={() => onRefused?.()}>refused</button>
+      </div>
+    )
+  },
 }))
 vi.mock('../../canvas/DrawingCanvas', () => ({
   DrawingCanvas: ({
@@ -135,7 +155,7 @@ interface Handlers {
 const STAGES = [{ id: 's1', seq: 1, name: 'Sơn lót', color: '#fadb14', weight: 1 }]
 const WORK = {
   id: 'w1', projectId: 'p1', seq: 1, name: 'Sơn', kind: 'bays' as const, weight: 1, counts: true,
-  manualProgress: null, quantityLabel: 'Diện tích', unit: 'm²',
+  manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²',
 }
 
 const layout = (id: string, seq: number, name: string, over: Record<string, unknown> = {}) => ({
@@ -284,7 +304,7 @@ describe('GsScreen on a deck with several drawings', () => {
         id: 'c5', code: 'R2C1', x: 0, y: 0, w: 0.1, h: 0.1, areaM2: 0, stageId: null, note: '', layoutId: 'L2',
       })
     })
-    expect(within(canvases()[1]).getByRole('button', { name: 'ô R2C1' })).toBeInTheDocument()
+    expect(await within(canvases()[1]).findByRole('button', { name: 'ô R2C1' })).toBeInTheDocument()
     expect(within(canvases()[0]).queryByRole('button', { name: 'ô R2C1' })).toBeNull()
   })
 
@@ -362,6 +382,79 @@ describe('GsScreen on a deck with several drawings', () => {
       expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull()
     })
 
+    describe('while the admin changes the drawing', () => {
+      const dialog = () => screen.queryByRole('dialog', { name: 'Vẽ ô · Mặt dưới' })
+      const openEditor = async () => {
+        sessionStorage.setItem('pp:lastLayout:d1', 'L2')
+        renderScreen()
+        await userEvent.click(await screen.findByRole('button', { name: 'Vẽ ô' }))
+        return screen.findByTestId('gs-deck-editor')
+      }
+      const serverHas = (layouts: unknown[]) => loadGsProject.mockResolvedValue({
+        decks: [{ ...DECK, layouts }], isMember: true, name: 'BlockB1', layoutWeights: WEIGHTS,
+      })
+      const showTabAgain = () => act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+
+      it('hands the editor the new shared total after its own save', async () => {
+        const editor = await openEditor()
+        expect(editor).toHaveAttribute('data-ceiling', '2000')
+        serverHas([L1, { ...L2, gsCeilingQty: 3000 }])
+        await userEvent.click(screen.getByRole('button', { name: 'saved' }))
+        await waitFor(() => expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-ceiling', '3000'))
+      })
+
+      it('keeps the unsaved bays when the drawing is read again', async () => {
+        await openEditor()
+        await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
+        serverHas([L1, { ...L2, gsCeilingQty: 3000 }])
+        showTabAgain()
+        await waitFor(() => expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-ceiling', '3000'))
+        expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-edits', '1')
+      })
+
+      it('closes with a message when the drawing is deleted', async () => {
+        await openEditor()
+        await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
+        serverHas([L1])
+        showTabAgain()
+        expect(await screen.findByText('Không còn mở được bản vẽ «Mặt dưới», đã đóng «Vẽ ô»')).toBeInTheDocument()
+        await waitFor(() => expect(dialog()).toBeNull())
+        expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull()
+      })
+
+      it('closes with the same message when the deck is gone for this GS', async () => {
+        await openEditor()
+        loadGsProject.mockResolvedValue({ decks: [], isMember: true, name: 'BlockB1', layoutWeights: [] })
+        showTabAgain()
+        expect(await screen.findByText('Không còn mở được bản vẽ «Mặt dưới», đã đóng «Vẽ ô»')).toBeInTheDocument()
+        await waitFor(() => expect(dialog()).toBeNull())
+      })
+
+      it('stays open with the bays when the GS may no longer draw it, and passes that on', async () => {
+        await openEditor()
+        await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
+        serverHas([L1, { ...L2, gsEdit: false }])
+        await userEvent.click(screen.getByRole('button', { name: 'refused' }))
+        await waitFor(() => expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-gs-edit', 'false'))
+        expect(screen.getByTestId('gs-deck-editor')).toHaveAttribute('data-edits', '1')
+      })
+
+      it('ignores a tap beside the dialog only while something is unsaved', async () => {
+        await openEditor()
+        const beside = () => document.querySelector('.ant-modal-wrap')!
+        await userEvent.click(screen.getByRole('button', { name: 'make dirty' }))
+        await userEvent.click(beside())
+        expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).toBeNull()
+        expect(dialog()).toBeInTheDocument()
+      })
+
+      it('still closes on a tap beside it when nothing is unsaved', async () => {
+        await openEditor()
+        await userEvent.click(document.querySelector('.ant-modal-wrap')!)
+        await waitFor(() => expect(dialog()).toBeNull())
+      })
+    })
+
     it('is not offered to an admin on the field screen', async () => {
       authRole.value = 'admin'
       sessionStorage.setItem('pp:lastLayout:d1', 'L2')
@@ -404,6 +497,165 @@ describe('GsScreen on a deck with several drawings', () => {
   })
 })
 
+describe('GsScreen on a deck whose drawings have their own steps (0065)', () => {
+  const step = (id: string, seq: number, name: string, color: string) => ({ id, seq, name, color, weight: 0.5 })
+  // A,B and A,C: neither a prefix of the other.
+  const TOP = [step('a1', 1, 'A', '#111111'), step('b1', 2, 'B', '#222222')]
+  const BOTTOM = [step('a2', 1, 'A', '#333333'), step('c2', 2, 'C', '#444444')]
+  const entry = (top = TOP, bottom = BOTTOM) => ({
+    work: WORK, weight: 1,
+    stages: groupStages([{ layoutId: 'L1', weight: 0.6, stages: top }, { layoutId: 'L2', weight: 0.4, stages: bottom }]),
+    layoutStages: new Map([['L1', top], ['L2', bottom]]),
+  })
+  const bayAt = (canvas: number, code: string) => within(canvases()[canvas]).getByRole('button', { name: `ô ${code}` })
+  const openAll = async () => {
+    sessionStorage.setItem('pp:lastLayout:d1', '__all__')
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(2))
+  }
+
+  beforeEach(() => {
+    listDeckWorks.mockResolvedValue([entry()])
+    listDeckStates.mockResolvedValue({ w1: { c1: { stageId: 'b1', note: '' }, c3: { stageId: 'c2', note: '' }, c4: { stageId: 'a2', note: '' } } })
+  })
+
+  it('colours each drawing\'s bays by its own steps', async () => {
+    await openAll()
+    await waitFor(() => expect(bayAt(0, 'R1C1')).toHaveAttribute('data-color', '#222222'))
+    expect(bayAt(1, 'R1C1')).toHaveAttribute('data-color', '#444444')
+    expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#333333')
+  })
+
+  it('shows one step ring per drawing under «Tất cả», each over its own steps and quantity', async () => {
+    await openAll()
+    const cards = await screen.findAllByTestId('gs-stage-rollup')
+    const rows = (card: HTMLElement) => within(card).getAllByTestId('gs-stage-row').map((r) => r.textContent)
+    expect(within(cards[0]).getByRole('heading')).toHaveTextContent('Tiến độ theo công đoạn · Mặt trên')
+    expect(rows(cards[0])).toEqual(['A50,00%500,00 / 1.000,00 m²', 'B50,00%500,00 / 1.000,00 m²'])
+    expect(within(cards[1]).getByRole('heading')).toHaveTextContent('Tiến độ theo công đoạn · Mặt dưới')
+    expect(rows(cards[1])).toEqual(['A100,00%1.000,00 / 1.000,00 m²', 'C80,00%800,00 / 1.000,00 m²'])
+  })
+
+  it('shows the picked drawing\'s own steps', async () => {
+    sessionStorage.setItem('pp:lastLayout:d1', 'L2')
+    renderScreen()
+    const card = await screen.findByTestId('gs-stage-rollup')
+    expect(within(card).getAllByTestId('gs-stage-row').map((r) => r.textContent?.slice(0, 1))).toEqual(['A', 'C'])
+  })
+
+  it('offers a tapped bay the steps of its own drawing', async () => {
+    await openAll()
+    await userEvent.click(bayAt(1, 'R1C2'))
+    const dialog = await screen.findByRole('dialog')
+    const titles = await optionTitles('Công đoạn', dialog)
+    expect(titles).toContain('C')
+    expect(titles).not.toContain('B')
+  })
+
+  it('lists the grouped steps in the plan picker under «Tất cả» and resolves the one picked per drawing', async () => {
+    const zone = (id: string, stageId: string, layoutId: string, cellId: string, color: string) => ({
+      id, name: id, stageId, startDate: '2026-12-01', finishDate: '2026-12-10', color, cellIds: [cellId], layoutId,
+    })
+    listDeckZones.mockResolvedValue([
+      zone('Z1', 'a1', 'L1', 'c2', '#13c2c2'), zone('Z2', 'a2', 'L2', 'c4', '#eb2f96'), zone('Z3', 'c2', 'L2', 'c3', '#fa8c16'),
+    ])
+    await openAll()
+    await userEvent.click(screen.getByRole('button', { name: 'Hiện kế hoạch' }))
+    // The first step, A: planned on both drawings; not reached on the top one, reached on the bottom one.
+    await waitFor(() => expect(bayAt(0, 'R1C2')).toHaveAttribute('data-color', '#13c2c2'))
+    expect(bayAt(0, 'R1C2').getAttribute('data-opacity')).not.toBe('')
+    expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#eb2f96')
+    expect(bayAt(1, 'R1C2')).toHaveAttribute('data-opacity', '')
+    expect(within(screen.getByTestId('gs-zone-legend')).queryByText('Z3')).toBeNull()
+
+    expect(await optionTitles('Công đoạn kế hoạch')).toEqual(['A', 'B', 'C'])
+    await userEvent.keyboard('{Escape}')
+    await chooseOption('Công đoạn kế hoạch', 'C')
+    // C is not a step of the top drawing: nothing there is «reached».
+    await waitFor(() => expect(bayAt(1, 'R1C1')).toHaveAttribute('data-color', '#fa8c16'))
+    expect(bayAt(0, 'R1C1')).toHaveAttribute('data-color', '')
+    expect(within(screen.getByTestId('gs-zone-legend')).getByText('Z3')).toBeInTheDocument()
+  })
+
+  it('keeps the step picked in the plan by name when the drawing changes, else falls to the first', async () => {
+    sessionStorage.setItem('pp:lastLayout:d1', 'L2')
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Hiện kế hoạch' }))
+    expect(await optionTitles('Công đoạn kế hoạch')).toEqual(['A', 'C'])
+    await userEvent.keyboard('{Escape}')
+    await chooseOption('Công đoạn kế hoạch', 'C')
+    const picked = () => screen.getByRole('combobox', { name: 'Công đoạn kế hoạch' }).closest('.ant-select')
+    expect(picked()).toHaveTextContent('C')
+    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Bản vẽ' })).getByText('Tất cả'))
+    expect(picked()).toHaveTextContent('C')
+    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Bản vẽ' })).getByText('Mặt trên'))
+    expect(picked()).toHaveTextContent('A')
+  })
+
+  it('re-reads the steps once when a bay arrives at a step it does not know, and then colours it', async () => {
+    await openAll()
+    await waitFor(() => expect(bayAt(0, 'R1C1')).toHaveAttribute('data-color', '#222222'))
+    const reads = listDeckWorks.mock.calls.length
+    listDeckWorks.mockResolvedValue([entry(TOP, [...BOTTOM, step('d2', 3, 'D', '#555555')])])
+    act(() => { liveHandlers!.onStateChange({ cellId: 'c4', workId: 'w1', stageId: 'd2', note: '' }) })
+    await waitFor(() => expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#555555'))
+    expect(listDeckWorks.mock.calls.length).toBe(reads + 1)
+
+    // Still unknown after the read (removed meanwhile): asked once, never in a loop.
+    act(() => { liveHandlers!.onStateChange({ cellId: 'c4', workId: 'w1', stageId: 'gone', note: '' }) })
+    await waitFor(() => expect(listDeckWorks.mock.calls.length).toBe(reads + 2))
+    act(() => { liveHandlers!.onStateChange({ cellId: 'c2', workId: 'w1', stageId: 'gone', note: '' }) })
+    await act(async () => { await Promise.resolve() })
+    expect(listDeckWorks.mock.calls.length).toBe(reads + 2)
+  })
+
+  it('asks again for an unknown step when the read failed', async () => {
+    await openAll()
+    await waitFor(() => expect(bayAt(0, 'R1C1')).toHaveAttribute('data-color', '#222222'))
+    const reads = listDeckWorks.mock.calls.length
+    listDeckWorks.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { liveHandlers!.onStateChange({ cellId: 'c4', workId: 'w1', stageId: 'd2', note: '' }) })
+    expect(listDeckWorks.mock.calls.length).toBe(reads + 1)
+    listDeckWorks.mockResolvedValue([entry(TOP, [...BOTTOM, step('d2', 3, 'D', '#555555')])])
+    act(() => { liveHandlers!.onStateChange({ cellId: 'c3', workId: 'w1', stageId: 'd2', note: '' }) })
+    await waitFor(() => expect(bayAt(1, 'R1C1')).toHaveAttribute('data-color', '#555555'))
+  })
+
+  describe('with two step reads under way', () => {
+    const WITH_D = () => [entry(TOP, [...BOTTOM, step('d2', 3, 'D', '#555555')])]
+    /** An unknown step asks for the steps; the answer is held back. */
+    const askHeld = async () => {
+      await openAll()
+      await waitFor(() => expect(bayAt(0, 'R1C1')).toHaveAttribute('data-color', '#222222'))
+      let answer: (rows: unknown) => void = () => {}
+      listDeckWorks.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      act(() => { liveHandlers!.onStateChange({ cellId: 'c4', workId: 'w1', stageId: 'd2', note: '' }) })
+      return async (rows: unknown) => { await act(async () => { answer(rows) }) }
+    }
+    const showTab = async () => { await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }) }
+
+    it('takes the first answer when the later read failed', async () => {
+      const answer = await askHeld()
+      listDeckWorks.mockRejectedValueOnce(new Error('offline'))
+      loadGsProject.mockRejectedValueOnce(new Error('offline'))
+      await showTab()
+      await answer(WITH_D())
+      expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#555555')
+    })
+
+    it('drops the first answer once a later one has landed', async () => {
+      const answer = await askHeld()
+      listDeckWorks.mockResolvedValueOnce(WITH_D())
+      listDeckStates.mockResolvedValue({ w1: { c1: { stageId: 'b1', note: '' }, c4: { stageId: 'd2', note: '' } } })
+      await showTab()
+      await waitFor(() => expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#555555'))
+      await answer([entry()])
+      expect(bayAt(1, 'R1C2')).toHaveAttribute('data-color', '#555555')
+    })
+  })
+})
+
 describe('GsScreen on a deck with one drawing (5.0.0 schema, 4.1.0 screen)', () => {
   it('shows no picker and no layout figures, and draws the layout\'s image', async () => {
     const only = layout('L1', 1, 'Bản vẽ 1', { imagePath: 'p1/d1.png' })
@@ -436,6 +688,8 @@ describe('GsScreen when the admin adds a layout while the deck is open', () => {
     listDeckCells.mockResolvedValue([...CELLS.slice(0, 2), c5])
     act(() => { liveHandlers!.onCellChange(c5) })
     await waitFor(() => expect(loadGsProject.mock.calls.length).toBe(reads + 1))
+    // Its steps come with it: they are not on realtime either (0065).
+    expect(listDeckWorks).toHaveBeenCalledTimes(2)
     const picker = await screen.findByRole('radiogroup', { name: 'Bản vẽ' })
     // Layout 1 never takes the new layout's bay (both drawings re-signed for the new set first).
     await waitFor(() => expect(canvases()).toHaveLength(1))
@@ -491,6 +745,48 @@ describe('GsScreen keeps the deck model fresh (layouts and weights are not on re
     setVisibility('visible')
     expect(await screen.findByRole('radiogroup', { name: 'Bản vẽ' })).toBeInTheDocument()
     await waitFor(() => expect(listDeckCells.mock.calls.length).toBeGreaterThan(cellReads))
+  })
+
+  it('asks once more after a re-read that was under way when it was asked again', async () => {
+    loadGsProject.mockResolvedValueOnce(single())
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    let answer: (project: ReturnType<typeof single>) => void = () => {}
+    loadGsProject.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    setVisibility('visible')
+    // Asked twice more meanwhile: the answer on its way may be older than what they ask about.
+    setVisibility('visible')
+    setVisibility('visible')
+    expect(loadGsProject).toHaveBeenCalledTimes(2)
+    await act(async () => answer(single()))
+    expect(await screen.findByRole('radiogroup', { name: 'Bản vẽ' })).toBeInTheDocument()
+    expect(loadGsProject).toHaveBeenCalledTimes(3)
+  })
+
+  it('takes a new drawing only together with its steps', async () => {
+    loadGsProject.mockResolvedValueOnce(single())
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    // The steps cannot be read: the drawing would offer its bays the other one's.
+    listDeckWorks.mockRejectedValueOnce(new Error('offline'))
+    setVisibility('visible')
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(loadGsProject).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('radiogroup', { name: 'Bản vẽ' })).toBeNull()
+    // The next trigger brings both.
+    setVisibility('visible')
+    expect(await screen.findByRole('radiogroup', { name: 'Bản vẽ' })).toBeInTheDocument()
+  })
+
+  it('takes everything else when the steps cannot be read', async () => {
+    renderScreen()
+    await waitFor(() => expect(canvases()).toHaveLength(1))
+    listDeckWorks.mockRejectedValueOnce(new Error('offline'))
+    loadGsProject.mockResolvedValue({
+      decks: [{ ...DECK, layouts: [{ ...L1, name: 'Mặt trên cùng' }, L2] }], isMember: true, name: 'BlockB1', layoutWeights: WEIGHTS,
+    })
+    setVisibility('visible')
+    expect(await screen.findByRole('radio', { name: 'Mặt trên cùng' })).toBeInTheDocument()
   })
 
   it('reads the model once while a re-read is in flight', async () => {

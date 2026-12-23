@@ -12,6 +12,7 @@ import {
   type KpiScopeStage,
   type StagePlan,
 } from './kpi'
+import { groupStages } from './layoutStages'
 import { computeDeckProgress } from './progress'
 import { EMPTY_EFFORT, type Cell, type Deck, type DeckEvent, type DeckLayout, type Effort, type Stage } from './types'
 
@@ -911,7 +912,7 @@ describe('layoutPlanScope', () => {
   const whole = scope(TWO, EVENTS)
 
   it('is the layout as a deck: its bays, its denominator D_L, the events of its bays', () => {
-    const l2 = layoutPlanScope(whole, 'L2')
+    const l2 = layoutPlanScope(whole, 'L2', COATS)
     expect(l2.deck.cells.map((c) => c.id)).toEqual(['b1', 'b2'])
     expect(l2.deck.totalAreaM2).toBe(600)
     expect(l2.events.map((e) => e.layoutId)).toEqual(['L2'])
@@ -921,29 +922,94 @@ describe('layoutPlanScope', () => {
 
   it('computes the remaining area per layout from that layout\'s history only', () => {
     // The L1 bay R1C1 moved on 02/09; the L2 bay of the same code only on 03/09.
-    expect(remainingAreaOn(layoutPlanScope(whole, 'L2'), 1, '2026-09-02', '2026-09-10')).toBe(600)
-    expect(remainingAreaOn(layoutPlanScope(whole, 'L1'), 1, '2026-09-02', '2026-09-10')).toBe(500)
+    expect(remainingAreaOn(layoutPlanScope(whole, 'L2', COATS), 1, '2026-09-02', '2026-09-10')).toBe(600)
+    expect(remainingAreaOn(layoutPlanScope(whole, 'L1', COATS), 1, '2026-09-02', '2026-09-10')).toBe(500)
     // Today: the present states, over D_L.
-    expect(remainingAreaOn(layoutPlanScope(whole, 'L2'), 1, '2026-09-10', '2026-09-10')).toBe(300)
+    expect(remainingAreaOn(layoutPlanScope(whole, 'L2', COATS), 1, '2026-09-10', '2026-09-10')).toBe(300)
   })
 
   it('books the actual m² of each layout to its own bays', () => {
-    expect(actualByDay(layoutPlanScope(whole, 'L2'))).toEqual([
+    expect(actualByDay(layoutPlanScope(whole, 'L2', COATS))).toEqual([
       { stageId: 'coat1', stageName: 'Lớp 1', day: '2026-09-03', areaM2: 300 },
     ])
-    expect(actualByDay(layoutPlanScope(whole, 'L1')).map((r) => [r.stageId, r.day, r.areaM2])).toEqual([
+    expect(actualByDay(layoutPlanScope(whole, 'L1', COATS)).map((r) => [r.stageId, r.day, r.areaM2])).toEqual([
       ['coat1', '2026-09-02', 500], ['coat2', '2026-09-05', 500],
     ])
   })
 
   it('keeps an event read without its layout when its code is on the layout', () => {
     const legacy = scope(TWO, [moved('R1C2', 'Lớp 1', '2026-09-04')])
-    expect(layoutPlanScope(legacy, 'L1').events).toHaveLength(1)
+    expect(layoutPlanScope(legacy, 'L1', COATS).events).toHaveLength(1)
   })
 
   it('is the deck unchanged for a deck of one drawing', () => {
     const one: Deck = { ...deckAt(['coat1', null, null, null]), layouts: [layout('L1', 1, 1000)] }
     const s1 = scope(one, [moved('R1C1', 'Lớp 1', '2026-09-02')])
-    expect(layoutPlanScope(s1, 'L1')).toEqual(s1)
+    expect(layoutPlanScope(s1, 'L1', COATS)).toEqual(s1)
+  })
+})
+
+describe('layoutPlanScope with a step list per drawing (0065)', () => {
+  const own = (id: string, seq: number, name: string): Stage => ({ id, seq, name, color: '#111111', weight: 0.5 })
+  // A,B and A,C: neither a prefix of the other; the grouped C is seq 3, drawing 2's is seq 2.
+  const L1 = [own('a1', 1, 'A'), own('b1', 2, 'B')]
+  const L2 = [own('a2', 1, 'A'), own('c2', 2, 'C')]
+  const lay = (id: string, seq: number): DeckLayout => ({
+    id, deckId: 'd1', seq, name: id, imagePath: null, imageW: null, imageH: null, drawingName: null,
+    drawingPage: null, totalQty: 500, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+  })
+  const deck: Deck = {
+    id: 'd1', code: 'AD', name: 'Sàn A', totalAreaM2: 1000, layouts: [lay('L1', 1), lay('L2', 2)],
+    cells: [
+      { ...cell('R1C1', 'b1'), id: 'p', layoutId: 'L1' }, { ...cell('R1C2', null), id: 'q', layoutId: 'L1' },
+      { ...cell('R1C1', 'c2'), id: 'r', layoutId: 'L2' }, { ...cell('R1C2', 'a2'), id: 's', layoutId: 'L2' },
+    ],
+  }
+  const whole: DeckPlanScope = {
+    workName: 'Sơn', deck,
+    stages: groupStages([{ layoutId: 'L1', weight: 0.5, stages: L1 }, { layoutId: 'L2', weight: 0.5, stages: L2 }]),
+    events: [
+      event({ cellCode: 'R1C1', layoutId: 'L2', toStageName: 'C', at: '2026-09-03T03:00:00Z' }),
+      event({ cellCode: 'R1C2', layoutId: 'L2', toStageName: 'A', at: '2026-09-04T03:00:00Z' }),
+    ],
+  }
+
+  it('plans each drawing in its own steps', () => {
+    expect(layoutPlanScope(whole, 'L2', L2).stages).toBe(L2)
+    // C at its own seq 2: R1C1 is through it, 250 of 500 left.
+    expect(remainingAreaOn(layoutPlanScope(whole, 'L2', L2), L2[1].seq, '2026-09-10', '2026-09-10')).toBe(250)
+    expect(remainingAreaOn(layoutPlanScope(whole, 'L2', L2), L2[1].seq, '2026-09-05', '2026-09-10')).toBe(250)
+  })
+
+  it('books actuals under the drawing\'s own ids', () => {
+    expect(actualByDay(layoutPlanScope(whole, 'L2', L2)).map((r) => [r.stageId, r.day, r.areaM2])).toEqual([
+      ['a2', '2026-09-03', 250], ['c2', '2026-09-03', 250], ['a2', '2026-09-04', 250],
+    ])
+  })
+})
+
+describe('step names as they were typed before 0065', () => {
+  it.each([['a trailing space', 'Lớp 2 '], ['NFD', 'Lớp 2'.normalize('NFD')]])('replays an event past %s', (_n, name) => {
+    const s = (stages: Stage[], toStageName: string): DeckPlanScope => ({
+      workName: 'Sơn', deck: deckAt(['coat2', null, null, null]), stages,
+      events: [event({ toStageName, at: '2026-09-02T03:00:00Z' })],
+    })
+    const typed = COATS.map((c) => (c.id === 'coat2' ? { ...c, name } : c))
+    for (const sc of [s(COATS, name), s(typed, 'Lớp 2')]) {
+      expect(remainingAreaOn(sc, 2, '2026-09-03', '2026-09-10')).toBe(750)
+      expect(actualByDay(sc).map((r) => [r.stageId, r.areaM2])).toEqual([['coat1', 250], ['coat2', 250]])
+    }
+  })
+
+  it('takes the last update of a step whichever way its name was typed', () => {
+    // Two spellings of one step are one step: the correction wins, not the first pass.
+    const sc: DeckPlanScope = {
+      workName: 'Sơn', deck: deckAt(['coat1', null, null, null]), stages: COATS,
+      events: [
+        event({ toStageName: 'Lớp 1', at: '2026-09-02T03:00:00Z' }),
+        event({ toStageName: 'Lớp 1 ', at: '2026-09-05T03:00:00Z' }),
+      ],
+    }
+    expect(actualByDay(sc).map((r) => r.day)).toEqual(['2026-09-05'])
   })
 })

@@ -16,8 +16,12 @@ import { setViewport } from '../../test/viewport'
 // jsdom gives Recharts no size; the numbers the charts plot are covered in
 // domain/effort.test.ts, and the wrappers are what this file checks for.
 vi.mock('./charts', () => ({
-  EfficiencyLineChart: ({ data, stages }: { data: { day: string }[]; stages: { name: string }[] }) => (
-    <div data-testid="efficiency-chart" data-days={data.map((d) => d.day).join(',')}>
+  EfficiencyLineChart: ({ data, stages }: { data: { day: string }[]; stages: { name: string; color: string }[] }) => (
+    <div
+      data-testid="efficiency-chart"
+      data-days={data.map((d) => d.day).join(',')}
+      data-colors={stages.map((s) => s.color).join(',')}
+    >
       {stages.map((s) => s.name).join(',')}
     </div>
   ),
@@ -62,13 +66,13 @@ const MODELS: WorkModel[] = [
   {
     work: { id: 'w1', projectId: 'p1', seq: 1, name: 'Sơn', kind: 'bays', weight: 0.8, counts: true, manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²' },
     decks: [
-      { deck: deck('d1', 'Sàn A'), weight: 0.5, stages: [stage('s1', 1, 'Lớp 1', '#111111'), stage('s2', 2, 'Lớp 2', '#222222')] },
-      { deck: deck('d2', 'Sàn B'), weight: 0.5, stages: [stage('s3', 1, 'Lớp 1', '#111111'), stage('s4', 2, 'Lớp 2', '#222222')] },
+      { deck: deck('d1', 'Sàn A'), weight: 0.5, layoutStages: undefined, stages: [stage('s1', 1, 'Lớp 1', '#111111'), stage('s2', 2, 'Lớp 2', '#222222')] },
+      { deck: deck('d2', 'Sàn B'), weight: 0.5, layoutStages: undefined, stages: [stage('s3', 1, 'Lớp 1', '#111111'), stage('s4', 2, 'Lớp 2', '#222222')] },
     ],
   },
   {
     work: { id: 'w2', projectId: 'p1', seq: 2, name: 'Tháo giáo', kind: 'bays', weight: 0.2, counts: true, manualProgress: 0, quantityLabel: 'Diện tích', unit: 'm²' },
-    decks: [{ deck: deck('d1', 'Sàn A'), weight: 1, stages: [stage('t1', 1, 'Tháo', '#333333')] }],
+    decks: [{ deck: deck('d1', 'Sàn A'), weight: 1, layoutStages: undefined, stages: [stage('t1', 1, 'Tháo', '#333333')] }],
   },
 ]
 const DECKS = [{ id: 'd1', name: 'Sàn A' }, { id: 'd2', name: 'Sàn B' }]
@@ -431,7 +435,7 @@ describe('ProductivityDashboard forecast on a deck of several drawings (R8-SAN-6
           layouts: [layout('L1', 1), layout('L2', 2, { gsEdit: true, gsCeilingQty: 500 })],
           cells: [bay('c1', 'L1', 500, 'h2'), bay('c2', 'L1', 100, 'h1'), bay('c3', 'L2', 300, 'h1')],
         },
-        weight: 1, stages, layoutWeights: new Map([['L1', 0.2], ['L2', 0.8]]),
+        weight: 1, stages, layoutStages: undefined, layoutWeights: new Map([['L1', 0.2], ['L2', 0.8]]),
       }],
     }]
     // 1 Mhr/m² on Lớp 1, 2 Mhr/m² on Lớp 2.
@@ -627,5 +631,17 @@ describe('ProductivityDashboard — measured tables (M6)', () => {
     const fragmentErrors = error.mock.calls.filter((args) => args.some((a) => String(a).includes('React.Fragment')))
     error.mockRestore()
     expect(fragmentErrors).toEqual([])
+  })
+})
+
+describe('ProductivityDashboard: steps by name (0065)', () => {
+  it('draws one line per step however its name was typed, in the step\'s colour', () => {
+    const typed = MODELS.map((m) => ({
+      ...m,
+      decks: m.decks.map((d) => ({ ...d, stages: d.stages.map((s) => (s.id === 's1' ? { ...s, name: 'Lớp 1 '.normalize('NFD') } : s)) })),
+    }))
+    render(<Harness events={EVENTS} models={typed} decks={DECKS} />)
+    expect(screen.getByTestId('efficiency-chart')).toHaveTextContent(/^Lớp 1,Lớp 2$/)
+    expect(screen.getByTestId('efficiency-chart')).toHaveAttribute('data-colors', '#111111,#222222')
   })
 })

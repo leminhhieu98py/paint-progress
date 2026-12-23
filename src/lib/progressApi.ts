@@ -51,7 +51,7 @@ export interface DeckProgressEntry {
 const DECK_SELECT =
   'id, seq, code, name, total_area_m2, area_source, image_path, image_w, image_h,'
   + ' kpi_plan_color, kpi_actual_color,'
-  + ' deck_stages(id, work_id, deck_id, seq, name, color, weight),'
+  + ' deck_stages(id, work_id, deck_id, layout_id, seq, name, color, weight),'
   + ` deck_layouts(${LAYOUT_COLUMNS})`
 const WORK_SELECT = 'id, project_id, seq, name, kind, weight, counts, manual_progress, quantity_label, unit'
 const STATE_SELECT = 'cell_id, work_id, deck_id, stage_id, note, updated_at, updated_by'
@@ -59,7 +59,7 @@ const STATE_SELECT = 'cell_id, work_id, deck_id, stage_id, note, updated_at, upd
 const WEIGHTS_EMBED = 'work_layouts(layout_id, weight)'
 
 /** The bay columns every loader reads: geometry, quantity, layout (0063). */
-export const CELL_SELECT = 'id, deck_id, layout_id, code, x, y, w, h, area_m2, qty_manual'
+export const CELL_SELECT = 'id, deck_id, layout_id, code, x, y, w, h, poly, area_m2, qty_manual'
 /** Rows per page of a bay read (PostgREST's db-max-rows). */
 export const CELL_PAGE = 1000
 /** Deck ids per `.in()` filter, so a project-wide read keeps its URL short. */
@@ -183,7 +183,10 @@ export interface DeckWorkView {
   weight: number
   /** Hạn hoàn thành of this (work, deck), ISO date-only, or null (0031). */
   deadline: string | null
+  /** As `WorkDeckEntry.stages`: grouped rows on a deck with several drawings. */
   stages: Stage[]
+  /** Each drawing's own steps (0065); only on a deck with several drawings. */
+  layoutStages: ReadonlyMap<string, Stage[]> | undefined
   /** The deck's bays projected for this work. */
   cells: Cell[]
   /** Keyed by cell id. */
@@ -261,6 +264,7 @@ export async function loadDeckWorks(deckId: string): Promise<DeckWorks | null> {
         weight: m.decks[0].weight,
         deadline: m.decks[0].deadline ?? null,
         stages: m.decks[0].stages,
+        layoutStages: m.decks[0].layoutStages,
         cells: m.decks[0].deck.cells,
         audit: model.audit[m.work.id] ?? {},
         ...(m.decks[0].layoutWeights ? { layoutWeights: m.decks[0].layoutWeights } : {}),

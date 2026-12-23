@@ -1,16 +1,18 @@
 import { ExpandOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons'
 import { Button, Space } from 'antd'
 import Konva from 'konva'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from 'react-konva'
 import useImage from 'use-image'
-import type { MeshCell } from '../domain/types'
+import type { MeshCell, Point } from '../domain/types'
 import { spreadLabelBoxes, type ZoneLabel } from '../domain/plan'
 import {
   clampStagePan, clampZoom, boxFromDrag, fitLabelFontSize, stepZoom,
   FIT_ZOOM, MIN_LABEL_FONT_SIZE, WHEEL_ZOOM_STEP,
 } from './canvasView'
 import { createHatchPattern } from './hatchPattern'
+import { bandStrips, noteFlag, tracePoly } from './shapePath'
+import { usePointTool } from './usePointTool'
 
 /** The card behind a zone's name: opaque enough to lift the text off a busy
  *  drawing, light enough that the bays under it still read. */
@@ -56,6 +58,8 @@ const CROP_STROKE = '#08979c'
  * twitch; whether the result is a usable bay is `drawnCell`'s to say.
  */
 const MIN_DRAWN_FRACTION = 0.004
+/** How far, in px, a press may move while placing points and still be a click. */
+const POINT_DRAG_DISTANCE = 8
 
 /**
  * The corner flag on a bay that carries a note.
@@ -78,6 +82,39 @@ const NOTE_MARKER_FILL = '#F97316'
  */
 export const FALLBACK_STAGE_WIDTH = 900
 
+/**
+ * One cell's extent on a stage of `width` × `height`: a Rect, or a closed
+ * Line for a cell drawn free. Konva hits a closed Line by its fill, so a tap
+ * in the notch of an L is not a tap on the L. A function, not a component: a
+ * drawing holds up to 5000 rectangles, and they cost what a Rect costs.
+ */
+function cellNode(
+  cell: MeshCell, width: number, height: number, key: string,
+  props: Omit<ComponentProps<typeof Rect>, 'x' | 'y' | 'width' | 'height' | 'key' | 'ref'>,
+) {
+  if (cell.poly) {
+    return (
+      <Line
+        key={key}
+        points={cell.poly.flatMap(([x, y]) => [x * width, y * height])}
+        closed
+        lineJoin="round"
+        {...props}
+      />
+    )
+  }
+  return (
+    <Rect
+      key={key}
+      x={cell.x * width}
+      y={cell.y * height}
+      width={cell.w * width}
+      height={cell.h * height}
+      {...props}
+    />
+  )
+}
+
 export function DrawingCanvas({
   imageUrl,
   imageW,
@@ -98,6 +135,9 @@ export function DrawingCanvas({
   onCellClick,
   onCellHover,
   onCellDraw,
+  onShapeDraw,
+  onPointsPending,
+  snapEdges = true,
   onSelectDraw,
 }: {
   imageUrl: string
@@ -162,7 +202,7 @@ export function DrawingCanvas({
   cellOpacities?: Record<string, number>
   /**
    * Coloured bands per cell CODE, laid left to right across the bay, each
-   * `fraction` of its width (the fractions sum to at most 1).
+   * `fraction` of its area (the fractions sum to at most 1).
    *
    * How a zone recorded in per-coat percentages (Gói thầu) shows how far each
    * coat has got on one bay. Its own non-listening layer right above the fills,
@@ -209,7 +249,18 @@ export function DrawingCanvas({
    * fires this and its screen falls back to the bay dialog instead.
    */
   onCellHover?: (code: string | null) => void
-  onCellDraw?: (rect: { x: number; y: number; w: number; h: number }) => void
+  /** `snap`: whether its edges are to be drawn to their neighbours' (`snapEdges`, turned round by Alt). */
+  onCellDraw?: (rect: { x: number; y: number; w: number; h: number }, snap: boolean) => void
+  /**
+   * Present = a shape is drawn point by point (R9B-SHAPE), exclusive with
+   * `onCellDraw`. Given the points once they close, snapped already; returns
+   * false to refuse them, and they stay on the drawing to be put right.
+   */
+  onShapeDraw?: (points: Point[]) => boolean
+  /** Told when the first point of a shape goes down and when none is left (closed, taken back, tool put away). */
+  onPointsPending?: (pending: boolean) => void
+  /** «Hút cạnh»: what is drawn snaps to the cells already there. Alt inverts it while held. */
+  snapEdges?: boolean
   /**
    * Present = a drag started with Shift held reports the band it swept, so the
    * screen above can select what is under it.
@@ -297,6 +348,7 @@ export function DrawingCanvas({
   }, [])
 
   const drawingCell = Boolean(onCellDraw)
+  const drawingAny = drawingCell || Boolean(onShapeDraw)
   // One gesture, two meanings. Drawing a bay takes the drawing out of
   // selection; a Shift-band does not, because it IS selection.
   const banding = drawingCell || Boolean(onSelectDraw)
@@ -347,7 +399,7 @@ export function DrawingCanvas({
    * two agree again at any zoom and any pan. The comment this replaces predicted
    * exactly this failure; it is here now.
    */
-  const pointerIn = (e: Konva.KonvaEventObject<MouseEvent>) =>
+  const pointerIn = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) =>
     e.target.getStage()?.getRelativePointerPosition() ?? null
 
   /**
@@ -407,9 +459,13 @@ export function DrawingCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoneLabels, width, height])
 
+  const pointTool = usePointTool({
+    onShapeDraw, onPointsPending, snapEdges, cells, imageUrl, width, height, zoom, containerRef, swallowClickRef,
+  })
+
   const dragHandlers = banding
     ? {
-        onMouseDown: (e: Konva.KonvaEventObject<MouseEvent>) => {
+        onMouseDown: (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
           const point = pointerIn(e)
           if (!point) return
           // Which gesture this is, decided once at the start and carried to the
@@ -424,7 +480,7 @@ export function DrawingCanvas({
           // React has no way to re-render for.
           setDrag({ ...dragRef.current, kind })
         },
-        onMouseMove: (e: Konva.KonvaEventObject<MouseEvent>) => {
+        onMouseMove: (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
           const point = pointerIn(e)
           // Only while a gesture is live: without the guard every idle mouse
           // move over the drawing would re-render the whole stage.
@@ -432,7 +488,7 @@ export function DrawingCanvas({
           dragRef.current = { ...dragRef.current, to: point }
           setDrag((live) => (live ? { ...live, to: point } : live))
         },
-        onMouseUp: (e: Konva.KonvaEventObject<MouseEvent>) => {
+        onMouseUp: (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
           const drag = dragRef.current
           const point = pointerIn(e) ?? drag?.to
           dragRef.current = null
@@ -450,16 +506,22 @@ export function DrawingCanvas({
           swallowClickRef.current = true
           setTimeout(() => { swallowClickRef.current = false }, 0)
           if (kind === 'select') onSelectDraw?.(rect)
-          else onCellDraw?.(rect)
+          else onCellDraw?.(rect, snapEdges !== Boolean(e.evt.altKey))
         },
+      }
+    : null
+  // A finger draws a bay as the mouse does: the GS works on a tablet.
+  const touchHandlers = drawingCell && dragHandlers
+    ? {
+        onTouchStart: dragHandlers.onMouseDown, onTouchMove: dragHandlers.onMouseMove, onTouchEnd: dragHandlers.onMouseUp,
       }
     : {}
   /**
    * The pointer this mode asks for. Crop and band both sweep a rectangle;
    * drawing a bay adds one, which is what the OS's own "copy" pointer means
-   * everywhere else.
+   * everywhere else. A shape's points are aimed, so they get the crosshair.
    */
-  const cursor = drawingCell ? 'copy' : ''
+  const cursor = drawingCell ? 'copy' : onShapeDraw ? 'crosshair' : ''
 
   /**
    * Makes the browser look at the pointer again after the mode changed.
@@ -563,8 +625,16 @@ export function DrawingCanvas({
             e.target.stopDrag()
           }
         }}
+        // A hand placing points shakes: further than Konva's own 3px before a click becomes a pan.
+        dragDistance={pointTool.active ? POINT_DRAG_DISTANCE : undefined}
         dragBoundFunc={(pos) => clampStagePan(pos, width, height, zoom)}
         {...dragHandlers}
+        {...touchHandlers}
+        {...pointTool.handlers}
+        onMouseMove={(e: Konva.KonvaEventObject<MouseEvent>) => {
+          dragHandlers?.onMouseMove(e)
+          pointTool.handlers?.onMouseMove(e)
+        }}
         /*
           One event, two gestures, told apart by ctrlKey.
 
@@ -615,39 +685,30 @@ export function DrawingCanvas({
           <KonvaImage name="deck-drawing" image={image} width={width} height={height} />
         </Layer>
 
-        <Layer name="cells" listening={!drawingCell}>
-          {cells.map((cell) => (
-            <Rect
-              key={cell.code}
-              name={`cell-${cell.code}`}
-              x={cell.x * width}
-              y={cell.y * height}
-              width={cell.w * width}
-              height={cell.h * height}
-              fill={cellColors?.[cell.code] ?? PLAIN_FILL}
-              opacity={
-                cellOpacities?.[cell.code] ?? (cellColors?.[cell.code] ? STAGE_FILL_OPACITY : 1)
-              }
-              stroke="#FF000099"
-              strokeWidth={1}
-              onMouseEnter={() => onCellHover?.(cell.code)}
-              onMouseLeave={() => onCellHover?.(null)}
-              onClick={(e: Konva.KonvaEventObject<MouseEvent>) => {
-                if (drawingCell || swallowClickRef.current) return
-                // Shift belongs to the band, so a click carrying it is the tail
-                // of one, not a selection. Two guards rather than one: the flag
-                // catches a band whose Shift was let go before the mouse, and
-                // this catches a Shift-click the flag never saw.
-                if (e.evt.shiftKey) return
-                // Ctrl/Cmd is what adds a bay to a selection one at a time.
-                onCellClick?.(cell.code, e.evt.metaKey || e.evt.ctrlKey)
-              }}
-              onTap={() => {
-                if (drawingCell) return
-                onCellClick?.(cell.code, false)
-              }}
-            />
-          ))}
+        <Layer name="cells" listening={!drawingAny}>
+          {cells.map((cell) => cellNode(cell, width, height, cell.code, {
+            name: `cell-${cell.code}`,
+            fill: cellColors?.[cell.code] ?? PLAIN_FILL,
+            opacity: cellOpacities?.[cell.code] ?? (cellColors?.[cell.code] ? STAGE_FILL_OPACITY : 1),
+            stroke: '#FF000099',
+            strokeWidth: 1,
+            onMouseEnter: () => onCellHover?.(cell.code),
+            onMouseLeave: () => onCellHover?.(null),
+            onClick: (e: Konva.KonvaEventObject<MouseEvent>) => {
+              if (drawingAny || swallowClickRef.current) return
+              // Shift belongs to the band, so a click carrying it is the tail
+              // of one, not a selection. Two guards rather than one: the flag
+              // catches a band whose Shift was let go before the mouse, and
+              // this catches a Shift-click the flag never saw.
+              if (e.evt.shiftKey) return
+              // Ctrl/Cmd is what adds a bay to a selection one at a time.
+              onCellClick?.(cell.code, e.evt.metaKey || e.evt.ctrlKey)
+            },
+            onTap: () => {
+              if (drawingAny) return
+              onCellClick?.(cell.code, false)
+            },
+          }))}
         </Layer>
 
         {cellBands && (
@@ -655,26 +716,30 @@ export function DrawingCanvas({
             {cells
               .filter((cell) => cellBands[cell.code])
               .flatMap((cell) => {
-                let cum = 0
-                return cellBands[cell.code].map((band, i) => {
-                  // Held inside the bay: fractions that overrun 1 must not
-                  // start or run a band on the neighbour's ground.
-                  const start = Math.min(Math.max(cum, 0), 1)
-                  const fraction = Math.max(0, Math.min(band.fraction, 1 - start))
-                  cum += band.fraction
-                  return (
-                    <Rect
-                      key={`${cell.code}-${i}`}
-                      name={`band-${cell.code}-${i}`}
-                      x={(cell.x + start * cell.w) * width}
-                      y={cell.y * height}
-                      width={fraction * cell.w * width}
-                      height={cell.h * height}
-                      fill={band.color}
-                      opacity={STAGE_FILL_OPACITY}
-                    />
-                  )
-                })
+                const bands = bandStrips(cell, cellBands[cell.code]).map((band, i) => (
+                  <Rect
+                    key={`${cell.code}-${i}`}
+                    name={`band-${cell.code}-${i}`}
+                    x={band.x * width}
+                    y={cell.y * height}
+                    width={band.w * width}
+                    height={cell.h * height}
+                    fill={band.color}
+                    opacity={STAGE_FILL_OPACITY}
+                  />
+                ))
+                const { poly } = cell
+                if (!poly) return bands
+                // Strips of the box, cut to the shape.
+                return (
+                  <Group
+                    key={cell.code}
+                    name={`bands-${cell.code}`}
+                    clipFunc={(ctx) => tracePoly(ctx, poly, width, height)}
+                  >
+                    {bands}
+                  </Group>
+                )
               })}
           </Layer>
         )}
@@ -690,26 +755,19 @@ export function DrawingCanvas({
           {hatchPattern !== null &&
             cells
               .filter((cell) => hatched.has(cell.code))
-              .map((cell) => (
-                <Rect
-                  key={cell.code}
-                  name={`hatch-${cell.code}`}
-                  x={cell.x * width}
-                  y={cell.y * height}
-                  width={cell.w * width}
-                  height={cell.h * height}
-                  /*
-                    Konva types this as HTMLImageElement, but at runtime it goes
-                    straight to ctx.createPattern, which takes any
-                    CanvasImageSource -- a canvas among them. Generating a real
-                    <img> from toDataURL instead would make the pattern load
-                    asynchronously, and Konva does not redraw on image load, so
-                    the first paint of every deck would come up unhatched.
-                  */
-                  fillPatternImage={hatchPattern as unknown as HTMLImageElement}
-                  fillPatternRepeat="repeat"
-                />
-              ))}
+              .map((cell) => cellNode(cell, width, height, cell.code, {
+                name: `hatch-${cell.code}`,
+                /*
+                  Konva types this as HTMLImageElement, but at runtime it goes
+                  straight to ctx.createPattern, which takes any
+                  CanvasImageSource -- a canvas among them. Generating a real
+                  <img> from toDataURL instead would make the pattern load
+                  asynchronously, and Konva does not redraw on image load, so
+                  the first paint of every deck would come up unhatched.
+                */
+                fillPatternImage: hatchPattern as unknown as HTMLImageElement,
+                fillPatternRepeat: 'repeat',
+              }))}
         </Layer>
 
         {/* Its own layer, above the hatch and below the selection overlay, and
@@ -727,7 +785,9 @@ export function DrawingCanvas({
                 <Line
                   key={cell.code}
                   name={`note-${cell.code}`}
-                  points={[right - size, top, right, top, right, top + size]}
+                  points={cell.poly
+                    ? noteFlag(cell.poly, width, height, size)
+                    : [right - size, top, right, top, right, top + size]}
                   closed
                   fill={NOTE_MARKER_FILL}
                 />
@@ -744,37 +804,23 @@ export function DrawingCanvas({
         <Layer name="outlines" listening={false}>
           {cells
             .filter((cell) => outlineColors?.[cell.code] !== undefined)
-            .map((cell) => (
-              <Rect
-                key={`outline-${cell.code}`}
-                name={`outline-${cell.code}`}
-                x={cell.x * width}
-                y={cell.y * height}
-                width={cell.w * width}
-                height={cell.h * height}
-                stroke={outlineColors?.[cell.code]}
-                strokeWidth={2}
-                dash={[6, 4]}
-              />
-            ))}
+            .map((cell) => cellNode(cell, width, height, `outline-${cell.code}`, {
+              name: `outline-${cell.code}`,
+              stroke: outlineColors?.[cell.code],
+              strokeWidth: 2,
+              dash: [6, 4],
+            }))}
         </Layer>
 
         <Layer name="selection" listening={false}>
           {cells
             .filter((cell) => selected.has(cell.code))
-            .map((cell) => (
-              <Rect
-                key={cell.code}
-                name={`selection-${cell.code}`}
-                x={cell.x * width}
-                y={cell.y * height}
-                width={cell.w * width}
-                height={cell.h * height}
-                fill={SELECTION_OVERLAY_FILL}
-                stroke={SELECTION_STROKE}
-                strokeWidth={3}
-              />
-            ))}
+            .map((cell) => cellNode(cell, width, height, cell.code, {
+              name: `selection-${cell.code}`,
+              fill: SELECTION_OVERLAY_FILL,
+              stroke: SELECTION_STROKE,
+              strokeWidth: 3,
+            }))}
         </Layer>
 
         {/*
@@ -829,8 +875,10 @@ export function DrawingCanvas({
               dash={[4, 4]}
             />
           )}
+          {pointTool.preview}
         </Layer>
       </Stage>
+      {pointTool.bar}
     </div>
   )
 }

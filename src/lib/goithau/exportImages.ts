@@ -1,7 +1,8 @@
 import { createHatchPattern } from '../../canvas/hatchPattern'
+import { bandStrips, tracePoly } from '../../canvas/shapePath'
 import { drawingColors } from '../../domain/goithau/bands'
 import { flattenTree, itemLabel, type GtItemNode } from '../../domain/goithau/tree'
-import type { GtDrawing, GtPackageData } from '../../domain/goithau/types'
+import type { GtDrawing, GtPackageData, GtZone } from '../../domain/goithau/types'
 
 /**
  * The drawings of the Gói thầu report (R8-XLS-2): one picture per drawing
@@ -105,31 +106,44 @@ async function paintDrawing(
 
   const zones = data.zones.filter((z) => z.drawingId === drawing.id)
   const paint = drawingColors(zones, data.states, data.items, data.steps, data.pcts)
-  const box = (z: { x: number; y: number; w: number; h: number }) =>
-    [z.x * width, z.y * height, z.w * width, z.h * height] as const
+  const box = (z: GtZone) => [z.x * width, z.y * height, z.w * width, z.h * height] as const
+  /** The path of a zone drawn free, or false: a rectangle needs none. */
+  const traced = (z: GtZone): boolean => {
+    if (!z.poly) return false
+    ctx.beginPath()
+    tracePoly(ctx, z.poly, width, height)
+    return true
+  }
 
-  // The cells layer: fill and outline at the shape's opacity, as Konva draws a Rect.
+  // The cells layer: fill and outline at the shape's opacity, as Konva draws them.
   ctx.lineWidth = 1
+  ctx.lineJoin = 'round'
   ctx.strokeStyle = ZONE_STROKE
   for (const z of zones) {
     const color = paint.cellColors[z.code]
     ctx.globalAlpha = color === undefined ? 1 : STAGE_FILL_OPACITY
     ctx.fillStyle = color ?? PLAIN_FILL
-    ctx.fillRect(...box(z))
-    ctx.strokeRect(...box(z))
+    if (traced(z)) {
+      ctx.fill()
+      ctx.stroke()
+    } else {
+      ctx.fillRect(...box(z))
+      ctx.strokeRect(...box(z))
+    }
   }
 
-  // The bands layer: left to right inside the zone, never past its edge.
+  // The bands layer: left to right inside the zone, never past its edge, and cut to a shape drawn free.
   ctx.globalAlpha = STAGE_FILL_OPACITY
   for (const z of zones) {
-    let cum = 0
-    for (const band of paint.cellBands[z.code] ?? []) {
-      const start = Math.min(Math.max(cum, 0), 1)
-      const fraction = Math.max(0, Math.min(band.fraction, 1 - start))
-      cum += band.fraction
+    const bands = paint.cellBands[z.code]
+    if (bands === undefined) continue
+    if (z.poly) ctx.save()
+    if (traced(z)) ctx.clip()
+    for (const band of bandStrips(z, bands)) {
       ctx.fillStyle = band.color
-      ctx.fillRect((z.x + start * z.w) * width, z.y * height, fraction * z.w * width, z.h * height)
+      ctx.fillRect(band.x * width, z.y * height, band.w * width, z.h * height)
     }
+    if (z.poly) ctx.restore()
   }
   ctx.globalAlpha = 1
 
@@ -139,7 +153,11 @@ async function paintDrawing(
   if (pattern !== null) {
     const hatched = new Set(paint.hatchedCodes)
     ctx.fillStyle = pattern
-    for (const z of zones) if (hatched.has(z.code)) ctx.fillRect(...box(z))
+    for (const z of zones) {
+      if (!hatched.has(z.code)) continue
+      if (traced(z)) ctx.fill()
+      else ctx.fillRect(...box(z))
+    }
   }
 
   try {

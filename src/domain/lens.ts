@@ -1,3 +1,4 @@
+import { stagesOfLayout, stepOnLayout, type StepLists } from './layoutStages'
 import { cellsOfLayout } from './layouts'
 import { stageSeqOf } from './progress'
 import type { Cell, DeckLayout, Stage } from './types'
@@ -53,7 +54,7 @@ export function paintLensColors(cells: Cell[], stages: Stage[]): Record<string, 
  *
  * The last stage by seq IS scaffolding removal -- on this project's spec it is
  * literally named "Tháo giáo", and the schema has no separate flag for it. Read
- * by seq rather than by array position: `listWorkStages` sorts, but a caller
+ * by seq rather than by array position: `listLayoutStages` sorts, but a caller
  * assembling stages by hand need not, and the wrong element would put the
  * scaffolding answer on a coat.
  *
@@ -289,11 +290,15 @@ export function zonesOnLayout<Z extends { layoutId?: string }>(zones: readonly Z
  * deck would paint the top face's R1C1 onto the bottom face's. A deck with
  * one layout gives it every bay and every zone, which is `zoneLensLayers`
  * over the deck exactly.
+ *
+ * Each layout is measured in its OWN step list (0065): `stage` may be a grouped
+ * row or another layout's step, and its seq means nothing here. A layout that
+ * lacks the step gets no layers at all.
  */
 export function zoneLensLayersByLayout(
   layouts: readonly DeckLayout[],
   cells: Cell[],
-  stages: Stage[],
+  steps: StepLists,
   stage: Stage,
   zones: readonly { id: string; cellIds: string[]; layoutId?: string }[],
   zoneColors: Record<string, string>,
@@ -302,9 +307,13 @@ export function zoneLensLayersByLayout(
   const deck = { cells, layouts: [...layouts] }
   const out: Record<string, ZoneLensLayers> = {}
   for (const layout of layouts) {
-    out[layout.id] = zoneLensLayers(
-      cellsOfLayout(deck, layout.id), stages, stage, zonesOnLayout(zones, multi ? layout.id : null), zoneColors,
-    )
+    const own = stepOnLayout(steps, stage.id, layout.id)
+    out[layout.id] = own === null
+      ? { colors: {}, opacities: {}, outlines: {}, reachedCodes: [] }
+      : zoneLensLayers(
+          cellsOfLayout(deck, layout.id), stagesOfLayout(steps, layout.id), own,
+          zonesOnLayout(zones, multi ? layout.id : null), zoneColors,
+        )
   }
   return out
 }

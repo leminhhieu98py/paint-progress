@@ -20,7 +20,7 @@ const MAX_ZONES = 500
 const REFRESH_FAILED = 'Không tải lại được tiến độ mới nhất, chưa cập nhật zone nào'
 
 /**
- * «Cập nhật cả zone kế hoạch lên lớp này» (GT-PLAN-5, R3-PZ), admin only: one
+ * «Cập nhật cả zone kế hoạch lên bước này» (GT-PLAN-5, R3-PZ), admin only: one
  * gt_set_zone_steps call for the plan zone's live members still BELOW its
  * step, so no zone is ever lowered; the ones at or past it are skipped and
  * counted. The work date is the admin's (any day from the package start, not
@@ -151,7 +151,7 @@ export function SetActualModal({
     <ConsequenceModal
       open={open && !none}
       tone="accent"
-      title="Cập nhật cả zone kế hoạch lên lớp này?"
+      title="Cập nhật cả zone kế hoạch lên bước này?"
       description={(
         <span style={{ display: 'flex', flexDirection: 'column', gap: space.sm }}>
           <span>{`«${planZone.name}» · ${stepName}`}</span>

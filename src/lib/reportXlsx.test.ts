@@ -21,7 +21,7 @@ const work = (
 /** One work over one deck: 500 of 1000 m² at the last of two coats -> 50%. */
 const SON: WorkModel = {
   work: work('w1', 1, 'Sơn', 'bays', 1),
-  decks: [{ deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 's2')] }, stages: STAGES, weight: 1 }],
+  decks: [{ deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 's2')] }, stages: STAGES, layoutStages: undefined, weight: 1 }],
 }
 const DECK: DeckReportInput = {
   deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, null)] },
@@ -36,7 +36,7 @@ const BASE: ReportInput = { projectName: 'BB1', projectCode: 'BB1', works: [SON]
 /** Sơn W .6 and Tháo giáo W .4 over the same deck: .6·.5 + .4·.5 = 50,00% either way. */
 const TG: WorkModel = {
   work: work('w2', 2, 'Tháo giáo', 'bays', 0.4),
-  decks: [{ deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 't1')] }, stages: TG_STAGES, weight: 1 }],
+  decks: [{ deck: { ...CD_META, cells: [bay('c1', 'R1C1', 500, 't1')] }, stages: TG_STAGES, layoutStages: undefined, weight: 1 }],
 }
 const TWO_WORKS: ReportInput = {
   ...BASE, works: [{ ...SON, work: { ...SON.work, weight: 0.6 } }, TG],
@@ -146,6 +146,7 @@ describe('buildReportWorkbook', () => {
     const other = {
       deck: { id: 'd2', code: 'MD', name: 'Main Deck', totalAreaM2: 1000, cells: [] },
       stages: [{ id: 'x1', seq: 1, name: 'Sơn chống trượt', color: '#eb2f96', weight: 1 }],
+      layoutStages: undefined,
       weight: 0.5,
     }
     const wb = await readBack(await buildReportWorkbook({
@@ -199,8 +200,8 @@ describe('buildReportWorkbook', () => {
     }))
     const plan = wb.getWorksheet('Plan')!
     expect(plan.getImages()).toHaveLength(2)
-    const first = rowWhere(plan, 1, 'Cellar Deck · Sơn · lớp cuối: Tháo giáo')
-    const second = rowWhere(plan, 1, 'Cellar Deck · Tháo giáo · lớp cuối: Tháo giáo lửng')
+    const first = rowWhere(plan, 1, 'Cellar Deck · Sơn · bước cuối: Tháo giáo')
+    const second = rowWhere(plan, 1, 'Cellar Deck · Tháo giáo · bước cuối: Tháo giáo lửng')
     expect(first).toBeGreaterThan(2)
     // The second title sits below the first picture: 900 x 0.5 = 450px, 23 rows.
     expect(second - first).toBeGreaterThanOrEqual(24)
@@ -328,6 +329,14 @@ describe('per-deck sheets', () => {
 
     const total = rowWhere(sheet, 1, '% Progress sàn · tổng hợp')
     expect(total).toBeGreaterThan(tg)
+    expect(sheet.getRow(total).getCell(2).value as number).toBeCloseTo(0.5, 12)
+  })
+
+  it('gives a deck in uncounted works only their average, not 0 (R9B-PCT)', async () => {
+    const sheet = await sheetOf({
+      ...TWO_WORKS, works: TWO_WORKS.works.map((m) => ({ ...m, work: { ...m.work, counts: false } })),
+    })
+    const total = rowWhere(sheet, 1, '% Progress sàn · tổng hợp')
     expect(sheet.getRow(total).getCell(2).value as number).toBeCloseTo(0.5, 12)
   })
 
@@ -462,6 +471,8 @@ describe('effort on the report (Feedback Rv2, item 11)', () => {
       'm² còn lại', 'Mhr còn cần', 'Số ngày cần',
     ])
     expect(String(sheet.getRow(2).getCell(1).value)).toMatch(/trung bình cộng của hiệu suất từng ngày/)
+    // One noun, the column's own.
+    expect(String(sheet.getRow(2).getCell(1).value)).toMatch(/các công đoạn, không phải tổng: các công đoạn thi công song song/)
     const row = sheet.getRow(3)
     expect(row.getCell(1).value).toBe('Cellar Deck')
     expect(row.getCell(2).value).toBe('Sơn')
@@ -764,7 +775,7 @@ describe('a deck of several drawings (R8-SAN-13)', () => {
   }
   const LINH: WorkModel = {
     work: work('w9', 1, 'Sơn', 'bays', 1),
-    decks: [{ deck: HELI, stages: ONE_COAT, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
+    decks: [{ deck: HELI, stages: ONE_COAT, layoutStages: undefined, weight: 1, layoutWeights: new Map([['L1', 0.6], ['L2', 0.4]]) }],
   }
   const INPUT: ReportInput = {
     projectName: 'BB1', projectCode: 'BB1', works: [LINH],

@@ -4,6 +4,7 @@ import {
   zoneLensColors, zoneLensLayers, zoneLensLayersByLayout, zonesOnLayout,
   PLANNED_FILL_OPACITY, SCAFFOLD_PENDING_COLOR, ZONE_PALETTE,
 } from './lens'
+import { groupStages } from './layoutStages'
 import type { Cell, DeckLayout, Stage } from './types'
 
 const STAGES: Stage[] = [
@@ -85,7 +86,7 @@ describe('scaffoldLensColors', () => {
   })
 
   it('reads the last stage by seq, not by array position', () => {
-    // listWorkStages sorts, but a caller assembling stages by hand need not, and
+    // listLayoutStages sorts, but a caller assembling stages by hand need not, and
     // "the last element" would then call the wrong stage scaffolding removal.
     const unsorted = [STAGES[2], STAGES[0], STAGES[1]]
     expect(scaffoldLensColors([cell('R1C1', 's3')], unsorted).R1C1).toBe('#722ed1')
@@ -289,7 +290,7 @@ describe('zone layers per layout (R8-SAN-8)', () => {
   })
 
   it('draws each layout from its own bays and zones, so a repeated code never borrows the other face', () => {
-    const byLayout = zoneLensLayersByLayout([L1, L2], [top, bottom], stages, stages[1], zones, colors)
+    const byLayout = zoneLensLayersByLayout([L1, L2], [top, bottom], { stages, layoutStages: undefined }, stages[1], zones, colors)
     // L1: R1C1 reached Coat 2, in zone A: solid zone A.
     expect(byLayout.L1.colors).toEqual({ R1C1: '#eb2f96' })
     expect(byLayout.L1.opacities).toEqual({})
@@ -301,7 +302,43 @@ describe('zone layers per layout (R8-SAN-8)', () => {
 
   it('gives a deck with one layout every bay and every zone, as zoneLensLayers does', () => {
     const legacyCell: Cell = { ...cell('R1C1', 's2'), id: 'top' }
-    const byLayout = zoneLensLayersByLayout([L1], [legacyCell], stages, stages[1], [{ id: 'zA', cellIds: ['top'] }], colors)
+    const byLayout = zoneLensLayersByLayout([L1], [legacyCell], { stages, layoutStages: undefined }, stages[1], [{ id: 'zA', cellIds: ['top'] }], colors)
     expect(byLayout.L1).toEqual(zoneLensLayers([legacyCell], stages, stages[1], [{ id: 'zA', cellIds: ['top'] }], colors))
+  })
+})
+
+describe('zoneLensLayersByLayout with a step list per drawing (0065)', () => {
+  const layout = (id: string, seq: number): DeckLayout => ({
+    id, deckId: 'd1', seq, name: id, imagePath: null, imageW: null, imageH: null, drawingName: null,
+    drawingPage: null, totalQty: 100, qtyMode: 'area', gsEdit: false, gsCeilingQty: null,
+  })
+  const step = (id: string, seq: number, name: string, color: string): Stage => ({ id, seq, name, color, weight: 0.5 })
+  // Neither list is a prefix of the other: A,B and A,C; grouped A1 B2 C3, while C is seq 2 on L2.
+  const own1 = [step('a1', 1, 'A', '#111111'), step('b1', 2, 'B', '#222222')]
+  const own2 = [step('a2', 1, 'A', '#333333'), step('c2', 2, 'C', '#444444')]
+  const steps = {
+    stages: groupStages([{ layoutId: 'L1', weight: 0.5, stages: own1 }, { layoutId: 'L2', weight: 0.5, stages: own2 }]),
+    layoutStages: new Map([['L1', own1], ['L2', own2]]),
+  }
+  const layouts = [layout('L1', 1), layout('L2', 2)]
+  const cells: Cell[] = [
+    { ...cell('R1C1', 'b1'), id: 'p', layoutId: 'L1' }, { ...cell('R1C2', null), id: 'q', layoutId: 'L1' },
+    { ...cell('R1C1', 'c2'), id: 'r', layoutId: 'L2' }, { ...cell('R1C2', 'a2'), id: 's', layoutId: 'L2' },
+  ]
+  const layers = (name: string) => zoneLensLayersByLayout(
+    layouts, cells, steps, steps.stages.find((s) => s.name === name)!, [], {},
+  )
+
+  it('measures «reached» in each drawing\'s own list, in its own colour', () => {
+    expect(layers('A').L1.colors).toEqual({ R1C1: '#111111' })
+    expect(layers('A').L2.colors).toEqual({ R1C1: '#333333', R1C2: '#333333' })
+    // Against the grouped seq 3 no bay of L2 would ever reach C.
+    expect(layers('C').L2.reachedCodes).toEqual(['R1C1'])
+  })
+
+  it('draws nothing on a drawing that lacks the step', () => {
+    const none = { colors: {}, opacities: {}, outlines: {}, reachedCodes: [] }
+    expect(layers('C').L1).toEqual(none)
+    expect(layers('B').L2).toEqual(none)
   })
 })

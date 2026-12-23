@@ -257,10 +257,11 @@ export function DecksScreen() {
   }))
   /**
    * Feedback Rv2, item 4: a deck in no counted work weighs nothing in P, and a
-   * row that will read 0,00% for ever is noise in the one table that says how
-   * the project is going. It is hidden here, not removed: the Sàn list above
-   * says what exists, the works table says what counts, and one line under
-   * this table says how many rows it is not showing.
+   * row whose share is 0,00% for ever is noise in the one table that says how
+   * the project is going, whatever the deck's own % reads (R9B-PCT). It is
+   * hidden here, not removed: the Sàn list above says what exists, the works
+   * table says what counts, and one line under this table says how many rows
+   * it is not showing.
    *
    * Feedback Rv5, items 1 and 3: the ring and `Tổng dự án` follow the same
    * predicate. Rv2 left both alone on the reasoning that "the ring already
@@ -516,7 +517,7 @@ export function DecksScreen() {
               )),
             }}
             // ORD-01: a row is dragged to its place, the same native drag
-            // as Công việc and Cấu hình lớp sơn, saved on drop.
+            // as Công việc and Các bước thi công, saved on drop.
             onRow={(_row, index) => ({
               draggable: !reordering,
               onDragStart: () => { dragging.current = index ?? null },
@@ -823,7 +824,7 @@ export function DecksScreen() {
         ]}
       >
         <Typography.Paragraph type="secondary" style={{ ...type.caption, marginTop: 0 }}>
-          Sao chép các bản vẽ, khung và lưới ô nhưng không sao chép công việc, lớp sơn, tiến độ hay kế hoạch.
+          Sao chép các bản vẽ, khung và lưới ô nhưng không sao chép công việc, bước thi công, tiến độ hay kế hoạch.
         </Typography.Paragraph>
         <Form form={copyForm} layout="vertical" onFinish={(v) => void copyDeck(v)}>
           <Form.Item name="name" label="Tên sàn mới" rules={[{ required: true, message: 'Đặt tên sàn' }]}>

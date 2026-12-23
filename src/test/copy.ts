@@ -29,7 +29,7 @@ export function pageSubtitle(): HTMLElement | null {
 
 /**
  * The texts of the KeyFacts pills (HLT-01) under `root` -- the facts beside a
- * card or page title -- in order, e.g. `['2 lớp', 'tổng 1,00']`.
+ * card or page title -- in order, e.g. `['2 bước', 'tổng 1,00']`.
  */
 export function keyFactTexts(root: ParentNode = document): string[] {
   return Array.from(root.querySelectorAll('[data-testid="key-fact"]'), (el) => el.textContent ?? '')
