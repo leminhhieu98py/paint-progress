@@ -10,7 +10,7 @@ own branch, verified against the development Supabase project, and deployed to
 production by the owner. **Database migrations are listed per release and must
 reach production before the app that needs them.**
 
-## [5.1.0] - 2026-12-22
+## [5.1.0] - 2026-12-23
 
 Linh's Rv9 feedback of 22/12/2026: a Gói thầu item that already has data can
 be deleted, each drawing of a deck has its own work steps, the Sàn screen
